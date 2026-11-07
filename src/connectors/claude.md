@@ -13,6 +13,7 @@ Base types for managed connector feeds.
 | Kind | Name |
 |------|------|
 | `def` | `sanitize_segment` |
+| `def` | `source_file_id` |
 | `class` | `ConnectorDocument` |
 | `class` | `BaseConnector` |
 

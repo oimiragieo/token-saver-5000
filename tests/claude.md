@@ -103,6 +103,17 @@ Shared helpers for patching F11_RANKER_PATH across constants + facade modules.
 | `def` | `_scar_node` |
 | `def` | `test_search_with_alignment_file_id_filter_excludes_prefix_sibling` |
 
+#### `test_account_registries.py`
+
+Account namespaces cover registries, immutable defaults and cache diagnostics.
+
+| Kind | Name |
+|------|------|
+| `def` | `account` |
+| `def` | `test_feeds_use_one_total_capacity_and_separate_unowned_namespace` |
+| `def` | `test_default_snapshot_is_immutable_even_after_standalone_mutation` |
+| `def` | `test_every_prompt_cache_store_has_an_account_namespace` |
+
 #### `test_ace_context_manager_module.py`
 
 Contract tests for ACE context manager module extraction.
@@ -1094,6 +1105,16 @@ Tests for connector registry and managed feeds.
 | `def` | `setup_function` |
 | `def` | `test_lists_supported_connector_types` |
 | `def` | `test_create_and_update_feed_sync_state` |
+
+#### `test_connector_source_identity.py`
+
+Full source identities survive readable-prefix normalization.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_url_queries_and_paths_do_not_collide` |
+| `def` | `test_github_component_boundaries_and_refs_do_not_collide` |
+| `def` | `test_sync_rejects_duplicate_source_identity` |
 
 #### `test_context_blocks.py`
 

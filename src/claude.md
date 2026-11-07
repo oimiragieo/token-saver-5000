@@ -18,6 +18,14 @@ Allow running as `python -m src`.
 
 _No top-level classes or functions (may re-export only)._
 
+#### `account_registry.py`
+
+Account namespaces for in-memory engine records; authentication owns the context.
+
+| Kind | Name |
+|------|------|
+| `class` | `AccountMapping` |
+
 #### `ace_framework.py`
 
 ACE Framework for Token Saver 5000
