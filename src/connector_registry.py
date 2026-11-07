@@ -15,6 +15,7 @@ from threading import RLock
 from typing import Any, Optional
 
 from .bounded_registry import BoundedDict
+from .account_registry import AccountMapping
 from .connectors.base import ConnectorDocument
 from .connectors.github_connector import GitHubConnector
 from .connectors.s3_connector import S3Connector
@@ -66,7 +67,7 @@ class ConnectorRegistry:
             "s3": S3Connector(),
             "slack_export": SlackExportConnector(),
         }
-        self._feeds: BoundedDict = BoundedDict(max_feeds)
+        self._feeds = AccountMapping(BoundedDict(max_feeds))
 
     @classmethod
     def get_registry(cls) -> "ConnectorRegistry":
@@ -122,6 +123,8 @@ class ConnectorRegistry:
             feed = self._feeds[feed_name]
             connector = self._get_connector(feed.connector_type)
             docs = connector.collect_documents(deepcopy(feed.config))
+            if len({document.file_id for document in docs}) != len(docs):
+                raise ValueError("Duplicate connector source identity in feed")
             return feed.to_dict(include_config=True), docs
 
     def mark_synced(self, feed_name: str, document_ids: list[str]) -> dict[str, Any]:

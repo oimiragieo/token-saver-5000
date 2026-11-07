@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -13,6 +15,12 @@ def sanitize_segment(value: str) -> str:
     normalized = re.sub(r"[^a-zA-Z0-9._-]+", "-", value.strip())
     normalized = re.sub(r"-{2,}", "-", normalized).strip("-")
     return normalized or "item"
+
+
+def source_file_id(prefix: str, *identity: str) -> str:
+    """Versioned identity retains punctuation, query strings and component boundaries."""
+    digest = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return f"{sanitize_segment(prefix)[:80]}-v2-{digest}"
 
 
 @dataclass(frozen=True)

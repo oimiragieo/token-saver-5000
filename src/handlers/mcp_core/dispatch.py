@@ -62,4 +62,10 @@ async def route_tool_call(
         "tool_routing", tool_name=name, handler_module=handler_module, handler_function=handler_name
     )
 
-    return await handler(context, args)
+    from ...account_registry import registry_account
+
+    token = registry_account.set(context.get("_registry_account"))
+    try:
+        return await handler(context, args)
+    finally:
+        registry_account.reset(token)

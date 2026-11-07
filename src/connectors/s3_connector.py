@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .base import BaseConnector, ConnectorDocument, sanitize_segment
+from .base import BaseConnector, ConnectorDocument, source_file_id
 
 _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 
@@ -43,7 +43,7 @@ class S3Connector(BaseConnector):
             documents.append(
                 ConnectorDocument(
                     source_id=f"s3://{bucket}/{key}",
-                    file_id=f"s3-{sanitize_segment(bucket)}-{sanitize_segment(key)}",
+                    file_id=source_file_id(f"s3-{bucket}-{key}", bucket, key),
                     text=str(content),
                     metadata={
                         "connector_type": self.connector_type,

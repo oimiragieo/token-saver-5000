@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .base import BaseConnector, ConnectorDocument, sanitize_segment
+from .base import BaseConnector, ConnectorDocument, source_file_id
 
 
 class SlackExportConnector(BaseConnector):
@@ -40,7 +40,9 @@ class SlackExportConnector(BaseConnector):
             documents.append(
                 ConnectorDocument(
                     source_id=f"slack://{workspace}/{channel_name}",
-                    file_id=f"slack-{sanitize_segment(workspace)}-{sanitize_segment(channel_name)}",
+                    file_id=source_file_id(
+                        f"slack-{workspace}-{channel_name}", workspace, channel_name
+                    ),
                     text=transcript,
                     metadata={
                         "connector_type": self.connector_type,

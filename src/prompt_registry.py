@@ -21,6 +21,7 @@ from .compression_presets import list_presets
 from .prompt_cache_audit import audit_prompt_cacheability
 from .prompt_cache_stability_guard import cache_align_sections, evaluate_prompt_stability
 from .bounded_registry import BoundedDict
+from .account_registry import AccountMapping, registry_account
 from .constants import MAX_PROMPT_TEMPLATES
 
 
@@ -136,9 +137,15 @@ class PromptRegistry:
 
     def __init__(self, seed_defaults: bool = True, max_templates: int = MAX_PROMPT_TEMPLATES):
         self._lock = RLock()
-        self._templates: Dict[str, PromptTemplateRecord] = BoundedDict(max_templates)
+        self._templates = AccountMapping(BoundedDict(max_templates))
+        self._defaults = {}
         if seed_defaults:
-            self._seed_from_presets()
+            token = registry_account.set(None)
+            try:
+                self._seed_from_presets()
+                self._defaults = deepcopy(dict(self._templates))
+            finally:
+                registry_account.reset(token)
 
     @classmethod
     def get_registry(cls) -> "PromptRegistry":
@@ -179,7 +186,9 @@ class PromptRegistry:
         deployment_label: Optional[str] = None,
     ) -> PromptTemplateRecord:
         with self._lock:
-            if name in self._templates:
+            if name in self._templates or (
+                registry_account.get() is not None and name in self._defaults
+            ):
                 raise ValueError(f"Prompt template '{name}' already exists")
 
             timestamp = _utc_now()
@@ -215,7 +224,7 @@ class PromptRegistry:
         change_note: str = "",
     ) -> PromptVersion:
         with self._lock:
-            record = self._require_template(name)
+            record = self._require_template(name, writable=True)
             latest = record.latest_version()
             if all(
                 value is None
@@ -254,8 +263,11 @@ class PromptRegistry:
     def list_templates(self, include_versions: bool = False) -> List[Dict[str, Any]]:
         with self._lock:
             return [
-                self._templates[name].to_dict(include_versions=include_versions)
-                for name in sorted(self._templates)
+                self._require_template(name).to_dict(include_versions=include_versions)
+                for name in sorted(
+                    set(self._templates)
+                    | (set(self._defaults) if registry_account.get() is not None else set())
+                )
             ]
 
     def get_template(
@@ -285,7 +297,7 @@ class PromptRegistry:
         allow_stable_prefix_change: bool = False,
     ) -> Dict[str, Any]:
         with self._lock:
-            record = self._require_template(name)
+            record = self._require_template(name, writable=True)
             if version not in record.versions:
                 raise ValueError(f"Version {version} does not exist for prompt template '{name}'")
             previous_version = record.deployment_labels.get(label)
@@ -461,7 +473,16 @@ class PromptRegistry:
                 "rendered_prompt": rendered_prompt,
             }
 
-    def _require_template(self, name: str) -> PromptTemplateRecord:
+    def _require_template(self, name: str, *, writable: bool = False) -> PromptTemplateRecord:
+        if (
+            name not in self._templates
+            and registry_account.get() is not None
+            and name in self._defaults
+        ):
+            record = deepcopy(self._defaults[name])
+            if writable:
+                self._templates[name] = record
+            return record
         if name not in self._templates:
             raise ValueError(f"Unknown prompt template '{name}'")
         return self._templates[name]

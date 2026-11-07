@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .base import BaseConnector, ConnectorDocument, sanitize_segment
+from .base import BaseConnector, ConnectorDocument, source_file_id
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -38,7 +38,7 @@ class GitHubConnector(BaseConnector):
             documents.append(
                 ConnectorDocument(
                     source_id=f"github://{repo}/{path}@{ref}",
-                    file_id=f"github-{sanitize_segment(repo)}-{sanitize_segment(path)}",
+                    file_id=source_file_id(f"github-{repo}-{path}", repo, path, ref),
                     text=str(content),
                     metadata={
                         "connector_type": self.connector_type,

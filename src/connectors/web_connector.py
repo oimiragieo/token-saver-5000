@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlparse
 
-from .base import BaseConnector, ConnectorDocument, sanitize_segment
+from .base import BaseConnector, ConnectorDocument, source_file_id
 
 
 class WebConnector(BaseConnector):
@@ -32,12 +32,11 @@ class WebConnector(BaseConnector):
         for page in config["pages"]:
             url = page["url"].strip()
             parsed = urlparse(url)
-            slug = sanitize_segment(f"{parsed.netloc}{parsed.path or '/'}")
             content = page.get("content") or f"Captured web page for {url}"
             documents.append(
                 ConnectorDocument(
                     source_id=url,
-                    file_id=f"web-{slug}",
+                    file_id=source_file_id(f"web-{parsed.netloc}{parsed.path}", url),
                     text=str(content),
                     metadata={
                         "connector_type": self.connector_type,

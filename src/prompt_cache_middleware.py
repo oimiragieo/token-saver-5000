@@ -14,6 +14,8 @@ else:
 from typing import Any
 from uuid import uuid4
 
+from .account_registry import AccountMapping
+
 from .cache_diagnostics import (
     detect_semantic_equivalence_drift,
     detect_section_interleaving,
@@ -95,12 +97,12 @@ class PromptCacheExpectation:
 class PromptCacheMiddleware:
     """Track prompt cache expectations across render and telemetry steps."""
 
-    _expectations: dict[str, PromptCacheExpectation] = {}
-    _sessions: dict[str, dict[str, Any]] = {}
-    _prefix_collisions: dict[str, dict[str, Any]] = {}
-    _deployment_cache_health: dict[tuple[str, str], dict[str, Any]] = {}
-    _prefix_integrity_history: dict[str, dict[str, int]] = {}
-    _cache_creation_history: dict[tuple[str, str, str], dict[str, Any]] = {}
+    _expectations: dict[str, PromptCacheExpectation] = AccountMapping()
+    _sessions: dict[str, dict[str, Any]] = AccountMapping()
+    _prefix_collisions: dict[str, dict[str, Any]] = AccountMapping()
+    _deployment_cache_health: dict[tuple[str, str], dict[str, Any]] = AccountMapping()
+    _prefix_integrity_history: dict[str, dict[str, int]] = AccountMapping()
+    _cache_creation_history: dict[tuple[str, str, str], dict[str, Any]] = AccountMapping()
     _cache_health_baseline_min_events = 3
     _cache_health_degradation_threshold = 0.3
     _cache_health_coherence_threshold = 0.5
@@ -109,12 +111,12 @@ class PromptCacheMiddleware:
 
     @classmethod
     def reset(cls) -> None:
-        cls._expectations = {}
-        cls._sessions = {}
-        cls._prefix_collisions = {}
-        cls._deployment_cache_health = {}
-        cls._prefix_integrity_history = {}
-        cls._cache_creation_history = {}
+        cls._expectations = AccountMapping()
+        cls._sessions = AccountMapping()
+        cls._prefix_collisions = AccountMapping()
+        cls._deployment_cache_health = AccountMapping()
+        cls._prefix_integrity_history = AccountMapping()
+        cls._cache_creation_history = AccountMapping()
 
     @classmethod
     def record_expectation(cls, template_name: str, rendered: dict[str, Any]) -> str:
