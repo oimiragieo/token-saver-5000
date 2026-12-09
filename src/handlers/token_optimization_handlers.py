@@ -17,6 +17,8 @@ import logging
 from typing import Any, Dict
 
 from ..token_estimation import TokenEstimator
+from ..account_registry import AccountMapping
+from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
     ProfileManager,
@@ -24,6 +26,7 @@ from ..compression_profiles import (
     get_profile,
     list_profiles,
 )
+from ..constants import MAX_SAVINGS_TRACKERS
 from ..meta_tokens import MetaTokenCompressor
 from ..quality_predictor import QualityPredictor
 from ..savings_tracker import SavingsTracker
@@ -35,11 +38,11 @@ _session_config_store = SessionConfigStore()
 _profile_manager = ProfileManager()
 _token_estimator = TokenEstimator()
 
-# Module-level journal cache (keyed by session_id)
-_session_journals: dict = {}
+# Module-level journal cache (keyed by session_id, isolated per account)
+_session_journals: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
-# Module-level savings tracker cache (keyed by session_id)
-_savings_trackers: dict[str, SavingsTracker] = {}
+# Module-level savings tracker cache (keyed by session_id, isolated per account)
+_savings_trackers: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
 def _get_journal(session_id: str) -> Any:

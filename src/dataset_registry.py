@@ -15,6 +15,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Iterable, Optional
 
+from .account_registry import AccountMapping, registry_account
 from .benchmark_harness import BenchmarkCase, default_corpus_path, load_benchmark_cases
 from .bounded_registry import BoundedDict
 from .constants import MAX_DATASETS
@@ -66,10 +67,18 @@ class DatasetRegistry:
     _instance: Optional["DatasetRegistry"] = None
 
     def __init__(self, seed_defaults: bool = True, max_datasets: int = MAX_DATASETS):
+        if max_datasets < 1:
+            raise ValueError("max_items must be >= 1")
         self._lock = RLock()
-        self._datasets: BoundedDict = BoundedDict(max_items=max_datasets)
+        self._datasets: AccountMapping = AccountMapping(lambda: BoundedDict(max_items=max_datasets))
+        self._defaults: dict[str, DatasetRecord] = {}
         if seed_defaults:
-            self._seed_default_benchmark_dataset()
+            token = registry_account.set(None)
+            try:
+                self._seed_default_benchmark_dataset()
+                self._defaults = deepcopy(dict(self._datasets))
+            finally:
+                registry_account.reset(token)
 
     @classmethod
     def get_registry(cls) -> "DatasetRegistry":
@@ -105,7 +114,9 @@ class DatasetRegistry:
         metadata: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         with self._lock:
-            if name in self._datasets:
+            if name in self._datasets or (
+                registry_account.get() is not None and name in self._defaults
+            ):
                 raise ValueError(f"Dataset '{name}' already exists")
 
             if source_path:
@@ -128,12 +139,21 @@ class DatasetRegistry:
             self._datasets[name] = record
             return record.to_dict(include_cases=True)
 
+    def _require_dataset(self, name: str) -> DatasetRecord:
+        if name in self._datasets:
+            return self._datasets[name]
+        if registry_account.get() is not None and name in self._defaults:
+            return deepcopy(self._defaults[name])
+        raise ValueError(f"Unknown dataset '{name}'")
+
     def list_datasets(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [self._datasets[name].to_dict() for name in sorted(self._datasets)]
+            names = sorted(
+                set(self._datasets)
+                | (set(self._defaults) if registry_account.get() is not None else set())
+            )
+            return [self._require_dataset(name).to_dict() for name in names]
 
     def get_dataset(self, name: str) -> DatasetRecord:
         with self._lock:
-            if name not in self._datasets:
-                raise ValueError(f"Unknown dataset '{name}'")
-            return self._datasets[name]
+            return self._require_dataset(name)

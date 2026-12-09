@@ -366,6 +366,10 @@ MAX_EXPERIMENT_RUNS = int(os.getenv("MAX_EXPERIMENT_RUNS", "1000"))
 if MAX_EXPERIMENT_RUNS < 1:
     raise ValueError("MAX_EXPERIMENT_RUNS must be >= 1")
 
+MAX_SAVINGS_TRACKERS = int(os.getenv("MAX_SAVINGS_TRACKERS", "500"))
+if MAX_SAVINGS_TRACKERS < 1:
+    raise ValueError("MAX_SAVINGS_TRACKERS must be >= 1")
+
 # ----------------------------------------------------------------------------
 # Bounded-store caps (B5, A1 sibling): EvidenceStore + CompressionReplayLog are
 # append-only lists/hash-chains, not dict-keyed registries, so they use

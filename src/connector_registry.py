@@ -60,6 +60,8 @@ class ConnectorRegistry:
     _instance: Optional["ConnectorRegistry"] = None
 
     def __init__(self, max_feeds: int = MAX_CONNECTOR_FEEDS):
+        if max_feeds < 1:
+            raise ValueError("max_items must be >= 1")
         self._lock = RLock()
         self._connectors = {
             "web": WebConnector(),
@@ -67,7 +69,7 @@ class ConnectorRegistry:
             "s3": S3Connector(),
             "slack_export": SlackExportConnector(),
         }
-        self._feeds = AccountMapping(BoundedDict(max_feeds))
+        self._feeds = AccountMapping(lambda: BoundedDict(max_feeds))
 
     @classmethod
     def get_registry(cls) -> "ConnectorRegistry":

@@ -136,8 +136,10 @@ class PromptRegistry:
     _instance: Optional["PromptRegistry"] = None
 
     def __init__(self, seed_defaults: bool = True, max_templates: int = MAX_PROMPT_TEMPLATES):
+        if max_templates < 1:
+            raise ValueError("max_items must be >= 1")
         self._lock = RLock()
-        self._templates = AccountMapping(BoundedDict(max_templates))
+        self._templates = AccountMapping(lambda: BoundedDict(max_templates))
         self._defaults = {}
         if seed_defaults:
             token = registry_account.set(None)
@@ -224,13 +226,13 @@ class PromptRegistry:
         change_note: str = "",
     ) -> PromptVersion:
         with self._lock:
-            record = self._require_template(name, writable=True)
-            latest = record.latest_version()
+            record = self._require_template(name, writable=False)
             if all(
                 value is None
                 for value in (description, system_prompt, user_prompt_template, variables, metadata)
             ):
                 raise ValueError("At least one field must change when updating a prompt template")
+            latest = record.latest_version()
 
             merged_metadata = deepcopy(latest.metadata)
             if metadata is not None:
@@ -254,6 +256,8 @@ class PromptRegistry:
                 source_preset=latest.source_preset,
             )
 
+            # Commit copy-on-write only after all validation and construction succeed.
+            record = self._require_template(name, writable=True)
             record.versions[new_version_number] = new_version
             if description is not None:
                 record.description = description
@@ -297,7 +301,7 @@ class PromptRegistry:
         allow_stable_prefix_change: bool = False,
     ) -> Dict[str, Any]:
         with self._lock:
-            record = self._require_template(name, writable=True)
+            record = self._require_template(name, writable=False)
             if version not in record.versions:
                 raise ValueError(f"Version {version} does not exist for prompt template '{name}'")
             previous_version = record.deployment_labels.get(label)
@@ -320,6 +324,7 @@ class PromptRegistry:
                     f"'{label}' label. Re-run with allow_stable_prefix_change=True if this cache "
                     "invalidation is intentional."
                 )
+            record = self._require_template(name, writable=True)
             record.deployment_labels[label] = version
             record.updated_at = _utc_now()
             return {

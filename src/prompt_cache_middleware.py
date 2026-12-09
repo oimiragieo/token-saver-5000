@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from .account_registry import AccountMapping
+from .bounded_registry import BoundedDict
 
 from .cache_diagnostics import (
     detect_semantic_equivalence_drift,
@@ -97,12 +98,19 @@ class PromptCacheExpectation:
 class PromptCacheMiddleware:
     """Track prompt cache expectations across render and telemetry steps."""
 
-    _expectations: dict[str, PromptCacheExpectation] = AccountMapping()
-    _sessions: dict[str, dict[str, Any]] = AccountMapping()
-    _prefix_collisions: dict[str, dict[str, Any]] = AccountMapping()
-    _deployment_cache_health: dict[tuple[str, str], dict[str, Any]] = AccountMapping()
-    _prefix_integrity_history: dict[str, dict[str, int]] = AccountMapping()
-    _cache_creation_history: dict[tuple[str, str, str], dict[str, Any]] = AccountMapping()
+    _max_records_per_account = 1_000
+    _expectations: dict[str, PromptCacheExpectation] = AccountMapping(lambda: BoundedDict(1_000))
+    _sessions: dict[str, dict[str, Any]] = AccountMapping(lambda: BoundedDict(1_000))
+    _prefix_collisions: dict[str, dict[str, Any]] = AccountMapping(lambda: BoundedDict(1_000))
+    _deployment_cache_health: dict[tuple[str, str], dict[str, Any]] = AccountMapping(
+        lambda: BoundedDict(1_000)
+    )
+    _prefix_integrity_history: dict[str, dict[str, int]] = AccountMapping(
+        lambda: BoundedDict(1_000)
+    )
+    _cache_creation_history: dict[tuple[str, str, str], dict[str, Any]] = AccountMapping(
+        lambda: BoundedDict(1_000)
+    )
     _cache_health_baseline_min_events = 3
     _cache_health_degradation_threshold = 0.3
     _cache_health_coherence_threshold = 0.5
@@ -111,12 +119,13 @@ class PromptCacheMiddleware:
 
     @classmethod
     def reset(cls) -> None:
-        cls._expectations = AccountMapping()
-        cls._sessions = AccountMapping()
-        cls._prefix_collisions = AccountMapping()
-        cls._deployment_cache_health = AccountMapping()
-        cls._prefix_integrity_history = AccountMapping()
-        cls._cache_creation_history = AccountMapping()
+        cap = cls._max_records_per_account
+        cls._expectations = AccountMapping(lambda: BoundedDict(cap))
+        cls._sessions = AccountMapping(lambda: BoundedDict(cap))
+        cls._prefix_collisions = AccountMapping(lambda: BoundedDict(cap))
+        cls._deployment_cache_health = AccountMapping(lambda: BoundedDict(cap))
+        cls._prefix_integrity_history = AccountMapping(lambda: BoundedDict(cap))
+        cls._cache_creation_history = AccountMapping(lambda: BoundedDict(cap))
 
     @classmethod
     def record_expectation(cls, template_name: str, rendered: dict[str, Any]) -> str:

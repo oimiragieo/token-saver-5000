@@ -6,11 +6,14 @@ configured model's pricing, and provides cumulative ROI reports.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+from .account_registry import registry_account
 from .cli_benchmark.pricing import get_model_rates
 
 logger = logging.getLogger("semantic-modulator")
@@ -91,9 +94,17 @@ class SavingsTracker:
     def _init_journal(self) -> None:
         """Initialize the SessionJournal, failing gracefully on error."""
         try:
-            from .session_journal import SessionJournal
+            from .session_journal import _DEFAULT_STORAGE_DIR, SessionJournal
 
-            self._journal = SessionJournal(self._session_id, storage_dir=self._storage_dir)
+            owner = registry_account.get()
+            storage_dir = self._storage_dir
+            if owner is not None:
+                account_digest = hashlib.sha256(
+                    f"{type(owner).__qualname__}:{owner!r}".encode("utf-8")
+                ).hexdigest()
+                base_dir = Path(storage_dir) if storage_dir is not None else _DEFAULT_STORAGE_DIR
+                storage_dir = base_dir / "accounts" / account_digest
+            self._journal = SessionJournal(self._session_id, storage_dir=storage_dir)
         except Exception as exc:
             logger.warning(f"SavingsTracker: could not initialize SessionJournal: {exc}")
             self._journal = None
