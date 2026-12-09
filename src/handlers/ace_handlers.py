@@ -25,6 +25,8 @@ import json
 import logging
 from typing import Dict, Any, List
 
+from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
+from ..semantic_modulator.app.ace_context_manager import ACEContextManager
 from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
@@ -43,6 +45,16 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 
+def _storage_key(ace_contexts: Any, context_id: str) -> str:
+    """Namespace keys on plain dict contexts when an account is active."""
+    if isinstance(ace_contexts, (ACEContextManager, AccountMapping)):
+        return context_id
+    owner = registry_account.get()
+    if owner is None:
+        return context_id
+    return f"__acct_{account_digest(owner)}__{context_id}"
+
+
 def _get_or_create_context(
     ace_contexts: Dict[str, ACEContext],
     ace_framework: ACEFramework,
@@ -59,10 +71,11 @@ def _get_or_create_context(
     Returns:
         ACEContext instance
     """
-    if context_id not in ace_contexts:
+    key = _storage_key(ace_contexts, context_id)
+    if key not in ace_contexts:
         logger.info(f"Creating new ACE context: {context_id}")
-        ace_contexts[context_id] = ace_framework.create_initial_context()
-    return ace_contexts[context_id]
+        ace_contexts[key] = ace_framework.create_initial_context()
+    return ace_contexts[key]
 
 
 def _calculate_avg_confidence(items: List[Dict[str, Any]]) -> float:
@@ -256,17 +269,18 @@ async def handle_ace_generate(context: HandlerContext, args: Dict[str, Any]) -> 
         top_k_bullets = args.get("top_k_bullets", 5)
 
         # Get or create context
-        ace_framework = context["ace_framework"]
-        ace_contexts = context["ace_contexts"]
-        ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
+        with account_scope(context):
+            ace_framework = context["ace_framework"]
+            ace_contexts = context["ace_contexts"]
+            ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
 
-        # Generate trajectory
-        trajectory = ace_framework.generator.generate_trajectory(
-            task=task,
-            context=ace_context,
-            max_steps=max_steps,
-            top_k_bullets=top_k_bullets,
-        )
+            # Generate trajectory
+            trajectory = ace_framework.generator.generate_trajectory(
+                task=task,
+                context=ace_context,
+                max_steps=max_steps,
+                top_k_bullets=top_k_bullets,
+            )
 
         return _build_success_response(
             {
@@ -380,16 +394,17 @@ async def handle_ace_curate(context: HandlerContext, args: Dict[str, Any]) -> st
         max_bullets = args.get("max_bullets")
 
         # Get or create context
-        ace_framework = context["ace_framework"]
-        ace_contexts = context["ace_contexts"]
-        ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
-        initial_version = ace_context.version
+        with account_scope(context):
+            ace_framework = context["ace_framework"]
+            ace_contexts = context["ace_contexts"]
+            ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
+            initial_version = ace_context.version
 
-        # Curate insights
-        updated_context = ace_framework.curator.curate_insights(
-            context=ace_context, insights=insights, max_bullets=max_bullets
-        )
-        ace_contexts[context_id] = updated_context
+            # Curate insights
+            updated_context = ace_framework.curator.curate_insights(
+                context=ace_context, insights=insights, max_bullets=max_bullets
+            )
+            ace_contexts[_storage_key(ace_contexts, context_id)] = updated_context
 
         return _build_success_response(
             {
@@ -439,14 +454,15 @@ async def handle_ace_grow_context(context: HandlerContext, args: Dict[str, Any])
         context_id = args.get("context_id", "default")
 
         # Get or create context
-        ace_framework = context["ace_framework"]
-        ace_contexts = context["ace_contexts"]
-        ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
-        text_model = ace_framework.text_model
+        with account_scope(context):
+            ace_framework = context["ace_framework"]
+            ace_contexts = context["ace_contexts"]
+            ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
+            text_model = ace_framework.text_model
 
-        # Add bullets to context
-        for bullet_data in bullets_data:
-            _add_bullet_to_context(ace_context, bullet_data, text_model)
+            # Add bullets to context
+            for bullet_data in bullets_data:
+                _add_bullet_to_context(ace_context, bullet_data, text_model)
 
         return _build_success_response(
             {
@@ -496,16 +512,18 @@ async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any
         context_id = args.get("context_id", "default")
 
         # Get context
-        ace_contexts = context["ace_contexts"]
-        if context_id not in ace_contexts:
-            return _build_error_response(
-                f"Context '{context_id}' not found", "ACE context refinement"
-            )
+        with account_scope(context):
+            ace_contexts = context["ace_contexts"]
+            key = _storage_key(ace_contexts, context_id)
+            if key not in ace_contexts:
+                return _build_error_response(
+                    f"Context '{context_id}' not found", "ACE context refinement"
+                )
 
-        ace_context = ace_contexts[context_id]
-        updated_count, confidences = _update_bullets_performance(
-            ace_context, bullet_ids, success, confidence_boost, context_id
-        )
+            ace_context = ace_contexts[key]
+            updated_count, confidences = _update_bullets_performance(
+                ace_context, bullet_ids, success, confidence_boost, context_id
+            )
         avg_confidence = sum(confidences) / len(confidences) if confidences else 0.0
 
         return _build_success_response(
@@ -560,14 +578,14 @@ async def handle_ace_get_playbook(context: HandlerContext, args: Dict[str, Any])
         bullet_type_filter = args.get("bullet_type")
 
         # Get or create context
-        ace_framework = context["ace_framework"]
-        ace_contexts = context["ace_contexts"]
-        ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
-
-        # Filter and serialize bullets
-        bullets = _filter_and_serialize_bullets(
-            ace_context, include_embeddings, min_confidence, bullet_type_filter
-        )
+        with account_scope(context):
+            ace_framework = context["ace_framework"]
+            ace_contexts = context["ace_contexts"]
+            ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
+            # Filter and serialize bullets
+            bullets = _filter_and_serialize_bullets(
+                ace_context, include_embeddings, min_confidence, bullet_type_filter
+            )
 
         # Strip volatile fields (timestamps, UUIDs) from delta history for cache-friendly output
         clean_deltas = []
@@ -645,20 +663,21 @@ async def handle_ace_execute_cycle(context: HandlerContext, args: Dict[str, Any]
         max_trajectory_steps = args.get("max_trajectory_steps", 5)
 
         # Get or create context
-        ace_framework = context["ace_framework"]
-        ace_contexts = context["ace_contexts"]
-        ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
-        version_before = ace_context.version
+        with account_scope(context):
+            ace_framework = context["ace_framework"]
+            ace_contexts = context["ace_contexts"]
+            ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
+            version_before = ace_context.version
 
-        # Execute full ACE cycle
-        updated_context, trajectory = ace_framework.execute_ace_cycle(
-            task=task,
-            context=ace_context,
-            outcome=outcome,
-            success=success,
-            max_trajectory_steps=max_trajectory_steps,
-        )
-        ace_contexts[context_id] = updated_context
+            # Execute full ACE cycle
+            updated_context, trajectory = ace_framework.execute_ace_cycle(
+                task=task,
+                context=ace_context,
+                outcome=outcome,
+                success=success,
+                max_trajectory_steps=max_trajectory_steps,
+            )
+            ace_contexts[_storage_key(ace_contexts, context_id)] = updated_context
 
         return _build_success_response(
             {

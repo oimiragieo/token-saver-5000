@@ -29,6 +29,7 @@ import numpy as np
 import tempfile
 import shutil
 
+from .account_registry import account_digest, registry_account
 from .identity_scope import compose_scoped_file_id, display_file_id, has_scope, scope_matches
 from .safe_identifier import validate_safe_storage_id
 
@@ -932,6 +933,15 @@ class PersistenceManager:
             session_id=msg_data.get("session_id", "default"),
         )
 
+    def _afm_storage_dir(self) -> Path:
+        """Return AFM storage directory, isolated per active ``registry_account``."""
+        owner = registry_account.get()
+        if owner is None:
+            return self.afm_dir
+        acct_dir = self.afm_dir / "accounts" / account_digest(owner)
+        acct_dir.mkdir(parents=True, exist_ok=True)
+        return acct_dir
+
     def save_afm_history(
         self,
         session_id: str,
@@ -951,10 +961,19 @@ class PersistenceManager:
         Returns:
             True if saved successfully
         """
-        history_file = self.afm_dir / f"{session_id}.json"
-        embeddings_file = self.afm_dir / f"{session_id}_embeddings.npz"
+        if not session_id or not isinstance(session_id, str):
+            logger.error("Rejected empty or non-string session_id for save_afm_history")
+            return False
+        id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
+        if id_error:
+            logger.error(f"Rejected unsafe session_id for save_afm_history: {id_error}")
+            return False
 
         try:
+            afm_dir = self._afm_storage_dir()
+            history_file = afm_dir / f"{session_id}.json"
+            embeddings_file = afm_dir / f"{session_id}_embeddings.npz"
+
             # Serialize messages to JSON-safe format
             safe_messages = [self._serialize_message_safe(msg) for msg in messages]
 
@@ -998,11 +1017,20 @@ class PersistenceManager:
         Returns:
             Dictionary with messages, turn_counter, metadata, or None
         """
-        json_file = self.afm_dir / f"{session_id}.json"
-        embeddings_file = self.afm_dir / f"{session_id}_embeddings.npz"
-        legacy_pickle = self.afm_dir / f"{session_id}.pkl"
+        if not session_id or not isinstance(session_id, str):
+            logger.error("Rejected empty or non-string session_id for load_afm_history")
+            return None
+        id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
+        if id_error:
+            logger.error(f"Rejected unsafe session_id for load_afm_history: {id_error}")
+            return None
 
         try:
+            afm_dir = self._afm_storage_dir()
+            json_file = afm_dir / f"{session_id}.json"
+            embeddings_file = afm_dir / f"{session_id}_embeddings.npz"
+            legacy_pickle = afm_dir / f"{session_id}.pkl"
+
             # Try new safe JSON format first
             if json_file.exists():
                 with open(json_file, "r", encoding="utf-8") as f:
@@ -1063,14 +1091,15 @@ class PersistenceManager:
             List of session_ids
         """
         try:
+            afm_dir = self._afm_storage_dir()
             session_ids = set()
 
             # Find new JSON format files
-            for f in self.afm_dir.glob("*.json"):
+            for f in afm_dir.glob("*.json"):
                 session_ids.add(f.stem)
 
             # Find legacy pickle files
-            for f in self.afm_dir.glob("*.pkl"):
+            for f in afm_dir.glob("*.pkl"):
                 session_ids.add(f.stem)
 
             return list(session_ids)
@@ -1088,13 +1117,22 @@ class PersistenceManager:
         Returns:
             True if deleted successfully
         """
+        if not session_id or not isinstance(session_id, str):
+            logger.error("Rejected empty or non-string session_id for delete_afm_history")
+            return False
+        id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
+        if id_error:
+            logger.error(f"Rejected unsafe session_id for delete_afm_history: {id_error}")
+            return False
+
         deleted = False
 
         try:
+            afm_dir = self._afm_storage_dir()
             files_to_delete = [
-                self.afm_dir / f"{session_id}.json",
-                self.afm_dir / f"{session_id}.pkl",
-                self.afm_dir / f"{session_id}_embeddings.npz",
+                afm_dir / f"{session_id}.json",
+                afm_dir / f"{session_id}.pkl",
+                afm_dir / f"{session_id}_embeddings.npz",
             ]
 
             for f in files_to_delete:

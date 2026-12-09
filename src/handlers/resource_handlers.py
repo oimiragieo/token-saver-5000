@@ -14,10 +14,14 @@ v0.9.0: Added check_environment handler for comprehensive environment status.
 v0.9.1: Added should_compress handler for pre-read token estimation.
 """
 
+from collections.abc import Mapping
 import json
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
+from ..account_registry import registry_account
+from ..identity_scope import display_file_id, scope_matches
+from ..node_identity import extract_file_id_from_node
 from ..types import HandlerContext  # TypedDict for handler context
 
 logger = logging.getLogger("semantic-modulator")
@@ -515,10 +519,24 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
                 else str(tc._current_tier)
             )
 
-    # 3. Cache statistics
-    cache_stats = {}
+    scope_kw = {
+        "workspace_id": args.get("workspace_id"),
+        "user_id": args.get("user_id"),
+        "agent_id": args.get("agent_id"),
+        "session_id": args.get("session_id"),
+    }
+    active_account = (
+        context.get("_registry_account")
+        if "_registry_account" in context
+        else registry_account.get()
+    )
+    is_scoped = bool(any(scope_kw.values()) or active_account is not None)
+
+    # 3. Cache statistics (omitted when tenant/account scope is active so process-global
+    # embedding cache hit/miss/eviction/memory totals cannot leak cross-tenant activity).
+    cache_stats: Dict[str, Any] = {}
     cache_hit_ratio = 0.0
-    if hasattr(compressor, "_text_compressor"):
+    if not is_scoped and hasattr(compressor, "_text_compressor"):
         tc = compressor._text_compressor
         if hasattr(tc, "embedding_cache") and tc.embedding_cache:
             cache = tc.embedding_cache
@@ -533,6 +551,8 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     stale_documents = []
     file_metadata = sync_manager.export_metadata()
     for doc_id, metadata in file_metadata.items():
+        if not scope_matches(doc_id, **scope_kw):
+            continue
         if metadata.get("file_path"):
             try:
                 file_path = metadata["file_path"]
@@ -540,7 +560,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
                     current_mtime = os.path.getmtime(file_path)
                     cached_mtime = metadata.get("mtime", 0)
                     if current_mtime > cached_mtime:
-                        stale_documents.append(doc_id)
+                        stale_documents.append(display_file_id(doc_id))
             except Exception:
                 pass  # Ignore errors checking individual files
 
@@ -562,12 +582,29 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     except Exception:
         pass
 
-    # 6. Document statistics
-    total_documents = len(compressor.graphs) if hasattr(compressor, "graphs") else 0
-    total_chunks = len(compressor.chunks) if hasattr(compressor, "chunks") else 0
+    # 6. Document statistics (filtered to caller scope)
+    if hasattr(compressor, "graphs") and isinstance(compressor.graphs, Mapping):
+        total_documents = sum(
+            1 for doc_id in compressor.graphs if scope_matches(doc_id, **scope_kw)
+        )
+    elif hasattr(compressor, "graphs"):
+        total_documents = len(compressor.graphs)
+    else:
+        total_documents = 0
+
+    if hasattr(compressor, "chunks") and isinstance(compressor.chunks, Mapping):
+        total_chunks = sum(
+            1
+            for node_id in compressor.chunks
+            if scope_matches(extract_file_id_from_node(node_id), **scope_kw)
+        )
+    elif hasattr(compressor, "chunks"):
+        total_chunks = len(compressor.chunks)
+    else:
+        total_chunks = 0
 
     # 7. Generate recommendations
-    if cache_hit_ratio < 0.5 and total_chunks > 100:
+    if not is_scoped and cache_hit_ratio < 0.5 and total_chunks > 100:
         recommendations.append("Consider increasing cache size for better performance")
 
     if embedding_tier == "standard" and estimated_memory_mb > 200:
@@ -583,13 +620,14 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
         "embedding_tier": embedding_tier,
         "models_loaded": models_loaded,
         "estimated_memory_mb": estimated_memory_mb,
-        "cache_hit_ratio": round(cache_hit_ratio, 3),
-        "cache_stats": cache_stats,
         "total_documents": total_documents,
         "total_chunks": total_chunks,
         "stale_documents": stale_documents[:10],  # Limit to first 10
         "stale_count": len(stale_documents),
     }
+    if not is_scoped:
+        response["cache_hit_ratio"] = round(cache_hit_ratio, 3)
+        response["cache_stats"] = cache_stats
 
     if disk_space_mb is not None:
         response["disk_space_mb"] = disk_space_mb

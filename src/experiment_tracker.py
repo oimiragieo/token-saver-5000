@@ -15,6 +15,7 @@ from statistics import mean
 from threading import RLock
 from typing import Any, Optional
 
+from .account_registry import AccountMapping
 from .benchmark_harness import (
     BenchmarkExecutionDetail,
     filter_cases,
@@ -83,7 +84,7 @@ class ExperimentTracker:
     ):
         self._lock = RLock()
         self._dataset_registry = dataset_registry or DatasetRegistry.get_registry()
-        self._runs: dict[str, ExperimentRunRecord] = BoundedDict(max_runs)
+        self._runs: AccountMapping = AccountMapping(lambda: BoundedDict(max_runs))
         self._counter = 0
 
     @classmethod

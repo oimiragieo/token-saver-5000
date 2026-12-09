@@ -8,6 +8,7 @@ import logging
 import time
 from typing import Any
 
+from ..account_registry import account_scope
 from ..dataset_registry import DatasetRegistry
 from ..experiment_tracker import ExperimentTracker
 from ..metrics import get_metrics
@@ -91,7 +92,10 @@ async def handle_create_dataset(context: dict[str, Any], args: dict[str, Any]) -
         raise ValueError("'cases' must be a list when provided")
 
     try:
-        with observe.trace("experiment_tracker.create_dataset", dataset_name=name):
+        with (
+            account_scope(context),
+            observe.trace("experiment_tracker.create_dataset", dataset_name=name),
+        ):
             dataset = registry.create_dataset(
                 name=name,
                 description=description,
@@ -117,7 +121,8 @@ async def handle_list_datasets(context: dict[str, Any], args: dict[str, Any]) ->
     start_time = time.perf_counter()
     registry = _dataset_registry(context)
     try:
-        datasets = registry.list_datasets()
+        with account_scope(context):
+            datasets = registry.list_datasets()
         _record_metrics(start_time, "success")
         return json.dumps(
             {
@@ -152,7 +157,10 @@ async def handle_run_experiment(context: dict[str, Any], args: dict[str, Any]) -
         raise ValueError("'metadata' must be an object when provided")
 
     try:
-        with observe.trace("experiment_tracker.run", dataset_name=dataset_name, mode=mode):
+        with (
+            account_scope(context),
+            observe.trace("experiment_tracker.run", dataset_name=dataset_name, mode=mode),
+        ):
             run = await asyncio.to_thread(
                 tracker.run_experiment,
                 dataset_name=dataset_name,
@@ -182,7 +190,8 @@ async def handle_get_experiment_run(context: dict[str, Any], args: dict[str, Any
     tracker = _experiment_tracker(context)
     run_id = _required_string(args, "run_id", "get_experiment_run")
     try:
-        run = tracker.get_run(run_id)
+        with account_scope(context):
+            run = tracker.get_run(run_id)
         _record_metrics(start_time, "success")
         return json.dumps({"status": "success", "run": run}, indent=2)
     except Exception as exc:
@@ -196,7 +205,8 @@ async def handle_compare_experiment_runs(context: dict[str, Any], args: dict[str
     run_id_a = _required_string(args, "run_id_a", "compare_experiment_runs")
     run_id_b = _required_string(args, "run_id_b", "compare_experiment_runs")
     try:
-        comparison = tracker.compare_runs(run_id_a, run_id_b)
+        with account_scope(context):
+            comparison = tracker.compare_runs(run_id_a, run_id_b)
         _record_metrics(start_time, "success")
         return json.dumps({"status": "success", "comparison": comparison}, indent=2)
     except Exception as exc:

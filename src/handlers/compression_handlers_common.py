@@ -530,13 +530,19 @@ def get_recommend_fidelity_output_fields() -> List[str]:
 # ===========================
 
 
-def validate_file_id(file_id: str, context: HandlerContext, must_exist: bool = True) -> None:
+def validate_file_id(
+    file_id: str,
+    context: HandlerContext,
+    must_exist: bool = True,
+    args: Dict[str, Any] | None = None,
+) -> None:
     """Validate file_id and provide helpful error messages with fuzzy matching (v0.4.1+).
 
     Args:
         file_id: The file identifier to validate
         context: Server context dict containing compressor instance
         must_exist: If True, check that file_id exists in compressor
+        args: Optional tool arguments carrying tenant scope fields
 
     Raises:
         ValueError: If validation fails (with "Did you mean?" suggestions)
@@ -545,30 +551,60 @@ def validate_file_id(file_id: str, context: HandlerContext, must_exist: bool = T
         raise SmartError.missing_required_field("file_id", "function call")
 
     if must_exist:
-        if file_id not in context["compressor"].graphs:
-            # Get list of available file IDs from graphs
-            available = list(context["compressor"].graphs.keys())
+        if args is not None:
+            scope_kw = _scope_kwargs(args)
+        else:
+            parsed = parse_scoped_file_id(file_id)
+            scope_kw = {
+                "workspace_id": parsed["workspace_id"],
+                "user_id": parsed["user_id"],
+                "agent_id": parsed["agent_id"],
+                "session_id": parsed["session_id"],
+            }
+
+        if file_id not in context["compressor"].graphs or not scope_matches(file_id, **scope_kw):
+            # Filter available file IDs to caller scope and strip scope__ prefixes
+            available = [
+                display_file_id(doc_id)
+                for doc_id in context["compressor"].graphs.keys()
+                if scope_matches(doc_id, **scope_kw)
+            ]
+            visible_id = display_file_id(file_id)
             if not available:
                 raise ValueError(
-                    f"Document '{file_id}' not found. No documents ingested yet.\n"
+                    f"Document '{visible_id}' not found. No documents ingested yet.\n"
                     "Tip: Use ingest_context() to add documents first."
                 )
             # Use SmartError for fuzzy matching
-            raise SmartError.file_id_not_found(file_id, available)
+            raise SmartError.file_id_not_found(visible_id, available)
 
 
-def validate_node_ids(node_ids: List[str], context: HandlerContext) -> None:
+def validate_node_ids(
+    node_ids: List[str],
+    context: HandlerContext,
+    args: Dict[str, Any] | None = None,
+) -> None:
     """Validate node_ids and provide helpful suggestions with fuzzy matching (v0.4.1+).
 
     Args:
         node_ids: List of node IDs to validate
         context: Server context dict containing compressor instance
+        args: Optional tool arguments carrying tenant scope fields
 
     Raises:
         ValueError: If validation fails (with "Did you mean?" suggestions)
     """
     if not node_ids:
         raise SmartError.missing_required_field("node_ids", "function call")
+
+    scope_kw = _scope_kwargs(args) if args is not None else _scope_kwargs({})
+    if args is not None:
+        for nid in node_ids:
+            if not scope_matches(extract_file_id_from_node(nid), **scope_kw):
+                raise ValueError(
+                    f"Node ID '{nid}' not found.\n"
+                    "Tip: Use read_skeleton() to see valid node IDs in your scope."
+                )
 
     invalid_nodes = [nid for nid in node_ids if nid not in context["compressor"].chunks]
     if invalid_nodes:
@@ -579,17 +615,18 @@ def validate_node_ids(node_ids: List[str], context: HandlerContext) -> None:
             nid
             for nid in context["compressor"].chunks.keys()
             if extract_file_id_from_node(nid) == file_id
+            and scope_matches(extract_file_id_from_node(nid), **scope_kw)
         ]
 
         if not valid_nodes:
             raise ValueError(
                 f"Invalid node IDs: {invalid_nodes[:3]}\n"
-                f"   No nodes found for '{file_id}'. Document may not be ingested.\n"
+                f"   No nodes found for '{display_file_id(file_id)}'. Document may not be ingested.\n"
                 f"Tip: Use ingest_context() to add the document first."
             )
 
         # Use SmartError for fuzzy matching on first invalid node
-        raise SmartError.node_id_not_found(invalid_nodes[0], valid_nodes, file_id)
+        raise SmartError.node_id_not_found(invalid_nodes[0], valid_nodes, display_file_id(file_id))
 
 
 def validate_token_count(available_tokens: int, max_tokens: int = None) -> None:

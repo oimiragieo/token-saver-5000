@@ -20,9 +20,12 @@ standalone for tests and in production (where both paths are on PYTHONPATH anywa
 """
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import socket
+import time
 from typing import Optional
+import weakref
 
 import httpx
 
@@ -41,6 +44,17 @@ _ALLOWED_CONTENT_TYPE_PREFIXES = (
 )
 
 _TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
+_DNS_RESOLVE_TIMEOUT_S = 5.0
+_FETCH_TOTAL_TIMEOUT_S = 30.0
+_DNS_SEMAPHORE_LIMIT = 8
+
+_DNS_EXECUTOR = ThreadPoolExecutor(
+    max_workers=_DNS_SEMAPHORE_LIMIT,
+    thread_name_prefix="url-dns",
+)
+_DNS_SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
 
 # Vendored from api/app/services/url_validator.py — _METADATA_HOSTNAMES
 # Plus bare 'metadata' hostname used by some cloud environments.
@@ -101,6 +115,9 @@ def _is_private_ip(addr: str) -> bool:
         # addr is a hostname — not expected here but treat as non-private
         return False
 
+    if isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local:
+        return True
+
     return (
         ip.is_private
         or ip.is_loopback
@@ -108,6 +125,7 @@ def _is_private_ip(addr: str) -> bool:
         or ip.is_reserved
         or ip.is_unspecified
         or ip.is_multicast
+        or (not ip.is_global)
     )
 
 
@@ -115,10 +133,10 @@ def _is_blocked_hostname(host: str) -> bool:
     """Return True if *host* is an explicitly blocked metadata/internal hostname.
 
     Blocks:
-    - Any host in _BLOCKED_HOSTNAMES (exact match, case-insensitive)
+    - Any host in _BLOCKED_HOSTNAMES (exact match, case-insensitive, trailing-dot normalized)
     - Any host with a .internal TLD (covers Fly.io internal networking and GCP)
     """
-    lower = host.lower()
+    lower = host.lower().rstrip(".")
     if lower in _BLOCKED_HOSTNAMES:
         return True
     # Block *.internal TLD — Fly.io, GCP, and most private-cloud internal DNS zones
@@ -233,6 +251,122 @@ def _pin_request(
     return pinned_url, headers, extensions
 
 
+def _get_dns_semaphore() -> asyncio.Semaphore:
+    """Return a per-event-loop semaphore bounding concurrent DNS resolutions."""
+    loop = asyncio.get_running_loop()
+    sem = _DNS_SEMAPHORES.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(_DNS_SEMAPHORE_LIMIT)
+        _DNS_SEMAPHORES[loop] = sem
+    return sem
+
+
+async def _run_dns_bounded(fn, *args):
+    """Run blocking DNS lookup in the dedicated DNS executor under a bounded semaphore."""
+    loop = asyncio.get_running_loop()
+    sem = _get_dns_semaphore()
+    async with sem:
+        return await loop.run_in_executor(_DNS_EXECUTOR, fn, *args)
+
+
+async def _stream_response_body(
+    client: httpx.AsyncClient,
+    request_url: httpx.URL | str,
+    *,
+    url: str,
+    headers: dict[str, str],
+    extensions: Optional[dict[str, str]],
+    deadline: float,
+    total_timeout_s: float,
+) -> tuple[bytes, str]:
+    """Open the HTTP stream, validate headers, and read the raw body within *deadline*."""
+    async with client.stream(
+        "GET", request_url, headers=headers, extensions=extensions
+    ) as response:
+        # --- Mitigation 5: NO REDIRECTS — reject 3xx ---
+        if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
+            raise URLFetchError(
+                f"Redirects are not followed. Got HTTP {response.status_code} from '{url}'.",
+                code="redirect_blocked",
+            )
+
+        # Surface non-2xx as generic errors (not an SSRF mitigation, but good hygiene)
+        if response.status_code < 200 or response.status_code >= 300:
+            raise URLFetchError(
+                f"HTTP {response.status_code} from '{url}'.",
+                code="private_ip",
+            )
+
+        # --- Mitigation 8: CONTENT-TYPE ALLOWLIST & NO COMPRESSED RESPONSES ---
+        content_encoding = (response.headers.get("content-encoding") or "").strip().lower()
+        if content_encoding and content_encoding != "identity":
+            raise URLFetchError(
+                f"Compressed Content-Encoding '{content_encoding}' is not allowed.",
+                code="content_encoding_not_allowed",
+            )
+
+        content_type = response.headers.get("content-type", "")
+        # Strip parameters (e.g. "text/html; charset=utf-8" → "text/html")
+        ct_base = content_type.split(";")[0].strip().lower()
+        if not any(ct_base.startswith(p) for p in _ALLOWED_CONTENT_TYPE_PREFIXES):
+            raise URLFetchError(
+                f"Content-Type '{ct_base}' is not in the allowlist "
+                f"({', '.join(_ALLOWED_CONTENT_TYPE_PREFIXES)}). "
+                "Only text and structured-data content types are accepted.",
+                code="content_type_not_allowed",
+            )
+
+        # --- Mitigation 6a: SIZE CAP — Content-Length header pre-check (fast reject) ---
+        content_length_header = response.headers.get("content-length")
+        if content_length_header is not None:
+            try:
+                declared_size = int(content_length_header)
+                if declared_size > _MAX_BYTES:
+                    raise URLFetchError(
+                        f"Response Content-Length {declared_size:,} bytes exceeds "
+                        f"the {_MAX_BYTES // (1024 * 1024)} MB limit.",
+                        code="too_large",
+                    )
+            except ValueError:
+                pass  # Malformed header — the streaming counter below still bounds us
+
+        # --- Mitigation 6b: SIZE CAP — raw streaming byte counter (bounds memory, no decompression) ---
+        # Use aiter_raw() so no transparent Content-Encoding decompression runs
+        # before the byte cap is enforced. MockTransport responses constructed
+        # with literal `content=b"..."` arrive already materialized on `_content`
+        # with `is_stream_consumed=True`, so handle that in-memory test shape too.
+        if response.is_stream_consumed and hasattr(response, "_content"):
+            raw_content = response._content
+            if len(raw_content) > _MAX_BYTES:
+                raise URLFetchError(
+                    f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB "
+                    "limit (streaming abort).",
+                    code="too_large",
+                )
+            body_bytes = raw_content
+        else:
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_raw():
+                if time.monotonic() > deadline:
+                    raise URLFetchError(
+                        f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                        code="timeout",
+                    )
+                total += len(chunk)
+                if total > _MAX_BYTES:
+                    raise URLFetchError(
+                        f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB "
+                        "limit (streaming abort).",
+                        code="too_large",
+                    )
+                chunks.append(chunk)
+            body_bytes = b"".join(chunks)
+        # Charset comes from the Content-Type header (available without the body).
+        encoding = response.encoding or "utf-8"
+        return body_bytes, encoding
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -241,6 +375,7 @@ def _pin_request(
 async def fetch_url(
     url: str,
     *,
+    timeout_s: Optional[float] = None,
     _transport: Optional[httpx.AsyncBaseTransport] = None,
     _skip_dns: Optional[bool] = None,
 ) -> str:
@@ -268,10 +403,22 @@ async def fetch_url(
     from urllib.parse import urlparse
 
     parsed = urlparse(url)
-    if parsed.scheme != "https":
+    if (parsed.scheme or "").lower() != "https":
         raise URLFetchError(
             f"Only https:// URLs are allowed. Got scheme '{parsed.scheme}'.",
             code="scheme_not_allowed",
+        )
+
+    if parsed.username is not None or parsed.password is not None:
+        raise URLFetchError(
+            "URLs must not contain userinfo (username or password).",
+            code="invalid_url",
+        )
+
+    if parsed.fragment:
+        raise URLFetchError(
+            "URLs must not contain fragments.",
+            code="invalid_url",
         )
 
     host = parsed.hostname or ""
@@ -295,16 +442,25 @@ async def fetch_url(
     skip_dns = _skip_dns if _skip_dns is not None else (_transport is not None)
     first_ips: Optional[set[str]] = None
     if not skip_dns:
-        # socket.getaddrinfo blocks; run it off the event loop so a slow/hostile
-        # authoritative nameserver stalls only THIS request's thread, not the whole
-        # worker's event loop (#219: a handful of concurrent slow-DNS ingests would
-        # otherwise wedge the entire Fly machine's API).
-        first_ips = await asyncio.to_thread(_resolve_and_check_host, host)
+        # socket.getaddrinfo blocks; run it in the dedicated bounded DNS executor
+        # and bound it with wait_for so a stalling authoritative nameserver cannot
+        # hang the worker or starve the default asyncio thread pool.
+        try:
+            first_ips = await asyncio.wait_for(
+                _run_dns_bounded(_resolve_and_check_host, host),
+                timeout=_DNS_RESOLVE_TIMEOUT_S,
+            )
+        except (TimeoutError, asyncio.TimeoutError) as exc:
+            raise URLFetchError(
+                f"DNS resolution for host '{host}' timed out after {_DNS_RESOLVE_TIMEOUT_S}s.",
+                code="timeout",
+            ) from exc
 
     # --- Build client ---
     client_kwargs: dict = {
         "follow_redirects": False,  # Mitigation 5: NO REDIRECTS
         "timeout": _TIMEOUT,  # Mitigation 7: TIMEOUT
+        "trust_env": False,  # Ignore HTTP(S)_PROXY / ALL_PROXY env vars
     }
     if _transport is not None:
         client_kwargs["transport"] = _transport
@@ -316,80 +472,51 @@ async def fetch_url(
         #     host becomes the validated IP; the original hostname is preserved for the
         #     Host header and the TLS SNI/certificate check (sni_hostname extension).
         request_url: httpx.URL | str = url
-        request_headers: Optional[dict[str, str]] = None
+        request_headers: dict[str, str] = {"Accept-Encoding": "identity"}
         request_extensions: Optional[dict[str, str]] = None
         if not skip_dns and first_ips is not None:
-            # Second resolution (rebind check) — also off the event loop (#219).
-            await asyncio.to_thread(_check_dns_rebinding, host, first_ips)
-            request_url, request_headers, request_extensions = _pin_request(url, host, first_ips)
+            # Second resolution (rebind check) — bounded off the event loop (#219).
+            try:
+                await asyncio.wait_for(
+                    _run_dns_bounded(_check_dns_rebinding, host, first_ips),
+                    timeout=_DNS_RESOLVE_TIMEOUT_S,
+                )
+            except (TimeoutError, asyncio.TimeoutError) as exc:
+                raise URLFetchError(
+                    f"DNS rebinding check for host '{host}' timed out after {_DNS_RESOLVE_TIMEOUT_S}s.",
+                    code="timeout",
+                ) from exc
+            request_url, pinned_headers, request_extensions = _pin_request(url, host, first_ips)
+            if pinned_headers:
+                request_headers.update(pinned_headers)
+
+        total_timeout_s = _FETCH_TOTAL_TIMEOUT_S if timeout_s is None else float(timeout_s)
+        deadline = time.monotonic() + total_timeout_s
 
         try:
-            # Mitigation 6 depends on STREAMING, not a buffered .get(): a malicious
-            # server that omits Content-Length (or lies) could stream unbounded bytes
-            # into memory before any post-download len() check runs — an OOM/DoS on an
-            # attacker-controlled file_url. client.stream() gives us the headers up front
-            # (redirect/status/content-type/content-length checks below) while the body is
-            # consumed incrementally so we can abort AT the cap, capping memory at _MAX_BYTES.
-            async with client.stream(
-                "GET", request_url, headers=request_headers, extensions=request_extensions
-            ) as response:
-                # --- Mitigation 5: NO REDIRECTS — reject 3xx ---
-                if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
-                    raise URLFetchError(
-                        f"Redirects are not followed. Got HTTP {response.status_code} from '{url}'.",
-                        code="redirect_blocked",
-                    )
-
-                # Surface non-2xx as generic errors (not an SSRF mitigation, but good hygiene)
-                if response.status_code < 200 or response.status_code >= 300:
-                    raise URLFetchError(
-                        f"HTTP {response.status_code} from '{url}'.",
-                        code="private_ip",
-                    )
-
-                # --- Mitigation 8: CONTENT-TYPE ALLOWLIST (header available pre-body) ---
-                content_type = response.headers.get("content-type", "")
-                # Strip parameters (e.g. "text/html; charset=utf-8" → "text/html")
-                ct_base = content_type.split(";")[0].strip().lower()
-                if not any(ct_base.startswith(p) for p in _ALLOWED_CONTENT_TYPE_PREFIXES):
-                    raise URLFetchError(
-                        f"Content-Type '{ct_base}' is not in the allowlist "
-                        f"({', '.join(_ALLOWED_CONTENT_TYPE_PREFIXES)}). "
-                        "Only text and structured-data content types are accepted.",
-                        code="content_type_not_allowed",
-                    )
-
-                # --- Mitigation 6a: SIZE CAP — Content-Length header pre-check (fast reject) ---
-                content_length_header = response.headers.get("content-length")
-                if content_length_header is not None:
-                    try:
-                        declared_size = int(content_length_header)
-                        if declared_size > _MAX_BYTES:
-                            raise URLFetchError(
-                                f"Response Content-Length {declared_size:,} bytes exceeds "
-                                f"the {_MAX_BYTES // (1024 * 1024)} MB limit.",
-                                code="too_large",
-                            )
-                    except ValueError:
-                        pass  # Malformed header — the streaming counter below still bounds us
-
-                # --- Mitigation 6b: SIZE CAP — streaming byte counter (bounds memory) ---
-                # Accumulate chunks and abort the moment we cross the cap, so a lying or
-                # absent Content-Length can never buffer more than _MAX_BYTES into memory.
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in response.aiter_bytes():
-                    total += len(chunk)
-                    if total > _MAX_BYTES:
-                        raise URLFetchError(
-                            f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB "
-                            "limit (streaming abort).",
-                            code="too_large",
-                        )
-                    chunks.append(chunk)
-                body_bytes = b"".join(chunks)
-                # Charset comes from the Content-Type header (available without the body).
-                encoding = response.encoding or "utf-8"
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise URLFetchError(
+                    f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                    code="timeout",
+                )
+            body_bytes, encoding = await asyncio.wait_for(
+                _stream_response_body(
+                    client,
+                    request_url,
+                    url=url,
+                    headers=request_headers,
+                    extensions=request_extensions,
+                    deadline=deadline,
+                    total_timeout_s=total_timeout_s,
+                ),
+                timeout=remaining,
+            )
+        except (TimeoutError, asyncio.TimeoutError) as exc:
+            raise URLFetchError(
+                f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                code="timeout",
+            ) from exc
         except httpx.TimeoutException as exc:
             raise URLFetchError(
                 f"Request to '{url}' timed out: {exc}",

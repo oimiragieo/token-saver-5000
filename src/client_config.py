@@ -11,7 +11,13 @@ import math
 from dataclasses import dataclass
 from typing import Optional
 
-from src.constants import KNOWN_MODEL_COMPRESSION_TRIGGERS, KNOWN_MODEL_CONTEXT_WINDOWS
+from src.account_registry import AccountMapping
+from src.bounded_registry import BoundedDict
+from src.constants import (
+    KNOWN_MODEL_COMPRESSION_TRIGGERS,
+    KNOWN_MODEL_CONTEXT_WINDOWS,
+    MAX_SAVINGS_TRACKERS,
+)
 
 
 def _detect_provider(model_id: str) -> str:
@@ -184,7 +190,7 @@ class SessionConfigStore:
     """
 
     def __init__(self) -> None:
-        self._store: dict[str, ClientConfig] = {}
+        self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
     def set_config(self, session_id: str, config: ClientConfig) -> None:
         """Associate *config* with *session_id*, overwriting any previous value.

@@ -34,7 +34,7 @@ async def test_modulate_region_records_expansion_debit():
         patch("src.handlers.compression_handlers_ingest.validate_node_ids"),
         patch(
             "src.handlers.compression_handlers_ingest.extract_file_id_from_node",
-            return_value="doc1",
+            return_value="scope__s=w1-mod-session__f=doc1",
         ),
         patch("src.savings_tracker.SavingsTracker._init_journal"),
     ):

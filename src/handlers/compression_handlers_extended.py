@@ -2,9 +2,12 @@
 
 from .compression_handlers_common import (
     chunks_for_file,
+    display_file_id,
+    scope_matches,
     validate_file_id,
     _has_scope_args,
     _resolve_awaitable,
+    _scope_kwargs,
     _scoped_file_id,
     _scope_filtered_duplicates,
 )
@@ -728,16 +731,21 @@ async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> s
             }
         )
 
-    stale_ids = tracker.find_stale(max_age_seconds=max_age_seconds)
+    scope_kw = _scope_kwargs(args)
+    scoped_stale_ids = [
+        doc_id
+        for doc_id in tracker.find_stale(max_age_seconds=max_age_seconds)
+        if scope_matches(doc_id, **scope_kw)
+    ]
 
-    evicted = []
-    for doc_id in stale_ids:
-        if doc_id in compressor.graphs:
-            evicted.append(doc_id)
+    stale_documents = [display_file_id(doc_id) for doc_id in scoped_stale_ids]
+    evicted = [
+        display_file_id(doc_id) for doc_id in scoped_stale_ids if doc_id in compressor.graphs
+    ]
 
     return json.dumps(
         {
-            "stale_documents": stale_ids,
+            "stale_documents": stale_documents,
             "evictable": evicted,
             "max_age_hours": max_age_hours,
         },
@@ -750,9 +758,15 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
     from ..context_advisor import advise_context
 
     compressor = context["compressor"]
+    scope_kw = _scope_kwargs(args)
+    scoped_graphs = [
+        (file_id, graph)
+        for file_id, graph in compressor.graphs.items()
+        if scope_matches(file_id, **scope_kw)
+    ]
 
     doc_stats = []
-    for file_id, graph in compressor.graphs.items():
+    for file_id, graph in scoped_graphs:
         total_tokens = sum(
             compressor.chunks[nid].metadata.get("tokens", 0)
             for nid in graph.nodes
@@ -766,7 +780,7 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
 
         doc_stats.append(
             {
-                "doc_id": file_id,
+                "doc_id": display_file_id(file_id),
                 "tokens": total_tokens,
                 "importance": round(avg_importance, 3),
             }
@@ -780,7 +794,7 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
 
         combined_text = " ".join(
             compressor.chunks[nid].text
-            for graph in compressor.graphs.values()
+            for _file_id, graph in scoped_graphs
             for nid in graph.nodes
             if nid in compressor.chunks
         )
@@ -797,14 +811,21 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
 
 async def handle_get_compression_insights(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Get compression replay insights (ACON)."""
-    compressor = context["compressor"]
-    replay_log = getattr(compressor, "_compression_replay", None)
+    from ..account_registry import account_scope
 
-    if replay_log is None:
-        return json.dumps({"insights": {}, "message": "No compression history recorded yet."})
+    with account_scope(context):
+        compressor = context["compressor"]
+        replay_log = getattr(compressor, "_compression_replay", None)
 
-    insights = replay_log.get_insights()
-    return json.dumps({"insights": insights}, indent=2)
+        if replay_log is None:
+            return json.dumps({"insights": {}, "message": "No compression history recorded yet."})
+
+        scope_kw = _scope_kwargs(args)
+        if "scope_kw" in inspect.signature(replay_log.get_insights).parameters:
+            insights = replay_log.get_insights(scope_kw=scope_kw)
+        else:
+            insights = replay_log.get_insights()
+        return json.dumps({"insights": insights}, indent=2)
 
 
 async def handle_generate_rewrite_prompt(context: HandlerContext, args: Dict[str, Any]) -> str:
@@ -818,10 +839,12 @@ async def handle_generate_rewrite_prompt(context: HandlerContext, args: Dict[str
     if not text:
         doc_id = args.get("doc_id", "")
         compressor = context["compressor"]
-        if doc_id in compressor.graphs:
+        scope_kw = _scope_kwargs(args)
+        scoped_id = _scoped_file_id(doc_id, args) if doc_id else ""
+        if scoped_id and scope_matches(scoped_id, **scope_kw) and scoped_id in compressor.graphs:
             text = " ".join(
                 compressor.chunks[nid].text
-                for nid in compressor.graphs[doc_id].nodes
+                for nid in compressor.graphs[scoped_id].nodes
                 if nid in compressor.chunks
             )
 

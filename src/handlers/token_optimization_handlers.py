@@ -17,7 +17,7 @@ import logging
 from typing import Any, Dict
 
 from ..token_estimation import TokenEstimator
-from ..account_registry import AccountMapping
+from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
 from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
@@ -47,10 +47,15 @@ _savings_trackers: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVIN
 
 def _get_journal(session_id: str) -> Any:
     """Return the SessionJournal for *session_id*, creating it on first access."""
-    from ..session_journal import SessionJournal
+    from pathlib import Path
+    from ..session_journal import _DEFAULT_STORAGE_DIR, SessionJournal
 
     if session_id not in _session_journals:
-        _session_journals[session_id] = SessionJournal(session_id)
+        owner = registry_account.get()
+        storage_dir = None
+        if owner is not None:
+            storage_dir = Path(_DEFAULT_STORAGE_DIR) / "accounts" / account_digest(owner)
+        _session_journals[session_id] = SessionJournal(session_id, storage_dir=storage_dir)
     return _session_journals[session_id]
 
 
@@ -106,17 +111,18 @@ async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, A
     except ValueError as e:
         return json.dumps({"error": str(e)})
 
-    _session_config_store.set_config(session_id, config)
+    with account_scope(context):
+        _session_config_store.set_config(session_id, config)
 
-    # Journal the configuration for session recovery
-    _get_journal(session_id).write_event(
-        "configure",
-        {
-            "model_id": config.model_id,
-            "provider": config.provider,
-            "context_window_tokens": config.context_window_tokens,
-        },
-    )
+        # Journal the configuration for session recovery
+        _get_journal(session_id).write_event(
+            "configure",
+            {
+                "model_id": config.model_id,
+                "provider": config.provider,
+                "context_window_tokens": config.context_window_tokens,
+            },
+        )
 
     return json.dumps(
         {
@@ -155,14 +161,15 @@ async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str
             }
         )
 
-    try:
-        _profile_manager.set_profile(session_id, profile_name)
-        profile = get_profile(profile_name)
-    except ValueError as e:
-        return json.dumps({"error": str(e), "available_profiles": list_profiles()})
+    with account_scope(context):
+        try:
+            _profile_manager.set_profile(session_id, profile_name)
+            profile = get_profile(profile_name)
+        except ValueError as e:
+            return json.dumps({"error": str(e), "available_profiles": list_profiles()})
 
-    # Journal the profile change for session recovery
-    _get_journal(session_id).write_event("profile", {"profile_name": profile_name})
+        # Journal the profile change for session recovery
+        _get_journal(session_id).write_event("profile", {"profile_name": profile_name})
 
     return json.dumps(
         {
@@ -188,7 +195,8 @@ async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str
     Returns the active compression profile for the session.
     """
     session_id = args.get("session_id", "default")
-    profile = _profile_manager.get_profile(session_id)
+    with account_scope(context):
+        profile = _profile_manager.get_profile(session_id)
 
     return json.dumps(
         {
@@ -289,8 +297,9 @@ async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) 
     compacted one left off.
     """
     session_id = args.get("session_id", "default")
-    journal = _get_journal(session_id)
-    summary = journal.recover()
+    with account_scope(context):
+        journal = _get_journal(session_id)
+        summary = journal.recover()
     return json.dumps(
         {
             "status": "success",
@@ -331,18 +340,19 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
     # as handle_ingest / handle_read_skeleton.
     _sid = args.get("session_id") or "default"
     _ws = args.get("workspace_id") or "default"
-    try:
-        _orig_tokens = _token_estimator.count_tokens(text)
-        _comp_tokens = _token_estimator.count_tokens(result.filtered_text)
-        _model = args.get("model") or None
-        _get_tracker(_sid, _model).record(
-            tool_name="filter_cli_output",
-            original_tokens=_orig_tokens,
-            compressed_tokens=_comp_tokens,
-            model=_model,
-        )
-    except Exception as exc:
-        logger.warning(f"SavingsTracker.record failed for filter_cli_output: {exc}")
+    with account_scope(context):
+        try:
+            _orig_tokens = _token_estimator.count_tokens(text)
+            _comp_tokens = _token_estimator.count_tokens(result.filtered_text)
+            _model = args.get("model") or None
+            _get_tracker(_sid, _model).record(
+                tool_name="filter_cli_output",
+                original_tokens=_orig_tokens,
+                compressed_tokens=_comp_tokens,
+                model=_model,
+            )
+        except Exception as exc:
+            logger.warning(f"SavingsTracker.record failed for filter_cli_output: {exc}")
 
     tool_key: str | None = None
     if text:
@@ -403,9 +413,10 @@ async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any
     """
     session_id = args.get("session_id", "default")
     model = args.get("model")
-    config = _session_config_store.get_config(session_id)
-    tracker = _get_tracker(session_id, model or config.model_id)
-    report = tracker.get_report()
+    with account_scope(context):
+        config = _session_config_store.get_config(session_id)
+        tracker = _get_tracker(session_id, model or config.model_id)
+        report = tracker.get_report()
 
     return json.dumps(
         {
@@ -516,9 +527,10 @@ async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any
     Returns a compact one-line savings summary for embedding in tool responses.
     """
     session_id = args.get("session_id", "default")
-    config = _session_config_store.get_config(session_id)
-    tracker = _get_tracker(session_id, config.model_id)
-    report = tracker.get_report()
+    with account_scope(context):
+        config = _session_config_store.get_config(session_id)
+        tracker = _get_tracker(session_id, config.model_id)
+        report = tracker.get_report()
 
     if report.total_operations == 0:
         return json.dumps(
@@ -535,8 +547,8 @@ async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any
     return json.dumps({"status": "success", "summary": summary})
 
 
-# Module-level tee store cache (keyed by session_id)
-_tee_stores: dict[str, Any] = {}
+# Module-level tee store cache (keyed by session_id, isolated per account)
+_tee_stores: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
 def _get_tee_store(session_id: str = "default") -> Any:
@@ -559,31 +571,32 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
 
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
-    store = _get_tee_store(session_id)
-    try:
-        entry = store.get(entry_id, workspace_id=workspace_id, session_id=session_id)
-    except PermissionError as exc:
-        return json.dumps({"status": "error", "error": str(exc)})
-    if entry is None:
-        return json.dumps(
-            {
-                "status": "error",
-                "error": f"No tee entry found with id '{entry_id}'",
-            }
-        )
-
-    try:
-        _expanded_tokens = (
-            _token_estimator.count_tokens(entry.original_text) if entry.original_text else 0
-        )
-        if _expanded_tokens > 0:
-            _get_tracker(session_id).record_expansion_debit(
-                tool_name="get_original_output",
-                expanded_tokens=_expanded_tokens,
-                reason=f"tee_recovery:{entry_id}",
+    with account_scope(context):
+        store = _get_tee_store(session_id)
+        try:
+            entry = store.get(entry_id, workspace_id=workspace_id, session_id=session_id)
+        except PermissionError as exc:
+            return json.dumps({"status": "error", "error": str(exc)})
+        if entry is None:
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": f"No tee entry found with id '{entry_id}'",
+                }
             )
-    except Exception as exc:
-        logger.warning(f"SavingsTracker.record_expansion_debit failed for tee recovery: {exc}")
+
+        try:
+            _expanded_tokens = (
+                _token_estimator.count_tokens(entry.original_text) if entry.original_text else 0
+            )
+            if _expanded_tokens > 0:
+                _get_tracker(session_id).record_expansion_debit(
+                    tool_name="get_original_output",
+                    expanded_tokens=_expanded_tokens,
+                    reason=f"tee_recovery:{entry_id}",
+                )
+        except Exception as exc:
+            logger.warning(f"SavingsTracker.record_expansion_debit failed for tee recovery: {exc}")
 
     return json.dumps(
         {
@@ -609,18 +622,19 @@ async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any])
     limit = args.get("limit", 20)
     source = args.get("source")
 
-    store = _get_tee_store(session_id)
-    entries = store.list_entries(
-        limit=limit, source=source, workspace_id=workspace_id, session_id=session_id
-    )
+    with account_scope(context):
+        store = _get_tee_store(session_id)
+        entries = store.list_entries(
+            limit=limit, source=source, workspace_id=workspace_id, session_id=session_id
+        )
 
-    return json.dumps(
-        {
-            "status": "success",
-            "entries": entries,
-            "stats": store.stats(workspace_id=workspace_id, session_id=session_id),
-        }
-    )
+        return json.dumps(
+            {
+                "status": "success",
+                "entries": entries,
+                "stats": store.stats(workspace_id=workspace_id, session_id=session_id),
+            }
+        )
 
 
 async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) -> str:
@@ -630,10 +644,11 @@ async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) 
     """
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
-    store = _get_tee_store(session_id)
-    return json.dumps(
-        {"status": "success", **store.stats(workspace_id=workspace_id, session_id=session_id)}
-    )
+    with account_scope(context):
+        store = _get_tee_store(session_id)
+        return json.dumps(
+            {"status": "success", **store.stats(workspace_id=workspace_id, session_id=session_id)}
+        )
 
 
 async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any]) -> str:
@@ -754,8 +769,8 @@ async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) ->
     )
 
 
-# Module-level budget monitors keyed by scope
-_budget_monitors: Dict[str, Any] = {}
+# Module-level budget monitors keyed by scope (isolated per account)
+_budget_monitors: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
 async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> str:
@@ -767,21 +782,22 @@ async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> 
     from ..budget_monitor import TokenBudgetMonitor
 
     scope = args.get("workspace_id", "default")
-    if scope not in _budget_monitors:
-        _budget_monitors[scope] = TokenBudgetMonitor(
-            session_limit=args.get("session_limit", 0),
-            daily_limit=args.get("daily_limit", 0),
-            monthly_limit=args.get("monthly_limit", 0),
-        )
+    with account_scope(context):
+        if scope not in _budget_monitors:
+            _budget_monitors[scope] = TokenBudgetMonitor(
+                session_limit=args.get("session_limit", 0),
+                daily_limit=args.get("daily_limit", 0),
+                monthly_limit=args.get("monthly_limit", 0),
+            )
 
-    monitor = _budget_monitors[scope]
+        monitor = _budget_monitors[scope]
 
-    # Record new usage if provided
-    new_tokens = args.get("record_tokens", 0)
-    if new_tokens > 0:
-        monitor.record_usage(new_tokens, args.get("tool_name", ""))
+        # Record new usage if provided
+        new_tokens = args.get("record_tokens", 0)
+        if new_tokens > 0:
+            monitor.record_usage(new_tokens, args.get("tool_name", ""))
 
-    result = monitor.check_budget()
+        result = monitor.check_budget()
     return json.dumps({"status": "success", **result.to_dict()})
 
 

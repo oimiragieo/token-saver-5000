@@ -16,14 +16,80 @@ relevance, and importance classification.
 Version: 0.7.0 - Added rate limiting
 """
 
+from collections import OrderedDict
+from contextlib import contextmanager
 import logging
 from typing import Any, Dict
+from weakref import WeakKeyDictionary
 
+from ..account_registry import registry_account
+from ..afm import FocusManager
 from ..types import HandlerContext  # TypedDict for handler context
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
 
 logger = logging.getLogger("semantic-modulator")
+
+_MAX_ACCOUNT_MANAGERS = 10_000
+_ACCOUNT_FOCUS_MANAGERS: WeakKeyDictionary[Any, OrderedDict[Any, FocusManager]] = (
+    WeakKeyDictionary()
+)
+
+
+def _resolve_afm_owner(context: Dict[str, Any], args: Dict[str, Any]) -> Any:
+    """Resolve the isolation owner for AFM memory and persistence.
+
+    Uses only trusted server-bound account context (``context['_registry_account']``
+    or ``registry_account.get()``) and never trusts caller-supplied ``args['user_id']``.
+    Returns ``None`` when no account scope is active so legacy single-tenant callers
+    and unit tests keep using ``context['focus_manager']`` and the root AFM
+    persistence directory directly.
+    """
+    return (
+        context.get("_registry_account")
+        if "_registry_account" in context
+        else registry_account.get()
+    )
+
+
+def _get_focus_manager(context: HandlerContext, args: Dict[str, Any]) -> Any:
+    """Return an account-isolated FocusManager when tenant/account scope is active."""
+    base = context["focus_manager"]
+    owner = _resolve_afm_owner(context, args)
+    if owner is None:
+        return base
+
+    bucket = _ACCOUNT_FOCUS_MANAGERS.get(base)
+    if bucket is None:
+        bucket = OrderedDict()
+        _ACCOUNT_FOCUS_MANAGERS[base] = bucket
+
+    manager = bucket.get(owner)
+    if manager is None:
+        if isinstance(base, FocusManager):
+            manager = base.spawn_isolated()
+        else:
+            manager = FocusManager()
+        bucket[owner] = manager
+        while len(bucket) > _MAX_ACCOUNT_MANAGERS:
+            bucket.popitem(last=False)
+    else:
+        bucket.move_to_end(owner)
+    return manager
+
+
+@contextmanager
+def _afm_persistence_scope(context: HandlerContext, args: Dict[str, Any]):
+    """Bind ``registry_account`` for AFM disk persistence when account/user scope is active."""
+    owner = _resolve_afm_owner(context, args)
+    if owner is None:
+        yield
+        return
+    token = registry_account.set(owner)
+    try:
+        yield
+    finally:
+        registry_account.reset(token)
 
 
 async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) -> str:
@@ -54,7 +120,7 @@ async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) 
 
     role = args["role"]
     content = args["content"]
-    focus_manager = context["focus_manager"]
+    focus_manager = _get_focus_manager(context, args)
 
     # Validation
     if role not in ["user", "assistant", "system"]:
@@ -124,7 +190,7 @@ async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]
     current_query = args["current_query"]
     budget_tokens = args["budget_tokens"]
     system_preamble = args.get("system_preamble")
-    focus_manager = context["focus_manager"]
+    focus_manager = _get_focus_manager(context, args)
 
     # Validation
     if budget_tokens <= 0:
@@ -198,7 +264,7 @@ async def handle_afm_get_stats(context: HandlerContext, args: Dict[str, Any]) ->
             "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
         )
 
-    focus_manager = context["focus_manager"]
+    focus_manager = _get_focus_manager(context, args)
     stats = focus_manager.get_stats()
 
     return f"""
@@ -238,7 +304,7 @@ async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]
             "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
         )
 
-    focus_manager = context["focus_manager"]
+    focus_manager = _get_focus_manager(context, args)
     prev_count = len(focus_manager.messages)
     prev_turn = focus_manager.turn_counter
 
@@ -286,7 +352,7 @@ async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any
         )
 
     session_id = args.get("session_id", "default")
-    focus_manager = context["focus_manager"]
+    focus_manager = _get_focus_manager(context, args)
     persistence = context["persistence"]
 
     logger.info(f"Exporting AFM history to session: {session_id}")
@@ -311,9 +377,11 @@ Tip: Add messages with afm_add_message() first.
         "turn_counter": turn_counter,
     }
 
-    success = persistence.save_afm_history(
-        session_id=session_id, messages=messages, turn_counter=turn_counter, metadata=metadata
-    )
+    with _afm_persistence_scope(context, args):
+        success = persistence.save_afm_history(
+            session_id=session_id, messages=messages, turn_counter=turn_counter, metadata=metadata
+        )
+        available_sessions = persistence.list_afm_sessions() if success else []
 
     if success:
         return f"""
@@ -326,7 +394,7 @@ Current turn: {turn_counter}
 [TIP] This conversation can be restored later with:
    afm_import_history(session_id="{session_id}")
 
-Available sessions: {', '.join(persistence.list_afm_sessions())}
+Available sessions: {', '.join(available_sessions)}
 """
     else:
         return """
@@ -362,16 +430,17 @@ async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any
         )
 
     session_id = args.get("session_id", "default")
-    focus_manager = context["focus_manager"]
+    focus_manager = _get_focus_manager(context, args)
     persistence = context["persistence"]
 
     logger.info(f"Importing AFM history from session: {session_id}")
 
-    # Load from persistence
-    data = persistence.load_afm_history(session_id)
+    # Load from persistence (scoped to active account/user)
+    with _afm_persistence_scope(context, args):
+        data = persistence.load_afm_history(session_id)
+        available_sessions = persistence.list_afm_sessions() if not data else []
 
     if not data:
-        available_sessions = persistence.list_afm_sessions()
         return f"""
 [ERROR] AFM Import Failed
 

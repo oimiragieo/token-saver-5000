@@ -190,6 +190,13 @@ async def handle_list_fact_history(context: dict[str, Any], args: dict[str, Any]
         include_invalidated=args.get("include_invalidated", True),
         as_of=args.get("as_of"),
     )
+    if doc_id is None:
+        scope_kw = _scope_kwargs(args)
+        facts = [
+            fact
+            for fact in facts
+            if fact.get("doc_id") and scope_matches(fact["doc_id"], **scope_kw)
+        ]
     for fact in facts:
         fact["file_id"] = display_file_id(fact["doc_id"])
     return json.dumps(
@@ -204,8 +211,18 @@ async def handle_list_fact_history(context: dict[str, Any], args: dict[str, Any]
 
 async def handle_invalidate_fact(context: dict[str, Any], args: dict[str, Any]) -> str:
     temporal_graph = _temporal_graph(context)
+    fact_id = args["fact_id"]
+    scope_kw = _scope_kwargs(args)
+    history = temporal_graph.list_fact_history(fact_id=fact_id, include_invalidated=True)
+    if not history:
+        raise ValueError(f"Fact '{fact_id}' not found")
+    active_versions = [entry for entry in history if entry.get("active")]
+    target_entry = active_versions[0] if active_versions else history[0]
+    if not target_entry.get("doc_id") or not scope_matches(target_entry["doc_id"], **scope_kw):
+        raise ValueError(f"Fact '{fact_id}' not found")
+
     invalidated = temporal_graph.invalidate_fact(
-        args["fact_id"],
+        fact_id,
         reason=args["reason"],
         metadata={"requested_by": "invalidate_fact"},
         timestamp=args.get("timestamp"),
@@ -215,7 +232,7 @@ async def handle_invalidate_fact(context: dict[str, Any], args: dict[str, Any]) 
         {
             "status": "success",
             "fact": invalidated,
-            "message": f"Invalidated fact '{args['fact_id']}'",
+            "message": f"Invalidated fact '{fact_id}'",
         },
         indent=2,
     )

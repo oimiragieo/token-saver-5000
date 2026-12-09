@@ -94,6 +94,7 @@ class ONNXEmbeddingManager:
         # shape that raises AttributeError somewhere else entirely.
         self._raw_ort = False
         self._session_input_names: set = set()
+        self._inferred_embedding_dim: Optional[int] = None
         self._init_lock = threading.Lock()
 
     def _initialize(self):
@@ -136,6 +137,7 @@ class ONNXEmbeddingManager:
                         str(onnx_file), providers=["CPUExecutionProvider"]
                     )
                     self._session_input_names = {i.name for i in self._session.get_inputs()}
+                    self._inferred_embedding_dim = self._read_config_hidden_size(model_path)
                     self._raw_ort = True
                     self._initialized = True
                     logger.info("ONNX embedding manager initialized (torch-free path)")
@@ -243,28 +245,14 @@ class ONNXEmbeddingManager:
             texts = [texts]
 
         try:
+            effective_batch_size = max(1, int(batch_size))
             if self._raw_ort:
                 # Torch-free path: numpy in, numpy out, no framework tensors.
-                embeddings = self._encode_raw(texts)
+                embeddings = self._encode_raw(texts, batch_size=effective_batch_size)
             else:
-                encoded = self._tokenizer(
-                    texts,
-                    padding=True,
-                    truncation=True,
-                    max_length=512,
-                    return_tensors="pt",
+                embeddings = self._encode_batched(
+                    list(texts), effective_batch_size, self._encode_optimum_batch
                 )
-                outputs = self._session(**encoded)
-                # Per-model pooling: CLS for granite/ModernBERT, mean for bge/MiniLM.
-                # L2-normalize EXACTLY ONCE below — do not call normalize inside
-                # pooling helpers.
-                if _uses_cls_pooling(self.model_name):
-                    embeddings = self._cls_pooling(outputs.last_hidden_state)
-                else:
-                    embeddings = self._mean_pooling(
-                        outputs.last_hidden_state, encoded["attention_mask"]
-                    )
-                embeddings = embeddings.detach().cpu().numpy()
 
             # Normalize. Guard against a zero-norm row (all-zero model output
             # from pad-only input or a silent failure): dividing by 0 yields NaN
@@ -319,16 +307,107 @@ class ONNXEmbeddingManager:
                 return matches[-1]
         return None
 
-    def _encode_raw(self, texts):
-        """Torch-free encode: Rust tokenizer -> InferenceSession -> numpy pooling.
+    @staticmethod
+    def _read_config_hidden_size(model_path: Path) -> Optional[int]:
+        """Read ``hidden_size`` from cached ``config.json`` if available."""
+        config_file = model_path / "config.json"
+        if not config_file.is_file():
+            return None
+        try:
+            import json
 
-        Mirrors the optimum path exactly, including the per-model pooling
-        selector -- a single global pooling choice is correct for whichever
-        family you happened to test and silently wrong for the other. (A first
-        port of this used CLS for everything and drifted 4.68e-02 cosine on
-        bge-small, which is mean-pooled.)
-        """
-        encodings = self._tokenizer.encode_batch(list(texts))
+            data = json.loads(config_file.read_text(encoding="utf-8"))
+            hidden_size = data.get("hidden_size")
+            if (
+                isinstance(hidden_size, int)
+                and not isinstance(hidden_size, bool)
+                and hidden_size > 0
+            ):
+                return hidden_size
+        except Exception:
+            pass
+        return None
+
+    def _resolve_empty_embedding_dim(self) -> int:
+        """Derive embedding dimension for empty-input batches from initialized state."""
+        explicit = getattr(self, "embedding_dim", None)
+        if isinstance(explicit, int) and not isinstance(explicit, bool) and explicit > 0:
+            return explicit
+
+        session = getattr(self, "_session", None)
+        if session is not None:
+            cfg = getattr(session, "config", None)
+            hidden_size = getattr(cfg, "hidden_size", None)
+            if (
+                isinstance(hidden_size, int)
+                and not isinstance(hidden_size, bool)
+                and hidden_size > 0
+            ):
+                return hidden_size
+
+            if hasattr(session, "get_outputs"):
+                try:
+                    outputs = session.get_outputs()
+                    if outputs:
+                        shape = getattr(outputs[0], "shape", None)
+                        if (
+                            isinstance(shape, (list, tuple))
+                            and shape
+                            and isinstance(shape[-1], int)
+                            and not isinstance(shape[-1], bool)
+                            and shape[-1] > 0
+                        ):
+                            return shape[-1]
+                except Exception:
+                    pass
+
+        inferred = getattr(self, "_inferred_embedding_dim", None)
+        if isinstance(inferred, int) and not isinstance(inferred, bool) and inferred > 0:
+            return inferred
+
+        return 384
+
+    def _encode_batched(self, texts: List[str], batch_size: int, batch_fn) -> np.ndarray:
+        """Slice *texts* into micro-batches of *batch_size* with length-sorted bucketing."""
+        n = len(texts)
+        if n == 0:
+            return np.empty((0, self._resolve_empty_embedding_dim()), dtype=np.float32)
+
+        bs = max(1, int(batch_size))
+        if n <= bs:
+            return batch_fn(list(texts))
+
+        # Sort by text length before micro-batching so heterogeneous batches do not
+        # pad short texts out to a single long outlier's sequence length.
+        order = sorted(range(n), key=lambda idx: len(texts[idx]))
+        ordered_texts = [texts[idx] for idx in order]
+        batches = [batch_fn(ordered_texts[start : start + bs]) for start in range(0, n, bs)]
+        stacked = np.vstack(batches)
+        inv = np.empty(n, dtype=np.intp)
+        inv[order] = np.arange(n)
+        return stacked[inv]
+
+    def _encode_optimum_batch(self, batch_texts: List[str]) -> np.ndarray:
+        """Encode one micro-batch via the Optimum/PyTorch fallback path."""
+        encoded = self._tokenizer(
+            batch_texts,
+            padding=True,
+            truncation=True,
+            max_length=512,
+            return_tensors="pt",
+        )
+        outputs = self._session(**encoded)
+        # Per-model pooling: CLS for granite/ModernBERT, mean for bge/MiniLM.
+        # L2-normalize EXACTLY ONCE in encode() — do not normalize inside pooling helpers.
+        if _uses_cls_pooling(self.model_name):
+            embeddings = self._cls_pooling(outputs.last_hidden_state)
+        else:
+            embeddings = self._mean_pooling(outputs.last_hidden_state, encoded["attention_mask"])
+        return embeddings.detach().cpu().numpy()
+
+    def _encode_raw_batch(self, batch_texts: List[str]) -> np.ndarray:
+        """Encode one micro-batch via the torch-free Rust tokenizer + ONNX Runtime path."""
+        encodings = self._tokenizer.encode_batch(list(batch_texts))
         ids = np.array([e.ids for e in encodings], dtype=np.int64)
         mask = np.array([e.attention_mask for e in encodings], dtype=np.int64)
 
@@ -349,6 +428,17 @@ class ONNXEmbeddingManager:
         summed = (hidden * m3).sum(axis=1)
         counts = np.clip(m3.sum(axis=1), 1e-9, None)
         return summed / counts
+
+    def _encode_raw(self, texts, batch_size: int = 32):
+        """Torch-free encode: Rust tokenizer -> InferenceSession -> numpy pooling.
+
+        Mirrors the optimum path exactly, including the per-model pooling
+        selector -- a single global pooling choice is correct for whichever
+        family you happened to test and silently wrong for the other. (A first
+        port of this used CLS for everything and drifted 4.68e-02 cosine on
+        bge-small, which is mean-pooled.)
+        """
+        return self._encode_batched(list(texts), batch_size, self._encode_raw_batch)
 
     def _cls_pooling(self, token_embeddings):
         """

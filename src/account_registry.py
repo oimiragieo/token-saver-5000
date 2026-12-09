@@ -3,12 +3,32 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
+from contextlib import contextmanager
 from contextvars import ContextVar
+import hashlib
 from threading import RLock
 from typing import Any
 
 registry_account = ContextVar("registry_account", default=None)
+
+
+def account_digest(owner: Any) -> str:
+    """Return a collision-resistant filesystem-safe digest for an account key."""
+    return hashlib.sha256(f"{type(owner).__qualname__}:{owner!r}".encode("utf-8")).hexdigest()
+
+
+@contextmanager
+def account_scope(context: Mapping[str, Any] | None):
+    """Bind ``registry_account`` to ``context['_registry_account']`` when present."""
+    if context is not None and "_registry_account" in context:
+        token = registry_account.set(context.get("_registry_account"))
+        try:
+            yield
+        finally:
+            registry_account.reset(token)
+    else:
+        yield
 
 
 class AccountMapping(MutableMapping):

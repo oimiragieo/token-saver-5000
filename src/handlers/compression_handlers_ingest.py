@@ -379,17 +379,20 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                     )
             except Exception as exc:
                 logger.warning(f"Fidelity scoring failed for '{file_id}': {exc}")
-            await _call_explicit_optional_method(
-                compressor,
-                "_compression_replay",
-                "record",
-                doc_id=scoped_file_id,
-                content_type=content_type,
-                input_tokens=skeleton.total_tokens,
-                output_tokens=skeleton.skeleton_tokens,
-                ratio=skeleton.compression_ratio,
-                fidelity_score=fidelity,
-            )
+            from ..account_registry import account_scope
+
+            with account_scope(context):
+                await _call_explicit_optional_method(
+                    compressor,
+                    "_compression_replay",
+                    "record",
+                    doc_id=scoped_file_id,
+                    content_type=content_type,
+                    input_tokens=skeleton.total_tokens,
+                    output_tokens=skeleton.skeleton_tokens,
+                    ratio=skeleton.compression_ratio,
+                    fidelity_score=fidelity,
+                )
             response["fidelity_score"] = round(fidelity, 4)
         temporal_graph = _compressor_temporal_graph(compressor)
         if temporal_graph is not None:
@@ -515,7 +518,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
             "[TIP] Provide a natural-language query to guide anchor selection."
         )
 
-    validate_file_id(scoped_file_id, context, must_exist=True)
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
 
     logger.info(f"Reading skeleton: {scoped_file_id}")
 
@@ -752,6 +755,18 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
         )
     fidelity_str = args.get("fidelity_level", "RAW")
 
+    # Enforce tenant scope on every requested node_id BEFORE existence checks
+    # so out-of-scope node IDs are rejected uniformly as not found without
+    # leaking foreign document or node identifiers.
+    scope_kw = _scope_kwargs(args)
+    for nid in node_ids:
+        nid_file_id = extract_file_id_from_node(nid)
+        if not scope_matches(nid_file_id, **scope_kw):
+            raise ValueError(
+                f"Node ID '{nid}' not found.\n"
+                "Tip: Use read_skeleton() to see valid node IDs in your scope."
+            )
+
     # Validation
     validate_node_ids(node_ids, context)
 
@@ -761,12 +776,13 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
     if file_id and file_id in context["sync_manager"].file_metadata:
         status = context["sync_manager"].check_file_sync(file_id)
         if not status["in_sync"]:
+            visible_id = display_file_id(file_id)
             warning = f"""
-[WARN]  WARNING: Cache may be stale for '{file_id}'!
+[WARN]  WARNING: Cache may be stale for '{visible_id}'!
 
 {status['reason']}
 
-[TIP] Use refresh_document('{file_id}') to update
+[TIP] Use refresh_document('{visible_id}') to update
 
 Proceeding with cached version...
 ---
@@ -790,9 +806,14 @@ Proceeding with cached version...
 
     logger.info(f"Modulating {len(node_ids)} nodes at {fidelity_str} fidelity")
 
-    # Track retrieval for blind spot detection
+    # Track retrieval for blind spot detection (guarded by the same scope check)
     for node_id in node_ids:
         file_id = extract_file_id_from_node(node_id)
+        if not scope_matches(file_id, **scope_kw):
+            raise ValueError(
+                f"Node ID '{node_id}' not found.\n"
+                "Tip: Use read_skeleton() to see valid node IDs in your scope."
+            )
         if file_id not in context["retrieval_history"]:
             context["retrieval_history"][file_id] = []
         if node_id not in context["retrieval_history"][file_id]:
@@ -1164,7 +1185,7 @@ async def handle_delete_document(context: HandlerContext, args: Dict[str, Any]) 
     confirm = args.get("confirm", False)
 
     # Validation
-    validate_file_id(scoped_file_id, context, must_exist=True)
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
 
     if not confirm:
         return f"""
@@ -1291,7 +1312,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
     query_priority = args.get("query_priority", 0.5)
 
     # Validation
-    validate_file_id(scoped_file_id, context, must_exist=True)
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
     validate_token_count(available_tokens, max_tokens)
 
     if not 0.0 <= query_priority <= 1.0:
@@ -1338,7 +1359,7 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
     available_tokens = args["available_tokens"]
 
     # Validation
-    validate_file_id(scoped_file_id, context, must_exist=True)
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
     validate_token_count(available_tokens)
 
     logger.info(

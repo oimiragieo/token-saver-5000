@@ -666,6 +666,20 @@ class FocusManager:
 
         logger.info(f"FocusManager initialized with config: {self.config}")
 
+    def spawn_isolated(self) -> "FocusManager":
+        """Create an account-isolated FocusManager sharing stateless heavy components."""
+        clone = object.__new__(FocusManager)
+        clone.config = self.config
+        clone.context_visibility = self.context_visibility
+        clone.token_counter = self.token_counter
+        clone.embedder = self.embedder
+        clone.compressor = self.compressor
+        clone.importance_classifier = self.importance_classifier
+        clone.messages = []
+        clone.turn_counter = 0
+        clone._lock = threading.Lock()
+        return clone
+
     def add_message(
         self,
         role: str,

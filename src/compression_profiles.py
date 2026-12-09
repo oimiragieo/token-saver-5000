@@ -11,7 +11,9 @@ from dataclasses import dataclass
 
 from typing import Optional
 
-from src.constants import COMPRESSION_PROFILES, DEFAULT_COMPRESSION_PROFILE
+from src.account_registry import AccountMapping
+from src.bounded_registry import BoundedDict
+from src.constants import COMPRESSION_PROFILES, DEFAULT_COMPRESSION_PROFILE, MAX_SAVINGS_TRACKERS
 
 
 @dataclass
@@ -99,7 +101,7 @@ class ProfileManager:
     """
 
     def __init__(self) -> None:
-        self._store: dict[str, str] = {}
+        self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
     def set_profile(self, session_id: str, profile_name: str) -> None:
         """Associate *profile_name* with *session_id*.
