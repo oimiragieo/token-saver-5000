@@ -639,11 +639,12 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     from ..attention_pruning import prune_by_relevance
 
     doc_id = args.get("doc_id", "")
+    scoped_doc_id = _scoped_file_id(doc_id, args) if doc_id else ""
     query = args.get("query", "")
     keep_ratio = args.get("keep_ratio", 0.5)
 
     compressor = context["compressor"]
-    if doc_id not in compressor.graphs:
+    if scoped_doc_id not in compressor.graphs:
         return json.dumps({"error": f"Document '{doc_id}' not found"})
 
     # Collect node embeddings for this doc. Boundary-safe match (extract_file_id_from_node)
@@ -651,7 +652,7 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     # cross-contaminate: 'report_archive_n3'.startswith('report') is True. (audit P1-5)
     node_embeddings = {}
     for nid, node in compressor.chunks.items():
-        if extract_file_id_from_node(nid) == doc_id:
+        if extract_file_id_from_node(nid) == scoped_doc_id:
             node_embeddings[nid] = node.embedding
 
     if not node_embeddings:
@@ -682,16 +683,17 @@ async def handle_multi_level_skeleton(context: HandlerContext, args: Dict[str, A
     from ..multi_level_skeleton import generate_multi_level_skeleton
 
     doc_id = args.get("doc_id", "")
+    scoped_doc_id = _scoped_file_id(doc_id, args) if doc_id else ""
     compressor = context["compressor"]
 
-    if doc_id not in compressor.graphs:
+    if scoped_doc_id not in compressor.graphs:
         return json.dumps({"error": f"Document '{doc_id}' not found"})
 
     # Build node list with importance scores. Boundary-safe match (see prune_by_relevance;
     # bare startswith cross-contaminates prefix-sharing file_ids — audit P1-5).
     nodes = []
     for nid, node in compressor.chunks.items():
-        if extract_file_id_from_node(nid) == doc_id:
+        if extract_file_id_from_node(nid) == scoped_doc_id:
             nodes.append(
                 {
                     "node_id": nid,

@@ -1285,12 +1285,13 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
         RuntimeError: If adaptation fails
     """
     file_id = args["file_id"]
+    scoped_file_id = _scoped_file_id(file_id, args)
     available_tokens = args["available_tokens"]
     max_tokens = args.get("max_tokens", 100000)
     query_priority = args.get("query_priority", 0.5)
 
     # Validation
-    validate_file_id(file_id, context, must_exist=True)
+    validate_file_id(scoped_file_id, context, must_exist=True)
     validate_token_count(available_tokens, max_tokens)
 
     if not 0.0 <= query_priority <= 1.0:
@@ -1305,7 +1306,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
 
     try:
         result = context["context_window_adapter"].adapt_to_context_window(
-            file_id=file_id,
+            file_id=scoped_file_id,
             available_tokens=available_tokens,
             max_tokens=max_tokens,
             query_priority=query_priority,
@@ -1333,10 +1334,11 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
         RuntimeError: If encoding fails
     """
     file_id = args["file_id"]
+    scoped_file_id = _scoped_file_id(file_id, args)
     available_tokens = args["available_tokens"]
 
     # Validation
-    validate_file_id(file_id, context, must_exist=True)
+    validate_file_id(scoped_file_id, context, must_exist=True)
     validate_token_count(available_tokens)
 
     logger.info(
@@ -1344,7 +1346,9 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
     )
 
     try:
-        result = context["multilevel_encoder"].generate_adaptive_skeleton(file_id, available_tokens)
+        result = context["multilevel_encoder"].generate_adaptive_skeleton(
+            scoped_file_id, available_tokens
+        )
         return result
     except Exception as e:
         raise RuntimeError(
