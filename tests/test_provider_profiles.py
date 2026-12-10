@@ -151,18 +151,17 @@ def test_gpt_5_6_family_registered():
         assert p.cache_read_field == "cached_tokens"
         assert p.context_window == 1_050_000
         assert p.supports_prompt_cache_key is True
-    # Corrected short-context rates (OpenRouter 2026-09-14 — #486/a953dba; prior terra/luna
-    # 2.5x/10x inflated, cache rates included — they feed model_optimizer cost math).
-    assert (sol.input_cost_per_million, sol.output_cost_per_million) == (2.0, 10.0)
+    # Corrected rates synced with OpenRouter (2026-12-10; sol $5.50/$33.00, cached $0.55).
+    assert (sol.input_cost_per_million, sol.output_cost_per_million) == (5.5, 33.0)
+    assert sol.cached_input_cost_per_million == 0.55
     assert (terra.input_cost_per_million, terra.output_cost_per_million) == (2.0, 12.0)
     assert (luna.input_cost_per_million, luna.output_cost_per_million) == (0.2, 1.2)
     assert terra.cached_input_cost_per_million == 0.20
     assert luna.cached_input_cost_per_million == 0.02
-    # Tier ordering: Sol/Terra > Luna on input and output price.
-    assert luna.input_cost_per_million < sol.input_cost_per_million
-    assert luna.input_cost_per_million < terra.input_cost_per_million
+    # Tier ordering: Sol > Terra > Luna on input and output price.
+    assert luna.input_cost_per_million < terra.input_cost_per_million < sol.input_cost_per_million
     assert (
-        luna.output_cost_per_million < sol.output_cost_per_million < terra.output_cost_per_million
+        luna.output_cost_per_million < terra.output_cost_per_million < sol.output_cost_per_million
     )
 
 

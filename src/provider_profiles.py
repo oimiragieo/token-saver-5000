@@ -375,9 +375,9 @@ _PROFILES = {
     "gpt-5.6-sol": ProviderProfile(
         model="gpt-5.6-sol",
         provider="openai",
-        input_cost_per_million=2.0,
-        output_cost_per_million=10.0,
-        cached_input_cost_per_million=0.20,
+        input_cost_per_million=5.5,
+        output_cost_per_million=33.0,
+        cached_input_cost_per_million=0.55,
         context_window=1_050_000,
         cache_read_field="cached_tokens",
         minimum_cacheable_tokens=1024,
@@ -386,7 +386,7 @@ _PROFILES = {
         cache_routing_strategy="Use a stable prompt_cache_key per workflow; GPT-5.6 cache writes cost 1.25x uncached input with a 30-min min cache life, so stable prefixes pay off at scale.",
         prompt_prefix_strategy="Pin system instructions, tool definitions, and large docs at the front; move volatile query material to the tail.",
         recommended_output_format="toon",
-        notes="OpenAI GPT-5.6 Sol flagship (GA 2026-07-09; alias gpt-5.6). OpenAI's self-described best coding model (Coding Agent Index 80). Rates updated to OpenRouter (openai/gpt-5.6-sol) 2026-09-14: $2/$10 per MTok short-context, 1.05M ctx, 128K max output, cached-read $0.20 (90% off).",
+        notes="OpenAI GPT-5.6 Sol flagship (GA 2026-07-09; alias gpt-5.6). OpenAI's self-described best coding model (Coding Agent Index 80). Rates updated to OpenRouter (openai/gpt-5.6-sol) 2026-12-10: $5.50/$33.00 per MTok, 1.05M ctx, 128K max output, cached-read $0.55 (90% off).",
     ),
     "gpt-5.6-terra": ProviderProfile(
         model="gpt-5.6-terra",
@@ -471,8 +471,8 @@ _PROFILES = {
     "gemini-3.8-flash": ProviderProfile(
         model="gemini-3.8-flash",
         provider="google",
-        input_cost_per_million=0.75,
-        output_cost_per_million=3.75,
+        input_cost_per_million=0.825,
+        output_cost_per_million=4.125,
         cached_input_cost_per_million=0.075,
         context_window=1_048_576,
         cache_read_field="cachedContentTokenCount",
@@ -482,7 +482,7 @@ _PROFILES = {
         cache_routing_strategy="Same prefix-stability rules as Pro; flat 1M-context pricing means stable-prefix discipline pays off across the whole window.",
         prompt_prefix_strategy="Keep large contexts at the head; handles long inputs at a flat rate but still pays per token.",
         recommended_output_format="json",
-        notes="Google Gemini 3.8 Flash flagship: $0.75/$3.75 per 1M, $0.075 cached input (90% discount), 1,048,576 context. Pricing verified vs OpenRouter (google/gemini-3.8-flash) 2026-09-14.",
+        notes="Google Gemini 3.8 Flash flagship: $0.825/$4.125 per 1M, $0.075 cached input, 1,048,576 context. Pricing verified vs OpenRouter (google/gemini-3.8-flash) 2026-12-10.",
     ),
     "gemini-3.7-flash": ProviderProfile(
         model="gemini-3.7-flash",
