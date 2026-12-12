@@ -6,7 +6,7 @@
 # ==============================================================================
 # Builder Stage: export + quantize ONNX (needs torch + optimum)
 # ==============================================================================
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS builder
 
 WORKDIR /app
 
@@ -59,7 +59,7 @@ RUN mkdir -p /opt/onnx-export && \
 # ==============================================================================
 # Runtime Stage: slim ONNX-only image
 # ==============================================================================
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS runtime
 
 RUN useradd -m -u 1000 -s /bin/bash mcp \
     && mkdir -p /app /data /home/mcp/.cache/huggingface /home/mcp/.cache/token-saver-5000 \

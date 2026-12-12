@@ -194,8 +194,8 @@ def test_read_llms_txt_falls_back_to_live_url_when_local_missing(monkeypatch):
         def __init__(self, body: bytes):
             self._body = body
 
-        def read(self) -> bytes:
-            return self._body
+        def read(self, size: int = -1) -> bytes:
+            return self._body if size < 0 else self._body[:size]
 
         def __enter__(self):
             return self

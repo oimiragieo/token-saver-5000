@@ -11,14 +11,16 @@ Routes:
 - GET /metrics           — Prometheus text format
 
 Configuration:
-- HTTP_ENABLED (bool, default: false)
-- HTTP_HOST   (str,  default: "0.0.0.0")
-- HTTP_PORT   (int,  default: 8080)
+- HTTP_ENABLED       (bool, default: false)
+- HTTP_HOST          (str,  default: "127.0.0.1")
+- HTTP_PORT          (int,  default: 8080)
+- HTTP_METRICS_TOKEN (str,  optional; when non-empty, /metrics requires Authorization: Bearer <token>)
 
 Wired into the server via bootstrap.async_main() when HTTP_ENABLED=true.
 """
 
 import asyncio
+import hmac
 import logging
 import os
 from typing import Any, Dict
@@ -32,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 # Environment variable configuration with defaults
 HTTP_ENABLED = os.getenv("HTTP_ENABLED", "false").lower() == "true"
-HTTP_HOST = os.getenv("HTTP_HOST", "0.0.0.0")
+HTTP_HOST = os.getenv("HTTP_HOST", "127.0.0.1")
 HTTP_PORT = int(os.getenv("HTTP_PORT", "8080"))
 
 
@@ -58,8 +60,28 @@ async def handle_diagnostics(request: web.Request) -> web.Response:
     return web.json_response(result, status=200)
 
 
+def _is_valid_metrics_bearer(auth_header: str, expected_token: str) -> bool:
+    """Verify Authorization: Bearer <token> in constant time without non-ASCII TypeError."""
+    scheme, sep, supplied = auth_header.partition(" ")
+    if not sep or scheme.lower() != "bearer" or not supplied:
+        return False
+    return hmac.compare_digest(
+        supplied.encode("utf-8", errors="surrogatepass"),
+        expected_token.encode("utf-8", errors="surrogatepass"),
+    )
+
+
 async def handle_metrics(request: web.Request) -> web.Response:
     """Prometheus metrics in text exposition format."""
+    expected_token = os.getenv("HTTP_METRICS_TOKEN", "")
+    if expected_token:
+        auth_header = request.headers.get("Authorization", "")
+        if not _is_valid_metrics_bearer(auth_header, expected_token):
+            return web.Response(
+                status=401,
+                text="Unauthorized",
+                headers={"WWW-Authenticate": 'Bearer realm="metrics"'},
+            )
     metrics = get_metrics()
     metrics_text = metrics.generate_metrics_text()
     return web.Response(text=metrics_text, content_type="text/plain; version=0.0.4")

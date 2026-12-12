@@ -364,7 +364,7 @@ class LRUEmbeddingCache:
         if self.persist_path:
             try:
                 self._save_to_disk(silent=True)
-            except BaseException:
+            except Exception:
                 pass
 
 

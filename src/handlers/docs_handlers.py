@@ -1,8 +1,8 @@
 """GotContext documentation MCP handlers.
 
-The docs index is built once at module import time from the monorepo's
-apps/web/public/llms.txt and then kept in memory until the process restarts.
-Fly redeploys restart the process, which is the cache invalidation boundary.
+The docs index is loaded lazily on first use with an in-memory TTL cache
+(1 hour on success, 60s retry backoff on transient failure) and single-flight
+locking. Importing this module performs zero network or filesystem I/O.
 """
 
 from __future__ import annotations
@@ -12,10 +12,15 @@ import logging
 import math
 import os
 import re
+import time
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
+
+if TYPE_CHECKING:
+    import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +32,10 @@ MAX_DOC_TOKENS = 5000
 # orchestrator tool-result wrapper has its own size limit; cap at
 # ~20K chars so a 5K-token excerpt with very long words still fits.
 MAX_DOC_CHARS = 20_000
+_DOCS_CACHE_TTL_S = 3600.0
+_DOCS_RETRY_BACKOFF_S = 60.0
+_DOCS_FETCH_TIMEOUT_S = 5.0
+_DOCS_MAX_BYTES = 2 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -76,31 +85,47 @@ def _docs_root() -> Path | None:
     return candidate if candidate.exists() else None
 
 
-def _read_llms_txt() -> str:
+def _read_bounded_bytes(stream: Any, max_bytes: int = _DOCS_MAX_BYTES) -> bytes:
+    """Read at most ``max_bytes`` from a binary stream or urllib response."""
+    raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        logger.warning("docs MCP: llms.txt payload exceeded %d bytes; truncating", max_bytes)
+        raw = raw[:max_bytes]
+    return raw
+
+
+def _read_llms_txt(max_bytes: int = _DOCS_MAX_BYTES) -> str:
     """Load llms.txt content; prefer local file, fall back to live URL fetch.
 
-    v1.34.32 hotfix: synchronous urllib fetch at module init (no asyncio
-    available pre-event-loop). 5s timeout. Empty string on failure (handler
-    returns empty results gracefully — already the swallow-failure pattern).
+    Called lazily via ``asyncio.to_thread`` from ``_ensure_docs_loaded`` so
+    importing this module performs zero network or filesystem I/O and active
+    event loops are never blocked. Uses a bounded read (``_DOCS_MAX_BYTES``)
+    and ``_DOCS_FETCH_TIMEOUT_S`` timeout, returning ``""`` on failure so
+    handlers degrade gracefully.
     """
     local = _docs_root()
     if local is not None:
         try:
-            return local.read_text(encoding="utf-8")
+            with local.open("rb") as fh:
+                raw = _read_bounded_bytes(fh, max_bytes)
+            return raw.decode("utf-8", errors="replace")
         except Exception as exc:
             logger.warning("docs MCP: local llms.txt read failed (%s); trying live URL", exc)
 
     # Live-URL fallback — production case where the Fly container has no
-    # apps/web/public/llms.txt baked in. Uses urllib (stdlib) so this works
-    # at module-import time before the asyncio loop exists.
-    import urllib.request
+    # apps/web/public/llms.txt baked in.
     import urllib.error
+    import urllib.request
 
     url = os.environ.get("GOTCONTEXT_LLMS_TXT_URL", DOCS_LLMS_TXT_URL)
+    if urlparse(url).scheme not in ("http", "https"):
+        logger.warning("docs MCP: refusing non-HTTP(S) llms.txt URL %r", url)
+        return ""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "gotcontext-mcp-docs-handler/1.0"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            content = resp.read().decode("utf-8", errors="replace")
+        with urllib.request.urlopen(req, timeout=_DOCS_FETCH_TIMEOUT_S) as resp:
+            raw = _read_bounded_bytes(resp, max_bytes)
+            content = raw.decode("utf-8", errors="replace")
             logger.info("docs MCP: loaded llms.txt from %s (%d bytes)", url, len(content))
             return content
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
@@ -322,10 +347,82 @@ async def _fetch_url_markdown(url: str) -> str:
     return converter.handle(raw_html)
 
 
-_LLMS_TXT = _read_llms_txt()
-_DOC_CHUNKS = _parse_llms_txt(_LLMS_TXT)
-_DOC_BY_SLUG, _DOC_BY_URL = _build_doc_maps(_DOC_CHUNKS)
+_LLMS_TXT: str = ""
+_DOC_CHUNKS: list[DocChunk] = []
+_DOC_BY_SLUG: dict[str, DocChunk] = {}
+_DOC_BY_URL: dict[str, DocChunk] = {}
+_DOCS_MANAGED_CHUNKS: list[DocChunk] = _DOC_CHUNKS
+_DOCS_CACHE_EXPIRES_AT: float | None = None
+_DOCS_LOAD_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
 _SESSION_SEEN_URLS: dict[str, set[str]] = {}
+
+
+def _get_docs_load_lock() -> asyncio.Lock:
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    lock = _DOCS_LOAD_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _DOCS_LOAD_LOCKS[loop] = lock
+    return lock
+
+
+def _reset_docs_cache() -> None:
+    """Reset the lazily populated docs index cache (primarily for tests)."""
+    global _LLMS_TXT, _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
+    global _DOCS_MANAGED_CHUNKS, _DOCS_CACHE_EXPIRES_AT
+    _LLMS_TXT = ""
+    _DOC_CHUNKS = []
+    _DOC_BY_SLUG = {}
+    _DOC_BY_URL = {}
+    _DOCS_MANAGED_CHUNKS = _DOC_CHUNKS
+    _DOCS_CACHE_EXPIRES_AT = None
+
+
+async def _ensure_docs_loaded() -> tuple[list[DocChunk], dict[str, DocChunk], dict[str, DocChunk]]:
+    """Lazily populate and TTL-cache the docs index without blocking the event loop."""
+    global _LLMS_TXT, _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
+    global _DOCS_MANAGED_CHUNKS, _DOCS_CACHE_EXPIRES_AT
+
+    # Respect direct caller/test patching of _DOC_CHUNKS without clobbering it.
+    if _DOC_CHUNKS is not _DOCS_MANAGED_CHUNKS:
+        return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
+
+    if _DOCS_CACHE_EXPIRES_AT is not None and time.monotonic() < _DOCS_CACHE_EXPIRES_AT:
+        return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
+
+    async with _get_docs_load_lock():
+        if _DOC_CHUNKS is not _DOCS_MANAGED_CHUNKS:
+            return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
+        if _DOCS_CACHE_EXPIRES_AT is not None and time.monotonic() < _DOCS_CACHE_EXPIRES_AT:
+            return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
+
+        import asyncio
+
+        try:
+            content = await asyncio.to_thread(_read_llms_txt)
+        except Exception as exc:
+            logger.warning("docs MCP: async llms.txt load failed: %s", exc)
+            content = ""
+
+        if content and content.strip():
+            chunks = _parse_llms_txt(content)
+            by_slug, by_url = _build_doc_maps(chunks)
+            _LLMS_TXT = content
+            _DOC_CHUNKS = chunks
+            _DOC_BY_SLUG = by_slug
+            _DOC_BY_URL = by_url
+            _DOCS_MANAGED_CHUNKS = chunks
+            _DOCS_CACHE_EXPIRES_AT = time.monotonic() + _DOCS_CACHE_TTL_S
+        else:
+            # Transient failure or empty response: back off before retrying and
+            # preserve any previously loaded chunks across refresh failures.
+            _DOCS_CACHE_EXPIRES_AT = time.monotonic() + _DOCS_RETRY_BACKOFF_S
+
+        return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
 
 
 async def handle_gc_search_docs(context: dict[str, Any], args: dict[str, Any]) -> str:
@@ -339,7 +436,8 @@ async def handle_gc_search_docs(context: dict[str, Any], args: dict[str, Any]) -
     session_id = args.get("session_id")
 
     try:
-        ranked = _bm25_scores(query, _DOC_CHUNKS)
+        chunks, _, _ = await _ensure_docs_loaded()
+        ranked = _bm25_scores(query, chunks)
         seen_urls = _SESSION_SEEN_URLS.setdefault(session_id, set()) if session_id else set()
         results = []
         for chunk, score in ranked:
@@ -374,38 +472,40 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
 
     try:
         source_url, anchor_slug = _normalize_slug_or_url(url_or_slug)
-        chunk = _DOC_BY_SLUG.get(anchor_slug or "") or _DOC_BY_URL.get(source_url)
-        is_bare_slug = not urlparse(url_or_slug).scheme
+        is_bare_slug = not urlparse(url_or_slug.strip()).scheme
 
-        if chunk and is_bare_slug:
-            markdown = chunk.markdown
-            source_url = chunk.url
-        elif is_bare_slug:
-            # A bare slug that doesn't match an indexed doc would otherwise
-            # fetch the full /docs page — a large, noisy React-rendered blob
-            # that the char-cap below truncates mid-content (#99, codex
-            # dogfood: gc_read_doc("mcp-server") returned a truncated blob
-            # because that is a SECTION anchor on the docs page, not a
-            # standalone doc slug). Return actionable guidance instead: the
-            # closest indexed docs by relevance + the precise slugs to use.
-            ranked = _bm25_scores(url_or_slug.replace("-", " "), _DOC_CHUNKS)[:5]
-            suggestions = [
-                {"title": c.title, "slug": c.slug, "url": c.url, "score": round(score, 4)}
-                for c, score in ranked
-            ]
-            return json.dumps(
-                {
-                    "error": "no_exact_doc",
-                    "message": (
-                        f"No indexed doc matches the slug '{anchor_slug}'. It may be a "
-                        "section anchor on a larger page rather than a standalone doc. "
-                        "Call gc_search_docs(query=...) to find the right section, or "
-                        "gc_read_doc with one of the suggested slugs below."
-                    ),
-                    "suggestions": suggestions,
-                    "source_url": source_url,
-                }
-            )
+        if is_bare_slug:
+            chunks, by_slug, by_url = await _ensure_docs_loaded()
+            chunk = by_slug.get(anchor_slug or "") or by_url.get(source_url)
+            if chunk:
+                markdown = chunk.markdown
+                source_url = chunk.url
+            else:
+                # A bare slug that doesn't match an indexed doc would otherwise
+                # fetch the full /docs page — a large, noisy React-rendered blob
+                # that the char-cap below truncates mid-content (#99, codex
+                # dogfood: gc_read_doc("mcp-server") returned a truncated blob
+                # because that is a SECTION anchor on the docs page, not a
+                # standalone doc slug). Return actionable guidance instead: the
+                # closest indexed docs by relevance + the precise slugs to use.
+                ranked = _bm25_scores(url_or_slug.replace("-", " "), chunks)[:5]
+                suggestions = [
+                    {"title": c.title, "slug": c.slug, "url": c.url, "score": round(score, 4)}
+                    for c, score in ranked
+                ]
+                return json.dumps(
+                    {
+                        "error": "no_exact_doc",
+                        "message": (
+                            f"No indexed doc matches the slug '{anchor_slug}'. It may be a "
+                            "section anchor on a larger page rather than a standalone doc. "
+                            "Call gc_search_docs(query=...) to find the right section, or "
+                            "gc_read_doc with one of the suggested slugs below."
+                        ),
+                        "suggestions": suggestions,
+                        "source_url": source_url,
+                    }
+                )
         else:
             markdown = await _fetch_url_markdown(source_url)
 

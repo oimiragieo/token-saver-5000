@@ -158,6 +158,11 @@ def main() -> int:
     parser.add_argument("command", help="Upstream MCP server command")
     parser.add_argument("args", nargs="*", help="Upstream server arguments")
     parser.add_argument(
+        "--upstream-cwd",
+        default=None,
+        help="Working directory for the upstream MCP server subprocess",
+    )
+    parser.add_argument(
         "--provider", default="unknown", help="AI provider hint (anthropic, google, openai)"
     )
     parser.add_argument(
@@ -213,6 +218,7 @@ def main() -> int:
     config = ProxyConfig(
         upstream_command=args.command,
         upstream_args=args.args or [],
+        upstream_cwd=args.upstream_cwd,
         provider=args.provider,
         enable_schema_compression=args.schema_compression,
         schema_level=schema_level,
@@ -228,6 +234,7 @@ def main() -> int:
         effective = config.effective_schema_level()
         print("Token Saver MCP Proxy (dry-run)")
         print(f"  Upstream: {config.upstream_command} {' '.join(config.upstream_args)}")
+        print(f"  Upstream cwd: {config.upstream_cwd or 'inherit'}")
         print(f"  Provider: {config.provider}")
         print(f"  Schema compression: {config.enable_schema_compression}")
         print(f"  Schema level: {effective.value if effective else 'none'}")
@@ -261,6 +268,7 @@ def main() -> int:
                 command=config.upstream_command,
                 args=config.upstream_args,
                 env=config.upstream_env,
+                cwd=config.upstream_cwd,
             )
             async with stdio_client(server_params) as (read, write):
                 async with ClientSession(read, write) as session:

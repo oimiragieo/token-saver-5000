@@ -61,6 +61,7 @@ class UpstreamClient:
             command=self.command,
             args=self.args,
             env=self.env,
+            cwd=self.cwd,
         )
         async with stdio_client(server_params) as (read, write):
             async with ClientSession(read, write) as session:

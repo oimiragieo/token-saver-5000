@@ -35,6 +35,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("command", help="Upstream MCP server command")
     parser.add_argument("args", nargs="*", help="Upstream server arguments")
     parser.add_argument(
+        "--upstream-cwd",
+        default=None,
+        help="Working directory for the upstream MCP server subprocess",
+    )
+    parser.add_argument(
         "--provider",
         default="unknown",
         help="AI provider hint (anthropic, google, openai)",
@@ -67,6 +72,7 @@ def _print_dry_run(config: ProxyConfig) -> None:
     """Print configuration summary for --dry-run mode."""
     print("Token Saver MCP Proxy (dry-run)")
     print(f"  Upstream: {config.upstream_command} {' '.join(config.upstream_args)}")
+    print(f"  Upstream cwd: {config.upstream_cwd or 'inherit'}")
     print(f"  Provider: {config.provider}")
     print(f"  Schema compression: {config.enable_schema_compression}")
     print(f"  Refiner ratio: {config.refiner_ratio}")
@@ -85,6 +91,7 @@ def main() -> int:
     config = ProxyConfig(
         upstream_command=args.command,
         upstream_args=args.args or [],
+        upstream_cwd=args.upstream_cwd,
         provider=args.provider,
         enable_schema_compression=args.schema_compression,
         refiner_ratio=args.refiner_ratio,
@@ -119,6 +126,7 @@ def main() -> int:
                 command=config.upstream_command,
                 args=config.upstream_args,
                 env=config.upstream_env,
+                cwd=config.upstream_cwd,
             )
 
             async with stdio_client(server_params) as (read, write):
