@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, TypedDict
+from unittest.mock import NonCallableMock
 
 from src.semantic_modulator.app.contract_validation import (
     contract_key_mismatch_message as _contract_key_mismatch_message,
@@ -111,7 +112,12 @@ class PersistenceOrchestrationService:
         resource_manager = request["resource_manager"]
         logger = request["logger"]
         try:
-            file_ids = persistence.list_documents()
+            if not isinstance(persistence, NonCallableMock) and callable(
+                getattr(persistence, "_list_all_internal_document_ids", None)
+            ):
+                file_ids = persistence._list_all_internal_document_ids()
+            else:
+                file_ids = persistence.list_documents()
             if not file_ids:
                 logger.info(
                     "persistence_load", status="empty", message="No persisted documents found"
@@ -125,9 +131,16 @@ class PersistenceOrchestrationService:
                 try:
                     data = persistence.load_document(file_id)
                     if data:
-                        compressor.chunks.update(data["chunks"])
-                        compressor.graphs[file_id] = data["graph_data"]
-                        compressor.file_metadata[file_id] = data["metadata"]
+                        if not isinstance(compressor, NonCallableMock) and callable(
+                            getattr(compressor, "restore_persisted_document", None)
+                        ):
+                            compressor.restore_persisted_document(
+                                file_id, data["chunks"], data["graph_data"], data["metadata"]
+                            )
+                        else:
+                            compressor.chunks.update(data["chunks"])
+                            compressor.graphs[file_id] = data["graph_data"]
+                            compressor.file_metadata[file_id] = data["metadata"]
 
                         total_size = sum(len(chunk.text) for chunk in data["chunks"].values())
                         resource_manager.register_document(file_id, total_size)

@@ -26,14 +26,18 @@ import difflib
 import json
 import logging
 import os
+import stat
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional
 
 from .constants import DEFAULT_VERSION_RETENTION
+from .identity_scope import SCOPE_PREFIX, parse_scoped_file_id_strict, storage_key_for_canonical_id
+from .safe_identifier import validate_safe_storage_id
 
 logger = logging.getLogger("version_manager")
 
@@ -84,6 +88,7 @@ class VersionManager:
             max_versions: Maximum versions to retain per document (0 = unlimited)
         """
         self.storage_dir = Path(storage_dir)
+        self._assert_safe_storage_dir()
         self.storage_dir.mkdir(parents=True, exist_ok=True)
 
         # Maximum versions to retain (0 = unlimited)
@@ -157,6 +162,9 @@ class VersionManager:
                 "This indicates a security misconfiguration. File paths must be validated "
                 "by PathValidator before being passed to VersionManager."
             )
+
+        # Validate target path confinement before mutating in-memory version state
+        self._version_file_path(doc_id)
 
         # Thread-safe: protect all mutations to shared state (v0.8.0 audit fix - Issue 3)
         with self._lock:
@@ -539,19 +547,33 @@ class VersionManager:
         """
         # Thread-safe: protect mutations (v0.8.0 audit fix - Issue 3)
         with self._lock:
+            removed_any = False
+            version_file = self._version_file_path(doc_id)
+            if version_file.exists():
+                version_file.unlink()
+                removed_any = True
+            if (
+                doc_id.startswith(SCOPE_PREFIX)
+                and "\\" not in doc_id
+                and ":" not in doc_id
+                and ".." not in doc_id
+            ):
+                try:
+                    legacy_file = self._confine_version_relpath(Path(f"{doc_id}.json"))
+                    if legacy_file != version_file and legacy_file.exists():
+                        legacy_file.unlink()
+                        removed_any = True
+                except ValueError:
+                    pass
+
             if doc_id in self.versions:
-                # Delete from disk
-                version_file = self.storage_dir / f"{doc_id}.json"
-                if version_file.exists():
-                    version_file.unlink()
-
-                # Delete from memory
                 del self.versions[doc_id]
+                removed_any = True
 
-                # Clear version counter (v0.4.2)
-                if doc_id in self._version_counters:
-                    del self._version_counters[doc_id]
+            if doc_id in self._version_counters:
+                del self._version_counters[doc_id]
 
+            if removed_any:
                 logger.info(f"Deleted all versions for {doc_id}")
 
     async def delete_versions_async(self, doc_id: str) -> None:
@@ -625,6 +647,77 @@ class VersionManager:
 
         return pruned_counts
 
+    @staticmethod
+    def _is_reparse_or_symlink(path: Path) -> bool:
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        if stat.S_ISLNK(st.st_mode):
+            return True
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        file_attrs = getattr(st, "st_file_attributes", 0)
+        return bool(reparse_flag and (file_attrs & reparse_flag))
+
+    def _assert_safe_storage_dir(self) -> None:
+        darwin_system_symlinks = {"/var", "/tmp", "/etc"}
+        for anc in (self.storage_dir, *self.storage_dir.parents):
+            if anc == anc.parent:
+                continue
+            if sys.platform == "darwin" and anc.as_posix() in darwin_system_symlinks:
+                continue
+            if self._is_reparse_or_symlink(anc):
+                raise ValueError(
+                    "Version storage directory or ancestor cannot be a symlink or reparse point"
+                )
+
+    def _confine_version_relpath(self, relative_path: Path) -> Path:
+        raw_rel = str(relative_path)
+        if not raw_rel or raw_rel == ".":
+            raise ValueError("Relative version path must not be empty")
+        if relative_path.is_absolute() or PureWindowsPath(raw_rel).is_absolute():
+            raise ValueError("Version path must be relative")
+        raw_segments = raw_rel.replace("\\", "/").split("/")
+        if any(seg in ("..", ".") for seg in raw_segments if seg != ""):
+            raise ValueError("Traversal segment not allowed in version path")
+        self._assert_safe_storage_dir()
+        current = self.storage_dir
+        for part in relative_path.parts:
+            current = current / part
+            if self._is_reparse_or_symlink(current):
+                raise ValueError("Symlink or reparse point detected in version storage path")
+        resolved_base = self.storage_dir.resolve()
+        resolved_candidate = (self.storage_dir / relative_path).resolve()
+        if (
+            not resolved_candidate.is_relative_to(resolved_base)
+            or resolved_candidate == resolved_base
+        ):
+            raise ValueError("Resolved version path escapes storage directory")
+        return resolved_candidate
+
+    def _version_file_path(self, doc_id: str) -> Path:
+        if not isinstance(doc_id, str) or not doc_id:
+            raise ValueError("doc_id must be a non-empty string")
+        if doc_id.startswith(SCOPE_PREFIX):
+            parse_scoped_file_id_strict(doc_id)
+            storage_key = storage_key_for_canonical_id(doc_id)
+        else:
+            err = validate_safe_storage_id(
+                doc_id,
+                "doc_id",
+                allow_subdirs=True,
+                allow_empty=False,
+                allow_reserved_prefix=False,
+            )
+            if err:
+                raise ValueError(err)
+            if any(part.lower().startswith("sc_") for part in Path(doc_id).parts):
+                raise ValueError("doc_id must not use reserved 'sc_' storage prefix")
+            storage_key = doc_id
+        return self._confine_version_relpath(Path(f"{storage_key}.json"))
+
     def _save_all_versions(self, doc_id: str):
         """
         Save all versions for a document to disk (v0.4.2 - supports pruning).
@@ -639,7 +732,8 @@ class VersionManager:
         if doc_id not in self.versions:
             return
 
-        doc_file = self.storage_dir / f"{doc_id}.json"
+        doc_file = self._version_file_path(doc_id)
+        doc_file.parent.mkdir(parents=True, exist_ok=True)
 
         # Convert all in-memory versions to dicts
         versions_data = [asdict(v) for v in self.versions[doc_id]]
@@ -652,21 +746,76 @@ class VersionManager:
         """Load version index from disk (v0.4.2: restore version counters)"""
         if not self.storage_dir.exists():
             return
+        try:
+            self._assert_safe_storage_dir()
+        except ValueError as e:
+            logger.error(f"Rejected unsafe version storage directory: {e}")
+            return
 
-        for version_file in self.storage_dir.glob("*.json"):
+        base_dir = self.storage_dir.resolve()
+        required_fields = (
+            "version_id",
+            "doc_id",
+            "content",
+            "timestamp",
+            "checksum",
+            "file_path",
+            "metadata",
+            "compression_stats",
+        )
+        for version_file in self.storage_dir.rglob("*.json"):
             try:
-                with open(version_file, "r", encoding="utf-8") as f:
+                raw_parts = version_file.relative_to(self.storage_dir).parts
+                if any(
+                    self._is_reparse_or_symlink(self.storage_dir.joinpath(*raw_parts[: i + 1]))
+                    for i in range(len(raw_parts))
+                ):
+                    continue
+                resolved_file = version_file.resolve()
+                if not resolved_file.is_relative_to(base_dir):
+                    continue
+
+                with open(resolved_file, "r", encoding="utf-8") as f:
                     versions_data = json.load(f)
 
-                doc_id = version_file.stem
+                if not isinstance(versions_data, list) or not versions_data:
+                    continue
+                if not all(isinstance(v, dict) for v in versions_data):
+                    continue
 
-                self.versions[doc_id] = [DocumentVersion(**v) for v in versions_data]
+                doc_id = versions_data[0].get("doc_id")
+                if not isinstance(doc_id, str) or not doc_id:
+                    continue
 
-                # Restore version counter from highest version_id on disk
-                if versions_data:
-                    self._version_counters[doc_id] = max(v["version_id"] for v in versions_data)
+                expected_file = self._version_file_path(doc_id)
+                if resolved_file != expected_file:
+                    continue
 
-                logger.info(f"Loaded {len(versions_data)} versions for {doc_id}")
+                seen_version_ids: set[int] = set()
+                built_versions: List[DocumentVersion] = []
+                for v in versions_data:
+                    if not all(field in v for field in required_fields):
+                        raise ValueError("Missing required DocumentVersion field")
+                    if v.get("doc_id") != doc_id:
+                        raise ValueError("Mismatched doc_id inside version history file")
+                    vid = v.get("version_id")
+                    if not isinstance(vid, int) or isinstance(vid, bool) or vid < 1:
+                        raise ValueError("Invalid version_id")
+                    if vid in seen_version_ids:
+                        raise ValueError("Duplicate version_id inside version history file")
+                    seen_version_ids.add(vid)
+                    if not isinstance(v.get("content"), str):
+                        raise ValueError("Invalid version content type")
+                    if not isinstance(v.get("checksum"), str):
+                        raise ValueError("Invalid version checksum type")
+                    if not isinstance(v.get("metadata"), dict):
+                        raise ValueError("Invalid version metadata type")
+                    built_versions.append(DocumentVersion(**v))
+
+                self.versions[doc_id] = built_versions
+                self._version_counters[doc_id] = max(v.version_id for v in built_versions)
+
+                logger.info(f"Loaded {len(built_versions)} versions for {doc_id}")
 
             except Exception as e:
                 logger.error(f"Error loading {version_file}: {e}")

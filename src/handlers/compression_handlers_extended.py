@@ -517,18 +517,19 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
         result = await compressor.diff_reingest_async(scoped_file_id, text)
 
         # Persist updated document to disk (same as handle_ingest)
+        doc_persisted = False
         try:
             import networkx as nx
 
             graph_data = nx.node_link_data(compressor.graphs[scoped_file_id], edges="links")
-            success = context["persistence"].save_document(
+            save_result = context["persistence"].save_document(
                 file_id=scoped_file_id,
                 chunks=dict(chunks_for_file(compressor.chunks, scoped_file_id)),
                 graph_data=graph_data,
                 metadata=compressor.file_metadata.get(scoped_file_id, {}),
             )
-            success = await _resolve_awaitable(success)
-            if success:
+            doc_persisted = bool(await _resolve_awaitable(save_result))
+            if doc_persisted:
                 logger.info(f"[OK] Persisted diff-reingested document {file_id}")
             else:
                 logger.warning(f"[WARN] Failed to persist diff-reingested {file_id}")
@@ -554,22 +555,25 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
         except Exception as e:
             logger.warning(f"[WARN] Failed to save version for diff-reingested {file_id}: {e}")
 
-        return json.dumps(
-            {
-                "status": "success",
-                "file_id": file_id,
-                "chunks_unchanged": result.chunks_unchanged,
-                "chunks_updated": result.chunks_updated,
-                "chunks_added": result.chunks_added,
-                "chunks_removed": result.chunks_removed,
-                "message": (
-                    f"Diff re-ingestion complete: {result.chunks_unchanged} unchanged, "
-                    f"{result.chunks_updated} updated, {result.chunks_added} added, "
-                    f"{result.chunks_removed} removed"
-                ),
-            },
-            indent=2,
-        )
+        payload: Dict[str, Any] = {
+            "status": "success",
+            "file_id": file_id,
+            "persisted": doc_persisted,
+            "chunks_unchanged": result.chunks_unchanged,
+            "chunks_updated": result.chunks_updated,
+            "chunks_added": result.chunks_added,
+            "chunks_removed": result.chunks_removed,
+            "message": (
+                f"Diff re-ingestion complete: {result.chunks_unchanged} unchanged, "
+                f"{result.chunks_updated} updated, {result.chunks_added} added, "
+                f"{result.chunks_removed} removed"
+            ),
+        }
+        if not doc_persisted:
+            payload["persistence_warning"] = (
+                "Diff-reingested document is active in memory, but persistent storage save was not confirmed."
+            )
+        return json.dumps(payload, indent=2)
     except ValueError as e:
         return json.dumps({"error": str(e)}, indent=2)
     except Exception as e:

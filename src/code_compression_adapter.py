@@ -233,6 +233,67 @@ class CodeCompressionAdapter:
             result.update(self._code_compressor.file_metadata)
         return result
 
+    def restore_persisted_document(
+        self,
+        file_id: str,
+        chunks: Dict[str, Any],
+        graph_data: Any,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Restore a persisted document into real underlying compressor storage."""
+        for chunk_key, chunk in chunks.items():
+            if getattr(chunk, "node_id", None) != chunk_key:
+                raise ValueError(f"Chunk '{chunk_key}' node_id does not match chunk key")
+            if extract_file_id_from_node(chunk_key) != file_id:
+                raise ValueError(f"Chunk '{chunk_key}' does not belong to document '{file_id}'")
+
+        graph: nx.Graph
+        if isinstance(graph_data, nx.Graph):
+            graph = graph_data
+        elif isinstance(graph_data, dict):
+            edges_key = "links" if "links" in graph_data else "edges"
+            try:
+                if "nodes" in graph_data:
+                    graph = nx.node_link_graph(graph_data, edges=edges_key)
+                else:
+                    graph = nx.Graph()
+            except Exception:
+                graph = nx.Graph()
+                for node_entry in graph_data.get("nodes", []):
+                    nid = (
+                        node_entry.get("id", node_entry.get("node_id"))
+                        if isinstance(node_entry, dict)
+                        else node_entry
+                    )
+                    if nid is not None:
+                        graph.add_node(nid)
+                for edge_entry in graph_data.get(edges_key, []):
+                    if isinstance(edge_entry, dict):
+                        src = edge_entry.get("source")
+                        dst = edge_entry.get("target")
+                        if src is not None and dst is not None:
+                            attrs = {
+                                k: v for k, v in edge_entry.items() if k not in ("source", "target")
+                            }
+                            graph.add_edge(src, dst, **attrs)
+                    elif isinstance(edge_entry, (list, tuple)) and len(edge_entry) >= 2:
+                        if len(edge_entry) >= 3 and isinstance(edge_entry[2], (int, float)):
+                            graph.add_edge(edge_entry[0], edge_entry[1], weight=edge_entry[2])
+                        else:
+                            graph.add_edge(edge_entry[0], edge_entry[1])
+        else:
+            graph = nx.Graph()
+
+        for node_id in chunks:
+            if not graph.has_node(node_id):
+                graph.add_node(node_id)
+
+        tc = self._text_compressor
+        tc.chunks.update(chunks)
+        tc.graphs[file_id] = graph
+        tc.file_metadata[file_id] = dict(metadata or {})
+        self._code_file_ids.discard(file_id)
+
     def delete_document_from_memory(self, file_id: str) -> int:
         """Delete a document from in-memory storage of both underlying compressors.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any
 
 import networkx as nx
@@ -12,6 +13,8 @@ from ..connector_registry import ConnectorRegistry
 from ..identity_scope import compose_scoped_file_id
 from ..observability import get_observability
 from .compression_handlers import chunks_for_file
+
+logger = logging.getLogger("semantic-modulator")
 
 
 def _registry(context: dict[str, Any]) -> ConnectorRegistry:
@@ -114,7 +117,7 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
         results: list[dict[str, Any]] = []
         ingested_ids: list[str] = []
         for document in documents:
-            visible_file_id = f"{feed_name}:{document.file_id}"
+            visible_file_id = f"{feed_name}/{document.file_id}"
             scoped_file_id = compose_scoped_file_id(visible_file_id, **_scope_args(args))
             text_size = len(document.text.encode("utf-8"))
 
@@ -159,14 +162,32 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
             elif res_mgr is not None and hasattr(res_mgr, "register_document_async"):
                 await res_mgr.register_document_async(scoped_file_id, text_size)
 
+            doc_persisted = False
+            graph_missing = False
             graph = context["compressor"].graphs.get(scoped_file_id)
             if isinstance(graph, nx.Graph):
-                graph_data = nx.node_link_data(graph, edges="links")
-                context["persistence"].save_document(
-                    file_id=scoped_file_id,
-                    chunks=dict(chunks_for_file(context["compressor"].chunks, scoped_file_id)),
-                    graph_data=graph_data,
-                    metadata=context["compressor"].file_metadata.get(scoped_file_id, {}),
+                try:
+                    graph_data = nx.node_link_data(graph, edges="links")
+                    doc_persisted = bool(
+                        context["persistence"].save_document(
+                            file_id=scoped_file_id,
+                            chunks=dict(
+                                chunks_for_file(context["compressor"].chunks, scoped_file_id)
+                            ),
+                            graph_data=graph_data,
+                            metadata=context["compressor"].file_metadata.get(scoped_file_id, {}),
+                        )
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to persist synced document {visible_file_id}: {e}")
+                if not doc_persisted:
+                    logger.warning(
+                        f"[WARN] Failed to persist synced document {visible_file_id}, will be lost on restart"
+                    )
+            else:
+                graph_missing = True
+                logger.warning(
+                    f"[WARN] Synced document {visible_file_id} has no semantic graph; persistent storage save skipped"
                 )
 
             context["sync_manager"].register_file(
@@ -192,18 +213,34 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
             )
 
             context["retrieval_history"][scoped_file_id] = []
-            ingested_ids.append(scoped_file_id)
-            results.append(
-                {
-                    "file_id": visible_file_id,
-                    "doc_id": scoped_file_id,
-                    "success": True,
-                    "compression_ratio": skeleton.compression_ratio,
-                    "source_id": document.source_id,
-                }
-            )
+            ingested_ids.append(visible_file_id)
+            item_result: dict[str, Any] = {
+                "file_id": visible_file_id,
+                "doc_id": visible_file_id,
+                "success": True,
+                "persisted": doc_persisted,
+                "compression_ratio": skeleton.compression_ratio,
+                "source_id": document.source_id,
+            }
+            if not doc_persisted:
+                item_result["persistence_warning"] = (
+                    "Document synced in memory, but semantic graph was missing so persistent storage save was skipped."
+                    if graph_missing
+                    else "Document synced in memory, but persistent storage save was not confirmed."
+                )
+            results.append(item_result)
 
-        context["persistence"].save_file_sync_metadata(context["sync_manager"].export_metadata())
+        sync_persisted = False
+        try:
+            sync_persisted = bool(
+                context["persistence"].save_file_sync_metadata(
+                    context["sync_manager"].export_metadata()
+                )
+            )
+        except Exception as e:
+            logger.warning(f"Failed to save connector sync metadata: {e}")
+        if not sync_persisted:
+            logger.warning("[WARN] Failed to persist connector file sync metadata")
         updated_feed = _registry(context).mark_synced(feed_name, ingested_ids)
     return json.dumps(
         {
@@ -211,6 +248,7 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
             "feed": updated_feed,
             "total_documents": len(documents),
             "ingested_documents": len(ingested_ids),
+            "sync_persisted": sync_persisted,
             "results": results,
         },
         indent=2,

@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
+import networkx as nx
 import pytest
 
 from src.connector_registry import ConnectorRegistry
@@ -25,9 +26,15 @@ def platform_context():
     compressor.graphs = {}
     compressor.file_metadata = {}
     compressor.chunks = {}
-    compressor.ingest_file_async = AsyncMock(
-        return_value=SimpleNamespace(total_tokens=100, skeleton_tokens=20, compression_ratio=5.0)
-    )
+
+    async def _ingest_file_async(_text, file_id, metadata=None, **_kwargs):
+        graph = nx.Graph()
+        graph.add_node(f"{file_id}_n0")
+        compressor.graphs[file_id] = graph
+        compressor.file_metadata[file_id] = dict(metadata or {})
+        return SimpleNamespace(total_tokens=100, skeleton_tokens=20, compression_ratio=5.0)
+
+    compressor.ingest_file_async = AsyncMock(side_effect=_ingest_file_async)
 
     dataset_registry = DatasetRegistry(seed_defaults=False)
 
@@ -209,7 +216,9 @@ async def test_platform_workflow_spans_memory_prompt_experiment_connector_and_mo
     assert connector_created["status"] == "success"
     assert connector_sync["ingested_documents"] == 1
     assert model_plan["status"] == "success"
-    assert connector_sync["results"][0]["doc_id"].startswith("scope__w=acme")
+    assert connector_sync["results"][0]["doc_id"].startswith("docs-web/")
+    assert "scope__" not in connector_sync["results"][0]["doc_id"]
+    assert connector_sync["results"][0]["persisted"] is True
 
 
 @pytest.mark.asyncio
@@ -269,9 +278,15 @@ async def test_workspace_scopes_isolate_memory_and_connector_outputs(platform_co
         )
     )
 
+    from src.identity_scope import compose_scoped_file_id
+
     assert len(acme_search["results"]) == 1
     assert all(result["workspace_id"] == "acme" for result in acme_search["results"])
     assert all(result["workspace_id"] == "beta" for result in beta_search["results"])
-    assert "__w=acme" in acme_sync["results"][0]["doc_id"]
-    assert "__w=beta" in beta_sync["results"][0]["doc_id"]
-    assert acme_sync["results"][0]["doc_id"] != beta_sync["results"][0]["doc_id"]
+    assert "scope__" not in acme_sync["results"][0]["doc_id"]
+    assert "scope__" not in beta_sync["results"][0]["doc_id"]
+    acme_scoped = compose_scoped_file_id(acme_sync["results"][0]["file_id"], workspace_id="acme")
+    beta_scoped = compose_scoped_file_id(beta_sync["results"][0]["file_id"], workspace_id="beta")
+    assert acme_scoped in platform_context["compressor"].graphs
+    assert beta_scoped in platform_context["compressor"].graphs
+    assert acme_scoped != beta_scoped

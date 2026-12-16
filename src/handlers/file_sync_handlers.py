@@ -256,9 +256,12 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     sync_manager.update_metadata(scoped_file_id, metadata.file_path, content)
 
     # Persist file sync metadata
+    sync_persisted = False
     try:
         metadata_export = sync_manager.export_metadata()
-        persistence.save_file_sync_metadata(metadata_export)
+        sync_persisted = bool(persistence.save_file_sync_metadata(metadata_export))
+        if not sync_persisted:
+            logger.warning(f"[WARN] Failed to save file sync metadata for {file_id}")
     except Exception as e:
         logger.warning(f"Failed to save file sync metadata: {e}")
 
@@ -276,22 +279,35 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     )
 
     # Update persistence
+    doc_persisted = False
     try:
         import networkx as nx
 
         graph_data = nx.node_link_data(compressor.graphs[scoped_file_id], edges="links")
-        persistence.save_document(
-            file_id=scoped_file_id,
-            chunks=dict(chunks_for_file(compressor.chunks, scoped_file_id)),
-            graph_data=graph_data,
-            metadata=compressor.file_metadata.get(scoped_file_id, {}),
+        doc_persisted = bool(
+            persistence.save_document(
+                file_id=scoped_file_id,
+                chunks=dict(chunks_for_file(compressor.chunks, scoped_file_id)),
+                graph_data=graph_data,
+                metadata=compressor.file_metadata.get(scoped_file_id, {}),
+            )
         )
+        if not doc_persisted:
+            logger.warning(f"[WARN] Failed to persist refreshed {file_id}, will be lost on restart")
     except Exception as e:
         logger.error(f"Failed to persist refreshed {file_id}: {e}")
 
     # v0.8.0 audit fix: Use async wrapper to avoid blocking event loop
     history = await version_manager.get_version_history_async(scoped_file_id)
     version_count = len(history)
+    warnings = []
+    if not doc_persisted:
+        warnings.append(
+            "\n[WARN] Persistent storage save was not confirmed; refreshed document is active in memory only."
+        )
+    if not sync_persisted:
+        warnings.append("\n[WARN] File sync metadata persistence was not confirmed.")
+    persistence_note = "".join(warnings)
 
     # v0.8.0: Use ASCII-only output for enterprise compatibility
     return (
@@ -303,7 +319,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
         f"  - Compression: {skeleton.compression_ratio:.1f}x\n"
         f"  - Checksum: {checksum[:8]}...\n"
         f"\n"
-        f"Version history: {version_count} versions stored\n"
+        f"Version history: {version_count} versions stored{persistence_note}\n"
         f"\n"
         f"Tip: Use diff_cached_file('{file_id}') to see what changed from previous version"
     )

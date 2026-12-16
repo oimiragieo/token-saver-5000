@@ -208,18 +208,19 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         await _resolve_awaitable(res_mgr.register_document_async(scoped_file_id, text_size))
 
     # Persist to storage
+    doc_persisted = False
     try:
         import networkx as nx
 
         graph_data = nx.node_link_data(context["compressor"].graphs[scoped_file_id], edges="links")
-        success = context["persistence"].save_document(
+        save_result = context["persistence"].save_document(
             file_id=scoped_file_id,
             chunks=dict(chunks_for_file(context["compressor"].chunks, scoped_file_id)),
             graph_data=graph_data,
             metadata=context["compressor"].file_metadata.get(scoped_file_id, {}),
         )
-        success = await _resolve_awaitable(success)
-        if success:
+        doc_persisted = bool(await _resolve_awaitable(save_result))
+        if doc_persisted:
             logger.info(f"[OK] Persisted document {file_id}")
         else:
             logger.warning(f"[WARN]  Failed to persist {file_id}, will be lost on restart")
@@ -248,11 +249,12 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         logger.warning(f"[WARN]  Failed to save version history for {file_id}: {e}")
 
     # Save file sync metadata to persistence
+    sync_persisted = False
     try:
         metadata_export = context["sync_manager"].export_metadata()
-        success = context["persistence"].save_file_sync_metadata(metadata_export)
-        success = await _resolve_awaitable(success)
-        if success:
+        sync_result = context["persistence"].save_file_sync_metadata(metadata_export)
+        sync_persisted = bool(await _resolve_awaitable(sync_result))
+        if sync_persisted:
             logger.info(f"[OK] Saved file sync metadata for {len(metadata_export)} documents")
         else:
             logger.warning("[WARN]  Failed to save file sync metadata")
@@ -313,9 +315,20 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         "token_savings_percent": token_savings_percent,
         "estimate": estimate_out,
         "note": note,
+        "persisted": doc_persisted,
+        "sync_persisted": sync_persisted,
         "chunking_strategy_used": chunking_strategy_used,
         "message": f"Document ingested successfully with {skeleton.total_nodes} semantic nodes",
     }
+    if not doc_persisted:
+        response["persistence_warning"] = (
+            "Document was ingested in memory, but persistent storage save was not confirmed; "
+            "state may be lost on restart."
+        )
+    if not sync_persisted:
+        response["sync_warning"] = (
+            "Document was ingested, but file sync metadata persistence was not confirmed."
+        )
 
     try:
         response["cost_savings"] = compute_cost_savings(
@@ -1246,9 +1259,10 @@ Tip: Use list_documents() to see all available documents first
         raise RuntimeError(f"Failed to delete from memory: {e}")
 
     # Delete from persistent storage
+    persistence_deleted = False
     try:
-        success = context["persistence"].delete_document(scoped_file_id)
-        if success:
+        persistence_deleted = bool(context["persistence"].delete_document(scoped_file_id))
+        if persistence_deleted:
             logger.info(f"[OK] Deleted {file_id} from persistent storage")
         else:
             logger.warning(f"[WARN]  Failed to delete {file_id} from persistent storage")
@@ -1257,22 +1271,65 @@ Tip: Use list_documents() to see all available documents first
 
     # Unregister from resource manager
     # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
+    resource_unregistered = False
     try:
         await context["resource_manager"].unregister_document_async(scoped_file_id)
+        resource_unregistered = True
     except Exception as e:
         logger.warning(f"Failed to unregister {file_id} from resource manager: {e}")
 
-    # NEW: Clean up file sync metadata and version history
+    # Clean up version history independently of file sync metadata
+    versions_deleted = False
     try:
-        context["sync_manager"].remove_metadata(scoped_file_id)
         # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
         await context["version_manager"].delete_versions_async(scoped_file_id)
-        # Save metadata after removal
+        versions_deleted = True
+    except Exception as e:
+        logger.warning(f"Failed to delete version history for {file_id}: {e}")
+
+    # Clean up file sync metadata independently
+    sync_saved = False
+    try:
+        context["sync_manager"].remove_metadata(scoped_file_id)
         metadata_export = context["sync_manager"].export_metadata()
-        context["persistence"].save_file_sync_metadata(metadata_export)
-        logger.info(f"[OK] Cleaned up file sync metadata and version history for {file_id}")
+        sync_saved = bool(
+            await _resolve_awaitable(
+                context["persistence"].save_file_sync_metadata(metadata_export)
+            )
+        )
+        if sync_saved:
+            logger.info(f"[OK] Cleaned up file sync metadata for {file_id}")
+        else:
+            logger.warning(
+                f"[WARN] Removed sync metadata in memory for {file_id}, but persisting updated sync metadata failed"
+            )
     except Exception as e:
         logger.warning(f"Failed to clean up file sync data for {file_id}: {e}")
+
+    cleared_items = ["  -In-memory semantic graph"]
+    warnings = []
+    if persistence_deleted:
+        cleared_items.append("  -Persistent storage (ChromaDB/JSON)")
+    else:
+        warnings.append(
+            "[WARN] Persistent storage deletion was not confirmed; document may reappear on restart."
+        )
+    if resource_unregistered:
+        cleared_items.append("  -Resource manager")
+    else:
+        warnings.append("[WARN] Resource manager unregistration was not confirmed.")
+    if versions_deleted:
+        cleared_items.append("  -Version history")
+    else:
+        warnings.append("[WARN] Version history deletion was not confirmed.")
+    if sync_saved:
+        cleared_items.append("  -File sync metadata")
+    else:
+        warnings.append("[WARN] File sync metadata persistence after deletion was not confirmed.")
+
+    storage_summary = "Cleared from:\n" + "\n".join(cleared_items)
+    if warnings:
+        storage_summary += "\n" + "\n".join(warnings)
 
     return f"""
 [DELETE] Document Deleted Successfully
@@ -1281,10 +1338,7 @@ File ID: {file_id}
 Nodes removed: {node_count}
 Memory freed: ~{node_count * 2}KB (estimated)
 
-[OK] Document has been permanently deleted from:
-   -Memory (semantic graph, chunks, metadata)
-   -Persistent storage (ChromaDB/JSON)
-   -Resource tracking
+{storage_summary}
 
 [TIP] Remaining documents: {len(collect_file_ids(context["compressor"].chunks.keys()))}
    Use list_documents() to see what's left.

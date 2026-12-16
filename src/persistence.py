@@ -315,6 +315,9 @@ class PersistenceManager:
             # Separate embeddings from graph structure
             embeddings_dict = {}
             safe_graph_data = {"nodes": [], "edges": [], "metadata": graph_data.get("metadata", {})}
+            for key in ("directed", "multigraph", "graph"):
+                if key in graph_data:
+                    safe_graph_data[key] = graph_data[key]
 
             # Process nodes - extract embeddings separately
             for node_data in graph_data.get("nodes", []):
@@ -331,8 +334,11 @@ class PersistenceManager:
 
                 safe_graph_data["nodes"].append(node_copy)
 
-            # Copy edges
-            safe_graph_data["edges"] = graph_data.get("edges", [])
+            # Copy edges (support both NetworkX "links" and legacy "edges")
+            edges = graph_data.get("links", graph_data.get("edges", []))
+            safe_graph_data["edges"] = edges
+            if "links" in graph_data:
+                safe_graph_data["links"] = edges
 
             # Add format version marker
             safe_graph_data["_format_version"] = PERSISTENCE_FORMAT_VERSION
