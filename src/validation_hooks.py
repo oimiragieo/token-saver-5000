@@ -64,7 +64,9 @@ def _validate_ingest(args: Dict[str, Any]) -> List[str]:
         errors.append("text cannot be empty or whitespace-only")
     file_id = args.get("file_id", "")
     if file_id:
-        error = validate_safe_storage_id(file_id, "file_id", allow_subdirs=True)
+        error = validate_safe_storage_id(
+            file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
+        )
         if error:
             errors.append(error)
     return errors
@@ -91,7 +93,9 @@ def _validate_delete(args: Dict[str, Any]) -> List[str]:
     if not file_id or len(file_id.strip()) == 0:
         errors.append("file_id is required for deletion")
     else:
-        error = validate_safe_storage_id(file_id, "file_id", allow_subdirs=True)
+        error = validate_safe_storage_id(
+            file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
+        )
         if error:
             errors.append(error)
     return errors
@@ -110,7 +114,9 @@ def _validate_batch_ingest(args: Dict[str, Any]) -> List[str]:
             continue
         doc_file_id = doc.get("file_id", "")
         if doc_file_id:
-            error = validate_safe_storage_id(doc_file_id, "file_id", allow_subdirs=True)
+            error = validate_safe_storage_id(
+                doc_file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
+            )
             if error:
                 errors.append(f"documents[].{error}")
     return errors

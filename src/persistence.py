@@ -19,10 +19,12 @@ Security Notes (v0.8.0):
 - File format version tracking for backward compatibility
 """
 
+import hashlib
 import json
 import logging
 import os
-from pathlib import Path
+import stat
+from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional, Any
 
 import numpy as np
@@ -30,7 +32,15 @@ import tempfile
 import shutil
 
 from .account_registry import account_digest, registry_account
-from .identity_scope import compose_scoped_file_id, display_file_id, has_scope, scope_matches
+from .identity_scope import (
+    SCOPE_PREFIX,
+    compose_scoped_file_id,
+    display_file_id,
+    has_scope,
+    parse_scoped_file_id_strict,
+    scope_matches,
+    storage_key_for_canonical_id,
+)
 from .safe_identifier import validate_safe_storage_id
 
 # File format version for migration tracking
@@ -94,7 +104,139 @@ class PersistenceManager:
         logger.info(f"Persistence manager initialized (ChromaDB: {self.use_chromadb})")
 
     @staticmethod
-    def _atomic_write_json(filepath: Path, data: dict) -> None:
+    def _is_reparse_or_symlink(path: Path) -> bool:
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        if stat.S_ISLNK(st.st_mode):
+            return True
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        file_attrs = getattr(st, "st_file_attributes", 0)
+        return bool(reparse_flag and (file_attrs & reparse_flag))
+
+    @staticmethod
+    def _confine_path_with_root(
+        base_dir: Path, relative_path: Path, root_dir: Optional[Path] = None
+    ) -> Path:
+        if not isinstance(relative_path, Path):
+            relative_path = Path(relative_path)
+        raw_rel = str(relative_path)
+        if not raw_rel or raw_rel == ".":
+            raise ValueError("Relative storage path must not be empty")
+        if relative_path.is_absolute() or PureWindowsPath(raw_rel).is_absolute():
+            raise ValueError("Storage path must be relative")
+        raw_segments = raw_rel.replace("\\", "/").split("/")
+        if any(seg in ("..", ".") for seg in raw_segments if seg != ""):
+            raise ValueError("Traversal segment not allowed in storage path")
+        if root_dir is not None:
+            if PersistenceManager._is_reparse_or_symlink(root_dir):
+                raise ValueError("Storage root directory cannot be a symlink or reparse point")
+            if base_dir.is_relative_to(root_dir):
+                current_root = root_dir
+                for part in base_dir.relative_to(root_dir).parts:
+                    current_root = current_root / part
+                    if PersistenceManager._is_reparse_or_symlink(current_root):
+                        raise ValueError("Symlink or reparse point detected in storage base path")
+        if PersistenceManager._is_reparse_or_symlink(base_dir):
+            raise ValueError("Storage base directory cannot be a symlink or reparse point")
+        current = base_dir
+        for part in relative_path.parts:
+            current = current / part
+            if PersistenceManager._is_reparse_or_symlink(current):
+                raise ValueError("Symlink or reparse point detected in storage path")
+        resolved_base = base_dir.resolve()
+        resolved_candidate = (base_dir / relative_path).resolve()
+        if (
+            not resolved_candidate.is_relative_to(resolved_base)
+            or resolved_candidate == resolved_base
+        ):
+            raise ValueError("Resolved path escapes storage base directory")
+        if root_dir is not None and not resolved_candidate.is_relative_to(root_dir.resolve()):
+            raise ValueError("Resolved path escapes storage root directory")
+        return resolved_candidate
+
+    def _confine_path(self, base_dir: Path, relative_path: Path) -> Path:
+        return self._confine_path_with_root(
+            base_dir, relative_path, root_dir=getattr(self, "storage_dir", None)
+        )
+
+    @staticmethod
+    def _confine_target_filepath(filepath: Path, base_dir: Optional[Path]) -> Path:
+        if base_dir is not None:
+            resolved_base = base_dir.resolve()
+            if filepath.is_relative_to(resolved_base):
+                rel = filepath.relative_to(resolved_base)
+            elif filepath.is_relative_to(base_dir):
+                rel = filepath.relative_to(base_dir)
+            else:
+                raise ValueError("Target filepath is outside storage base directory")
+            return PersistenceManager._confine_path_with_root(base_dir, rel)
+        if PersistenceManager._is_reparse_or_symlink(filepath):
+            raise ValueError("Target filepath cannot be a symlink or reparse point")
+        return filepath
+
+    @staticmethod
+    def _collection_name_for_key(canonical_id: str) -> str:
+        digest = hashlib.sha256(canonical_id.encode("utf-8")).hexdigest()[:48]
+        return f"doc_{digest}"
+
+    def _resolve_document_identity(
+        self,
+        file_id: str,
+        *,
+        workspace_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        agent_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> tuple[Optional[str], str]:
+        if not isinstance(file_id, str) or not file_id:
+            return None, "file_id must be a non-empty string"
+        if file_id.startswith(SCOPE_PREFIX):
+            if any(v is not None for v in (workspace_id, user_id, agent_id, session_id)):
+                return None, "scoped file_id cannot be combined with explicit scope arguments"
+            try:
+                parse_scoped_file_id_strict(file_id)
+            except ValueError as exc:
+                return None, str(exc)
+            canonical_id = file_id
+        else:
+            id_error = validate_safe_storage_id(
+                file_id,
+                "file_id",
+                allow_subdirs=True,
+                allow_empty=False,
+                allow_reserved_prefix=False,
+            )
+            if id_error:
+                return None, id_error
+            if any(part.lower().startswith("sc_") for part in Path(file_id).parts):
+                return None, "file_id must not use reserved 'sc_' storage prefix"
+            for field_name, val in (
+                ("workspace_id", workspace_id),
+                ("user_id", user_id),
+                ("agent_id", agent_id),
+                ("session_id", session_id),
+            ):
+                if val is not None:
+                    scope_err = validate_safe_storage_id(
+                        val, field_name, allow_subdirs=False, allow_empty=False
+                    )
+                    if scope_err:
+                        return None, scope_err
+            canonical_id = compose_scoped_file_id(
+                file_id,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                agent_id=agent_id,
+                session_id=session_id,
+            )
+        return canonical_id, storage_key_for_canonical_id(canonical_id)
+
+    @staticmethod
+    def _atomic_write_json(filepath: Path, data: dict, *, base_dir: Optional[Path] = None) -> None:
         """Write JSON atomically via temp file + rename to prevent corruption.
 
         F8 (2026-05-23 dogfood Sentry GOTCONTEXT-API-G): ensure parent dir
@@ -105,6 +247,7 @@ class PersistenceManager:
         exist on first write. parents=True + exist_ok=True is idempotent +
         safe under concurrent writes.
         """
+        filepath = PersistenceManager._confine_target_filepath(filepath, base_dir)
         filepath.parent.mkdir(parents=True, exist_ok=True)
         tmp_fd, tmp_path = tempfile.mkstemp(
             dir=filepath.parent, suffix=".tmp", prefix=filepath.stem
@@ -119,11 +262,12 @@ class PersistenceManager:
             raise
 
     @staticmethod
-    def _atomic_write_npz(filepath: Path, **arrays) -> None:
+    def _atomic_write_npz(filepath: Path, *, base_dir: Optional[Path] = None, **arrays) -> None:
         """Write numpy arrays atomically via temp file + rename.
 
         F8 (same root cause as _atomic_write_json): pre-create parent dir.
         """
+        filepath = PersistenceManager._confine_target_filepath(filepath, base_dir)
         filepath.parent.mkdir(parents=True, exist_ok=True)
         tmp_fd, tmp_path = tempfile.mkstemp(
             dir=filepath.parent, suffix=".tmp", prefix=filepath.stem
@@ -160,10 +304,14 @@ class PersistenceManager:
         Returns:
             True if saved successfully
         """
-        graph_file = self.documents_dir / f"{file_id}_graph.json"
-        embeddings_file = self.documents_dir / f"{file_id}_embeddings.npy"
+        storage_key = storage_key_for_canonical_id(file_id)
 
         try:
+            graph_file = self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.json"))
+            embeddings_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_embeddings.npz")
+            )
+            graph_file.parent.mkdir(parents=True, exist_ok=True)
             # Separate embeddings from graph structure
             embeddings_dict = {}
             safe_graph_data = {"nodes": [], "edges": [], "metadata": graph_data.get("metadata", {})}
@@ -200,16 +348,16 @@ class PersistenceManager:
                 embeddings = np.array([embeddings_dict[id_] for id_ in ids])
                 # Save both the embeddings array and ID mapping
                 np.savez(
-                    embeddings_file.with_suffix(".npz"),
+                    embeddings_file,
                     embeddings=embeddings,
                     ids=np.array(ids, dtype=object),
                 )
 
-            logger.debug(f"Saved graph data safely for {file_id}")
+            logger.debug(f"Saved graph data safely for {storage_key}")
             return True
 
         except Exception as e:
-            logger.error(f"Failed to save graph data safely for {file_id}: {e}")
+            logger.error(f"Failed to save graph data safely for {storage_key}: {e}")
             return False
 
     def _load_graph_data_safe(self, file_id: str) -> Optional[Dict[str, Any]]:
@@ -224,9 +372,19 @@ class PersistenceManager:
         Returns:
             Graph data dictionary or None if not found
         """
-        graph_file = self.documents_dir / f"{file_id}_graph.json"
-        embeddings_file = self.documents_dir / f"{file_id}_embeddings.npz"
-        legacy_pickle = self.documents_dir / f"{file_id}_graph.pkl"
+        storage_key = storage_key_for_canonical_id(file_id)
+        try:
+            graph_file = self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.json"))
+            embeddings_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_embeddings.npz")
+            )
+            ids_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_embeddings.ids.json")
+            )
+            legacy_pickle = self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.pkl"))
+        except ValueError as e:
+            logger.error(f"Rejected unsafe graph path for {storage_key}: {e}")
+            return None
 
         try:
             # Try new safe format first
@@ -242,7 +400,6 @@ class PersistenceManager:
 
                     # Load IDs from JSON file (v0.8.0 audit fix - Issue 2)
                     # SECURITY: IDs stored as JSON to avoid pickle vulnerability
-                    ids_file = embeddings_file.with_suffix(".ids.json")
                     if ids_file.exists():
                         with open(ids_file, "r", encoding="utf-8") as f:
                             ids = json.load(f)
@@ -390,25 +547,24 @@ class PersistenceManager:
         # UNCHANGED when no scope is given -- this check must not rely on
         # that encoding, since the unscoped call path is the one that was
         # exploitable.
-        id_error = validate_safe_storage_id(file_id, "file_id", allow_subdirs=True)
-        if id_error:
-            logger.error(f"Rejected unsafe file_id for save_document: {id_error}")
-            return False
-
-        internal_file_id = compose_scoped_file_id(
+        canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
             workspace_id=workspace_id,
             user_id=user_id,
             agent_id=agent_id,
             session_id=session_id,
         )
+        if canonical_id is None:
+            logger.error(f"Rejected unsafe file_id for save_document: {storage_key_or_err}")
+            return False
+
         try:
             if self.use_chromadb:
-                return self._save_document_chromadb(internal_file_id, chunks, graph_data, metadata)
+                return self._save_document_chromadb(canonical_id, chunks, graph_data, metadata)
             else:
-                return self._save_document_json(internal_file_id, chunks, graph_data, metadata)
+                return self._save_document_json(canonical_id, chunks, graph_data, metadata)
         except Exception as e:
-            logger.error(f"Failed to save document {internal_file_id}: {e}", exc_info=True)
+            logger.error(f"Failed to save document {storage_key_or_err}: {e}", exc_info=True)
             return False
 
     def _save_document_chromadb(
@@ -420,9 +576,13 @@ class PersistenceManager:
     ) -> bool:
         """Save document using ChromaDB."""
         # Create or get collection for this document
-        collection_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
+        storage_key = storage_key_for_canonical_id(file_id)
+        collection_name = self._collection_name_for_key(file_id)
 
         try:
+            for suffix in ("_graph.json", "_graph.pkl", "_embeddings.npz", "_embeddings.ids.json"):
+                self._confine_path(self.documents_dir, Path(f"{storage_key}{suffix}"))
+
             # Delete existing collection if present
             try:
                 self.chroma_client.delete_collection(name=collection_name)
@@ -430,7 +590,7 @@ class PersistenceManager:
                 pass
 
             collection = self.chroma_client.create_collection(
-                name=collection_name, metadata={"file_id": file_id, **metadata}
+                name=collection_name, metadata={**metadata, "file_id": file_id}
             )
 
             # Prepare data for ChromaDB
@@ -453,19 +613,21 @@ class PersistenceManager:
                 )
 
             # Add to collection
-            collection.add(
-                ids=node_ids, embeddings=embeddings, documents=documents, metadatas=metadatas
-            )
+            if node_ids:
+                collection.add(
+                    ids=node_ids, embeddings=embeddings, documents=documents, metadatas=metadatas
+                )
 
             # Save graph structure using safe format (v0.8.0 - CWE-502 fix)
             # Uses JSON + numpy instead of pickle
-            self._save_graph_data_safe(file_id, graph_data)
+            if not self._save_graph_data_safe(storage_key, graph_data):
+                return False
 
-            logger.info(f"[OK] Saved document {file_id} to ChromaDB ({len(chunks)} nodes)")
+            logger.info(f"[OK] Saved document {storage_key} to ChromaDB ({len(chunks)} nodes)")
             return True
 
         except Exception as e:
-            logger.error(f"ChromaDB save failed for {file_id}: {e}")
+            logger.error(f"ChromaDB save failed for {storage_key}: {e}")
             return False
 
     def _save_document_json(
@@ -476,10 +638,16 @@ class PersistenceManager:
         metadata: Dict[str, Any],
     ) -> bool:
         """Save document using safe JSON format (v0.8.0 - CWE-502 fix)."""
-        doc_file = self.documents_dir / f"{file_id}.json"
-        embeddings_file = self.documents_dir / f"{file_id}_chunks.npz"
+        storage_key = storage_key_for_canonical_id(file_id)
 
         try:
+            doc_file = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
+            embeddings_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_chunks.npz")
+            )
+            ids_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
+            )
             # Serialize chunks to JSON-safe format
             safe_chunks = self._serialize_chunks_safe(chunks)
 
@@ -498,21 +666,22 @@ class PersistenceManager:
             }
 
             # Atomic save: JSON structure
-            self._atomic_write_json(doc_file, data)
+            self._atomic_write_json(doc_file, data, base_dir=self.documents_dir)
 
             # Atomic save: embeddings + IDs
             if embeddings_dict:
                 ids = list(embeddings_dict.keys())
                 embeddings = np.array([embeddings_dict[id_] for id_ in ids])
-                self._atomic_write_npz(embeddings_file, embeddings=embeddings)
-                ids_file = embeddings_file.with_suffix(".ids.json")
-                self._atomic_write_json(ids_file, ids)
+                self._atomic_write_npz(
+                    embeddings_file, base_dir=self.documents_dir, embeddings=embeddings
+                )
+                self._atomic_write_json(ids_file, ids, base_dir=self.documents_dir)
 
-            logger.info(f"[OK] Saved document {file_id} to JSON ({len(chunks)} nodes)")
+            logger.info(f"[OK] Saved document {storage_key} to JSON ({len(chunks)} nodes)")
             return True
 
         except Exception as e:
-            logger.error(f"JSON save failed for {file_id}: {e}")
+            logger.error(f"JSON save failed for {storage_key}: {e}")
             return False
 
     def load_document(
@@ -533,33 +702,43 @@ class PersistenceManager:
             Dictionary with chunks, graph_data, metadata, or None if not found
         """
         # CWE-22 defense-in-depth -- see the matching check in save_document.
-        id_error = validate_safe_storage_id(file_id, "file_id", allow_subdirs=True)
-        if id_error:
-            logger.error(f"Rejected unsafe file_id for load_document: {id_error}")
-            return None
-
-        internal_file_id = compose_scoped_file_id(
+        canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
             workspace_id=workspace_id,
             user_id=user_id,
             agent_id=agent_id,
             session_id=session_id,
         )
+        if canonical_id is None:
+            logger.error(f"Rejected unsafe file_id for load_document: {storage_key_or_err}")
+            return None
+
         try:
             if self.use_chromadb:
-                return self._load_document_chromadb(internal_file_id)
+                return self._load_document_chromadb(canonical_id)
             else:
-                return self._load_document_json(internal_file_id)
+                return self._load_document_json(canonical_id)
         except Exception as e:
-            logger.error(f"Failed to load document {internal_file_id}: {e}", exc_info=True)
+            logger.error(f"Failed to load document {storage_key_or_err}: {e}", exc_info=True)
             return None
 
     def _load_document_chromadb(self, file_id: str) -> Optional[Dict[str, Any]]:
         """Load document from ChromaDB."""
-        collection_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
+        storage_key = storage_key_for_canonical_id(file_id)
+        collection_name = self._collection_name_for_key(file_id)
 
         try:
-            collection = self.chroma_client.get_collection(name=collection_name)
+            try:
+                collection = self.chroma_client.get_collection(name=collection_name)
+            except Exception:
+                if file_id.startswith(SCOPE_PREFIX):
+                    raise
+                legacy_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
+                if legacy_name == collection_name:
+                    raise
+                collection = self.chroma_client.get_collection(name=legacy_name)
+                if (getattr(collection, "metadata", None) or {}).get("file_id") != file_id:
+                    raise ValueError("Legacy ChromaDB collection file_id mismatch")
 
             # Get all items
             results = collection.get(include=["embeddings", "documents", "metadatas"])
@@ -584,12 +763,12 @@ class PersistenceManager:
 
             # Load graph structure using safe method (v0.8.0 - CWE-502 fix)
             # Falls back to legacy pickle with warning if safe format not found
-            graph_data = self._load_graph_data_safe(file_id)
+            graph_data = self._load_graph_data_safe(storage_key)
             if graph_data is None:
-                logger.warning(f"No graph data found for {file_id}")
+                logger.warning(f"No graph data found for {storage_key}")
                 graph_data = {}
 
-            logger.info(f"[OK] Loaded document {file_id} from ChromaDB ({len(chunks)} nodes)")
+            logger.info(f"[OK] Loaded document {storage_key} from ChromaDB ({len(chunks)} nodes)")
 
             return {
                 "chunks": chunks,
@@ -598,7 +777,7 @@ class PersistenceManager:
             }
 
         except Exception as e:
-            logger.debug(f"ChromaDB load failed for {file_id}: {e}")
+            logger.debug(f"ChromaDB load failed for {storage_key}: {e}")
             return None
 
     def _load_document_json(self, file_id: str) -> Optional[Dict[str, Any]]:
@@ -606,15 +785,31 @@ class PersistenceManager:
 
         Tries new JSON format first, falls back to legacy pickle with warning.
         """
-        json_file = self.documents_dir / f"{file_id}.json"
-        embeddings_file = self.documents_dir / f"{file_id}_chunks.npz"
-        legacy_pickle = self.documents_dir / f"{file_id}.pkl"
+        storage_key = storage_key_for_canonical_id(file_id)
+        try:
+            json_file = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
+            embeddings_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_chunks.npz")
+            )
+            ids_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
+            )
+            legacy_pickle = self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl"))
+        except ValueError as e:
+            logger.error(f"Rejected unsafe path for load_document {storage_key}: {e}")
+            return None
 
         try:
             # Try new safe JSON format first
             if json_file.exists():
                 with open(json_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
+
+                if (file_id.startswith(SCOPE_PREFIX) or storage_key.startswith("sc_")) and (
+                    data.get("file_id") != file_id
+                ):
+                    logger.error(f"Scoped document identity mismatch for {storage_key}")
+                    return None
 
                 # Load embeddings if available
                 if embeddings_file.exists():
@@ -624,7 +819,6 @@ class PersistenceManager:
 
                     # Load IDs from JSON file (v0.8.0 audit fix - Issue 2)
                     # SECURITY: IDs stored as JSON to avoid pickle vulnerability
-                    ids_file = embeddings_file.with_suffix(".ids.json")
                     if ids_file.exists():
                         with open(ids_file, "r", encoding="utf-8") as f:
                             ids = json.load(f)
@@ -678,6 +872,12 @@ class PersistenceManager:
             logger.error(f"JSON load failed for {file_id}: {e}")
             return None
 
+    def _list_all_internal_document_ids(self) -> List[str]:
+        """Return all canonical document IDs (scoped and unscoped) for internal use."""
+        if self.use_chromadb:
+            return self._list_documents_chromadb()
+        return self._list_documents_json()
+
     def list_documents(
         self,
         workspace_id: Optional[str] = None,
@@ -691,13 +891,10 @@ class PersistenceManager:
         Returns:
             List of file_ids
         """
-        if self.use_chromadb:
-            file_ids = self._list_documents_chromadb()
-        else:
-            file_ids = self._list_documents_json()
+        file_ids = self._list_all_internal_document_ids()
 
         if not has_scope(workspace_id, user_id, agent_id, session_id):
-            return file_ids
+            return [file_id for file_id in file_ids if scope_matches(file_id)]
 
         return [
             display_file_id(file_id)
@@ -731,23 +928,71 @@ class PersistenceManager:
         """List documents from JSON storage (v0.8.0 - supports both new and legacy formats)."""
         try:
             file_ids = set()
+            if self._is_reparse_or_symlink(self.storage_dir) or self._is_reparse_or_symlink(
+                self.documents_dir
+            ):
+                return []
+            base_dir = self.documents_dir.resolve()
 
-            # Find new JSON format files
-            for f in self.documents_dir.glob("*.json"):
-                # Exclude graph, chunk, and ID files (v0.8.0 audit fix - Issue 2)
-                # ID files have format: {doc_id}_chunks.ids.json (stem = {doc_id}_chunks.ids)
+            def _confined_rel(f: Path) -> Optional[Path]:
+                try:
+                    raw_parts = f.relative_to(self.documents_dir).parts
+                    if any(
+                        self._is_reparse_or_symlink(
+                            self.documents_dir.joinpath(*raw_parts[: i + 1])
+                        )
+                        for i in range(len(raw_parts))
+                    ):
+                        return None
+                    resolved_f = f.resolve()
+                    return resolved_f if resolved_f.is_relative_to(base_dir) else None
+                except (OSError, ValueError):
+                    return None
+
+            # Find new JSON format files recursively
+            for f in self.documents_dir.rglob("*.json"):
                 if (
-                    not f.stem.endswith("_graph")
-                    and not f.stem.endswith("_chunks")
-                    and not f.stem.endswith("_chunks.ids")
+                    f.stem.endswith("_graph")
+                    or f.stem.endswith("_chunks")
+                    or f.stem.endswith("_chunks.ids")
+                    or f.stem.endswith("_embeddings.ids")
                 ):
-                    file_ids.add(f.stem)
+                    continue
+                resolved_f = _confined_rel(f)
+                if resolved_f is None:
+                    continue
+                if f.stem.lower().startswith("sc_"):
+                    try:
+                        with open(resolved_f, "r", encoding="utf-8") as fh:
+                            payload = json.load(fh)
+                        if not isinstance(payload, dict):
+                            continue
+                        stored_id = payload.get("file_id")
+                        if not isinstance(stored_id, str) or not stored_id:
+                            continue
+                        parse_scoped_file_id_strict(stored_id)
+                        if storage_key_for_canonical_id(stored_id) != f.stem:
+                            continue
+                        file_ids.add(stored_id)
+                    except (OSError, ValueError, TypeError):
+                        continue
+                else:
+                    try:
+                        with open(resolved_f, "r", encoding="utf-8") as fh:
+                            payload = json.load(fh)
+                        if not isinstance(payload, dict):
+                            continue
+                    except (OSError, ValueError, TypeError):
+                        continue
+                    file_ids.add(resolved_f.relative_to(base_dir).with_suffix("").as_posix())
 
             # Find legacy pickle files (for backward compatibility)
-            for f in self.documents_dir.glob("*.pkl"):
-                # Exclude graph files
-                if not f.stem.endswith("_graph"):
-                    file_ids.add(f.stem)
+            for f in self.documents_dir.rglob("*.pkl"):
+                if f.stem.endswith("_graph"):
+                    continue
+                resolved_f = _confined_rel(f)
+                if resolved_f is not None:
+                    file_ids.add(resolved_f.relative_to(base_dir).with_suffix("").as_posix())
 
             return list(file_ids)
         except Exception as e:
@@ -772,66 +1017,96 @@ class PersistenceManager:
             True if deleted successfully
         """
         # CWE-22 defense-in-depth -- see the matching check in save_document.
-        id_error = validate_safe_storage_id(file_id, "file_id", allow_subdirs=True)
-        if id_error:
-            logger.error(f"Rejected unsafe file_id for delete_document: {id_error}")
-            return False
-
-        internal_file_id = compose_scoped_file_id(
+        canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
             workspace_id=workspace_id,
             user_id=user_id,
             agent_id=agent_id,
             session_id=session_id,
         )
+        if canonical_id is None:
+            logger.error(f"Rejected unsafe file_id for delete_document: {storage_key_or_err}")
+            return False
+
         try:
             if self.use_chromadb:
-                return self._delete_document_chromadb(internal_file_id)
+                return self._delete_document_chromadb(canonical_id)
             else:
-                return self._delete_document_json(internal_file_id)
+                return self._delete_document_json(canonical_id)
         except Exception as e:
-            logger.error(f"Failed to delete document {internal_file_id}: {e}")
+            logger.error(f"Failed to delete document {storage_key_or_err}: {e}")
             return False
 
     def _delete_document_chromadb(self, file_id: str) -> bool:
         """Delete document from ChromaDB (v0.8.0 - cleans up all file formats)."""
-        collection_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
+        storage_key = storage_key_for_canonical_id(file_id)
+        collection_name = self._collection_name_for_key(file_id)
 
         try:
-            self.chroma_client.delete_collection(name=collection_name)
-
-            # Delete all graph file formats (new JSON + numpy and legacy pickle)
+            # Confine all sidecar graph/embedding files before deleting ChromaDB collection
             files_to_delete = [
-                self.documents_dir / f"{file_id}_graph.json",
-                self.documents_dir / f"{file_id}_graph.pkl",
-                self.documents_dir / f"{file_id}_embeddings.npz",
+                self._confine_path(self.documents_dir, Path(f"{storage_key}{suffix}"))
+                for suffix in (
+                    "_graph.json",
+                    "_graph.pkl",
+                    "_embeddings.npz",
+                    "_embeddings.ids.json",
+                )
             ]
+            try:
+                self.chroma_client.delete_collection(name=collection_name)
+            except Exception as primary_exc:
+                if file_id.startswith(SCOPE_PREFIX):
+                    raise
+                legacy_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
+                if legacy_name == collection_name:
+                    raise
+                legacy_coll = self.chroma_client.get_collection(name=legacy_name)
+                if (getattr(legacy_coll, "metadata", None) or {}).get("file_id") != file_id:
+                    raise primary_exc
+                self.chroma_client.delete_collection(name=legacy_name)
+
             for f in files_to_delete:
                 if f.exists():
                     f.unlink()
 
-            logger.info(f"[OK] Deleted document {file_id} from ChromaDB")
+            logger.info(f"[OK] Deleted document {storage_key} from ChromaDB")
             return True
 
         except Exception as e:
-            logger.error(f"ChromaDB delete failed for {file_id}: {e}")
+            logger.error(f"ChromaDB delete failed for {storage_key}: {e}")
             return False
 
     def _delete_document_json(self, file_id: str) -> bool:
         """Delete document from JSON storage (v0.8.0 - cleans up all file formats)."""
         deleted = False
+        storage_key = storage_key_for_canonical_id(file_id)
 
         try:
+            json_file = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
+            if storage_key.startswith("sc_") and not file_id.startswith(SCOPE_PREFIX):
+                if json_file.exists():
+                    try:
+                        with open(json_file, "r", encoding="utf-8") as fh:
+                            payload = json.load(fh)
+                        if isinstance(payload.get("file_id"), str) and payload[
+                            "file_id"
+                        ].startswith(SCOPE_PREFIX):
+                            logger.error(f"Refused cross-tenant delete for {storage_key}")
+                            return False
+                    except (OSError, ValueError, TypeError):
+                        return False
+
             # Delete all possible file formats (new and legacy)
             # v0.8.0 audit fix - Issue 2: Also delete IDs JSON file
             files_to_delete = [
-                self.documents_dir / f"{file_id}.json",
-                self.documents_dir / f"{file_id}.pkl",
-                self.documents_dir / f"{file_id}_chunks.npz",
-                self.documents_dir / f"{file_id}_chunks.ids.json",  # v0.8.0: IDs stored as JSON
-                self.documents_dir / f"{file_id}_graph.json",
-                self.documents_dir / f"{file_id}_graph.pkl",
-                self.documents_dir / f"{file_id}_embeddings.npz",
+                json_file,
+                self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl")),
+                self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.npz")),
+                self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.ids.json")),
+                self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.json")),
+                self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.pkl")),
+                self._confine_path(self.documents_dir, Path(f"{storage_key}_embeddings.npz")),
             ]
 
             for f in files_to_delete:
@@ -840,12 +1115,12 @@ class PersistenceManager:
                     deleted = True
 
             if deleted:
-                logger.info(f"[OK] Deleted document {file_id} from JSON storage")
+                logger.info(f"[OK] Deleted document {storage_key} from JSON storage")
 
             return deleted
 
         except Exception as e:
-            logger.error(f"JSON delete failed for {file_id}: {e}")
+            logger.error(f"JSON delete failed for {storage_key}: {e}")
             return False
 
     # =========================================================================
@@ -1214,7 +1489,7 @@ class PersistenceManager:
             "storage_dir": str(self.storage_dir),
             "backend": "ChromaDB" if self.use_chromadb else "JSON/Pickle",
             "chromadb_available": CHROMADB_AVAILABLE,
-            "documents_count": len(self.list_documents()),
+            "documents_count": len(self._list_all_internal_document_ids()),
             "afm_sessions_count": len(self.list_afm_sessions()),
         }
 
