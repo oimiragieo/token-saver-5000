@@ -408,7 +408,7 @@ class StructuredLogger:
         """
         return random.random() < self.debug_sample_rate
 
-    def debug(self, message: str, **context):
+    def debug(self, message: str, /, **context):
         """
         Log DEBUG level message.
 
@@ -429,7 +429,7 @@ class StructuredLogger:
         ctx = self._format_context(**context)
         self.logger.debug(message, extra={"_context": ctx})
 
-    def info(self, message: str, **context):
+    def info(self, message: str, /, **context):
         """
         Log INFO level message.
 
@@ -443,7 +443,7 @@ class StructuredLogger:
         ctx = self._format_context(**context)
         self.logger.info(message, extra={"_context": ctx})
 
-    def warning(self, message: str, **context):
+    def warning(self, message: str, /, **context):
         """
         Log WARNING level message.
 
@@ -457,7 +457,7 @@ class StructuredLogger:
         ctx = self._format_context(**context)
         self.logger.warning(message, extra={"_context": ctx})
 
-    def error(self, message: str, error: Optional[Exception] = None, **context):
+    def error(self, message: str, /, error: Optional[Exception] = None, **context):
         """
         Log ERROR level message with optional exception.
 
@@ -469,6 +469,7 @@ class StructuredLogger:
         if not self.logger.isEnabledFor(logging.ERROR):
             return
 
+        caller_exc_info = context.pop("exc_info", None)
         ctx = self._format_context(**context)
 
         # Add error details if provided
@@ -477,14 +478,14 @@ class StructuredLogger:
             ctx["error_message"] = str(error)
 
         # Log with exception info if available
-        exc_info = (
+        exc_info: Any = (
             (type(error), error, error.__traceback__)
             if (error and isinstance(error, BaseException))
-            else None
+            else caller_exc_info
         )
         self.logger.error(message, extra={"_context": ctx}, exc_info=exc_info)
 
-    def critical(self, message: str, error: Optional[Exception] = None, **context):
+    def critical(self, message: str, /, error: Optional[Exception] = None, **context):
         """
         Log CRITICAL level message with optional exception.
 
@@ -493,6 +494,7 @@ class StructuredLogger:
             error: Optional exception to include
             **context: Additional context fields
         """
+        caller_exc_info = context.pop("exc_info", None)
         ctx = self._format_context(**context)
 
         # Add error details if provided
@@ -501,10 +503,10 @@ class StructuredLogger:
             ctx["error_message"] = str(error)
 
         # Log with exception info if available
-        exc_info = (
+        exc_info: Any = (
             (type(error), error, error.__traceback__)
             if (error and isinstance(error, BaseException))
-            else None
+            else caller_exc_info
         )
         self.logger.critical(message, extra={"_context": ctx}, exc_info=exc_info)
 

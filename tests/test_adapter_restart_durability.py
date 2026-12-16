@@ -465,3 +465,63 @@ async def test_truthful_handler_persistence_reporting_on_failure(tmp_path: Path)
     assert synced["results"][0]["persisted"] is False
     assert "persistence_warning" in synced["results"][0]
     assert "semantic graph was missing" in synced["results"][0]["persistence_warning"]
+
+
+def test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors(tmp_path):
+    """Regression for GOTCONTEXT-API-4B: empty boot with StructuredLogger must not TypeError."""
+    import logging
+
+    from src.semantic_modulator.app.persistence_orchestration_service import (
+        PersistenceOrchestrationService,
+    )
+    from src.structured_logging import get_logger
+
+    storage_dir = tmp_path / "empty_store"
+    persistence = PersistenceManager(storage_dir=str(storage_dir))
+    adapter = SimpleNamespace(chunks={}, graphs={}, file_metadata={})
+    resource_manager = Mock()
+    sync_manager = Mock(export_metadata=Mock(return_value={}), import_metadata=Mock())
+    structured_logger = get_logger("semantic-modulator-test")
+
+    records: list[logging.LogRecord] = []
+
+    class _CaptureHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _CaptureHandler()
+    structured_logger.logger.addHandler(handler)
+    try:
+        PersistenceOrchestrationService.load_persisted_documents(
+            compressor=adapter,
+            persistence=persistence,
+            resource_manager=resource_manager,
+            logger=structured_logger,
+        )
+        PersistenceOrchestrationService.load_file_sync_metadata(
+            persistence=persistence,
+            sync_manager=sync_manager,
+            logger=structured_logger,
+        )
+        PersistenceOrchestrationService.save_file_sync_metadata(
+            sync_manager=sync_manager,
+            persistence=Mock(save_file_sync_metadata=Mock(return_value=False)),
+            logger=structured_logger,
+        )
+        # Positional-only message param allows callers to pass message=... in **context safely.
+        structured_logger.info("evt_info", message="kw_detail")
+        structured_logger.warning("evt_warn", message="kw_detail")
+        structured_logger.debug("evt_debug", message="kw_detail")
+        structured_logger.error("evt_err", message="kw_detail")
+    finally:
+        structured_logger.logger.removeHandler(handler)
+
+    messages = [r.getMessage() for r in records]
+    error_messages = [r.getMessage() for r in records if r.levelno >= logging.ERROR]
+    assert "persistence_load" in messages
+    assert "file_sync_load" in messages
+    assert "file_sync_save_warning" in messages
+    assert "evt_err" in error_messages
+    assert "persistence_load_error" not in error_messages
+    assert "file_sync_load_error" not in error_messages
+    assert "file_sync_save_error" not in error_messages

@@ -120,7 +120,7 @@ class PersistenceOrchestrationService:
                 file_ids = persistence.list_documents()
             if not file_ids:
                 logger.info(
-                    "persistence_load", status="empty", message="No persisted documents found"
+                    "persistence_load", status="empty", detail="No persisted documents found"
                 )
                 return
 
@@ -176,7 +176,7 @@ class PersistenceOrchestrationService:
                 logger.info(
                     "file_sync_load",
                     status="empty",
-                    message="No file sync metadata found (first run or no tracked files)",
+                    detail="No file sync metadata found (first run or no tracked files)",
                 )
                 return
 
@@ -200,6 +200,6 @@ class PersistenceOrchestrationService:
             if success:
                 logger.info("file_sync_save_complete", document_count=len(metadata))
             else:
-                logger.warning("file_sync_save_warning", message="No file sync metadata to save")
+                logger.warning("file_sync_save_warning", detail="No file sync metadata to save")
         except Exception as e:
             logger.error("file_sync_save_error", error=str(e))
