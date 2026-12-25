@@ -22,16 +22,14 @@ Security Notes (v0.8.0):
 import hashlib
 import json
 import logging
-import os
 import stat
 from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional, Any
 
 import numpy as np
-import tempfile
-import shutil
 
 from .account_registry import account_digest, registry_account
+from .atomic_io import replacing, write_json
 from .identity_scope import (
     SCOPE_PREFIX,
     compose_scoped_file_id,
@@ -248,18 +246,7 @@ class PersistenceManager:
         safe under concurrent writes.
         """
         filepath = PersistenceManager._confine_target_filepath(filepath, base_dir)
-        filepath.parent.mkdir(parents=True, exist_ok=True)
-        tmp_fd, tmp_path = tempfile.mkstemp(
-            dir=filepath.parent, suffix=".tmp", prefix=filepath.stem
-        )
-        try:
-            with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, default=str)
-            shutil.move(tmp_path, filepath)
-        except BaseException:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-            raise
+        write_json(filepath, data, indent=2, default=str)
 
     @staticmethod
     def _atomic_write_npz(filepath: Path, *, base_dir: Optional[Path] = None, **arrays) -> None:
@@ -268,23 +255,8 @@ class PersistenceManager:
         F8 (same root cause as _atomic_write_json): pre-create parent dir.
         """
         filepath = PersistenceManager._confine_target_filepath(filepath, base_dir)
-        filepath.parent.mkdir(parents=True, exist_ok=True)
-        tmp_fd, tmp_path = tempfile.mkstemp(
-            dir=filepath.parent, suffix=".tmp", prefix=filepath.stem
-        )
-        os.close(tmp_fd)
-        try:
-            np.savez(tmp_path, **arrays)
-            shutil.move(
-                tmp_path + ".npz" if os.path.exists(tmp_path + ".npz") else tmp_path, filepath
-            )
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except BaseException:
-            for p in (tmp_path, tmp_path + ".npz"):
-                if os.path.exists(p):
-                    os.remove(p)
-            raise
+        with replacing(filepath) as stream:
+            np.savez(stream, **arrays)
 
     # =========================================================================
     # Safe Serialization Helpers (v0.8.0 - CWE-502 fix)
@@ -344,8 +316,7 @@ class PersistenceManager:
             safe_graph_data["_format_version"] = PERSISTENCE_FORMAT_VERSION
 
             # Save JSON structure
-            with open(graph_file, "w", encoding="utf-8") as f:
-                json.dump(safe_graph_data, f, indent=2, default=str)
+            self._atomic_write_json(graph_file, safe_graph_data, base_dir=self.documents_dir)
 
             # Save embeddings as numpy array (allow_pickle=False by default for .npy)
             if embeddings_dict:
@@ -353,8 +324,9 @@ class PersistenceManager:
                 ids = list(embeddings_dict.keys())
                 embeddings = np.array([embeddings_dict[id_] for id_ in ids])
                 # Save both the embeddings array and ID mapping
-                np.savez(
+                self._atomic_write_npz(
                     embeddings_file,
+                    base_dir=self.documents_dir,
                     embeddings=embeddings,
                     ids=np.array(ids, dtype=object),
                 )
@@ -1447,9 +1419,7 @@ class PersistenceManager:
         sync_file = self.storage_dir / "file_sync_metadata.json"
 
         try:
-            with open(sync_file, "w", encoding="utf-8") as f:
-                json.dump(metadata_dict, f, indent=2)
-
+            write_json(sync_file, metadata_dict, indent=2)
             logger.info(f"[OK] Saved file sync metadata ({len(metadata_dict)} files)")
             return True
 

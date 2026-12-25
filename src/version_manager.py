@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional
 
+from .atomic_io import write_json
 from .constants import DEFAULT_VERSION_RETENTION
 from .identity_scope import SCOPE_PREFIX, parse_scoped_file_id_strict, storage_key_for_canonical_id
 from .safe_identifier import validate_safe_storage_id
@@ -733,14 +734,7 @@ class VersionManager:
             return
 
         doc_file = self._version_file_path(doc_id)
-        doc_file.parent.mkdir(parents=True, exist_ok=True)
-
-        # Convert all in-memory versions to dicts
-        versions_data = [asdict(v) for v in self.versions[doc_id]]
-
-        # Save to disk
-        with open(doc_file, "w", encoding="utf-8") as f:
-            json.dump(versions_data, f, indent=2)
+        write_json(doc_file, [asdict(v) for v in self.versions[doc_id]], indent=2)
 
     def _load_index(self):
         """Load version index from disk (v0.4.2: restore version counters)"""

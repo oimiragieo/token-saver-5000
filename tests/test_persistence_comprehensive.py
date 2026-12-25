@@ -678,8 +678,8 @@ class TestErrorHandlingAndRecovery:
 
         messages = [Message(role="user", content="Test", turn_index=0)]
 
-        # Mock json.dump to raise PermissionError (v0.8.0: now uses JSON instead of pickle)
-        with patch("json.dump", side_effect=PermissionError("Permission denied")):
+        denied = PermissionError("Permission denied")
+        with patch("src.atomic_io.tempfile.mkstemp", side_effect=denied):
             success = persistence_manager.save_afm_history("session1", messages, 1)
 
             # Should handle gracefully
@@ -689,8 +689,8 @@ class TestErrorHandlingAndRecovery:
         """Test save_file_sync_metadata with permission error."""
         metadata = {"doc1": {"mtime": 123}}
 
-        # Mock json.dump to raise PermissionError
-        with patch("json.dump", side_effect=PermissionError("Permission denied")):
+        denied = PermissionError("Permission denied")
+        with patch("src.atomic_io.tempfile.mkstemp", side_effect=denied):
             success = persistence_manager.save_file_sync_metadata(metadata)
 
             # Should handle gracefully
