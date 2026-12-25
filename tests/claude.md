@@ -796,6 +796,7 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_skill_ci_workflow_has_path_filters_and_commands` |
 | `def` | `test_benchmark_guard_workflow_exists_and_has_regression_gate` |
 | `def` | `test_mcp_profile_guard_workflow_exists_and_checks_core_contract` |
+| `def` | `test_every_repo_path_named_in_a_workflow_exists` |
 | `def` | `_workflow` |
 | `def` | `_needs` |
 | `def` | `test_external_actions_are_pinned_to_commit_shas` |

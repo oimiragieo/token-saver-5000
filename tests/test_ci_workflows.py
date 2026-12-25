@@ -106,7 +106,7 @@ def test_mcp_profile_guard_workflow_exists_and_checks_core_contract():
 
     assert "name: MCP Profile Guard" in content
     assert "pull_request:" in content
-    assert "src/handlers/mcp_core.py" in content
+    assert "src/handlers/mcp_core" in content
     assert "src/server.py" in content
     assert "tests/test_tool_profiles.py" in content
     assert "tests/test_server_unit.py" in content
@@ -116,6 +116,21 @@ def test_mcp_profile_guard_workflow_exists_and_checks_core_contract():
 
 
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
+
+
+def test_every_repo_path_named_in_a_workflow_exists():
+    """A renamed file otherwise leaves a check that never triggers, or always fails."""
+    named = {
+        (workflow.name, path)
+        for workflow in WORKFLOW_DIR.glob("*.yml")
+        for path in re.findall(
+            r"(?<![\w/.$-])((?:src|tests|scripts)/[\w./*-]+)", workflow.read_text(encoding="utf-8")
+        )
+    }
+
+    missing = [(name, path) for name, path in sorted(named) if not list(ROOT.glob(path))]
+    assert len(named) > 20
+    assert not missing
 
 
 def _workflow(name: str) -> dict:
