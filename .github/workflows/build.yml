@@ -86,9 +86,9 @@ jobs:
     # Determine Docker Image Tags
     # ========================================================================
     # Tags are set based on trigger type:
-    # - Push to main: latest, short-sha, date
-    # - Tags (v*): latest, version-tag, short-sha
-    # - PR: short-sha only (not pushed)
+    # - Push to main: latest, main, main-<short sha>, date
+    # - Tags (v*): latest, version tags, date
+    # - PR: date only (not pushed)
     - name: Extract metadata
       id: meta
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
@@ -100,7 +100,7 @@ jobs:
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
           type=semver,pattern={{major}}
-          type=sha,prefix={{branch}}-
+          type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
           type=raw,value={{date 'YYYY-MM-DD'}}
 
     # ========================================================================

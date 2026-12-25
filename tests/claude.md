@@ -804,6 +804,7 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_doc_sync_failures_cannot_skip_the_test_suite` |
 | `def` | `test_images_and_packages_are_published_only_after_ci_passes` |
 | `def` | `test_image_completes_a_real_mcp_session_before_it_is_pushed` |
+| `def` | `test_image_tags_are_valid_on_version_tags_and_pull_requests` |
 | `def` | `test_ci_concurrency_group_is_unique_per_calling_workflow` |
 | `def` | `test_built_wheel_is_exercised_through_a_real_mcp_session` |
 

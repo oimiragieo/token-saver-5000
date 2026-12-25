@@ -220,6 +220,17 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
         assert test_build[key] == push_build[key]
 
 
+def test_image_tags_are_valid_on_version_tags_and_pull_requests():
+    """``{{branch}}`` is empty there, so ``{{branch}}-<sha>`` became the invalid tag ``-<sha>``."""
+    steps = _workflow("build.yml")["jobs"]["build"]["steps"]
+    rules = next(step for step in steps if step.get("id") == "meta")["with"]["tags"].splitlines()
+    uses_branch = [rule for rule in rules if "{{branch}}" in rule]
+
+    assert uses_branch
+    for rule in uses_branch:
+        assert "enable=${{ startsWith(github.ref, 'refs/heads/') }}" in rule
+
+
 def test_ci_concurrency_group_is_unique_per_calling_workflow():
     """CI also runs inside Build and Publish; a shared group would cancel the other run."""
     assert "${{ github.workflow }}" in _workflow("ci.yml")["concurrency"]["group"]
