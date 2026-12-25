@@ -19,6 +19,7 @@ from src.handlers.compression_handlers_extended import (
     handle_ingest_directory,
 )
 from src.handlers.compression_handlers_ingest import handle_ingest
+from src.handlers.file_sync_handlers import handle_refresh_document
 from src.identity_scope import compose_scoped_file_id
 from src.path_validator import PathValidator
 from src.persistence import PersistenceManager
@@ -123,6 +124,22 @@ async def test_directory_documents_survive_a_restart_and_track_their_source(star
     assert "notes.py" in restarted["compressor"].graphs
     tracked = restarted["sync_manager"].file_metadata["notes.py"]
     assert tracked.file_path == str((source / "notes.py").resolve())
+
+
+@pytest.mark.asyncio
+async def test_directory_document_can_be_refreshed_after_a_restart(start_server, tmp_path):
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "notes.py").write_text(f'"""{TEXT}"""\n', encoding="utf-8")
+    await handle_ingest_directory(start_server(), {"directory": str(source)})
+    (source / "notes.py").write_text('"""The loop now runs on plain water."""\n', "utf-8")
+
+    context = start_server()
+    await handle_refresh_document(context, {"file_id": "notes.py"})
+
+    stored = " ".join(node.text for node in context["compressor"].chunks.values())
+    assert "plain water" in stored
+    assert "glycol" not in stored
 
 
 @pytest.mark.asyncio

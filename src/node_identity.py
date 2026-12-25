@@ -49,7 +49,8 @@ def drop_document_chunks(chunks: MutableMapping[str, Any], file_id: str) -> int:
     Matches the extracted file id, never a string prefix: dropping "foo" must not
     touch "foobar" or "foo_bar".
     """
-    owned = [node_id for node_id in chunks if extract_file_id_from_node(node_id) == file_id]
+    # list(): code files are ingested on worker threads, which may be adding chunks now.
+    owned = [node_id for node_id in list(chunks) if extract_file_id_from_node(node_id) == file_id]
     for node_id in owned:
         del chunks[node_id]
     return len(owned)
