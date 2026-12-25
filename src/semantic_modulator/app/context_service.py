@@ -36,6 +36,7 @@ class ServerContextService:
             "save_file_sync_metadata",
             "tool_profile",
             "enabled_tool_names",
+            "retrieval_history",
         }
     )
 
@@ -100,6 +101,7 @@ class ServerContextService:
         save_file_sync_metadata: Callable[[], None],
         tool_profile: str,
         enabled_tool_names: list[str],
+        retrieval_history: dict[str, list[str]],
     ) -> HandlerContext:
         return self.validate_context_map(
             {
@@ -122,6 +124,7 @@ class ServerContextService:
                 "save_file_sync_metadata": save_file_sync_metadata,
                 "tool_profile": tool_profile,
                 "enabled_tool_names": enabled_tool_names,
+                "retrieval_history": retrieval_history,
             }
         )
 

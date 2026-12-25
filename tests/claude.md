@@ -110,9 +110,24 @@ Account namespaces cover registries, immutable defaults and cache diagnostics.
 | Kind | Name |
 |------|------|
 | `def` | `account` |
-| `def` | `test_feeds_use_one_total_capacity_and_separate_unowned_namespace` |
+| `def` | `test_account_mapping_two_level_bounds_and_lru_over_idle_accounts` |
+| `def` | `test_feeds_enforce_per_account_capacity_isolation_and_separate_unowned_namespace` |
 | `def` | `test_default_snapshot_is_immutable_even_after_standalone_mutation` |
+| `def` | `test_prompts_enforce_per_account_capacity_isolation` |
+| `def` | `test_prompt_validation_failures_consume_zero_capacity` |
+| `def` | `test_datasets_enforce_per_account_capacity_isolation` |
 | `def` | `test_every_prompt_cache_store_has_an_account_namespace` |
+
+#### `test_account_registry_dispatch_wiring.py`
+
+End-to-end dispatch wiring tests for per-account registry isolation (DE-C6).
+
+| Kind | Name |
+|------|------|
+| `async def` | `test_route_tool_call_connector_and_prompt_spam_does_not_evict_other_account` |
+| `async def` | `test_route_tool_call_invalid_prompt_update_and_deploy_consume_zero_capacity` |
+| `async def` | `test_route_tool_call_isolates_savings_trackers_and_dataset_registry` |
+| `async def` | `test_route_tool_call_resets_registry_account_contextvar_on_success_and_error` |
 
 #### `test_ace_context_manager_module.py`
 
@@ -199,6 +214,18 @@ ace handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 
 | `def` | `_make_semantic_node` |
 | `def` | `_make_code_chunk` |
 | `class` | `TestACEHandlersRateLimit` |
+
+#### `test_adapter_restart_durability.py`
+
+Restart durability, VersionManager scoping, and truthful persistence reporting tests.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_adapter_context` |
+| `async def` | `test_two_tenant_adapter_restart_durability_and_delete_isolation` |
+| `def` | `test_graph_links_roundtrip_and_version_manager_confinement` |
+| `async def` | `test_truthful_handler_persistence_reporting_on_failure` |
+| `def` | `test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors` |
 
 #### `test_adaptive_compression.py`
 
@@ -335,6 +362,18 @@ Tests for async operations in semantic compressor and handlers.
 | `class` | `TestAsyncErrorHandling` |
 | `class` | `TestPerformanceCharacteristics` |
 
+#### `test_atomic_state_writes.py`
+
+An interrupted save must leave the previous state file readable.
+
+| Kind | Name |
+|------|------|
+| `def` | `full_disk` |
+| `def` | `_files` |
+| `def` | `test_interrupted_version_save_keeps_the_earlier_history` |
+| `def` | `test_interrupted_sync_save_keeps_the_earlier_metadata` |
+| `def` | `test_interrupted_graph_save_keeps_the_earlier_graph` |
+
 #### `test_audit_194_async_chunking.py`
 
 Audit #194 regression lock: async def functions/methods must be chunked.
@@ -373,6 +412,28 @@ Audit follow-up #134 regression locks (2026-06-24).
 | `def` | `test_find_duplicates_same_file_code_nodes_not_compared` |
 | `def` | `test_max_dense_cosine_nan_query_returns_zero` |
 | `def` | `test_select_skeleton_ordered_nan_query_falls_back_to_importance` |
+
+#### `test_batch_ingest_persistence.py`
+
+Batch and directory ingest must leave the same durable state as a single ingest.
+
+| Kind | Name |
+|------|------|
+| `class` | `_StubEncoder` |
+| `class` | `_Log` |
+| `def` | `start_server` |
+| `def` | `_docs` |
+| `def` | `_by_id` |
+| `async def` | `test_batch_documents_survive_a_restart` |
+| `async def` | `test_directory_documents_survive_a_restart_and_track_their_source` |
+| `async def` | `test_directory_document_can_be_refreshed_after_a_restart` |
+| `async def` | `test_batch_metadata_cannot_choose_the_tracked_source_file` |
+| `async def` | `test_batch_says_when_a_document_was_not_saved` |
+| `async def` | `test_batch_respects_the_document_limit` |
+| `async def` | `test_failed_batch_document_gives_its_capacity_back` |
+| `async def` | `test_concurrent_single_ingests_cannot_exceed_the_document_limit` |
+| `async def` | `test_cancelled_ingest_gives_its_capacity_back` |
+| `async def` | `test_batch_works_with_a_minimal_context` |
 
 #### `test_batch_manager_extra_coverage.py`
 
@@ -560,6 +621,7 @@ Tests for bug fixes discovered during deep audit.
 | `class` | `TestToolRegistration` |
 | `class` | `TestFindDuplicatesTimeout` |
 | `class` | `TestFindDuplicatesTenantScoping` |
+| `def` | `_batch_context` |
 | `class` | `TestHandleBatchIngestTenantScoping` |
 | `class` | `TestValidationHooksDestructive` |
 | `class` | `TestMetricsWiring` |
@@ -590,6 +652,8 @@ Tests for bug fixes discovered during deep audit.
 | `def` | `handler_context` |
 | `async def` | `test_create_and_fetch_handoff_bundle` |
 | `async def` | `test_list_and_replay_handoff_bundle` |
+| `async def` | `test_bundle_never_resolves_a_document_outside_the_callers_scope` |
+| `async def` | `test_scoped_caller_does_not_fall_back_to_an_unscoped_document` |
 
 #### `test_cache_compatibility.py`
 
@@ -732,6 +796,15 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_skill_ci_workflow_has_path_filters_and_commands` |
 | `def` | `test_benchmark_guard_workflow_exists_and_has_regression_gate` |
 | `def` | `test_mcp_profile_guard_workflow_exists_and_checks_core_contract` |
+| `def` | `test_every_repo_path_named_in_a_workflow_exists` |
+| `def` | `_workflow` |
+| `def` | `_needs` |
+| `def` | `test_external_actions_are_pinned_to_commit_shas` |
+| `def` | `test_workflows_never_pipe_downloads_into_a_shell` |
+| `def` | `test_doc_sync_failures_cannot_skip_the_test_suite` |
+| `def` | `test_images_and_packages_are_published_only_after_ci_passes` |
+| `def` | `test_ci_concurrency_group_is_unique_per_calling_workflow` |
+| `def` | `test_built_wheel_is_exercised_through_a_real_mcp_session` |
 
 #### `test_claude_folder_guides.py`
 
@@ -1617,6 +1690,21 @@ experimental handlers — consolidated from coverage_boost1-4/4b (backlog N10 re
 | `def` | `_make_code_chunk` |
 | `class` | `TestExperimentalHandlers` |
 
+#### `test_export_path_confinement.py`
+
+Graph exports may only create new files inside the export directory (CWE-22, CWE-73).
+
+| Kind | Name |
+|------|------|
+| `def` | `exports` |
+| `def` | `context` |
+| `async def` | `test_export_writes_inside_the_export_directory` |
+| `async def` | `test_exports_reject_paths_outside_the_export_directory` |
+| `async def` | `test_exports_never_overwrite_or_follow_an_existing_entry` |
+| `async def` | `test_exports_require_the_matching_extension` |
+| `async def` | `test_failed_export_leaves_nothing_behind` |
+| `def` | `test_default_export_directory_sits_with_the_engine_data` |
+
 #### `test_extractive_anchor.py`
 
 Model-free unit tests for `_extractive_anchor_content` (world-class audit #1).
@@ -1888,6 +1976,7 @@ graph visualizer — consolidated from coverage_boost1-4/4b (backlog N10 re-fili
 
 | Kind | Name |
 |------|------|
+| `def` | `_isolated_export_dir` |
 | `def` | `_make_mock_compressor` |
 | `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
@@ -2019,6 +2108,30 @@ Tests for engine identifier-preservation + the proxy ResponseInterceptor wiring.
 | `class` | `TestInterceptorIdentifierPreservation` |
 | `class` | `TestHardeningBounds` |
 | `class` | `TestNumericLiteralOrderingFix` |
+
+#### `test_ingest_content_preservation.py`
+
+Ingest must keep every word of a document, and nothing of its previous version.
+
+| Kind | Name |
+|------|------|
+| `class` | `_KeywordEncoder` |
+| `def` | `encoder` |
+| `def` | `compressor` |
+| `def` | `_nodes` |
+| `def` | `_words` |
+| `def` | `_assert_nothing_lost` |
+| `def` | `test_near_identical_records_all_survive_ingest` |
+| `def` | `test_near_identical_long_clauses_all_survive_ingest` |
+| `def` | `test_near_duplicates_do_not_crowd_distinct_passages_out_of_the_skeleton` |
+| `def` | `test_pick_diverse_leaves_near_duplicates_until_last` |
+| `def` | `test_oversized_section_keeps_the_text_right_after_its_heading` |
+| `def` | `_reingest_sync` |
+| `def` | `_reingest_diff` |
+| `def` | `test_reingest_leaves_nothing_of_the_old_version` |
+| `def` | `test_failed_reingest_keeps_the_previous_version` |
+| `def` | `test_code_reingest_leaves_nothing_of_the_old_version` |
+| `async def` | `test_reingest_as_another_content_type_replaces_the_document` |
 
 #### `test_integration_workflows.py`
 
@@ -3107,6 +3220,22 @@ rate limiter — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
 | `def` | `_make_mock_context` |
 | `class` | `TestRateLimiter` |
 
+#### `test_read_path_confinement.py`
+
+Tools that read caller-supplied paths must stay inside the allowed directories (CWE-22).
+
+| Kind | Name |
+|------|------|
+| `def` | `allowed` |
+| `def` | `context` |
+| `def` | `_dataset_args` |
+| `async def` | `test_create_dataset_reads_allowed_files` |
+| `async def` | `test_create_dataset_rejects_outside_paths_without_revealing_existence` |
+| `async def` | `test_create_dataset_caps_the_file_size` |
+| `async def` | `test_create_dataset_fails_closed_without_a_validator` |
+| `async def` | `test_detect_dead_code_scans_only_allowed_directories` |
+| `async def` | `test_detect_dead_code_fails_closed_without_a_validator` |
+
 #### `test_read_skeleton_auto_fidelity.py`
 
 Regression locks for the read_skeleton production-default fidelity fix.
@@ -3427,6 +3556,24 @@ Tests for schema stability in src/handlers/mcp_core.py.
 | `def` | `test_core_stable_is_subset_of_full` |
 | `def` | `test_full_profile_has_more_tools_than_core_stable` |
 
+#### `test_scoped_persistence_security.py`
+
+Security and functional tests for scoped document persistence and CWE-22 confinement.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_chunks` |
+| `def` | `_create_dir_link` |
+| `def` | `test_valid_scoped_roundtrip_precomposed_and_kwargs` |
+| `def` | `test_hostile_scoped_tokens_rejected` |
+| `def` | `test_hostile_raw_ids_spoofing_and_double_scoping_rejected` |
+| `def` | `test_chromadb_no_hyphen_underscore_collision_or_metadata_file_id_overwrite` |
+| `def` | `test_json_listing_skips_malformed_and_tampered_sc_records` |
+| `def` | `test_chromadb_sidecar_preflight_confinement_and_legacy_fallback` |
+| `def` | `test_external_validation_hooks_reject_reserved_scope_prefix` |
+| `def` | `test_symlink_or_junction_confinement_protects_external_sentinel` |
+| `def` | `test_symlinked_target_file_confinement_protects_external_sentinel` |
+
 #### `test_search_compress_pipeline.py`
 
 Tests for the search-then-compress pipeline.
@@ -3746,6 +3893,15 @@ Source-order render locks for the code skeleton + multi-level skeleton surfaces.
 | `def` | `_chunk` |
 | `class` | `TestCodeSkeletonRendersInSourceOrder` |
 | `class` | `TestMultiLevelSkeletonRendersInInputOrder` |
+
+#### `test_stdio_server_e2e.py`
+
+End-to-end tests against the real server process and its real handler context.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_handlers_only_subscript_context_keys_the_server_supplies` |
+| `def` | `test_document_lifecycle_over_stdio` |
 
 #### `test_structural_summary.py`
 
@@ -4237,6 +4393,39 @@ Unit tests for honest expansion debits in SavingsTracker (CL 2).
 | `def` | `test_distinct_file_ids_with_identical_tokens_do_not_collide` |
 | `def` | `test_read_skeleton_and_doc_id_alias_do_not_suppress_legacy_ingest` |
 
+#### `test_w1_security_onnx_regressions.py`
+
+Regression tests for Wave 1 security & ONNX batching fixes (Findings #1, #2, #5, #11).
+
+| Kind | Name |
+|------|------|
+| `async def` | `test_advise_context_isolates_tenant_docs_and_explain_text` |
+| `async def` | `test_generate_rewrite_prompt_blocks_cross_tenant_doc_read` |
+| `async def` | `test_modulate_region_and_validate_node_ids_block_cross_tenant_nodes` |
+| `async def` | `test_temporal_fact_history_and_invalidate_fact_enforce_scope` |
+| `async def` | `test_check_environment_filters_counts_and_stale_documents_by_scope` |
+| `def` | `test_persistence_afm_history_rejects_path_traversal_and_isolates_accounts` |
+| `async def` | `test_afm_handlers_isolate_focus_manager_and_disk_across_accounts` |
+| `async def` | `test_ace_contexts_and_handlers_isolate_accounts` |
+| `async def` | `test_experiment_tracker_isolates_runs_across_accounts` |
+| `async def` | `test_token_optimization_stores_isolate_accounts` |
+| `def` | `test_is_private_ip_blocks_non_global_and_site_local` |
+| `def` | `test_is_blocked_hostname_normalizes_trailing_dot` |
+| `async def` | `test_fetch_url_rejects_userinfo_and_fragments` |
+| `async def` | `test_fetch_url_bounds_dns_resolution_timeout` |
+| `async def` | `test_fetch_url_passes_trust_env_false_and_accept_encoding_identity` |
+| `async def` | `test_fetch_url_rejects_compressed_content_encoding_and_uses_aiter_raw` |
+| `def` | `_build_heterogeneous_raw_manager` |
+| `def` | `test_onnx_raw_ort_microbatches_length_sorts_and_preserves_order_and_parity` |
+| `def` | `test_onnx_optimum_fallback_microbatches_length_sorts_and_preserves_order` |
+| `async def` | `test_fetch_url_uses_dedicated_dns_executor_and_catches_asyncio_timeout` |
+| `async def` | `test_fetch_url_enforces_single_total_wall_clock_deadline_on_slow_drip` |
+| `async def` | `test_afm_owner_ignores_untrusted_user_id_argument` |
+| `async def` | `test_validate_file_id_and_detection_never_enumerate_foreign_tenants` |
+| `async def` | `test_evict_stale_check_env_and_replay_insights_isolate_tenants` |
+| `def` | `test_persistence_afm_history_handles_storage_dir_oserror` |
+| `def` | `test_onnx_encode_batched_empty_input_derives_embedding_dim` |
+
 #### `test_w1_wiring.py`
 
 Wiring tests for Wave 1 handlers (CL 4).
@@ -4428,6 +4617,28 @@ Wave 5 in-process smoke test for scripts/benchmarks/dogfood_2026_sota.py.
 | `def` | `test_offline_dogfood_suite_passes_all_invariants` |
 | `def` | `test_live_mode_fails_closed_without_budget_or_provider` |
 
+#### `test_wave4_ts5k_hardening.py`
+
+Wave 4 CL 4.2 hardening tests for token-saver-5000.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_docs_handlers_cold_import_zero_network_and_fast` |
+| `class` | `_FakeUrllibResponse` |
+| `async def` | `test_docs_handlers_lazy_fetch_single_flight_and_ttl_cache` |
+| `async def` | `test_docs_handlers_transient_failure_backoff_and_retry` |
+| `async def` | `test_docs_handlers_local_fast_path_and_bounded_read` |
+| `def` | `test_read_bounded_bytes_rejects_zero_arg_read_without_unbounded_fallback` |
+| `async def` | `test_upstream_client_passes_cwd_to_stdio_server_parameters` |
+| `async def` | `test_upstream_client_real_subprocess_cwd_smoke` |
+| `def` | `test_proxy_cli_exposes_upstream_cwd` |
+| `def` | `test_proxy_cli_forwards_upstream_cwd_to_stdio_params` |
+| `def` | `test_http_server_default_host_is_localhost` |
+| `async def` | `test_http_metrics_bearer_auth_matrix` |
+| `def` | `test_dockerfile_pins_python_digest_and_sets_http_host` |
+| `def` | `test_embedding_cache_del_does_not_swallow_base_exceptions` |
+| `def` | `test_embedding_cache_del_handles_os_error_cleanly` |
+
 #### `test_web_connector.py`
 
 Tests for web connector normalization.
@@ -4451,7 +4662,7 @@ Integration tests for Phase 5 wiring — verifies that modules are actually
 | `class` | `TestSearchWiring` |
 | `class` | `TestPhase5ToolsWork` |
 | `class` | `TestSemanticChunking` |
-| `class` | `TestIntraDocDedup` |
+| `class` | `TestIntraDocRepetition` |
 | `class` | `TestQueryAdaptive` |
 | `class` | `TestWorkflowGuidance` |
 

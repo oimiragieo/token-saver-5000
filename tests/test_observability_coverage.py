@@ -31,9 +31,9 @@ class _FakeTemporal:
 
 class _FakeCompressor:
     def __init__(self):
-        self.graphs = {"scope__w=acme__f=auth_doc": object()}
+        self.graphs = {"scope__w=acme__f=auth%5Fdoc": object()}
         self.chunks = {
-            "scope__w=acme__f=auth_doc_n0": SimpleNamespace(
+            "scope__w=acme__f=auth%5Fdoc_n0": SimpleNamespace(
                 importance=0.71,
                 text="Login flow handles credentials and session issuance.",
                 metadata={"tokens": 12},

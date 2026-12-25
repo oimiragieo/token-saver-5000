@@ -59,6 +59,7 @@ class HandlerContext(TypedDict, total=True):
         validate_node_ids: Validation helper for node IDs
         validate_token_count: Validation helper for token counts
         save_file_sync_metadata: Helper to save file sync metadata
+        retrieval_history: Node IDs expanded so far, per document (mutable, server lifetime)
 
     Example:
         ```python
@@ -107,6 +108,9 @@ class HandlerContext(TypedDict, total=True):
     validate_node_ids: ReadOnly[Callable[[list[str]], None]]
     validate_token_count: ReadOnly[Callable[[int, str], None]]
     save_file_sync_metadata: ReadOnly[Callable[[str, str | None], None]]
+
+    # Node IDs expanded so far, keyed by scoped file ID; handlers mutate it in place
+    retrieval_history: ReadOnly[dict[str, list[str]]]
     memory_api: NotRequired[ReadOnly["MemoryAPI"]]
     prompt_registry: NotRequired[ReadOnly["PromptRegistry"]]
 

@@ -18,6 +18,7 @@ ACE (Agentic Context Engineering) MCP Tool Handlers
 
 | Kind | Name |
 |------|------|
+| `def` | `_storage_key` |
 | `def` | `_get_or_create_context` |
 | `def` | `_calculate_avg_confidence` |
 | `def` | `_build_success_response` |
@@ -39,6 +40,9 @@ AFM (Adaptive Focus Memory) Handler Functions
 
 | Kind | Name |
 |------|------|
+| `def` | `_resolve_afm_owner` |
+| `def` | `_get_focus_manager` |
+| `def` | `_afm_persistence_scope` |
 | `async def` | `handle_afm_add_message` |
 | `async def` | `handle_afm_build_context` |
 | `async def` | `handle_afm_get_stats` |
@@ -128,6 +132,7 @@ Compression handlers: batch, directory, codebase, and extended ops.
 
 | Kind | Name |
 |------|------|
+| `def` | `_warn_if_not_persisted` |
 | `async def` | `handle_batch_ingest` |
 | `async def` | `handle_ingest_directory` |
 | `async def` | `handle_diff_reingest` |
@@ -199,6 +204,7 @@ GotContext documentation MCP handlers.
 | `def` | `_count_tokens` |
 | `def` | `_trim_words` |
 | `def` | `_docs_root` |
+| `def` | `_read_bounded_bytes` |
 | `def` | `_read_llms_txt` |
 | `def` | `_extract_first_url` |
 | `def` | `_parse_llms_txt` |
@@ -210,6 +216,9 @@ GotContext documentation MCP handlers.
 | `def` | `_normalize_slug_or_url` |
 | `def` | `_excerpt_around_anchor` |
 | `async def` | `_fetch_url_markdown` |
+| `def` | `_get_docs_load_lock` |
+| `def` | `_reset_docs_cache` |
+| `async def` | `_ensure_docs_loaded` |
 | `async def` | `handle_gc_search_docs` |
 | `async def` | `handle_gc_read_doc` |
 
@@ -226,6 +235,7 @@ Handlers for datasets and tracked experiment runs.
 | `def` | `_optional_string` |
 | `def` | `get_dataset_output_fields` |
 | `def` | `get_experiment_output_fields` |
+| `def` | `_validated_source_path` |
 | `async def` | `handle_create_dataset` |
 | `async def` | `handle_list_datasets` |
 | `async def` | `handle_run_experiment` |
@@ -287,6 +297,21 @@ Help Handler Module
 Static tool help registry (examples, tips, output fields).
 
 _No top-level classes or functions (may re-export only)._
+
+#### `ingest_state.py`
+
+The state every ingest leaves behind, however the document arrived.
+
+| Kind | Name |
+|------|------|
+| `def` | `_defines` |
+| `async def` | `reserve_capacity` |
+| `async def` | `release_capacity` |
+| `async def` | `commit_capacity` |
+| `async def` | `save_document` |
+| `async def` | `record_source` |
+| `async def` | `save_sync_metadata` |
+| `async def` | `ingest_batch` |
 
 #### `memory_handlers.py`
 

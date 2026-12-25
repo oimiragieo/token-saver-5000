@@ -7,7 +7,7 @@ from typing import Any
 
 from ..bundle_distiller import distill_handoff_bundle
 from ..evidence_bundle import get_evidence_store
-from ..identity_scope import compose_scoped_file_id
+from ..identity_scope import compose_scoped_file_id, scope_matches
 from ..observability import get_observability
 from ..structured_bundles import HandoffBundleRegistry
 
@@ -51,6 +51,9 @@ async def handle_create_handoff_bundle(context: dict[str, Any], args: dict[str, 
         raise ValueError("create_handoff_bundle requires non-empty 'file_id'")
 
     scoped_file_id = _scoped_file_id(file_id, args)
+    if not scope_matches(scoped_file_id, **_scope_kwargs(args)):
+        # An unscoped caller passed another scope's internal id as the file_id.
+        raise ValueError(f"Document '{file_id}' not found")
     with observe.trace("handoff_bundle.create", file_id=file_id, **_scope_kwargs(args)):
         payload = distill_handoff_bundle(
             compressor=context["compressor"],

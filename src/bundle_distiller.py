@@ -114,24 +114,13 @@ def distill_handoff_bundle(
     bundle_id: str | None = None,
     created_at: str | None = None,
 ) -> dict[str, Any]:
-    resolved_scoped_file_id = scoped_file_id
-    if resolved_scoped_file_id not in compressor.graphs:
-        if visible_file_id in compressor.graphs:
-            resolved_scoped_file_id = visible_file_id
-        else:
-            candidates = [
-                doc_id
-                for doc_id in compressor.graphs
-                if doc_id == visible_file_id or doc_id.endswith(f"__f={visible_file_id}")
-            ]
-            if len(candidates) == 1:
-                resolved_scoped_file_id = candidates[0]
-            else:
-                raise ValueError(f"Document '{visible_file_id}' not found")
+    # Exact match only. Falling back to a similar id would hand one tenant's document to another.
+    if scoped_file_id not in compressor.graphs:
+        raise ValueError(f"Document '{visible_file_id}' not found")
 
     timestamp = created_at or _utc_now()
-    skeleton = compressor._generate_skeleton(resolved_scoped_file_id, query=query)
-    search_results = _search_results(compressor, query, resolved_scoped_file_id, top_k)
+    skeleton = compressor._generate_skeleton(scoped_file_id, query=query)
+    search_results = _search_results(compressor, query, scoped_file_id, top_k)
     summary = f"Distilled handoff for '{visible_file_id}'"
     replay_text = _replay_text(
         visible_file_id=visible_file_id,
@@ -142,7 +131,7 @@ def distill_handoff_bundle(
     )
     context_block = _context_block(
         compressor,
-        resolved_scoped_file_id,
+        scoped_file_id,
         visible_file_id,
         skeleton.skeleton_text,
     )
@@ -150,7 +139,7 @@ def distill_handoff_bundle(
         "bundle_version": "1.0",
         "bundle_id": bundle_id,
         "doc_id": visible_file_id,
-        "scoped_doc_id": resolved_scoped_file_id,
+        "scoped_doc_id": scoped_file_id,
         "created_at": timestamp,
         "query": query,
         "summary": summary,
@@ -190,7 +179,7 @@ def distill_handoff_bundle(
         operation="handoff_bundle",
         input_data=json.dumps(
             {
-                "doc_id": resolved_scoped_file_id,
+                "doc_id": scoped_file_id,
                 "query": query,
                 "metadata": metadata or {},
             },
@@ -199,7 +188,7 @@ def distill_handoff_bundle(
         output_data=replay_text,
         input_token_count=skeleton.total_tokens,
         output_token_count=replay_tokens,
-        parameters={"doc_id": resolved_scoped_file_id, "query": query, "top_k": top_k},
+        parameters={"doc_id": scoped_file_id, "query": query, "top_k": top_k},
         quality_metrics=QualityMetrics(
             compression_ratio=float(skeleton.compression_ratio),
             token_reduction=round(

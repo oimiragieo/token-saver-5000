@@ -183,8 +183,7 @@ class TestSaveGraphDataSafe:
 
     def test_save_graph_data_error_returns_false(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        # Make documents_dir read-only to trigger error
-        with patch("builtins.open", side_effect=OSError("disk full")):
+        with patch("src.atomic_io.tempfile.mkstemp", side_effect=OSError("disk full")):
             result = pm._save_graph_data_safe("fail", {"nodes": [], "edges": [], "metadata": {}})
         assert result is False
 

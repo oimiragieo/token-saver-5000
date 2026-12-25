@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, develop]
     paths:
-      - src/handlers/mcp_core.py
+      - src/handlers/mcp_core/**
       - src/server.py
       - tests/test_tool_profiles.py
       - tests/test_server_unit.py
@@ -13,7 +13,7 @@ on:
   push:
     branches: [main, develop, claude/**]
     paths:
-      - src/handlers/mcp_core.py
+      - src/handlers/mcp_core/**
       - src/server.py
       - tests/test_tool_profiles.py
       - tests/test_server_unit.py
@@ -34,10 +34,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
           cache: "pip"
@@ -51,11 +51,11 @@ jobs:
 
       - name: Black (profile guard scope)
         run: |
-          python -m black --check src/handlers/mcp_core.py src/server.py tests/test_tool_profiles.py tests/test_server_unit.py tests/test_ci_workflows.py
+          python -m black --check src/handlers/mcp_core src/server.py tests/test_tool_profiles.py tests/test_server_unit.py tests/test_ci_workflows.py
 
       - name: Ruff (profile guard scope)
         run: |
-          python -m ruff check src/handlers/mcp_core.py src/server.py tests/test_tool_profiles.py tests/test_server_unit.py tests/test_ci_workflows.py
+          python -m ruff check src/handlers/mcp_core src/server.py tests/test_tool_profiles.py tests/test_server_unit.py tests/test_ci_workflows.py
 
       - name: Profile contract tests
         run: |

@@ -20,6 +20,10 @@ ENV_PATTERN = re.compile(
     r"|os\.environ\[['\"]([A-Z][A-Z0-9_]+)['\"]\]"
 )
 
+# Set by the operating system. Listing them in a file people copy to .env.local would
+# invite blanking them.
+OS_PROVIDED = {"PATH", "PATHEXT"}
+
 
 def collect_src_env_vars() -> set[str]:
     found: set[str] = set()
@@ -42,7 +46,7 @@ def main() -> int:
 
     src_vars = collect_src_env_vars()
     documented = collect_documented_env_vars()
-    missing = sorted(src_vars - documented)
+    missing = sorted(src_vars - documented - OS_PROVIDED)
 
     if missing:
         print("Undocumented env vars (add to .env.example):", file=sys.stderr)

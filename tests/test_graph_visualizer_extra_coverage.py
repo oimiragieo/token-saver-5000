@@ -11,6 +11,11 @@ import numpy as np
 import sys
 
 
+@pytest.fixture(autouse=True)
+def _isolated_export_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("GOTCONTEXT_EXPORT_DIR", str(tmp_path))
+
+
 def _make_mock_compressor(nodes=None, edges=None):
     """Helper to build a mock compressor with graph and chunks."""
     import networkx as nx

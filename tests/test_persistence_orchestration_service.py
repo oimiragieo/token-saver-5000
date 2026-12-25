@@ -72,7 +72,7 @@ def test_save_file_sync_metadata_warns_when_not_saved():
     )
 
     logger.warning.assert_called_once_with(
-        "file_sync_save_warning", message="No file sync metadata to save"
+        "file_sync_save_warning", detail="No file sync metadata to save"
     )
 
 

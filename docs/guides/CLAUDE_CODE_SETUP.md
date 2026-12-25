@@ -509,8 +509,8 @@ All suggestions verified against your stored preferences.
 | Tool | Description |
 |------|-------------|
 | `export_graph_json` | Export graph as JSON |
-| `visualize_graph_html` | Generate interactive HTML |
-| `export_graph_graphml` | Export for Gephi/Cytoscape |
+| `visualize_graph_html` | Generate interactive HTML (written to `GOTCONTEXT_EXPORT_DIR`) |
+| `export_graph_graphml` | Export for Gephi/Cytoscape (written to `GOTCONTEXT_EXPORT_DIR`) |
 | `explain_compression_decision` | Explain node compression |
 
 ### Resource Management (5 tools)

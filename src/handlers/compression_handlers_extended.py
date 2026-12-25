@@ -12,6 +12,17 @@ from .compression_handlers_common import (
     _scope_filtered_duplicates,
 )
 from .compression_handlers_common import *  # noqa: F403, F401
+from .ingest_state import ingest_batch
+
+
+def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
+    """Name the ingested documents that would be gone after a restart."""
+    unsaved = [r["file_id"] for r in response["results"] if r["success"] and not r["persisted"]]
+    if unsaved:
+        response["persistence_warning"] = (
+            "Ingested in memory, but persistent storage save was not confirmed; "
+            f"these may be lost on restart: {', '.join(unsaved)}"
+        )
 
 
 async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
@@ -53,7 +64,7 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
             "Tip: The server allows ~2 batch operations/second to prevent resource exhaustion."
         )
 
-    from ..batch_manager import BatchCompressionManager, BatchDocument
+    from ..batch_manager import BatchDocument
 
     # Extract arguments
     documents_list = args.get("documents", [])
@@ -126,15 +137,12 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         f"max_concurrent={max_concurrent}"
     )
 
-    # Create batch manager and execute
-    manager = BatchCompressionManager(
-        compressor=context["compressor"], max_concurrent=max_concurrent
-    )
-
     import time
 
     start_time = time.time()
-    results = await manager.compress_batch(batch_documents)
+    results, persisted_ids, sync_persisted = await ingest_batch(
+        context, batch_documents, max_concurrent=max_concurrent
+    )
     total_time = time.time() - start_time
 
     # Format results
@@ -153,6 +161,7 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         }
 
         if result.success:
+            entry["persisted"] = result.file_id in persisted_ids
             # Include skeleton summary
             if result.result:
                 entry["skeleton_preview"] = result.result.skeleton_text[:200] + "..."
@@ -170,12 +179,15 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         "max_concurrent": max_concurrent,
         "total_time": round(total_time, 2),
         "avg_time_per_doc": round(total_time / len(results), 2) if results else 0.0,
+        "sync_persisted": sync_persisted,
         "results": result_list,
         "summary": (
             f"Batch complete: {successful}/{len(results)} succeeded in {total_time:.1f}s "
             f"(avg {total_time/len(results):.2f}s/doc)"
         ),
     }
+
+    _warn_if_not_persisted(response)
 
     if failed > 0:
         failed_ids = [display_file_id(r.file_id) for r in results if not r.success]
@@ -238,7 +250,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     import os
     import time
     from pathlib import Path
-    from ..batch_manager import BatchCompressionManager, BatchDocument
+    from ..batch_manager import BatchDocument
 
     # Extract arguments with defaults
     directory = args.get("directory", "")
@@ -412,13 +424,13 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         f"max_concurrent={max_concurrent}"
     )
 
-    # Create batch manager and execute
-    manager = BatchCompressionManager(
-        compressor=context["compressor"], max_concurrent=max_concurrent
-    )
-
     start_time = time.time()
-    results = await manager.compress_batch(batch_documents)
+    results, persisted_ids, sync_persisted = await ingest_batch(
+        context,
+        batch_documents,
+        max_concurrent=max_concurrent,
+        file_paths=[document.metadata["file_path"] for document in batch_documents],
+    )
     total_time = time.time() - start_time
 
     # Format results
@@ -435,6 +447,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         }
 
         if result.success:
+            entry["persisted"] = result.file_id in persisted_ids
             if result.result:
                 entry["compression_ratio"] = result.result.compression_ratio
                 entry["node_count"] = result.result.total_nodes
@@ -456,12 +469,15 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         "skipped_read_errors": len(skipped_files),
         "total_time": round(total_time, 2),
         "avg_time_per_file": round(total_time / len(results), 2) if results else 0.0,
+        "sync_persisted": sync_persisted,
         "results": result_list,
         "summary": (
             f"Directory ingestion complete: {successful}/{len(batch_documents)} files "
             f"succeeded in {total_time:.1f}s"
         ),
     }
+
+    _warn_if_not_persisted(response)
 
     if skipped_files:
         response["skipped_files"] = skipped_files

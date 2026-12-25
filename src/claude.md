@@ -24,6 +24,8 @@ Account namespaces for in-memory engine records; authentication owns the context
 
 | Kind | Name |
 |------|------|
+| `def` | `account_digest` |
+| `def` | `account_scope` |
 | `class` | `AccountMapping` |
 
 #### `ace_framework.py`
@@ -88,6 +90,15 @@ Adaptive Focus Memory (AFM) for Language Models
 | `class` | `HashingEmbedder` |
 | `class` | `ImportanceClassifier` |
 | `class` | `FocusManager` |
+
+#### `atomic_io.py`
+
+Crash-safe replacement of state files.
+
+| Kind | Name |
+|------|------|
+| `def` | `replacing` |
+| `def` | `write_json` |
 
 #### `attention_pruning.py`
 
@@ -641,6 +652,15 @@ Tracked experiment runs over benchmark and evaluation datasets.
 | `class` | `ExperimentRunRecord` |
 | `class` | `ExperimentTracker` |
 
+#### `export_paths.py`
+
+Confined destinations for files that MCP tools write on a caller's behalf.
+
+| Kind | Name |
+|------|------|
+| `def` | `export_dir` |
+| `def` | `reserved_export_path` |
+
 #### `extractive_baseline.py`
 
 Query-aware extractive compression baseline.
@@ -751,6 +771,7 @@ HTTP Server for Health Checks and Metrics Endpoints
 | `async def` | `handle_liveness` |
 | `async def` | `handle_readiness` |
 | `async def` | `handle_diagnostics` |
+| `def` | `_is_valid_metrics_bearer` |
 | `async def` | `handle_metrics` |
 | `async def` | `handle_root` |
 | `async def` | `create_app` |
@@ -781,6 +802,10 @@ Helpers for tenant-aware document identity and filtering.
 | `def` | `display_file_id` |
 | `def` | `has_scope` |
 | `def` | `scope_matches` |
+| `def` | `_decode_strict` |
+| `def` | `_validate_decoded_component` |
+| `def` | `parse_scoped_file_id_strict` |
+| `def` | `storage_key_for_canonical_id` |
 
 #### `intra_doc_dedup.py`
 
@@ -788,6 +813,7 @@ Intra-document redundancy detection and collapse.
 
 | Kind | Name |
 |------|------|
+| `def` | `pick_diverse` |
 | `def` | `find_intra_duplicates` |
 | `def` | `collapse_redundant_nodes` |
 
@@ -958,6 +984,7 @@ Node identity helpers shared across server and handlers.
 |------|------|
 | `def` | `extract_file_id_from_node` |
 | `def` | `collect_file_ids` |
+| `def` | `drop_document_chunks` |
 
 #### `observability.py`
 
@@ -1549,6 +1576,9 @@ SSRF-hardened URL fetcher for ingest_context file_url parameter.
 | `def` | `_resolve_and_check_host` |
 | `def` | `_check_dns_rebinding` |
 | `def` | `_pin_request` |
+| `def` | `_get_dns_semaphore` |
+| `async def` | `_run_dns_bounded` |
+| `async def` | `_stream_response_body` |
 | `async def` | `fetch_url` |
 
 #### `validation_hooks.py`

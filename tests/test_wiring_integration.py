@@ -319,57 +319,40 @@ class TestSemanticChunking:
 
 
 # ---------------------------------------------------------------------------
-# Test: intra-doc dedup runs during ingest
+# Test: repetition inside a document never costs text
 # ---------------------------------------------------------------------------
 
 
-class TestIntraDocDedup:
-    def test_ingest_deduplicates_redundant_chunks(self, compressor):
-        """Ingest should collapse near-identical paragraphs."""
+class TestIntraDocRepetition:
+    def test_ingest_keeps_every_copy_of_a_repeated_paragraph(self, compressor):
+        """The original must be recoverable, repetition included."""
         # Create text with highly redundant paragraphs
         para = "Machine learning uses neural networks for pattern recognition in data. " * 5
         text = "\n\n".join([para] * 6)  # 6 identical paragraphs
         result = compressor.ingest_file(text, "dedup_test")
-        # Should have fewer nodes than 6 (some collapsed)
-        assert result.total_nodes <= 6
+        stored = " ".join(
+            compressor.chunks[f"dedup_test_n{i}"].text for i in range(result.total_nodes)
+        )
+        assert stored.split() == text.split()
 
-    def test_ingest_dedup_preserves_order_and_reuses_embeddings(self, compressor):
-        """Dedup should keep original chunk order and avoid re-encoding retained chunks."""
-        compressor._chunk_text = lambda text, max_chunk_size=512, strategy="fixed": [
-            "first chunk",
-            "duplicate chunk",
-            "last chunk",
-        ]
+    def test_ingest_keeps_near_duplicates_in_order_and_encodes_once(self, compressor):
+        """A passage that looks like another one is still a node, in document order."""
+        passages = ["first chunk", "duplicate chunk", "last chunk"]
+        compressor._chunk_text = lambda text, max_chunk_size=512, strategy="fixed": passages
 
         encode_calls = []
 
         async def fake_encode(chunks):
             encode_calls.append(list(chunks))
-            if len(encode_calls) > 1:
-                raise AssertionError("Embeddings should be reused after dedup")
-            return np.array(
-                [
-                    [1.0, 0.0],
-                    [1.0, 0.0],
-                    [0.0, 1.0],
-                ]
-            )
+            return np.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
 
         compressor._encode_async = fake_encode
 
-        def fake_collapse(nodes_map, threshold=0.92):
-            return {
-                "tmp_2": {"text": "last chunk", "embedding": np.array([0.0, 1.0])},
-                "tmp_0": {"text": "first chunk", "embedding": np.array([1.0, 0.0])},
-            }
+        result = compressor.ingest_file("ignored", "dedup_order_doc")
 
-        with patch("src.intra_doc_dedup.collapse_redundant_nodes", side_effect=fake_collapse):
-            result = compressor.ingest_file("ignored", "dedup_order_doc")
-
-        assert result.total_nodes == 2
-        assert compressor.chunks["dedup_order_doc_n0"].text == "first chunk"
-        assert compressor.chunks["dedup_order_doc_n1"].text == "last chunk"
-        assert len(encode_calls) == 1
+        assert result.total_nodes == 3
+        assert [compressor.chunks[f"dedup_order_doc_n{i}"].text for i in range(3)] == passages
+        assert encode_calls == [passages]
 
 
 # ---------------------------------------------------------------------------

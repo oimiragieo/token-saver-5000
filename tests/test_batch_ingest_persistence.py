@@ -1,0 +1,251 @@
+"""Batch and directory ingest must leave the same durable state as a single ingest.
+
+Uses the real persistence, version, sync and resource managers on disk. Only the
+embedding model is a stub, so a "restart" is simply a second set of managers.
+"""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from src.code_compression_adapter import CodeCompressionAdapter
+from src.embeddings import EmbeddingManager
+from src.file_sync_manager import FileSyncManager
+from src.handlers.compression_handlers_extended import (
+    handle_batch_ingest,
+    handle_ingest_directory,
+)
+from src.handlers.compression_handlers_ingest import handle_ingest
+from src.handlers.file_sync_handlers import handle_refresh_document
+from src.identity_scope import compose_scoped_file_id
+from src.path_validator import PathValidator
+from src.persistence import PersistenceManager
+from src.resource_manager import ResourceLimits, ResourceManager
+from src.semantic_modulator.app.persistence_orchestration_service import (
+    PersistenceOrchestrationService,
+)
+from src.version_manager import VersionManager
+
+TEXT = "The cooling loop holds nine percent glycol. Replace the filter every spring."
+
+
+class _StubEncoder:
+    def encode(self, texts, **_kwargs):
+        return np.array([[1.0, float(len(text) % 7)] for text in texts])
+
+
+class _Log:
+    def info(self, *_a, **_k): ...
+
+    warning = error = debug = info
+
+
+@pytest.fixture
+def start_server(tmp_path, monkeypatch):
+    """Returns a function that builds a handler context from what is on disk."""
+    monkeypatch.setattr(EmbeddingManager, "get_text_embedder", lambda *_a, **_k: _StubEncoder())
+    data = tmp_path / "data"
+
+    def start(**limits):
+        context = {
+            "compressor": CodeCompressionAdapter(),
+            "persistence": PersistenceManager(str(data)),
+            "version_manager": VersionManager(str(data / "versions")),
+            "sync_manager": FileSyncManager(),
+            "resource_manager": ResourceManager(ResourceLimits(**limits)),
+            "path_validator": PathValidator([str(tmp_path)]),
+            "retrieval_history": {},
+        }
+        PersistenceOrchestrationService.load_persisted_documents(
+            compressor=context["compressor"],
+            persistence=context["persistence"],
+            resource_manager=context["resource_manager"],
+            logger=_Log(),
+        )
+        PersistenceOrchestrationService.load_file_sync_metadata(
+            persistence=context["persistence"],
+            sync_manager=context["sync_manager"],
+            logger=_Log(),
+        )
+        return context
+
+    return start
+
+
+def _docs(*names):
+    return [{"file_id": name, "text": f"{TEXT} Document {name}."} for name in names]
+
+
+def _by_id(response):
+    return {entry["file_id"]: entry for entry in response["results"]}
+
+
+@pytest.mark.asyncio
+async def test_batch_documents_survive_a_restart(start_server):
+    response = json.loads(
+        await handle_batch_ingest(
+            start_server(), {"documents": _docs("one", "two"), "workspace_id": "acme"}
+        )
+    )
+
+    assert {name: entry["persisted"] for name, entry in _by_id(response).items()} == {
+        "one": True,
+        "two": True,
+    }
+    assert response["sync_persisted"] is True
+    assert "persistence_warning" not in response
+
+    restarted = start_server()
+    for name in ("one", "two"):
+        doc_id = compose_scoped_file_id(name, workspace_id="acme")
+        nodes = restarted["compressor"].graphs[doc_id].nodes()
+        stored = " ".join(restarted["compressor"].chunks[node_id].text for node_id in nodes)
+        assert f"Document {name}." in stored
+        assert doc_id in restarted["sync_manager"].file_metadata
+        assert restarted["version_manager"].get_latest_content(doc_id) == (
+            f"{TEXT} Document {name}."
+        )
+        assert doc_id in restarted["resource_manager"].document_sizes
+
+
+@pytest.mark.asyncio
+async def test_directory_documents_survive_a_restart_and_track_their_source(start_server, tmp_path):
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "notes.py").write_text(f'"""{TEXT}"""\n', encoding="utf-8")
+
+    response = json.loads(await handle_ingest_directory(start_server(), {"directory": str(source)}))
+
+    assert _by_id(response)["notes.py"]["persisted"] is True
+    restarted = start_server()
+    assert "notes.py" in restarted["compressor"].graphs
+    tracked = restarted["sync_manager"].file_metadata["notes.py"]
+    assert tracked.file_path == str((source / "notes.py").resolve())
+
+
+@pytest.mark.asyncio
+async def test_directory_document_can_be_refreshed_after_a_restart(start_server, tmp_path):
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "notes.py").write_text(f'"""{TEXT}"""\n', encoding="utf-8")
+    await handle_ingest_directory(start_server(), {"directory": str(source)})
+    (source / "notes.py").write_text('"""The loop now runs on plain water."""\n', "utf-8")
+
+    context = start_server()
+    await handle_refresh_document(context, {"file_id": "notes.py"})
+
+    stored = " ".join(node.text for node in context["compressor"].chunks.values())
+    assert "plain water" in stored
+    assert "glycol" not in stored
+
+
+@pytest.mark.asyncio
+async def test_batch_metadata_cannot_choose_the_tracked_source_file(start_server):
+    """``refresh_document`` reads the tracked path, so callers must not set it here."""
+    context = start_server()
+    document = {**_docs("one")[0], "metadata": {"file_path": "/etc/hostname"}}
+
+    await handle_batch_ingest(context, {"documents": [document]})
+
+    assert context["sync_manager"].file_metadata["one"].file_path is None
+
+
+@pytest.mark.asyncio
+async def test_batch_says_when_a_document_was_not_saved(start_server, monkeypatch):
+    context = start_server()
+    save = context["persistence"].save_document
+    monkeypatch.setattr(
+        context["persistence"],
+        "save_document",
+        lambda file_id, **kwargs: file_id != "two" and save(file_id=file_id, **kwargs),
+    )
+
+    response = json.loads(await handle_batch_ingest(context, {"documents": _docs("one", "two")}))
+
+    assert response["successful"] == 2
+    assert _by_id(response)["one"]["persisted"] is True
+    assert _by_id(response)["two"]["persisted"] is False
+    assert "two" in response["persistence_warning"]
+
+
+@pytest.mark.asyncio
+async def test_batch_respects_the_document_limit(start_server):
+    context = start_server(max_documents=2)
+
+    response = json.loads(
+        await handle_batch_ingest(context, {"documents": _docs("one", "two", "three")})
+    )
+
+    assert [entry["success"] for entry in response["results"]] == [True, True, False]
+    assert "Too many documents" in _by_id(response)["three"]["error"]
+    assert "three" not in context["compressor"].graphs
+    assert context["resource_manager"].reservations_by_token == {}
+
+
+@pytest.mark.asyncio
+async def test_failed_batch_document_gives_its_capacity_back(start_server):
+    context = start_server(max_documents=1)
+    context["compressor"]._text_compressor.model.encode = None  # every ingest now fails
+
+    response = json.loads(await handle_batch_ingest(context, {"documents": _docs("one")}))
+
+    assert response["failed"] == 1
+    assert context["resource_manager"].reservations_by_token == {}
+    assert context["resource_manager"].document_sizes == {}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_single_ingests_cannot_exceed_the_document_limit(start_server):
+    context = start_server(max_documents=2)
+
+    results = await asyncio.gather(
+        *(handle_ingest(context, document) for document in _docs("a", "b", "c", "d")),
+        return_exceptions=True,
+    )
+
+    refused = [result for result in results if isinstance(result, Exception)]
+    assert len(refused) == 2
+    assert all("Too many documents" in str(error) for error in refused)
+    assert len(context["compressor"].graphs) == 2
+    assert context["resource_manager"].reservations_by_token == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ingest", ["single", "batch"])
+async def test_cancelled_ingest_gives_its_capacity_back(start_server, monkeypatch, ingest):
+    context = start_server()
+    started = asyncio.Event()
+
+    async def never_finishes(*_args, **_kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(context["compressor"], "ingest_file_async", never_finishes)
+    document = _docs("one")[0]
+    request = asyncio.create_task(
+        handle_ingest(context, document)
+        if ingest == "single"
+        else handle_batch_ingest(context, {"documents": [document]})
+    )
+    await started.wait()
+    assert len(context["resource_manager"].reservations_by_token) == 1
+
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+
+    assert context["resource_manager"].reservations_by_token == {}
+
+
+@pytest.mark.asyncio
+async def test_batch_works_with_a_minimal_context(start_server):
+    """Hosts may supply managers without the optional reservation hooks."""
+    context = start_server()
+    context["resource_manager"] = SimpleNamespace()
+
+    response = json.loads(await handle_batch_ingest(context, {"documents": _docs("one")}))
+
+    assert _by_id(response)["one"]["persisted"] is True

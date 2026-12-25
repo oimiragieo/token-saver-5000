@@ -29,15 +29,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build Docker Image
-    runs-on: ubuntu-latest
-
-    # Permissions needed for GHCR push and GitHub API
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-      packages: write
-      id-token: write
+
+  build:
+    name: Build Docker Image
+    needs: ci
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write  # push to GHCR
+      security-events: write  # upload Trivy results
 
     # Environment variables specific to this job
     env:
@@ -46,7 +52,7 @@ jobs:
     steps:
     # Checkout repository code
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       with:
         fetch-depth: 0  # Full history for better metadata
 
@@ -56,7 +62,7 @@ jobs:
     # - Multi-platform builds
     # - Advanced layer caching
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       with:
         buildkitd-flags: --debug  # Enable debug logging for troubleshooting
 
@@ -64,7 +70,7 @@ jobs:
     # Uses GITHUB_TOKEN which has automatic permissions
     - name: Log in to GitHub Container Registry
       if: github.event_name != 'pull_request'
-      uses: docker/login-action@v3
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
       with:
         registry: ${{ env.REGISTRY }}
         username: ${{ github.actor }}
@@ -79,7 +85,7 @@ jobs:
     # - PR: short-sha only (not pushed)
     - name: Extract metadata
       id: meta
-      uses: docker/metadata-action@v5
+      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
       with:
         images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
         tags: |
@@ -101,7 +107,7 @@ jobs:
     # - Runtime stage: Minimal production image
     - name: Build and push Docker image
       id: docker_build
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25  # v5.4.0
       with:
         context: .
         file: ./Dockerfile
@@ -125,7 +131,7 @@ jobs:
     # - Misconfigurations
     # - Secret exposure
     - name: Scan image for vulnerabilities
-      uses: aquasecurity/trivy-action@master
+      uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
       with:
         image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
         format: 'sarif'
@@ -135,7 +141,7 @@ jobs:
     # Upload Trivy scan results to GitHub Security tab
     - name: Upload Trivy scan results
       if: always()
-      uses: github/codeql-action/upload-sarif@v2
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       with:
         sarif_file: 'trivy-results.sarif'
         category: 'trivy-scan'
@@ -180,7 +186,7 @@ jobs:
     # Creates a detailed list of all dependencies in the image
     # Useful for compliance, vulnerability scanning, and auditing
     - name: Generate SBOM
-      uses: anchore/sbom-action@v0
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
       with:
         image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
         format: spdx-json
@@ -190,7 +196,7 @@ jobs:
     # Upload SBOM as artifact
     - name: Upload SBOM
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
       with:
         name: sbom
         path: sbom.spdx.json

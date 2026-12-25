@@ -195,6 +195,17 @@ Public, reproducible-by-anyone compression benchmark for token-saver-5000.
 | `def` | `build_parser` |
 | `def` | `main` |
 
+#### `smoke_mcp_server.py`
+
+Drive a real MCP server over stdio through its core document lifecycle.
+
+| Kind | Name |
+|------|------|
+| `class` | `SmokeFailure` |
+| `async def` | `_call` |
+| `async def` | `run_lifecycle` |
+| `def` | `main` |
+
 #### `test_simulation.py`
 
 Channel Pressure Test - Empirical Validation

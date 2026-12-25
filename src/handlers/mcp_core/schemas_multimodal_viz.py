@@ -56,7 +56,10 @@ VISUALIZATION_TOOLS: list = [
                 },
                 "output_path": {
                     "type": "string",
-                    "description": "Path to save HTML file (e.g., 'graph.html')",
+                    "description": (
+                        "New .html file name, relative to the server's export directory "
+                        "(e.g., 'graph.html'). Existing files are never overwritten."
+                    ),
                 },
                 "max_nodes": {
                     "type": "integer",
@@ -85,7 +88,10 @@ VISUALIZATION_TOOLS: list = [
                 },
                 "output_path": {
                     "type": "string",
-                    "description": "Path to save GraphML file (e.g., 'graph.graphml')",
+                    "description": (
+                        "New .graphml file name, relative to the server's export directory "
+                        "(e.g., 'graph.graphml'). Existing files are never overwritten."
+                    ),
                 },
                 **SCOPE_PROPERTIES,
             },

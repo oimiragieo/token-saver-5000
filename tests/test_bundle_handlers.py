@@ -9,7 +9,11 @@ from src.handlers.bundle_handlers import (
     handle_list_handoff_bundles,
     handle_replay_handoff_bundle,
 )
+from src.identity_scope import compose_scoped_file_id
 from src.structured_bundles import HandoffBundleRegistry
+
+ACME_DOC = compose_scoped_file_id("auth_doc", workspace_id="acme")
+ACME_MINUTES = compose_scoped_file_id("minutes.md", workspace_id="acme")
 
 
 class _FakeTracker:
@@ -32,9 +36,9 @@ class _FakeTemporal:
 
 class _FakeCompressor:
     def __init__(self):
-        self.graphs = {"scope__w=acme__f=auth_doc": object()}
+        self.graphs = {ACME_DOC: object(), ACME_MINUTES: object()}
         self.chunks = {
-            "scope__w=acme__f=auth_doc_n0": SimpleNamespace(
+            f"{ACME_DOC}_n0": SimpleNamespace(
                 importance=0.71,
                 text="Login flow handles credentials and session issuance.",
                 metadata={"tokens": 12},
@@ -129,3 +133,29 @@ async def test_list_and_replay_handoff_bundle(handler_context):
     )
     assert replay["replay"]["bundle_id"] == "bundle-1"
     assert "AUTH SKELETON" in replay["replay"]["replay_text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"file_id": "minutes.md", "workspace_id": "globex"},
+        {"file_id": "minutes.md"},
+        {"file_id": ACME_MINUTES},
+        {"file_id": ACME_MINUTES, "workspace_id": "globex"},
+    ],
+    ids=["other-workspace", "no-scope", "raw-internal-id", "raw-internal-id-other-workspace"],
+)
+async def test_bundle_never_resolves_a_document_outside_the_callers_scope(handler_context, args):
+    with pytest.raises(ValueError, match="not found"):
+        await handle_create_handoff_bundle(handler_context, args)
+
+
+@pytest.mark.asyncio
+async def test_scoped_caller_does_not_fall_back_to_an_unscoped_document(handler_context):
+    compressor = handler_context["compressor"]
+    compressor.graphs = {"auth_doc": object()}
+    with pytest.raises(ValueError, match="not found"):
+        await handle_create_handoff_bundle(
+            handler_context, {"file_id": "auth_doc", "workspace_id": "globex"}
+        )
