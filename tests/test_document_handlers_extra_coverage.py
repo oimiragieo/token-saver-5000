@@ -24,6 +24,8 @@ def _make_handler_context():
 
     resource_manager = MagicMock()
     resource_manager.unregister_document_async = AsyncMock()
+    resource_manager.check_document_size_async = AsyncMock(return_value=(True, None))
+    resource_manager.register_document_async = AsyncMock()
 
     sync_manager = MagicMock()
     sync_manager.remove_metadata.return_value = None
@@ -285,7 +287,7 @@ class TestHandleBatchIngest:
             "src.handlers.compression_handlers_extended.RATE_LIMITERS",
             {"batch_ingest": AsyncMock(acquire=AsyncMock())},
         ):
-            with patch("src.batch_manager.BatchCompressionManager") as MockBCM:
+            with patch("src.handlers.ingest_state.BatchCompressionManager") as MockBCM:
                 instance = MockBCM.return_value
                 instance.compress_batch = AsyncMock(return_value=[mock_result])
                 result = await handle_batch_ingest(
@@ -399,19 +401,16 @@ class TestHandleIngestDirectory:
         mock_result.processing_time = 0.1
         mock_result.result = MagicMock(compression_ratio=3.0, total_nodes=5)
 
-        # BatchDocument doesn't have file_path field, so mock it to accept **kwargs
-        mock_batch_doc_cls = MagicMock()
-        with patch("src.batch_manager.BatchCompressionManager") as MockBCM:
-            with patch("src.batch_manager.BatchDocument", mock_batch_doc_cls):
-                instance = MockBCM.return_value
-                instance.compress_batch = AsyncMock(return_value=[mock_result, mock_result])
-                result = await handle_ingest_directory(
-                    context,
-                    {
-                        "directory": str(test_dir),
-                        "patterns": ["*.py"],
-                    },
-                )
+        with patch("src.handlers.ingest_state.BatchCompressionManager") as MockBCM:
+            instance = MockBCM.return_value
+            instance.compress_batch = AsyncMock(return_value=[mock_result, mock_result])
+            result = await handle_ingest_directory(
+                context,
+                {
+                    "directory": str(test_dir),
+                    "patterns": ["*.py"],
+                },
+            )
         parsed = json.loads(result)
         assert parsed["status"] == "complete"
         assert parsed["successful"] == 2
@@ -435,7 +434,7 @@ class TestHandleIngestDirectory:
         mock_result.processing_time = 0.1
         mock_result.result = MagicMock(compression_ratio=3.0, total_nodes=5)
 
-        with patch("src.batch_manager.BatchCompressionManager") as MockBCM:
+        with patch("src.handlers.ingest_state.BatchCompressionManager") as MockBCM:
             instance = MockBCM.return_value
 
             async def _capture(documents):

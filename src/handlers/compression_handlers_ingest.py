@@ -25,6 +25,14 @@ from .compression_handlers_common import (
     _temporal_graph,
 )
 from .compression_handlers_common import *  # noqa: F403, F401
+from .ingest_state import (
+    commit_capacity,
+    record_source,
+    release_capacity,
+    reserve_capacity,
+    save_document,
+    save_sync_metadata,
+)
 
 
 def _f11_ranker_path() -> str:
@@ -143,28 +151,8 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
 
     validate_file_id(scoped_file_id, context, must_exist=False)
 
-    # Check resource limits and atomically reserve capacity BEFORE ingestion (ARCH-AUDIT-07)
-    text_size = len(text.encode("utf-8"))
-    reservation_token = None
-    res_mgr = context.get("resource_manager")
-    res_tuple = await _call_explicit_optional_method(
-        res_mgr, "reserve_document_async", scoped_file_id, text_size
-    )
-    if res_tuple is not None:
-        reservation_token, error_msg = res_tuple
-        if error_msg:
-            raise ValueError(error_msg)
-    elif res_mgr is not None and hasattr(res_mgr, "check_document_size_async"):
-        check_res = await _resolve_awaitable(
-            res_mgr.check_document_size_async(scoped_file_id, text_size)
-        )
-        if check_res is not None:
-            allowed, error_msg = check_res
-            if not allowed:
-                raise ValueError(error_msg)
-
     logger.info(
-        f"Ingesting document: {scoped_file_id} ({len(text)} chars, {text_size / 1024:.1f}KB)"
+        f"Ingesting document: {scoped_file_id} ({len(text)} chars, {text_bytes / 1024:.1f}KB)"
     )
 
     # NEW v0.4.1: Provide compression estimate before actual compression
@@ -181,6 +169,8 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         f"({estimate.original_tokens} → ~{estimate.estimated_compressed} tokens)"
     )
 
+    # Check resource limits and atomically reserve capacity BEFORE ingestion (ARCH-AUDIT-07)
+    reservation_token = await reserve_capacity(context, scoped_file_id, text)
     try:
         chunking_strategy, chunking_strategy_used = _resolve_chunking_strategy(args, text)
         # Thread the (validated) caller-requested ratio through as a
@@ -191,75 +181,21 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         skeleton = await context["compressor"].ingest_file_async(
             text, scoped_file_id, metadata, chunking_strategy=chunking_strategy
         )
-    except Exception as e:
-        if reservation_token is not None:
-            await _call_explicit_optional_method(
-                res_mgr, "release_document_async", reservation_token
-            )
+    except BaseException as e:
+        await release_capacity(context, reservation_token)
+        if not isinstance(e, Exception):  # a cancelled request is not a failed ingest
+            raise
         raise RuntimeError(
             f"Failed to ingest document: {str(e)}\n"
             "Tip: Check that text is valid and file_id contains only alphanumeric and underscores"
         ) from e
 
-    # Register/commit with resource manager
-    if reservation_token is not None:
-        await _call_explicit_optional_method(res_mgr, "commit_document_async", reservation_token)
-    elif res_mgr is not None and hasattr(res_mgr, "register_document_async"):
-        await _resolve_awaitable(res_mgr.register_document_async(scoped_file_id, text_size))
-
-    # Persist to storage
-    doc_persisted = False
-    try:
-        import networkx as nx
-
-        graph_data = nx.node_link_data(context["compressor"].graphs[scoped_file_id], edges="links")
-        save_result = context["persistence"].save_document(
-            file_id=scoped_file_id,
-            chunks=dict(chunks_for_file(context["compressor"].chunks, scoped_file_id)),
-            graph_data=graph_data,
-            metadata=context["compressor"].file_metadata.get(scoped_file_id, {}),
-        )
-        doc_persisted = bool(await _resolve_awaitable(save_result))
-        if doc_persisted:
-            logger.info(f"[OK] Persisted document {file_id}")
-        else:
-            logger.warning(f"[WARN]  Failed to persist {file_id}, will be lost on restart")
-    except Exception as e:
-        logger.error(f"Failed to persist {file_id}: {e}")
-
-    # NEW: Register with file sync manager and version manager
-    checksum = hashlib.md5(text.encode()).hexdigest()
-    context["sync_manager"].register_file(scoped_file_id, file_path, text)
-    try:
-        # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
-        await context["version_manager"].add_version_async(
-            doc_id=scoped_file_id,
-            content=text,
-            checksum=checksum,
-            file_path=file_path,
-            metadata=metadata or {},
-            compression_stats={
-                "total_tokens": skeleton.total_tokens,
-                "skeleton_tokens": skeleton.skeleton_tokens,
-                "compression_ratio": skeleton.compression_ratio,
-            },
-        )
-        logger.info(f"[OK] Registered version history for {file_id}")
-    except Exception as e:
-        logger.warning(f"[WARN]  Failed to save version history for {file_id}: {e}")
-
-    # Save file sync metadata to persistence
-    sync_persisted = False
-    try:
-        metadata_export = context["sync_manager"].export_metadata()
-        sync_result = context["persistence"].save_file_sync_metadata(metadata_export)
-        sync_persisted = bool(await _resolve_awaitable(sync_result))
-        if sync_persisted:
-            logger.info(f"[OK] Saved file sync metadata for {len(metadata_export)} documents")
-        else:
-            logger.warning("[WARN]  Failed to save file sync metadata")
-    except Exception as e:
-        logger.error(f"Failed to save file sync metadata: {e}")
+    await commit_capacity(context, reservation_token, scoped_file_id, text)
+    doc_persisted = await save_document(context, scoped_file_id)
+    await record_source(
+        context, scoped_file_id, text, skeleton, file_path=file_path, metadata=metadata
+    )
+    sync_persisted = await save_sync_metadata(context)
 
     # Initialize retrieval history
     context["retrieval_history"][scoped_file_id] = []

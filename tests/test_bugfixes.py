@@ -673,6 +673,17 @@ class TestFindDuplicatesTenantScoping:
 # =========================================================================
 
 
+def _batch_context(compressor):
+    """The managers every ingest records its state in; the server always supplies them."""
+    return {
+        "compressor": compressor,
+        "persistence": MagicMock(),
+        "sync_manager": MagicMock(),
+        "version_manager": MagicMock(add_version_async=AsyncMock()),
+        "retrieval_history": {},
+    }
+
+
 class TestHandleBatchIngestTenantScoping:
     """handle_batch_ingest must scope file_id per-tenant like handle_ingest.
 
@@ -705,7 +716,7 @@ class TestHandleBatchIngestTenantScoping:
         fake_compressor = MagicMock()
         fake_compressor.ingest_file_async = AsyncMock(side_effect=_fake_ingest_file_async)
 
-        context = {"compressor": fake_compressor}
+        context = _batch_context(fake_compressor)
 
         with patch(
             "src.handlers.compression_handlers_ingest.RATE_LIMITERS",
@@ -762,7 +773,7 @@ class TestHandleBatchIngestTenantScoping:
         fake_compressor = MagicMock()
         fake_compressor.ingest_file_async = AsyncMock(side_effect=_fake_ingest_file_async)
 
-        context = {"compressor": fake_compressor}
+        context = _batch_context(fake_compressor)
 
         with patch(
             "src.handlers.compression_handlers_ingest.RATE_LIMITERS",

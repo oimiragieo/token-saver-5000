@@ -25,6 +25,7 @@ from typing import Any, Sequence
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+BATCH_FILE_ID = "smoke_batch"
 SMOKE_FILE_ID = "smoke_doc"
 SMOKE_TEXT = "\n\n".join(
     f"## {title}\n\n{body}"
@@ -82,10 +83,15 @@ async def run_lifecycle(command: Sequence[str], workdir: Path, env: dict[str, st
         if "nine percent" not in expanded:
             raise SmokeFailure("modulate_region(RAW) did not return the original text")
 
+        batch = {"documents": [{"file_id": BATCH_FILE_ID, "text": SMOKE_TEXT}]}
+        await _call(session, "batch_ingest_documents", batch)
+
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
-        if SMOKE_FILE_ID not in await _call(session, "list_documents", {}):
-            raise SmokeFailure("ingested document did not survive a restart")
+        listed = await _call(session, "list_documents", {})
+        for file_id in (SMOKE_FILE_ID, BATCH_FILE_ID):
+            if file_id not in listed:
+                raise SmokeFailure(f"ingested document {file_id} did not survive a restart")
         await _call(session, "delete_document", {"file_id": SMOKE_FILE_ID, "confirm": True})
 
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
