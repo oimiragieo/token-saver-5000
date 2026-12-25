@@ -141,6 +141,7 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
 
         class RedirectHandler(BaseHTTPRequestHandler):
             def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
                 self.send_response(302)
                 self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
                 self.end_headers()
@@ -167,6 +168,8 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
 
         class BigHandler(BaseHTTPRequestHandler):
             def do_POST(self):
+                # Closing a socket with unread data resets it, which can discard the response.
+                self.rfile.read(int(self.headers["Content-Length"]))
                 payload = b'{"response":"' + (b"A" * 1_050_000) + b'"}'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
