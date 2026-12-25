@@ -177,50 +177,6 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         # Fallback: approximate as 1.3 tokens per word
         return int(len(text.split()) * 1.3)
 
-    async def _semtoken_preprocess(self, text: str) -> str:
-        """SemToken pre-processing (arXiv 2508.15190).
-
-        Splits text into sentence-level spans, embeds each, checks pairwise
-        similarity to neighbors, and drops spans that are near-duplicates of
-        their context.  This removes filler, repeated phrasing, and restated
-        content BEFORE the text enters the chunking/graph pipeline.
-
-        Returns the deduplicated text (may be shorter than input).
-        """
-        import re
-
-        # Split into sentences
-        sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-        if len(sentences) < 4:
-            return text  # Too few sentences to deduplicate
-
-        # Embed each sentence
-        try:
-            embeddings = await self._encode_async(sentences)
-        except Exception:
-            return text  # Fallback: return original
-
-        # Score each sentence by similarity to its neighbors
-        keep = [True] * len(sentences)
-        threshold = 0.92  # High similarity = redundant
-
-        for i in range(1, len(sentences)):
-            sim = float(
-                np.dot(embeddings[i], embeddings[i - 1])
-                / (np.linalg.norm(embeddings[i]) * np.linalg.norm(embeddings[i - 1]) + 1e-9)
-            )
-            if sim > threshold:
-                # This sentence is very similar to the previous — mark for removal
-                # Keep the longer one (more information)
-                if len(sentences[i]) < len(sentences[i - 1]):
-                    keep[i] = False
-                else:
-                    keep[i - 1] = False
-
-        # Rebuild text from kept sentences
-        result = " ".join(s for s, k in zip(sentences, keep) if k)
-        return result if result.strip() else text
-
     def _compute_graph_hash(self, graph: nx.Graph, doc_id: str) -> str:
         """
         Compute deterministic hash of graph structure including edge weights (v0.8.0 audit fix).
@@ -332,9 +288,11 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         Prepends the heading text to each child chunk so the heading's semantic
         signal is preserved in every child embedding (F11 fix).
         """
-        heading_match = self._HEADING_FIRST_LINE_RE.match(section.strip())
+        section = section.strip()
+        heading_match = self._HEADING_FIRST_LINE_RE.match(section)
         heading_prefix = (heading_match.group(0).rstrip() + "\n\n") if heading_match else ""
-        body = section[len(heading_prefix) :].strip() if heading_prefix else section
+        # Cut where the heading really ends: one newline may follow it, not two.
+        body = section[heading_match.end() :].strip() if heading_match else section
         paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
 
         chunks: List[str] = []

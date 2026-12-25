@@ -23,7 +23,7 @@ import numpy as np
 import networkx as nx
 
 from .embeddings import EmbeddingManager
-from .node_identity import extract_file_id_from_node
+from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .pagerank_numpy import compute_pagerank
 
 logger = logging.getLogger(__name__)
@@ -627,7 +627,8 @@ class CodeSemanticCompressor:
         # Build dependency graph
         logger.info("  Building dependency graph...")
         graph = nx.DiGraph()  # Directed graph for code dependencies
-
+        # Replace the whole file, once encoding has succeeded: removed symbols must go.
+        drop_document_chunks(self.chunks, file_id)
         for i, chunk in enumerate(chunks):
             chunk.embedding = embeddings[i]
             self.chunks[chunk.chunk_id] = chunk

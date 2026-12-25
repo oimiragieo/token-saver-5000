@@ -2,12 +2,15 @@
 Intra-document redundancy detection and collapse.
 
 Based on R-KV (arXiv:2505.24133, 2025) — extends cross-document duplicate
-detection to find and collapse near-redundant passages WITHIN a single
-document, reducing token waste from repetitive content.
+detection to find near-redundant passages WITHIN a single document.
+
+Ingest uses only ``pick_diverse``, which keeps repetition out of the skeleton
+without removing any text. ``collapse_redundant_nodes`` discards the text of the
+nodes it folds together, so never run it on a document that must stay expandable.
 """
 
 import os
-from typing import Dict, List
+from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 
@@ -15,14 +18,56 @@ import numpy as np
 # all-pairs scan below is O(N^2) with NO ceiling, unlike the sibling
 # similarity-edge builders in semantic_compressor.py / code_compressor.py
 # (``_MAX_GRAPH_CHUNKS``, default 2500). This function is invoked
-# UNCONDITIONALLY on every ingest with >2 chunks (see
-# ``SemanticCompressor.ingest_file`` step 2b), so a large adversarial or
-# highly-repetitive document (thousands of near-identical chunks) could hang
-# for minutes. Bound participation the same way: nodes beyond the cap are
-# simply not compared (they remain un-collapsed, not lost -- consistent with
+# UNCONDITIONALLY on every ingest with >2 chunks at the time, so a large
+# adversarial or highly-repetitive document (thousands of near-identical chunks)
+# could hang for minutes. Bound participation the same way: nodes beyond the cap
+# are simply not compared (they remain un-collapsed, not lost -- consistent with
 # the "beyond that index still exist but unconnected" contract used
 # elsewhere). Overridable via MAX_DEDUP_NODES env var.
 _MAX_DEDUP_NODES: int = int(os.environ.get("MAX_DEDUP_NODES", "1000"))
+
+# Two passages at least this similar say nearly the same thing to a skeleton reader.
+NEAR_DUPLICATE_THRESHOLD = 0.92
+
+
+def pick_diverse(
+    ranked: Sequence[Tuple[str, np.ndarray]],
+    count: int,
+    threshold: float = NEAR_DUPLICATE_THRESHOLD,
+    max_nodes: int = _MAX_DEDUP_NODES,
+) -> List[str]:
+    """Pick ``count`` node ids in rank order, leaving near-duplicates until last.
+
+    A node is passed over while it is at least ``threshold`` similar to one already
+    picked, and used only when the distinct nodes run out. The number of picks is
+    therefore always ``min(count, len(ranked))``.
+
+    Args:
+        ranked: ``(node_id, embedding)`` pairs, most important first.
+        count: How many node ids to return.
+        threshold: Cosine similarity from which two nodes count as near-duplicates.
+        max_nodes: Only this many top-ranked nodes are compared (bounds the time
+            on huge documents); the rest are taken in rank order.
+    """
+    picked: List[str] = []
+    passed_over: List[str] = []
+    compared: np.ndarray | None = None  # unit vectors of the picks, filled row by row
+    rows = 0
+    for position, (node_id, embedding) in enumerate(ranked):
+        if len(picked) >= count:
+            break
+        norm = 0.0 if embedding is None else float(np.linalg.norm(embedding))
+        if position < max_nodes and norm > 0.0:
+            unit = np.asarray(embedding, dtype=np.float64) / norm
+            if compared is None:
+                compared = np.empty((min(count, max_nodes, len(ranked)), unit.size))
+            if rows and float(np.max(compared[:rows] @ unit)) >= threshold:
+                passed_over.append(node_id)
+                continue
+            compared[rows] = unit
+            rows += 1
+        picked.append(node_id)
+    return (picked + passed_over)[:count]
 
 
 def find_intra_duplicates(

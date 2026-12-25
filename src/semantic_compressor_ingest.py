@@ -9,6 +9,8 @@ import numpy as np
 import networkx as nx
 
 from .constants import DEFAULT_CHUNK_SIZE
+from .intra_doc_dedup import pick_diverse
+from .node_identity import drop_document_chunks
 from .semantic_compressor_types import (
     SemanticNode,
     SkeletonResponse,
@@ -150,50 +152,15 @@ class SemanticCompressorIngestMixin:
             total_tokens = self._count_tokens(text)
             logger.info(f"  Original tokens: {total_tokens}")
 
-            # 0. SemToken pre-processing (arXiv 2508.15190):
-            # Remove redundant spans BEFORE chunking.  Splits text into
-            # overlapping windows, embeds them, computes pairwise similarity
-            # to neighbors, and merges windows whose similarity > 0.92.
-            # This reduces input size by 10-30% on repetitive documents,
-            # producing a cleaner graph with fewer redundant nodes.
-            #
-            # F11 fix: Skip SemToken for structured markdown docs.
-            # SemToken merges similar adjacent windows — on structured docs this
-            # collapses H2/H3 sections into a single block before _chunk_text()
-            # can split on heading boundaries, defeating the heading-aware chunking.
-            # Detect structured docs by counting H2/H3 headings in the ORIGINAL text.
-            import re as _re_semtoken  # noqa: PLC0415
-
-            _H2H3_COUNT = len(_re_semtoken.findall(r"^#{2,3} ", text, _re_semtoken.MULTILINE))
-            # #190: detect structured data (JSON/table) on the ORIGINAL text.
-            # SemToken would merge "similar" records and the text chunker collapses
-            # a raw JSON array into one hidden mega-node — skip SemToken for
-            # structured content and chunk on record boundaries (see below).
+            # #190: detect structured data (JSON/table) on the ORIGINAL text: the text
+            # chunker would collapse a raw JSON array into one hidden mega-node, so
+            # structured content is chunked on record boundaries instead (see below).
             from .constants import STRUCTURED_CHUNKING_ENABLED  # noqa: PLC0415
             from .structured_content import detect_structured_content  # noqa: PLC0415
 
             _structured_kind = (
                 detect_structured_content(text) if STRUCTURED_CHUNKING_ENABLED else None
             )
-            # json_array, jsonl, and csv have a record-level chunker path
-            # (#190 + #279 + #280): skip SemToken so it cannot merge "similar"
-            # records into one block before record-splitting runs. json_object
-            # still falls through to _chunk_text, so it must NOT skip SemToken.
-            _skip_semtoken = _H2H3_COUNT >= 2 or _structured_kind in (
-                "json_array",
-                "jsonl",
-                "csv",
-            )
-            if (
-                total_tokens > 200 and not _skip_semtoken
-            ):  # Skip for very short texts and structured docs
-                text = await self._semtoken_preprocess(text)
-                preprocessed_tokens = self._count_tokens(text)
-                if preprocessed_tokens < total_tokens:
-                    logger.info(
-                        f"  SemToken: {total_tokens} → {preprocessed_tokens} tokens "
-                        f"({round((1 - preprocessed_tokens / total_tokens) * 100, 1)}% reduced)"
-                    )
 
             # 1. Chunk the text — record-level for a structured JSON array (#190,
             # so records survive as rankable nodes), else the semantic/fixed chunker.
@@ -216,32 +183,10 @@ class SemanticCompressorIngestMixin:
                     "non-finite embedding (NaN/Inf) detected — refusing to ingest corrupted vectors"
                 )
 
-            # 2b. Optional intra-document deduplication (Phase 5: R-KV). Skipped for
-            # record-chunked structured data (json_array/jsonl/csv — #190 + #279 +
-            # #280): identical or near-identical records (repeated log lines, CSV
-            # rows) must NOT be collapsed — that would silently drop records (codex
-            # P1 = data loss).
-            if len(raw_chunks) > 2 and _structured_kind not in ("json_array", "jsonl", "csv"):
-                try:
-                    from .intra_doc_dedup import collapse_redundant_nodes
-
-                    nodes_map = {
-                        f"tmp_{i}": {"text": raw_chunks[i], "embedding": embeddings[i]}
-                        for i in range(len(raw_chunks))
-                    }
-                    collapsed = collapse_redundant_nodes(nodes_map, threshold=0.92)
-                    if len(collapsed) < len(raw_chunks):
-                        logger.info(
-                            f"  Intra-doc dedup: {len(raw_chunks)} → {len(collapsed)} chunks"
-                        )
-                        collapsed_keys = sorted(
-                            collapsed.keys(),
-                            key=lambda key: int(key.split("_")[1]),
-                        )
-                        raw_chunks = [collapsed[k]["text"] for k in collapsed_keys]
-                        embeddings = np.stack([collapsed[k]["embedding"] for k in collapsed_keys])
-                except Exception as exc:
-                    logger.warning(f"Intra-doc deduplication failed for '{file_id}': {exc}")
+            # Near-duplicate passages are NOT collapsed here. Similar is not identical:
+            # invoices, clauses and log lines differ only in the value that matters, and
+            # every node must stay reachable through modulate_region. Repetition is
+            # handled when anchors are picked (see _select_skeleton_nodes_ordered).
 
             # 3. Build similarity graph (preserves global structure)
             # Memory-safety: never materialise the full N×N similarity matrix.
@@ -265,6 +210,11 @@ class SemanticCompressorIngestMixin:
             edge_chunk_count = min(n_chunks, _MAX_GRAPH_CHUNKS)
 
             graph = nx.Graph()
+
+            # Replacing a document replaces all of it: a shorter new version must not
+            # leave the tail of the old one searchable. Done only now, once encoding has
+            # succeeded, and with no await before the new nodes are in place.
+            drop_document_chunks(self.chunks, file_id)
 
             # --- Pass A: create all nodes (no similarity computation yet) ---
             for i, chunk in enumerate(raw_chunks):
@@ -485,7 +435,9 @@ class SemanticCompressorIngestMixin:
 
         if not query or not query.strip():
             ranked = sorted(file_nodes, key=lambda item: _imp(item[0], item[1]), reverse=True)
-            return [node_id for node_id, _ in ranked[:num_skeleton]]
+            return pick_diverse(
+                [(node_id, node.embedding) for node_id, node in ranked], num_skeleton
+            )
 
         node_ids = [node_id for node_id, _ in file_nodes]
 

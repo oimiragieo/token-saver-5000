@@ -7,7 +7,7 @@ Node IDs in this project currently use two patterns:
 """
 
 import re
-from typing import Iterable, Set
+from typing import Any, Iterable, MutableMapping, Set
 
 _TEXT_NODE_SUFFIX_RE = re.compile(r"^(?P<file_id>.+)_n\d+$")
 
@@ -41,3 +41,15 @@ def collect_file_ids(node_ids: Iterable[str]) -> Set[str]:
         Set of unique file IDs.
     """
     return {extract_file_id_from_node(node_id) for node_id in node_ids}
+
+
+def drop_document_chunks(chunks: MutableMapping[str, Any], file_id: str) -> int:
+    """Remove every chunk of exactly this document; returns how many were removed.
+
+    Matches the extracted file id, never a string prefix: dropping "foo" must not
+    touch "foobar" or "foo_bar".
+    """
+    owned = [node_id for node_id in chunks if extract_file_id_from_node(node_id) == file_id]
+    for node_id in owned:
+        del chunks[node_id]
+    return len(owned)

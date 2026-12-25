@@ -1,0 +1,198 @@
+"""Ingest must keep every word of a document, and nothing of its previous version.
+
+Compression is allowed to *hide* text behind a node id. It is never allowed to
+drop it: ``modulate_region`` is documented as a way back to the original.
+
+The encoder here is a stub, so the tests are fast and can force the worst case
+(every passage looks like a near-duplicate of every other one).
+"""
+
+from collections import Counter
+
+import numpy as np
+import pytest
+
+from src.code_compression_adapter import CodeCompressionAdapter
+from src.code_compressor import CodeSemanticCompressor
+from src.embeddings import EmbeddingManager
+from src.intra_doc_dedup import pick_diverse
+from src.semantic_compressor import SemanticCompressor
+
+
+class _KeywordEncoder:
+    """Embeds a text by the first known topic in it; unknown texts are identical."""
+
+    topics = ("alpha", "bravo", "charlie", "delta")
+
+    def __init__(self):
+        self.fail = False
+
+    def encode(self, texts, **_kwargs):
+        if self.fail:
+            raise RuntimeError("encoder is down")
+        rows = np.zeros((len(texts), len(self.topics) + 1))
+        for row, text in zip(rows, texts):
+            hits = [i for i, topic in enumerate(self.topics) if topic in text.lower()]
+            row[hits[0] if hits else -1] = 1.0
+        return rows
+
+
+@pytest.fixture
+def encoder(monkeypatch):
+    stub = _KeywordEncoder()
+    monkeypatch.setattr(EmbeddingManager, "get_text_embedder", lambda *_a, **_k: stub)
+    monkeypatch.setattr(EmbeddingManager, "get_code_embedder", lambda *_a, **_k: stub)
+    return stub
+
+
+@pytest.fixture
+def compressor(encoder):
+    return SemanticCompressor()
+
+
+def _nodes(compressor, file_id):
+    return [compressor.chunks[node_id] for node_id in compressor.graphs[file_id].nodes()]
+
+
+def _words(compressor, file_id):
+    return Counter(word for node in _nodes(compressor, file_id) for word in node.text.split())
+
+
+def _assert_nothing_lost(compressor, file_id, original):
+    missing = Counter(original.split()) - _words(compressor, file_id)
+    assert not missing, f"{sum(missing.values())} words lost, e.g. {list(missing)[:5]}"
+
+
+INVOICE = "Invoice INV-{0:04d} for customer {1} totals ${2}.00 and is due on day {3}."
+
+
+@pytest.mark.parametrize(
+    "separator", [" ", "\n", "\n\n"], ids=["one-paragraph", "lines", "paragraphs"]
+)
+def test_near_identical_records_all_survive_ingest(compressor, separator):
+    text = separator.join(INVOICE.format(i, i * 7, i * 13 + 99, i % 30 + 1) for i in range(40))
+
+    result = compressor.ingest_file(text, "invoices")
+
+    _assert_nothing_lost(compressor, "invoices", text)
+    assert result.total_tokens >= 0.95 * compressor._count_tokens(text)
+
+
+def test_near_identical_long_clauses_all_survive_ingest(compressor):
+    text = "\n\n".join(
+        f"Clause {i}: The borrower shall repay loan number {1000 + i}. "
+        + "Standard terms apply. " * 90
+        for i in range(12)
+    )
+
+    compressor.ingest_file(text, "contract")
+
+    _assert_nothing_lost(compressor, "contract", text)
+
+
+def test_near_duplicates_do_not_crowd_distinct_passages_out_of_the_skeleton(compressor):
+    repeated = [f"## Notice {i}\n\nStandard boilerplate paragraph number {i}." for i in range(16)]
+    distinct = [f"## Part {topic}\n\nThe {topic} subsystem." for topic in _KeywordEncoder.topics]
+    compressor.ingest_file("\n\n".join(repeated + distinct), "mixed")
+
+    skeleton = compressor._generate_skeleton("mixed").skeleton_text  # 20% of 20 nodes = 4 anchors
+
+    anchors = [block for block in skeleton.split("\n\n") if "[ANCHOR]" in block]
+    assert len(anchors) == 4
+    assert sum("boilerplate" in block for block in anchors) <= 1
+
+
+@pytest.mark.parametrize(
+    ("count", "max_nodes", "expected"),
+    [
+        (0, 1000, []),
+        (2, 1000, ["a", "b"]),  # a2 looks like a, so b comes first
+        (3, 1000, ["a", "b", "no-embedding"]),  # nothing to compare: taken in rank order
+        (5, 1000, ["a", "b", "no-embedding", "zero", "a2"]),  # never fewer than asked for
+        (9, 1000, ["a", "b", "no-embedding", "zero", "a2"]),
+        (2, 1, ["a", "a2"]),  # beyond the comparison cap: plain rank order
+    ],
+)
+def test_pick_diverse_leaves_near_duplicates_until_last(count, max_nodes, expected):
+    ranked = [
+        ("a", np.array([1.0, 0.0])),
+        ("a2", np.array([5.0, 0.1])),
+        ("b", np.array([0.0, 1.0])),
+        ("no-embedding", None),
+        ("zero", np.zeros(2)),
+    ]
+
+    assert pick_diverse(ranked, count, max_nodes=max_nodes) == expected
+
+
+@pytest.mark.parametrize("gap", ["\n", "\n\n", "\n\n\n", "  \n"], ids=repr)
+def test_oversized_section_keeps_the_text_right_after_its_heading(compressor, gap):
+    body = "\n\n".join(f"Paragraph {i}. " + "Filler words here. " * 60 for i in range(6))
+    text = f"## Limits{gap}5 retries, then stop.\n\n{body}\n\n## Next\n\nMore text."
+
+    compressor.ingest_file(text, "limits")
+
+    _assert_nothing_lost(compressor, "limits", text)
+    first = next(n.text for n in _nodes(compressor, "limits") if "5 retries" in n.text)
+    assert first.split()[:4] == ["##", "Limits", "5", "retries,"]
+
+
+LONG = "\n\n".join(f"## Section {i}\n\nOld secret number {i}." for i in range(8))
+SHORT = "## Only\n\nNew text.\n\n## Two\n\nMore new text."
+
+
+def _reingest_sync(compressor, text):
+    compressor.ingest_file(text, "doc")
+
+
+def _reingest_diff(compressor, text):
+    compressor.diff_reingest("doc", text)
+
+
+@pytest.mark.parametrize("reingest", [_reingest_sync, _reingest_diff], ids=["ingest", "diff"])
+def test_reingest_leaves_nothing_of_the_old_version(compressor, reingest):
+    compressor.ingest_file(LONG, "doc")
+    compressor.ingest_file(LONG, "doc_n1")  # looks like one of doc's node ids
+
+    reingest(compressor, SHORT)
+
+    old = [node_id for node_id, node in compressor.chunks.items() if "secret" in node.text]
+    assert old == list(compressor.graphs["doc_n1"].nodes())
+    assert set(compressor.chunks) == {n for g in compressor.graphs.values() for n in g.nodes()}
+
+
+def test_failed_reingest_keeps_the_previous_version(compressor, encoder):
+    compressor.ingest_file(LONG, "doc")
+    before = {node_id: node.text for node_id, node in compressor.chunks.items()}
+
+    encoder.fail = True
+    with pytest.raises(RuntimeError, match="encoder is down"):
+        compressor.ingest_file(SHORT, "doc")
+
+    assert {node_id: node.text for node_id, node in compressor.chunks.items()} == before
+    assert set(compressor.graphs["doc"].nodes()) == set(before)
+
+
+def test_code_reingest_leaves_nothing_of_the_old_version(encoder):
+    compressor = CodeSemanticCompressor()
+    compressor.ingest_code_file("def old():\n    return 1\n", "m.py", filepath="m.py")
+
+    compressor.ingest_code_file("def new():\n    return 2\n", "m.py", filepath="m.py")
+
+    assert set(compressor.chunks) == set(compressor.graphs["m.py"].nodes())
+    assert not any("old" in node_id for node_id in compressor.chunks)
+
+
+@pytest.mark.asyncio
+async def test_reingest_as_another_content_type_replaces_the_document(encoder):
+    adapter = CodeCompressionAdapter()
+    code = "def old():\n    return 'secret'\n"
+
+    await adapter.ingest_file_async(code, "doc", file_path="m.py")
+    await adapter.ingest_file_async(SHORT, "doc")
+    assert not any("secret" in str(vars(node)) for node in adapter.chunks.values())
+    assert set(adapter.chunks) == set(adapter.graphs["doc"].nodes())
+
+    await adapter.ingest_file_async(code, "doc", file_path="m.py")
+    assert not any("New text" in str(vars(node)) for node in adapter.chunks.values())
+    assert set(adapter.chunks) == set(adapter.graphs["doc"].nodes())

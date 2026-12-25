@@ -27,7 +27,7 @@ import numpy as np
 from .constants import DEFAULT_TEXT_MODEL
 from .semantic_compressor import SemanticCompressor, SemanticNode, FidelityLevel
 from .code_compressor import CodeSemanticCompressor, CodeChunk
-from .node_identity import extract_file_id_from_node
+from .node_identity import drop_document_chunks, extract_file_id_from_node
 
 logger = logging.getLogger(__name__)
 
@@ -308,20 +308,12 @@ class CodeCompressionAdapter:
         Returns:
             Number of chunk keys removed.
         """
-        removed = 0
+        return self._forget_text_document(file_id) + self._forget_code_document(file_id)
 
-        # Text compressor
-        # SCOPE-SAFE match (codex#1 data-loss fix, 2026-07-13): bare
-        # k.startswith(file_id) also deleted PREFIX-SIBLING documents — deleting
-        # "foo" removed "foobar_n0", and deleting "foo_bar" removed
-        # "foo_bar_baz_n0". extract_file_id_from_node inverts BOTH node-id
-        # formats ("{file_id}_n{i}" and "{file_id}::{sym}") so only the exact
-        # document's chunks are removed.
+    def _forget_text_document(self, file_id: str) -> int:
+        """Drop a document from the text compressor. Returns the chunks removed."""
         tc = self._text_compressor
-        chunk_keys = [k for k in tc.chunks if extract_file_id_from_node(k) == file_id]
-        for k in chunk_keys:
-            del tc.chunks[k]
-            removed += 1
+        removed = drop_document_chunks(tc.chunks, file_id)
         tc.graphs.pop(file_id, None)
         tc.file_metadata.pop(file_id, None)
         # 2026-07-06 knob-honesty fix: clear any per-document skeleton_ratio
@@ -330,23 +322,20 @@ class CodeCompressionAdapter:
         tc._file_skeleton_ratio_overrides.pop(file_id, None)
         if hasattr(tc, "purge_document_caches"):
             tc.purge_document_caches(file_id)
+        return removed
 
-        # Code compressor (if loaded)
-        if self._code_compressor is not None:
-            cc = self._code_compressor
-            code_chunk_keys = [k for k in cc.chunks if extract_file_id_from_node(k) == file_id]
-            for k in code_chunk_keys:
-                del cc.chunks[k]
-                removed += 1
-            # CodeSemanticCompressor may store graphs/metadata differently
-            if hasattr(cc, "graphs"):
-                cc.graphs.pop(file_id, None)
-            if hasattr(cc, "file_metadata"):
-                cc.file_metadata.pop(file_id, None)
-
-        # Clean up the code-file tracking set
+    def _forget_code_document(self, file_id: str) -> int:
+        """Drop a document from the code compressor, if loaded. Returns the chunks removed."""
         self._code_file_ids.discard(file_id)
-
+        cc = self._code_compressor
+        if cc is None:
+            return 0
+        removed = drop_document_chunks(cc.chunks, file_id)
+        # CodeSemanticCompressor may store graphs/metadata differently
+        if hasattr(cc, "graphs"):
+            cc.graphs.pop(file_id, None)
+        if hasattr(cc, "file_metadata"):
+            cc.file_metadata.pop(file_id, None)
         return removed
 
     @property
@@ -459,6 +448,9 @@ class CodeCompressionAdapter:
                     ),
                 )
 
+                # A document lives in one compressor only. Its previous version may be in
+                # the other one (first sent as text, or restored from disk).
+                self._forget_text_document(file_id)
                 self._code_file_ids.add(file_id)
 
                 # Convert to SkeletonResponse-like format for consistency
@@ -471,9 +463,11 @@ class CodeCompressionAdapter:
 
         # Use text compressor (default path)
         logger.info("ingesting_text_file: %s (path=%s, model=MiniLM)", file_id, file_path)
-        return await self._text_compressor.ingest_file_async(
+        skeleton = await self._text_compressor.ingest_file_async(
             text, file_id, metadata, chunking_strategy=chunking_strategy
         )
+        self._forget_code_document(file_id)
+        return skeleton
 
     def _convert_code_stats_to_skeleton(self, stats: Dict, file_id: str):
         """
