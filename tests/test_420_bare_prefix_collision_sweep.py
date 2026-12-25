@@ -285,13 +285,13 @@ async def test_connector_sync_persists_only_own_chunks_not_prefix_sibling():
     compressor.ingest_file_async = AsyncMock(
         return_value=SimpleNamespace(total_tokens=100, skeleton_tokens=20, compression_ratio=5.0)
     )
-    # "feed:doc-large_n0" already exists from a prior sync of a sibling
-    # document; "feed:doc" is the scoped_file_id this sync call targets.
+    # "feed/doc-large_n0" already exists from a prior sync of a sibling
+    # document; "feed/doc" is the scoped_file_id this sync call targets.
     compressor.chunks = {
-        "feed:doc_n0": _Node("own"),
-        "feed:doc-large_n0": _Node("sibling"),
+        "feed/doc_n0": _Node("own"),
+        "feed/doc-large_n0": _Node("sibling"),
     }
-    compressor.graphs = {"feed:doc": nx.Graph()}
+    compressor.graphs = {"feed/doc": nx.Graph()}
     compressor.file_metadata = {}
 
     persistence = MagicMock()
@@ -317,8 +317,8 @@ async def test_connector_sync_persists_only_own_chunks_not_prefix_sibling():
 
     assert persistence.save_document.called
     saved_chunks = persistence.save_document.call_args.kwargs["chunks"]
-    assert "feed:doc-large_n0" not in saved_chunks
-    assert set(saved_chunks) == {"feed:doc_n0"}
+    assert "feed/doc-large_n0" not in saved_chunks
+    assert set(saved_chunks) == {"feed/doc_n0"}
 
 
 # =========================================================================

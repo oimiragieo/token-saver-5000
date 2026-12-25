@@ -1,6 +1,9 @@
 """Tests for CI workflow definitions related to skill scripts."""
 
+import re
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
@@ -110,3 +113,81 @@ def test_mcp_profile_guard_workflow_exists_and_checks_core_contract():
     assert (
         'pytest -q -o addopts="" tests/test_tool_profiles.py tests/test_server_unit.py' in content
     )
+
+
+WORKFLOW_DIR = ROOT / ".github" / "workflows"
+
+
+def _workflow(name: str) -> dict:
+    return yaml.safe_load((WORKFLOW_DIR / name).read_text(encoding="utf-8"))
+
+
+def _needs(job: dict) -> list[str]:
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def test_external_actions_are_pinned_to_commit_shas():
+    """Tags and branches can be moved to malicious commits; a full SHA cannot."""
+    unpinned = []
+    found = 0
+    for path in sorted(WORKFLOW_DIR.glob("*.yml")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            match = re.match(r"\s*(?:-\s*)?uses:\s*(\S+)(.*)$", line)
+            if not match or match.group(1).startswith("./"):
+                continue
+            found += 1
+            if not re.search(r"@[0-9a-f]{40}$", match.group(1)) or "# v" not in match.group(2):
+                unpinned.append(f"{path.name}:{number}: {line.strip()}")
+    assert found, "matched no actions; the guard would be vacuous"
+    assert not unpinned, "pin to a full commit SHA with a '# vX.Y.Z' comment:\n" + "\n".join(
+        unpinned
+    )
+
+
+def test_workflows_never_pipe_downloads_into_a_shell():
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(WORKFLOW_DIR.glob("*.yml"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if re.search(r"\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z)?sh\b", line)
+    ]
+    assert not offenders, f"download, verify a checksum, then run: {offenders}"
+
+
+def test_doc_sync_failures_cannot_skip_the_test_suite():
+    """Stale generated docs once skipped every test job for eight pushes in a row."""
+    jobs = _workflow("ci.yml")["jobs"]
+    doc_commands = ("check_claude_folder_guides_sync.py", "audit_env_example.py")
+    doc_jobs = {
+        name
+        for name, job in jobs.items()
+        if any(cmd in step.get("run", "") for step in job["steps"] for cmd in doc_commands)
+    }
+    assert doc_jobs == {"doc-sync"}
+    assert not {name for name, job in jobs.items() if doc_jobs & set(_needs(job))}
+
+
+def test_images_and_packages_are_published_only_after_ci_passes():
+    # PyYAML reads the bare key ``on`` as boolean True.
+    assert "workflow_call" in _workflow("ci.yml")[True]
+    for workflow, publishing_job in (
+        ("build.yml", "build"),
+        ("publish.yml", "build-and-publish"),
+    ):
+        jobs = _workflow(workflow)["jobs"]
+        assert jobs["ci"]["uses"] == "./.github/workflows/ci.yml"
+        assert "ci" in _needs(jobs[publishing_job]), f"{workflow} can publish untested code"
+        assert "if" not in jobs[publishing_job], "a condition such as always() would skip the gate"
+
+
+def test_ci_concurrency_group_is_unique_per_calling_workflow():
+    """CI also runs inside Build and Publish; a shared group would cancel the other run."""
+    assert "${{ github.workflow }}" in _workflow("ci.yml")["concurrency"]["group"]
+
+
+def test_built_wheel_is_exercised_through_a_real_mcp_session():
+    steps = _workflow("ci.yml")["jobs"]["package-validation"]["steps"]
+    script = "\n".join(step.get("run", "") for step in steps)
+    assert "scripts/smoke_mcp_server.py --command" in script
+    assert "python -m venv" in script, "a clean environment catches undeclared dependencies"

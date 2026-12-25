@@ -31,6 +31,8 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   KUSTOMIZE_VERSION: '5.1.0'  # Pinned version for reproducibility
+  # From checksums.txt of the kustomize/v5.1.0 release; update together with the version.
+  KUSTOMIZE_SHA256: '52f4cf1ba34d38fd55a9bef819e329c9a4561f5f57f8f539346038ab5026dda8'
 
 # Concurrency: Only allow one deployment at a time per environment
 concurrency:
@@ -59,7 +61,7 @@ jobs:
     steps:
     # Checkout repository code for manifests
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
     # Determine image tag from event
     - name: Extract image tag
@@ -105,8 +107,10 @@ jobs:
     # - Resource organization
     - name: Install Kustomize
       run: |
-        curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
-        sudo mv kustomize /usr/local/bin/
+        ARCHIVE="kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+        curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${ARCHIVE}"
+        echo "${KUSTOMIZE_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
+        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin kustomize
 
     # Build manifests with kustomize (validates syntax)
     - name: Build Kubernetes manifests
@@ -220,7 +224,7 @@ jobs:
     steps:
     # Checkout repository code for manifests
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
     # Determine image tag from event
     - name: Extract image tag
@@ -272,8 +276,10 @@ jobs:
     # Install Kustomize for manifest building
     - name: Install Kustomize
       run: |
-        curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
-        sudo mv kustomize /usr/local/bin/
+        ARCHIVE="kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+        curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${ARCHIVE}"
+        echo "${KUSTOMIZE_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
+        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin kustomize
 
     # Build manifests
     - name: Build Kubernetes manifests
