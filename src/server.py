@@ -121,6 +121,7 @@ class SemanticModulatorServer:
             save_file_sync_metadata=self._save_file_sync_metadata,
             tool_profile=self.tool_profile,
             enabled_tool_names=self.enabled_tool_names,
+            retrieval_history=self.retrieval_history,
         )
 
     def _setup_handlers(self):

@@ -535,6 +535,9 @@ class TestDeleteDocumentErrors:
         with pytest.raises(RuntimeError, match="Failed to delete from memory"):
             await handle_delete_document(ctx, {"file_id": "doc1", "confirm": True})
 
+        # The durable copy must still go, or the document returns on the next restart.
+        ctx["persistence"].delete_document.assert_called_once_with("doc1")
+
     @pytest.mark.asyncio
     async def test_delete_storage_exception_logged(self):
         from src.handlers.compression_handlers import handle_delete_document

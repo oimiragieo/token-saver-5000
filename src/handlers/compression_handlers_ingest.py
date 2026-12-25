@@ -1231,6 +1231,7 @@ Tip: Use list_documents() to see all available documents first
     # delete_document_from_memory when available; fall back to direct
     # mutation only when the compressor exposes real dicts (plain
     # SemanticCompressor).
+    memory_error: Exception | None = None
     try:
         compressor = context["compressor"]
         if hasattr(compressor, "delete_document_from_memory"):
@@ -1249,14 +1250,15 @@ Tip: Use list_documents() to see all available documents first
                 compressor.purge_document_caches(scoped_file_id)
 
         # Remove retrieval history (plain dict on context — safe to mutate directly)
-        if scoped_file_id in context["retrieval_history"]:
-            del context["retrieval_history"][scoped_file_id]
+        context["retrieval_history"].pop(scoped_file_id, None)
 
         logger.info(f"[OK] Removed {file_id} from memory ({node_count} nodes)")
 
     except Exception as e:
+        # Keep going: stopping here would leave the document on disk, so a deletion the
+        # caller asked for would silently undo itself on the next restart.
         logger.error(f"Failed to delete {file_id} from memory: {e}")
-        raise RuntimeError(f"Failed to delete from memory: {e}")
+        memory_error = e
 
     # Delete from persistent storage
     persistence_deleted = False
@@ -1305,6 +1307,12 @@ Tip: Use list_documents() to see all available documents first
             )
     except Exception as e:
         logger.warning(f"Failed to clean up file sync data for {file_id}: {e}")
+
+    if memory_error is not None:
+        raise RuntimeError(
+            f"Failed to delete from memory: {memory_error} "
+            f"(persistent storage deleted: {persistence_deleted})"
+        ) from memory_error
 
     cleared_items = ["  -In-memory semantic graph"]
     warnings = []

@@ -840,6 +840,7 @@ class TestBuildContext:
                 "validate_node_ids",
                 "validate_token_count",
                 "save_file_sync_metadata",
+                "retrieval_history",
             ]
 
             for key in required_keys:

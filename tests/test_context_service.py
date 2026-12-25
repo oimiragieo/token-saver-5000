@@ -37,8 +37,10 @@ def test_context_service_build_context_includes_contract_keys():
         save_file_sync_metadata=lambda: None,
         tool_profile="core_stable",
         enabled_tool_names=["ingest_context"],
+        retrieval_history={"doc": ["doc_n0"]},
     )
 
+    assert context["retrieval_history"] == {"doc": ["doc_n0"]}
     assert context["tool_profile"] == "core_stable"
     assert context["enabled_tool_names"] == ["ingest_context"]
     assert callable(context["validate_file_id"])
@@ -67,6 +69,7 @@ def test_context_service_contract_key_constants_align_with_expected_context_map(
         "save_file_sync_metadata",
         "tool_profile",
         "enabled_tool_names",
+        "retrieval_history",
     }
     assert module.ServerContextService.CONTEXT_MAP_KEYS == frozenset(expected)
 
@@ -107,6 +110,7 @@ def test_context_service_validate_context_map_rejects_extra_keys_with_exact_mess
         "save_file_sync_metadata": lambda: None,
         "tool_profile": "core_stable",
         "enabled_tool_names": [],
+        "retrieval_history": {},
         "extra": True,
     }
 
@@ -148,6 +152,7 @@ def test_context_service_build_context_uses_validate_context_map_class_dispatch(
         save_file_sync_metadata=lambda: None,
         tool_profile="core_stable",
         enabled_tool_names=["ingest_context"],
+        retrieval_history={},
     )
 
     assert calls == ["validate_context_map"]
