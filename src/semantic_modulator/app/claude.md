@@ -14,10 +14,11 @@ _No top-level classes or functions (may re-export only)._
 
 #### `ace_context_manager.py`
 
-ACE context storage with LRU eviction semantics.
+ACE context storage with per-account LRU eviction semantics.
 
 | Kind | Name |
 |------|------|
+| `class` | `_LRUContextStore` |
 | `class` | `ACEContextManager` |
 
 #### `bootstrap.py`

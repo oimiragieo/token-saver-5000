@@ -4,6 +4,42 @@ All notable changes to Token Saver 5000.
 
 ## [Unreleased]
 
+### Security
+
+- **Handoff bundles** resolve a document only within the caller's own scope. Pass the same
+  `workspace_id` / `user_id` / `agent_id` / `session_id` to `create_handoff_bundle` that you
+  used at ingest; a document ingested without them is found only without them.
+- **Graph exports** (`visualize_graph_html`, `export_graph_graphml`) write only new files, with
+  the matching extension, inside the export directory. Set it with `GOTCONTEXT_EXPORT_DIR`
+  (default `.semantic_modulator_data/exports`).
+- **`create_dataset(source_path)`** and **`detect_dead_code(directory)`** accept only paths
+  inside the allowed directories.
+- GitHub Actions are pinned to commit SHAs and the kustomize download is checksum-verified.
+
+### Fixed
+
+- `ingest_context`, `modulate_region` and `delete_document` failed on a real server because it
+  never supplied `retrieval_history` to the handlers.
+- **Ingest keeps every word.** Near-duplicate sentences and passages were deleted, which could
+  remove most of a document whose records differ only by a number. They are now kept and
+  expandable; similarity only decides which nodes become skeleton anchors. Highly repetitive
+  documents therefore report more nodes and tokens, and a somewhat lower ratio, than before.
+- The first characters of an oversized markdown section are no longer cut off.
+- **Re-ingesting a document replaces all of it.** The tail of a longer previous version stayed
+  in memory, in search results and on disk.
+- **`batch_ingest_documents` and `ingest_directory` save their documents.** They were lost on
+  restart. Results now carry `persisted` per document and `sync_persisted`, documents over the
+  resource limits are refused one by one, and `refresh_document` works on ingested files.
+- `ingest_context` reserves capacity before ingesting, so concurrent calls can no longer exceed
+  the document limit.
+- Version history, file sync metadata and graph files are replaced atomically: a full disk or a
+  killed process leaves the previous copy intact.
+
+### Changed
+
+- Docker images and PyPI releases are built only after the full CI workflow passes. CI also
+  installs the built wheel into a clean environment and runs a document lifecycle against it.
+
 ### Added
 
 #### Knowledge Management Pipeline (claude-memory-compiler inspired)
