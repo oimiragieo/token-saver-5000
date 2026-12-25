@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from typing import Any
 
 from ..account_registry import account_scope
+from ..constants import MAX_TEXT_LENGTH_BYTES
 from ..dataset_registry import DatasetRegistry
 from ..experiment_tracker import ExperimentTracker
 from ..metrics import get_metrics
@@ -77,6 +79,22 @@ def get_experiment_output_fields() -> list[str]:
     ]
 
 
+def _validated_source_path(context: dict[str, Any], source_path: str) -> str:
+    """Confine a caller-supplied corpus path to the allowed directories."""
+    path_validator = context.get("path_validator")
+    try:
+        if path_validator is None:
+            raise ValueError("path_validator missing from server context")
+        validated = path_validator.validate(source_path)
+    except ValueError as exc:
+        # One message for every rejected path, so callers cannot probe which files exist.
+        logger.warning("Rejected dataset source_path: %s", exc)
+        raise ValueError("source_path is not inside an allowed directory") from None
+    if os.path.getsize(validated) > MAX_TEXT_LENGTH_BYTES:
+        raise ValueError(f"source_path is too large (limit: {MAX_TEXT_LENGTH_BYTES} bytes)")
+    return validated
+
+
 async def handle_create_dataset(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _dataset_registry(context)
@@ -92,6 +110,8 @@ async def handle_create_dataset(context: dict[str, Any], args: dict[str, Any]) -
         raise ValueError("'cases' must be a list when provided")
 
     try:
+        if source_path:
+            source_path = _validated_source_path(context, source_path)
         with (
             account_scope(context),
             observe.trace("experiment_tracker.create_dataset", dataset_name=name),

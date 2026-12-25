@@ -14,6 +14,7 @@ from typing import Any, Dict
 
 from ..graph_visualizer import GraphVisualizer, VisualizationConfig
 from ..error_helpers import SmartError
+from ..export_paths import reserved_export_path
 from ..identity_scope import compose_scoped_file_id
 
 logger = logging.getLogger(__name__)
@@ -93,8 +94,8 @@ async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, A
 
     # Generate HTML visualization
     try:
-        result = visualizer.visualize_html(scoped_file_id, output_path, config)
-        return result
+        with reserved_export_path(output_path, ".html") as safe_path:
+            return visualizer.visualize_html(scoped_file_id, safe_path, config)
     except ValueError as e:
         if "No graph found" in str(e):
             raise SmartError.document_not_found(file_id)
@@ -127,8 +128,8 @@ async def handle_export_graph_graphml(context: Dict[str, Any], args: Dict[str, A
 
     # Export as GraphML
     try:
-        result = visualizer.export_graphml(scoped_file_id, output_path)
-        return result
+        with reserved_export_path(output_path, ".graphml") as safe_path:
+            return visualizer.export_graphml(scoped_file_id, safe_path)
     except ValueError as e:
         if "No graph found" in str(e):
             raise SmartError.document_not_found(file_id)

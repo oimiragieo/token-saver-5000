@@ -507,6 +507,17 @@ async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any])
     if not isinstance(directory, str):
         return json.dumps({"error": "directory must be a string"})
 
+    path_validator = context.get("path_validator")
+    try:
+        if path_validator is None:
+            raise ValueError("path_validator missing from server context")
+        directory = path_validator.validate(directory)
+    except ValueError as exc:
+        logger.warning("Rejected dead-code scan directory: %s", exc)
+        return json.dumps(
+            {"status": "error", "error": "directory is not inside an allowed directory"}
+        )
+
     report = detect_dead_files(directory)
     return json.dumps(
         {
