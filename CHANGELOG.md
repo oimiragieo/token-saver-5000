@@ -34,11 +34,14 @@ All notable changes to Token Saver 5000.
   the document limit.
 - Version history, file sync metadata and graph files are replaced atomically: a full disk or a
   killed process leaves the previous copy intact.
+- **The Docker image can ingest documents again.** It installed `tokenizers` 1.x, which the ONNX
+  embedding code does not support; the image now stays on 0.x.
 
 ### Changed
 
 - Docker images and PyPI releases are built only after the full CI workflow passes. CI also
-  installs the built wheel into a clean environment and runs a document lifecycle against it.
+  installs the built wheel into a clean environment and runs a document lifecycle against it. The
+  Docker image must complete the same lifecycle before it is pushed.
 
 ### Added
 
