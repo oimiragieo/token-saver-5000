@@ -301,3 +301,73 @@ class TestArgParser:
         parser = build_arg_parser()
         args = parser.parse_args(["--weekly"])
         assert args.weekly is True
+
+
+def test_partial_report_closes_unreadable_journal_and_keeps_good_rows(
+    tmp_storage, monkeypatch, capsys
+):
+    from src.savings_dashboard import main
+
+    broken = tmp_storage / "broken.db"
+    broken.write_bytes(b"not a sqlite database")
+    _create_session_db(
+        tmp_storage,
+        "valid",
+        [
+            {"data": {"original_tokens": 100, "compressed_tokens": 60}},
+            {"data": []},
+            {"data": {"tokens_saved": "invalid"}},
+            {"data": {"dollars_saved": float("nan")}},
+            {"type": "expansion_debit", "data": {"expanded_tokens": 10}},
+        ],
+    )
+    real_connect = sqlite3.connect
+    opened = []
+
+    def tracked_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", tracked_connect)
+    report = SavingsDashboard(tmp_storage).aggregate()
+    assert report.total_sessions == 2
+    assert report.total_events == 2
+    assert report.total_tokens_saved == 30
+    assert report_to_dict(report)["unreadable_sessions"] == 1
+    assert report_to_dict(report)["skipped_events"] == 3
+    assert len(opened) == 2
+    for conn in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+    monkeypatch.setattr(
+        "sys.argv", ["gotcontext-stats", "--storage-dir", str(tmp_storage), "--csv"]
+    )
+    main()
+    out = capsys.readouterr()
+    assert out.out.startswith("date,operations,tokens_saved,dollars_saved")
+    assert "Incomplete" in out.err and "1" in out.err and "3" in out.err
+
+
+def test_savings_cutoff_skips_old_payloads_before_decoding(tmp_storage, monkeypatch):
+    now = 1700000000
+    monkeypatch.setattr(time, "time", lambda: now)
+    _create_session_db(
+        tmp_storage,
+        "window",
+        [
+            {"ts": now - 86401, "data": {"tokens_saved": 100}},
+            {"ts": now - 86400, "data": {"tokens_saved": 5}},
+        ],
+    )
+    parse = json.loads
+    decoded = []
+
+    def count(raw):
+        decoded.append(raw)
+        return parse(raw)
+
+    monkeypatch.setattr(json, "loads", count)
+    report = SavingsDashboard(tmp_storage).aggregate(days=1)
+    assert report.total_tokens_saved == 5
+    assert len(decoded) == 1

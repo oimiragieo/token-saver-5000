@@ -303,66 +303,66 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     logger.info(f"Scanning directory: {validated_dir}")
     logger.info(f"Patterns: {patterns}, Excludes: {exclude_patterns}")
 
-    matched_files = []
     dir_path = Path(validated_dir)
 
-    for pattern in patterns:
-        # Use recursive glob for patterns with ** and non-recursive otherwise
-        if "**" in pattern:
-            for file_path in dir_path.rglob(pattern.replace("**/", "")):
-                if file_path.is_file():
-                    matched_files.append(file_path)
-        else:
-            # Check in immediate directory and subdirectories
-            for file_path in dir_path.rglob(pattern):
-                if file_path.is_file():
-                    matched_files.append(file_path)
-
-    # Remove duplicates
-    matched_files = list(set(matched_files))
-
-    # Apply exclusions
-    # P2-1 fix: Use PurePath.match() for proper glob pattern support
-    from pathlib import PurePath
-
     def is_excluded(path: Path) -> bool:
-        """Check if path matches any exclusion pattern using proper glob matching.
-
-        PurePath.match() handles both simple patterns (*.pyc) and ** patterns natively.
-        Simple patterns like '*.pyc' match from the right, so 'src/file.pyc' matches '*.pyc'.
-        """
-        path_obj = PurePath(str(path))
-
         for exclude in exclude_patterns:
             try:
-                # PurePath.match() supports ** patterns and simple patterns natively
-                # e.g., '*.pyc' matches 'src/file.pyc', '**/node_modules/**' matches nested dirs
-                if path_obj.match(exclude):
+                if path.match(exclude):
                     return True
             except ValueError:
-                # Invalid pattern - log and skip
                 logger.warning(f"Invalid exclude pattern: {exclude}")
-                continue
         return False
 
-    filtered_files = [f for f in matched_files if not is_excluded(f)]
+    def prepare_files():
+        matched = {
+            path
+            for pattern in patterns
+            for path in dir_path.rglob(pattern.replace("**/", ""))
+            if path.is_file()
+        }
+        documents = []
+        skipped = []
+        included = 0
+        # End discovery in a stable order before applying the cap.
+        for path in sorted(matched, key=Path.as_posix):
+            if is_excluded(path):
+                continue
+            included += 1
+            if len(documents) + len(skipped) >= max_files:
+                continue
+            try:
+                file_path = Path(path_validator.validate(str(path)))
+            except ValueError:
+                logger.warning(f"Skipping file outside allowed directories: {path}")
+                continue
+            try:
+                with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+                try:
+                    file_id = file_path.relative_to(dir_path).as_posix()
+                except ValueError:
+                    file_id = file_path.name
+                documents.append(
+                    BatchDocument(
+                        file_id=_scoped_file_id(file_id, args),
+                        text=text,
+                        metadata={
+                            "source_path": str(file_path),
+                            "file_path": str(file_path),
+                            "file_size": len(text),
+                        },
+                    )
+                )
+            except Exception as e:
+                logger.warning(f"Failed to read {file_path}: {e}")
+                skipped.append({"path": str(file_path), "error": str(e)})
+        return len(matched), included, documents, skipped
 
-    # Validate each file path
-    validated_files = []
-    for file_path in filtered_files:
-        try:
-            validated_path = path_validator.validate(str(file_path))
-            validated_files.append(Path(validated_path))
-        except ValueError:
-            logger.warning(f"Skipping file outside allowed directories: {file_path}")
-            continue
-
-    # Limit files
-    if len(validated_files) > max_files:
-        logger.info(f"Limiting from {len(validated_files)} to {max_files} files")
-        validated_files = validated_files[:max_files]
-
-    if not validated_files:
+    matched_count, included_count, batch_documents, skipped_files = await asyncio.to_thread(
+        prepare_files
+    )
+    if not batch_documents and not skipped_files:
         return json.dumps(
             {
                 "status": "no_files",
@@ -373,37 +373,6 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
             },
             indent=2,
         )
-
-    # Read files and prepare batch documents
-    batch_documents = []
-    skipped_files = []
-
-    for file_path in validated_files:
-        try:
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read()
-
-            # Generate file_id from relative path
-            try:
-                rel_path = file_path.relative_to(dir_path)
-                file_id = str(rel_path).replace(os.sep, "/")
-            except ValueError:
-                file_id = file_path.name
-
-            batch_documents.append(
-                BatchDocument(
-                    file_id=_scoped_file_id(file_id, args),
-                    text=text,
-                    metadata={
-                        "source_path": str(file_path),
-                        "file_path": str(file_path),
-                        "file_size": len(text),
-                    },
-                )
-            )
-        except Exception as e:
-            logger.warning(f"Failed to read {file_path}: {e}")
-            skipped_files.append({"path": str(file_path), "error": str(e)})
 
     if not batch_documents:
         return json.dumps(
@@ -459,8 +428,8 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         "status": "complete",
         "directory": validated_dir,
         "patterns": patterns,
-        "total_files_found": len(matched_files),
-        "files_after_exclusion": len(filtered_files),
+        "total_files_found": matched_count,
+        "files_after_exclusion": included_count,
         "files_ingested": len(batch_documents),
         "successful": successful,
         "failed": failed,

@@ -13,8 +13,11 @@ import argparse
 import csv
 import io
 import json
+import math
 import sqlite3
+import sys
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,6 +45,8 @@ class AggregatedReport:
     by_tool: dict[str, dict[str, Any]] = field(default_factory=dict)
     by_day: dict[str, dict[str, Any]] = field(default_factory=dict)
     model: str = "claude-sonnet-4-6"
+    unreadable_sessions: int = 0
+    skipped_events: int = 0
 
 
 class SavingsDashboard:
@@ -61,29 +66,50 @@ class SavingsDashboard:
             return []
         return sorted(self._storage_dir.glob("*.db"))
 
-    def _read_savings_events(self, db_path: Path) -> list[dict[str, Any]]:
-        """Read savings and expansion_debit events from a single session journal."""
-        events: list[dict[str, Any]] = []
-        try:
-            conn = sqlite3.connect(str(db_path), check_same_thread=False)
-            rows = conn.execute(
-                "SELECT event_type, timestamp, data_json FROM events "
-                "WHERE event_type IN ('savings', 'expansion_debit') "
-                "ORDER BY id ASC"
-            ).fetchall()
-            for ev_type, ts, data_json in rows:
-                try:
-                    data = json.loads(data_json)
-                    data["timestamp"] = ts
-                    if ev_type == "expansion_debit" and "event_type" not in data:
-                        data["event_type"] = "expansion_debit"
-                    events.append(data)
-                except json.JSONDecodeError:
-                    pass
-            conn.close()
-        except (sqlite3.Error, OSError):
-            pass
-        return events
+    @staticmethod
+    def _add_event(
+        report: AggregatedReport, event_type: str, ts: float, ev: dict[str, Any], input_rate: float
+    ) -> None:
+        if not isinstance(ev, dict):
+            raise ValueError("Expected a journal object")
+        is_debit = event_type == "expansion_debit" or ev.get("event_type") == "expansion_debit"
+        if is_debit:
+            expanded = ev.get("expanded_tokens")
+            comp = max(
+                0, int(expanded) if expanded is not None else abs(int(ev.get("tokens_saved", 0)))
+            )
+            orig = 0
+            saved = int(ev.get("tokens_saved", -comp))
+        else:
+            orig = int(ev.get("original_tokens", 0))
+            comp = int(ev.get("compressed_tokens", 0))
+            saved = int(ev.get("tokens_saved", max(0, orig - comp)))
+
+        tool = ev.get("tool_name", "expansion" if is_debit else "unknown")
+        dollars = float(ev.get("dollars_saved", 0.0))
+        if dollars == 0.0 and saved != 0:
+            dollars = saved * input_rate / 1_000_000
+        if not isinstance(tool, str) or not math.isfinite(dollars):
+            raise ValueError("Invalid journal values")
+
+        # Validate the date before modifying any totals.
+        day = time.strftime("%Y-%m-%d", time.localtime(ts))
+        report.total_events += 1
+        report.total_original_tokens += orig
+        report.total_compressed_tokens += comp
+        report.total_tokens_saved += saved
+        report.total_dollars_saved += dollars
+        if report.first_event_time is None or ts < report.first_event_time:
+            report.first_event_time = ts
+        if report.last_event_time is None or ts > report.last_event_time:
+            report.last_event_time = ts
+        for groups, key in ((report.by_tool, tool), (report.by_day, day)):
+            if key not in groups:
+                groups[key] = {"operations": 0, "tokens_saved": 0, "dollars_saved": 0.0}
+            group = groups[key]
+            group["operations"] += 1
+            group["tokens_saved"] += saved
+            group["dollars_saved"] = round(group["dollars_saved"] + dollars, 6)
 
     def aggregate(self, days: int | None = None) -> AggregatedReport:
         """Aggregate savings across all sessions.
@@ -98,70 +124,26 @@ class SavingsDashboard:
         db_files = self._iter_session_dbs()
         report.total_sessions = len(db_files)
 
-        all_events: list[dict[str, Any]] = []
+        query = (
+            "SELECT event_type, timestamp, data_json FROM events "
+            "WHERE event_type IN ('savings', 'expansion_debit') "
+        )
+        if days:
+            query += "AND timestamp >= ? "
+        query += "ORDER BY id ASC"
         for db_path in db_files:
-            all_events.extend(self._read_savings_events(db_path))
-
-        if not all_events:
-            return report
-
-        for ev in all_events:
-            ts = ev.get("timestamp", 0)
-            if cutoff and ts < cutoff:
-                continue
-
-            is_debit = ev.get("event_type") == "expansion_debit"
-            if is_debit:
-                expanded = max(
-                    0, int(ev.get("expanded_tokens", abs(int(ev.get("tokens_saved", 0)))))
-                )
-                orig = 0
-                comp = expanded
-                saved = int(ev.get("tokens_saved", -expanded))
-            else:
-                orig = int(ev.get("original_tokens", 0))
-                comp = int(ev.get("compressed_tokens", 0))
-                saved = int(ev.get("tokens_saved", max(0, orig - comp)))
-
-            tool = ev.get("tool_name", "expansion" if is_debit else "unknown")
-            dollars = float(ev.get("dollars_saved", 0.0))
-
-            if dollars == 0.0 and saved != 0:
-                dollars = saved * rates["input"] / 1_000_000
-
-            report.total_events += 1
-            report.total_original_tokens += orig
-            report.total_compressed_tokens += comp
-            report.total_tokens_saved += saved
-            report.total_dollars_saved += dollars
-
-            if report.first_event_time is None or ts < report.first_event_time:
-                report.first_event_time = ts
-            if report.last_event_time is None or ts > report.last_event_time:
-                report.last_event_time = ts
-
-            # By tool
-            if tool not in report.by_tool:
-                report.by_tool[tool] = {"operations": 0, "tokens_saved": 0, "dollars_saved": 0.0}
-            report.by_tool[tool]["operations"] += 1
-            report.by_tool[tool]["tokens_saved"] += saved
-            report.by_tool[tool]["dollars_saved"] = round(
-                report.by_tool[tool]["dollars_saved"] + dollars, 6
-            )
-
-            # By day
-            day_key = time.strftime("%Y-%m-%d", time.localtime(ts))
-            if day_key not in report.by_day:
-                report.by_day[day_key] = {
-                    "operations": 0,
-                    "tokens_saved": 0,
-                    "dollars_saved": 0.0,
-                }
-            report.by_day[day_key]["operations"] += 1
-            report.by_day[day_key]["tokens_saved"] += saved
-            report.by_day[day_key]["dollars_saved"] = round(
-                report.by_day[day_key]["dollars_saved"] + dollars, 6
-            )
+            try:
+                uri = db_path.resolve().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True)) as conn:
+                    for kind, ts, raw in conn.execute(query, (cutoff,) if days else ()):
+                        try:
+                            self._add_event(
+                                report, kind, float(ts), json.loads(raw), rates["input"]
+                            )
+                        except (ValueError, TypeError, OverflowError, OSError):
+                            report.skipped_events += 1
+            except (sqlite3.Error, OSError):
+                report.unreadable_sessions += 1
 
         report.total_dollars_saved = round(report.total_dollars_saved, 4)
 
@@ -260,6 +242,8 @@ def report_to_dict(report: AggregatedReport) -> dict[str, Any]:
     """Convert report to a JSON-serializable dict."""
     return {
         "total_sessions": report.total_sessions,
+        "unreadable_sessions": report.unreadable_sessions,
+        "skipped_events": report.skipped_events,
         "total_events": report.total_events,
         "total_original_tokens": report.total_original_tokens,
         "total_compressed_tokens": report.total_compressed_tokens,
@@ -325,6 +309,12 @@ def main() -> None:
         days = 7
 
     report = dashboard.aggregate(days=days)
+    if report.unreadable_sessions or report.skipped_events:
+        print(
+            f"Incomplete savings report. Unreadable sessions: {report.unreadable_sessions}. "
+            f"Skipped events: {report.skipped_events}.",
+            file=sys.stderr,
+        )
 
     if getattr(args, "json"):
         print(json.dumps(report_to_dict(report), indent=2))

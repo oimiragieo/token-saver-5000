@@ -426,6 +426,7 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `async def` | `test_batch_cancelled_during_admission_or_commit_releases_all_tokens` |
 | `async def` | `test_cancelled_ingest_gives_its_capacity_back` |
 | `async def` | `test_batch_works_with_a_minimal_context` |
+| `async def` | `test_directory_cap_is_stable_and_skips_unneeded_validation` |
 
 #### `test_batch_manager_extra_coverage.py`
 
@@ -3505,6 +3506,8 @@ Tests for the SavingsDashboard cross-session aggregation.
 | `class` | `TestSavingsDashboard` |
 | `class` | `TestFormatters` |
 | `class` | `TestArgParser` |
+| `def` | `test_partial_report_closes_unreadable_journal_and_keeps_good_rows` |
+| `def` | `test_savings_cutoff_skips_old_payloads_before_decoding` |
 
 #### `test_savings_discover.py`
 

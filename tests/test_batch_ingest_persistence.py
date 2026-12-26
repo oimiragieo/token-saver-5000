@@ -350,3 +350,39 @@ async def test_batch_works_with_a_minimal_context(start_server):
     response = json.loads(await handle_batch_ingest(context, {"documents": _docs("one")}))
 
     assert _by_id(response)["one"]["persisted"] is True
+
+
+@pytest.mark.asyncio
+async def test_directory_cap_is_stable_and_skips_unneeded_validation(
+    start_server, tmp_path, monkeypatch
+):
+    import threading
+
+    source = tmp_path / "project"
+    source.mkdir()
+    for name in ("zeta", "gamma", "beta", "alpha", "skip"):
+        (source / f"{name}.py").write_text(TEXT, encoding="utf-8")
+    ctx = start_server()
+    validator = ctx["path_validator"]
+    validate = validator.validate
+    checked = []
+    loop_thread = threading.get_ident()
+
+    def record(path):
+        if str(path).endswith(".py"):
+            checked.append((str(path), threading.get_ident()))
+        return validate(path)
+
+    monkeypatch.setattr(validator, "validate", record)
+    args = dict(
+        directory=str(source),
+        patterns=["*.py", "**/*.py"],
+        exclude_patterns=["skip.py"],
+        max_files=2,
+    )
+    response = json.loads(await handle_ingest_directory(ctx, args))
+    assert response["total_files_found"] == 5
+    assert response["files_after_exclusion"] == 4
+    assert [entry["file_id"] for entry in response["results"]] == ["alpha.py", "beta.py"]
+    assert len(checked) == 2
+    assert all(thread != loop_thread for _, thread in checked)
