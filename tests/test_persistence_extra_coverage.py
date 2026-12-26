@@ -210,9 +210,6 @@ class TestLoadGraphDataSafe:
             "metadata": {"key": "value"},
         }
         pm._save_graph_data_safe("rt", graph_data)
-        # Create IDs JSON file (the secure format expected by _load_graph_data_safe)
-        ids_file = pm.documents_dir / "rt_embeddings.ids.json"
-        ids_file.write_text(json.dumps(["n1"]), encoding="utf-8")
         loaded = pm._load_graph_data_safe("rt")
         assert loaded is not None
         assert len(loaded["nodes"]) == 1
@@ -227,9 +224,6 @@ class TestLoadGraphDataSafe:
             "metadata": {},
         }
         pm._save_graph_data_safe("emb", graph_data)
-        # Create IDs JSON file (the secure format expected by _load_graph_data_safe)
-        ids_file = pm.documents_dir / "emb_embeddings.ids.json"
-        ids_file.write_text(json.dumps(["n1"]), encoding="utf-8")
         loaded = pm._load_graph_data_safe("emb")
         assert loaded is not None
         # Embedding should be reattached

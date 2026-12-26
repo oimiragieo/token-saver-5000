@@ -8,9 +8,14 @@ one, and an interrupted or failed write leaves the old file as it was.
 import json
 import os
 import tempfile
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO, Iterator
+
+# Concurrent replacements of the same destination can fail with WinError 5.
+# Only serialize the rename, never serialization or file I/O before it.
+_replace_lock = threading.Lock()
 
 
 @contextmanager
@@ -21,7 +26,8 @@ def replacing(target: Path) -> Iterator[BinaryIO]:
     try:
         with os.fdopen(handle, "wb") as stream:
             yield stream
-        os.replace(temporary, target)
+        with _replace_lock:
+            os.replace(temporary, target)
     except BaseException:
         os.unlink(temporary)
         raise

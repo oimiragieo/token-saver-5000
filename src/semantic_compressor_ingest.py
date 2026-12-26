@@ -211,7 +211,7 @@ class SemanticCompressorIngestMixin:
                 )
             edge_chunk_count = min(n_chunks, _MAX_GRAPH_CHUNKS)
 
-            graph = nx.Graph()
+            graph = nx.Graph(source_bytes=len(text.encode("utf-8")))
 
             # Replacing a document replaces all of it: a shorter new version must not
             # leave the tail of the old one searchable. Done only now, once encoding has

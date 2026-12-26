@@ -84,6 +84,16 @@ def _by_id(response):
 
 
 @pytest.mark.asyncio
+async def test_restart_preserves_the_utf8_storage_charge(start_server):
+    server = start_server()
+    text = "Café avec 東京. " * 30 + "\n\n☕  "
+    await handle_ingest(server, {"file_id": "notes", "text": text})
+    size = len(text.encode("utf-8")) / (1024 * 1024)
+    assert server["resource_manager"].document_sizes["notes"] == size
+    assert start_server()["resource_manager"].document_sizes["notes"] == size
+
+
+@pytest.mark.asyncio
 async def test_batch_documents_survive_a_restart(start_server):
     response = json.loads(
         await handle_batch_ingest(

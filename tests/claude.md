@@ -424,6 +424,7 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `def` | `start_server` |
 | `def` | `_docs` |
 | `def` | `_by_id` |
+| `async def` | `test_restart_preserves_the_utf8_storage_charge` |
 | `async def` | `test_batch_documents_survive_a_restart` |
 | `async def` | `test_directory_documents_survive_a_restart_and_track_their_source` |
 | `async def` | `test_directory_document_can_be_refreshed_after_a_restart` |

@@ -97,6 +97,81 @@ def sample_document_data():
 class TestDocumentPersistence:
     """Test document save/load/delete operations."""
 
+    def test_failed_document_replacement_keeps_text_and_vectors_together(
+        self, persistence_manager, sample_document_data, monkeypatch
+    ):
+        from src import atomic_io
+
+        manager = persistence_manager
+        manager.use_chromadb = False
+        node = sample_document_data["chunks"]["test_doc_n1"]
+        node.embedding = np.array([1.0, 2.0], dtype=np.float32)
+        assert manager.save_document("doc", {node.node_id: node}, {}, {})
+        previous = node.text
+        node.text = "new text"
+        node.embedding = np.ones(20_000, dtype=np.float32)
+        replace = atomic_io.os.replace
+
+        def full_disk(source, target):
+            if os.path.getsize(source) > 4096:
+                raise OSError("disk full")
+            replace(source, target)
+
+        monkeypatch.setattr(atomic_io.os, "replace", full_disk)
+        assert not manager.save_document("doc", {node.node_id: node}, {}, {})
+        restored = manager.load_document("doc")["chunks"][node.node_id]
+        assert restored.text == previous
+        np.testing.assert_array_equal(restored.embedding, [1.0, 2.0])
+        assert restored.embedding.dtype == np.float32
+        assert not list(manager.documents_dir.glob("*.tmp"))
+
+    def test_json_documents_with_sidecar_names_are_independent(
+        self, persistence_manager, sample_document_data
+    ):
+        manager = persistence_manager
+        manager.use_chromadb = False
+        names = {"a/doc_graph", "a/doc_chunks", "a/doc_chunks.ids", "a/doc_embeddings.ids"}
+        for name in sorted(names):
+            assert manager.save_document(name, **sample_document_data)
+        assert manager.save_document("a/doc", **sample_document_data)
+        assert set(manager.list_documents()) == names | {"a/doc"}
+        assert manager.delete_document("a/doc")
+        assert set(manager.list_documents()) == names
+        for name in names:
+            assert manager.load_document(name)["file_id"] == name
+
+    def test_legacy_id_list_is_never_treated_as_a_document(
+        self, persistence_manager, sample_document_data
+    ):
+        manager = persistence_manager
+        manager.use_chromadb = False
+        ids = manager.documents_dir / "doc_chunks.ids.json"
+        ids.write_text('["doc_n0"]', encoding="utf-8")
+        assert not manager.delete_document("doc_chunks.ids")
+        assert not manager.save_document("doc_chunks.ids", **sample_document_data)
+        assert json.loads(ids.read_text(encoding="utf-8")) == ["doc_n0"]
+
+    def test_resave_without_vectors_ignores_old_split_files(
+        self, persistence_manager, sample_document_data
+    ):
+        manager = persistence_manager
+        manager.use_chromadb = False
+        node = sample_document_data["chunks"]["test_doc_n1"]
+        node.embedding = None
+        assert manager.save_document("doc", {node.node_id: node}, {}, {})
+        manifest = manager.documents_dir / "doc.json"
+        legacy = json.loads(manifest.read_text(encoding="utf-8"))
+        legacy["_format_version"] = 2
+        manifest.write_text(json.dumps(legacy), encoding="utf-8")
+        np.savez(manager.documents_dir / "doc_chunks.npz", embeddings=np.array([[2.0, 3.0]]))
+        (manager.documents_dir / "doc_chunks.ids.json").write_text(
+            json.dumps([node.node_id]), encoding="utf-8"
+        )
+        previous = manager.load_document("doc")["chunks"][node.node_id]
+        np.testing.assert_array_equal(previous.embedding, [2.0, 3.0])
+        assert manager.save_document("doc", {node.node_id: node}, {}, {})
+        assert manager.load_document("doc")["chunks"][node.node_id].embedding is None
+
     def test_save_document_json_fallback(self, persistence_manager, sample_document_data):
         """Test document save using JSON fallback (ChromaDB unavailable)."""
         # Force JSON fallback

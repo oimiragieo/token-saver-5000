@@ -142,7 +142,13 @@ class PersistenceOrchestrationService:
                             compressor.graphs[file_id] = data["graph_data"]
                             compressor.file_metadata[file_id] = data["metadata"]
 
-                        total_size = sum(len(chunk.text) for chunk in data["chunks"].values())
+                        # Chunk boundaries can drop separators or overlap. Charge the
+                        # original bytes when available, including non-ASCII input.
+                        total_size = data["graph_data"].get("graph", {}).get("source_bytes")
+                        if not isinstance(total_size, int) or total_size < 0:
+                            total_size = sum(
+                                len(chunk.text.encode("utf-8")) for chunk in data["chunks"].values()
+                            )
                         resource_manager.register_document(file_id, total_size)
 
                         loaded_count += 1

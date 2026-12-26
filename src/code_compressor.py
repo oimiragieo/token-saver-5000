@@ -627,7 +627,7 @@ class CodeSemanticCompressor:
 
         # Build dependency graph
         logger.info("  Building dependency graph...")
-        graph = nx.DiGraph()  # Directed graph for code dependencies
+        graph = nx.DiGraph(source_bytes=len(code.encode("utf-8")))
         # Replace the whole file, once encoding has succeeded: removed symbols must go.
         drop_document_chunks(self.chunks, file_id)
         for i, chunk in enumerate(chunks):

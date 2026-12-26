@@ -17,7 +17,7 @@ def test_load_persisted_documents_restores_graph_and_registers_resource():
     persistence = Mock()
     persistence.list_documents.return_value = ["doc1"]
     persistence.load_document.return_value = {
-        "chunks": {"doc1_n0": SimpleNamespace(text="hello")},
+        "chunks": {"doc1_n0": SimpleNamespace(text="café")},
         "graph_data": {"nodes": ["doc1_n0"], "edges": []},
         "metadata": {"file_id": "doc1"},
     }
@@ -34,7 +34,7 @@ def test_load_persisted_documents_restores_graph_and_registers_resource():
     assert "doc1_n0" in compressor.chunks
     assert "doc1" in compressor.graphs
     assert "doc1" in compressor.file_metadata
-    resource_manager.register_document.assert_called_once()
+    resource_manager.register_document.assert_called_once_with("doc1", 5)
 
 
 def test_load_file_sync_metadata_imports_when_present():

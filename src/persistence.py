@@ -19,7 +19,9 @@ Security Notes (v0.8.0):
 - File format version tracking for backward compatibility
 """
 
+import base64
 import hashlib
+import io
 import json
 import logging
 import stat
@@ -44,6 +46,8 @@ from .safe_identifier import validate_safe_storage_id
 
 # File format version for migration tracking
 PERSISTENCE_FORMAT_VERSION = 2  # v1 = pickle, v2 = JSON + numpy
+DOCUMENT_FORMAT_VERSION = 3  # Single atomic JSON snapshot with inline vectors
+_SIDECAR_SUFFIXES = ("_graph", "_chunks", "_chunks.ids", "_embeddings.ids")
 
 try:
     import chromadb
@@ -329,7 +333,7 @@ class PersistenceManager:
                     embeddings_file,
                     base_dir=self.documents_dir,
                     embeddings=embeddings,
-                    ids=np.array(ids, dtype=object),
+                    ids=np.array(ids, dtype=str),
                 )
 
             logger.debug(f"Saved graph data safely for {storage_key}")
@@ -373,25 +377,17 @@ class PersistenceManager:
 
                 # Load embeddings if available
                 if embeddings_file.exists():
-                    # SECURITY: allow_pickle=False prevents code execution (CWE-502)
-                    npz_data = np.load(embeddings_file, allow_pickle=False)
-                    embeddings = npz_data["embeddings"]
-
-                    # Load IDs from JSON file (v0.8.0 audit fix - Issue 2)
-                    # SECURITY: IDs stored as JSON to avoid pickle vulnerability
-                    if ids_file.exists():
-                        with open(ids_file, "r", encoding="utf-8") as f:
-                            ids = json.load(f)
-                    elif "ids" in npz_data.files:
-                        # Legacy fallback: IDs in numpy (deprecated)
-                        logger.warning(
-                            "Loading legacy numpy IDs for graph - re-save to migrate to secure format"
-                        )
-                        # Still use allow_pickle=False, will fail on object arrays (intentional)
-                        ids = npz_data["ids"].tolist()
-                    else:
-                        # Fallback: reconstruct IDs from graph_data
-                        ids = [n.get("id", n.get("node_id")) for n in graph_data.get("nodes", [])]
+                    with np.load(embeddings_file, allow_pickle=False) as vectors:
+                        embeddings = vectors["embeddings"]
+                        if ids_file.exists():
+                            with ids_file.open(encoding="utf-8") as f:
+                                ids = json.load(f)
+                        elif "ids" in vectors.files:
+                            ids = vectors["ids"].tolist()
+                        else:
+                            ids = [
+                                n.get("id", n.get("node_id")) for n in graph_data.get("nodes", [])
+                            ]
 
                     # Reconstruct embedding mapping
                     emb_map = {str(ids[i]): embeddings[i] for i in range(len(ids))}
@@ -433,7 +429,7 @@ class PersistenceManager:
         """
         Serialize SemanticNode chunks to JSON-safe format.
 
-        Converts numpy arrays to lists for JSON serialization.
+        Preserve vector dtype and shape without converting thousands of floats to strings.
 
         Args:
             chunks: Dictionary of node_id -> SemanticNode
@@ -450,10 +446,13 @@ class PersistenceManager:
                 "importance": float(node.importance),
                 "metadata": node.metadata,
             }
-            # Convert embedding to list for JSON
             if hasattr(node, "embedding") and node.embedding is not None:
                 if isinstance(node.embedding, np.ndarray):
-                    safe_node["embedding"] = node.embedding.tolist()
+                    vector = io.BytesIO()
+                    np.save(vector, node.embedding, allow_pickle=False)
+                    safe_node["embedding_npy"] = base64.b64encode(vector.getbuffer()).decode(
+                        "ascii"
+                    )
                 else:
                     safe_node["embedding"] = list(node.embedding)
 
@@ -479,7 +478,10 @@ class PersistenceManager:
 
         for node_id, node_data in safe_chunks.items():
             embedding = None
-            if "embedding" in node_data:
+            if "embedding_npy" in node_data:
+                vector = io.BytesIO(base64.b64decode(node_data["embedding_npy"], validate=True))
+                embedding = np.lib.format.read_array(vector, allow_pickle=False)
+            elif "embedding" in node_data:
                 embedding = np.array(node_data["embedding"])
 
             chunks[node_id] = SemanticNode(
@@ -609,6 +611,19 @@ class PersistenceManager:
             logger.error(f"ChromaDB save failed for {storage_key}: {e}")
             return False
 
+    def _json_document_path(self, storage_key: str) -> Path:
+        path = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
+        if storage_key.lower().endswith(_SIDECAR_SUFFIXES) and path.exists():
+            with path.open(encoding="utf-8") as stream:
+                payload = json.load(stream)
+            if (
+                not isinstance(payload, dict)
+                or payload.get("file_id") != storage_key
+                or "chunks" not in payload
+            ):
+                raise ValueError(f"Document name {storage_key} is occupied by a legacy sidecar")
+        return path
+
     def _save_document_json(
         self,
         file_id: str,
@@ -616,46 +631,18 @@ class PersistenceManager:
         graph_data: Dict[str, Any],
         metadata: Dict[str, Any],
     ) -> bool:
-        """Save document using safe JSON format (v0.8.0 - CWE-502 fix)."""
+        """Publish text, graph and vectors with one atomic replacement."""
         storage_key = storage_key_for_canonical_id(file_id)
-
         try:
-            doc_file = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
-            embeddings_file = self._confine_path(
-                self.documents_dir, Path(f"{storage_key}_chunks.npz")
-            )
-            ids_file = self._confine_path(
-                self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
-            )
-            # Serialize chunks to JSON-safe format
-            safe_chunks = self._serialize_chunks_safe(chunks)
-
-            # Extract embeddings for numpy storage
-            embeddings_dict = {}
-            for node_id, chunk_data in safe_chunks.items():
-                if "embedding" in chunk_data:
-                    embeddings_dict[node_id] = np.array(chunk_data.pop("embedding"))
-
+            doc_file = self._json_document_path(storage_key)
             data = {
-                "_format_version": PERSISTENCE_FORMAT_VERSION,
+                "_format_version": DOCUMENT_FORMAT_VERSION,
                 "file_id": file_id,
-                "chunks": safe_chunks,
+                "chunks": self._serialize_chunks_safe(chunks),
                 "graph_data": graph_data,
                 "metadata": metadata,
             }
-
-            # Atomic save: JSON structure
             self._atomic_write_json(doc_file, data, base_dir=self.documents_dir)
-
-            # Atomic save: embeddings + IDs
-            if embeddings_dict:
-                ids = list(embeddings_dict.keys())
-                embeddings = np.array([embeddings_dict[id_] for id_ in ids])
-                self._atomic_write_npz(
-                    embeddings_file, base_dir=self.documents_dir, embeddings=embeddings
-                )
-                self._atomic_write_json(ids_file, ids, base_dir=self.documents_dir)
-
             logger.info(f"[OK] Saved document {storage_key} to JSON ({len(chunks)} nodes)")
             return True
 
@@ -766,7 +753,7 @@ class PersistenceManager:
         """
         storage_key = storage_key_for_canonical_id(file_id)
         try:
-            json_file = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
+            json_file = self._json_document_path(storage_key)
             embeddings_file = self._confine_path(
                 self.documents_dir, Path(f"{storage_key}_chunks.npz")
             )
@@ -774,7 +761,7 @@ class PersistenceManager:
                 self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
             )
             legacy_pickle = self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl"))
-        except ValueError as e:
+        except (OSError, ValueError) as e:
             logger.error(f"Rejected unsafe path for load_document {storage_key}: {e}")
             return None
 
@@ -790,35 +777,27 @@ class PersistenceManager:
                     logger.error(f"Scoped document identity mismatch for {storage_key}")
                     return None
 
-                # Load embeddings if available
-                if embeddings_file.exists():
-                    # SECURITY: allow_pickle=False prevents code execution (CWE-502)
-                    npz_data = np.load(embeddings_file, allow_pickle=False)
-                    embeddings = npz_data["embeddings"]
+                # Only legacy documents use sidecars. A previous revision may have
+                # left them behind even when the new document has no vectors.
+                if (
+                    data.get("_format_version", 2) < DOCUMENT_FORMAT_VERSION
+                    and embeddings_file.exists()
+                ):
+                    with np.load(embeddings_file, allow_pickle=False) as vectors:
+                        embeddings = vectors["embeddings"]
+                        if ids_file.exists():
+                            with ids_file.open(encoding="utf-8") as f:
+                                ids = json.load(f)
+                        elif "ids" in vectors.files:
+                            ids = vectors["ids"].tolist()
+                        else:
+                            ids = list(data.get("chunks", {}))
+                    if not isinstance(ids, list) or len(ids) != len(embeddings):
+                        raise ValueError("Mismatched legacy document embeddings and IDs")
+                    for node_id, embedding in zip(ids, embeddings):
+                        if str(node_id) in data.get("chunks", {}):
+                            data["chunks"][str(node_id)]["embedding"] = embedding
 
-                    # Load IDs from JSON file (v0.8.0 audit fix - Issue 2)
-                    # SECURITY: IDs stored as JSON to avoid pickle vulnerability
-                    if ids_file.exists():
-                        with open(ids_file, "r", encoding="utf-8") as f:
-                            ids = json.load(f)
-                    elif "ids" in npz_data.files:
-                        # Legacy fallback: IDs in numpy (deprecated)
-                        logger.warning(
-                            f"Loading legacy numpy IDs for {file_id} - re-save to migrate to secure format"
-                        )
-                        # Still use allow_pickle=False, will fail on object arrays (intentional)
-                        ids = npz_data["ids"].tolist()
-                    else:
-                        # Fallback: use chunk keys from data
-                        ids = list(data.get("chunks", {}).keys())
-
-                    # Attach embeddings back to chunks
-                    emb_map = {str(ids[i]): embeddings[i] for i in range(len(ids))}
-                    for node_id, chunk_data in data.get("chunks", {}).items():
-                        if str(node_id) in emb_map:
-                            chunk_data["embedding"] = emb_map[str(node_id)]
-
-                # Deserialize chunks to SemanticNode objects
                 if "chunks" in data:
                     data["chunks"] = self._deserialize_chunks_safe(data["chunks"])
 
@@ -930,13 +909,6 @@ class PersistenceManager:
 
             # Find new JSON format files recursively
             for f in self.documents_dir.rglob("*.json"):
-                if (
-                    f.stem.endswith("_graph")
-                    or f.stem.endswith("_chunks")
-                    or f.stem.endswith("_chunks.ids")
-                    or f.stem.endswith("_embeddings.ids")
-                ):
-                    continue
                 resolved_f = _confined_rel(f)
                 if resolved_f is None:
                     continue
@@ -963,7 +935,11 @@ class PersistenceManager:
                             continue
                     except (OSError, ValueError, TypeError):
                         continue
-                    file_ids.add(resolved_f.relative_to(base_dir).with_suffix("").as_posix())
+                    key = resolved_f.relative_to(base_dir).with_suffix("").as_posix()
+                    if f.stem.lower().endswith(_SIDECAR_SUFFIXES):
+                        if payload.get("file_id") != key or "chunks" not in payload:
+                            continue
+                    file_ids.add(key)
 
             # Find legacy pickle files (for backward compatibility)
             for f in self.documents_dir.rglob("*.pkl"):
@@ -1062,7 +1038,7 @@ class PersistenceManager:
         storage_key = storage_key_for_canonical_id(file_id)
 
         try:
-            json_file = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
+            json_file = self._json_document_path(storage_key)
             if storage_key.startswith("sc_") and not file_id.startswith(SCOPE_PREFIX):
                 if json_file.exists():
                     try:
@@ -1076,17 +1052,20 @@ class PersistenceManager:
                     except (OSError, ValueError, TypeError):
                         return False
 
-            # Delete all possible file formats (new and legacy)
-            # v0.8.0 audit fix - Issue 2: Also delete IDs JSON file
+            # Graph sidecars belong to the Chroma backend. JSON embeds its graph.
             files_to_delete = [
                 json_file,
                 self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl")),
                 self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.npz")),
-                self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.ids.json")),
-                self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.json")),
-                self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.pkl")),
-                self._confine_path(self.documents_dir, Path(f"{storage_key}_embeddings.npz")),
             ]
+            # A v2 IDs file is a list. An independent document can use exactly this name.
+            ids_file = self._confine_path(
+                self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
+            )
+            if ids_file.exists():
+                with ids_file.open(encoding="utf-8") as f:
+                    if isinstance(json.load(f), list):
+                        files_to_delete.append(ids_file)
 
             for f in files_to_delete:
                 if f.exists():
