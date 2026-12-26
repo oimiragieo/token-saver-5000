@@ -2160,6 +2160,7 @@ Ingest must keep every word of a document, and nothing of its previous version.
 | `def` | `test_failed_reingest_keeps_the_previous_version` |
 | `def` | `test_code_reingest_leaves_nothing_of_the_old_version` |
 | `async def` | `test_reingest_as_another_content_type_replaces_the_document` |
+| `async def` | `test_completed_async_ingests_release_per_document_locks` |
 
 #### `test_integration_workflows.py`
 
@@ -4195,6 +4196,7 @@ Tests for src/token_estimation.py (TokenEstimator class).
 | `def` | `test_bytes_field_matches_count_bytes` |
 | `def` | `test_estimated_field_matches_estimate_fast` |
 | `def` | `test_json_estimated_field_matches_estimate_json` |
+| `def` | `test_literal_tokenizer_markers_are_ordinary_document_text` |
 
 #### `test_token_refiner.py`
 

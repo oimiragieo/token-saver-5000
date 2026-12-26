@@ -8,6 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from os import cpu_count
 from typing import Dict, List, Tuple
+from weakref import WeakValueDictionary
 
 import numpy as np
 import networkx as nx
@@ -23,6 +24,7 @@ from .constants import (
 )
 from .embeddings import EmbeddingManager, _EmbeddingManagerAdapter
 from .node_identity import extract_file_id_from_node
+from .token_estimation import encode_document_text
 from .reranker_gate import RerankConfig, rerank_candidates
 from .semantic_compressor_types import (
     DiffReingestionResult,
@@ -144,8 +146,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         #    - asyncio.Lock works correctly within a single event loop
         #
         self._sync_lock = threading.Lock()  # For sync ingest_file() calls
-        self._async_lock = asyncio.Lock()  # For async ingest_file_async() calls
-        self._doc_locks: Dict[str, asyncio.Lock] = {}  # Per-doc locks (async path only)
+        self._doc_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
         # Token counter with graceful fallback
         try:
@@ -169,7 +170,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         """Count tokens in text using tiktoken, with fallback to word count"""
         if self.use_tiktoken and self.tokenizer:
             try:
-                return len(self.tokenizer.encode(text))
+                return len(encode_document_text(self.tokenizer, text))
             except Exception:
                 # Fallback if encoding fails
                 pass

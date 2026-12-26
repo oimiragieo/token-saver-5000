@@ -32,6 +32,7 @@ import threading
 import numpy as np
 import tiktoken
 from .similarity import cosine_similarity
+from .token_estimation import encode_document_text
 
 # Import EmbeddingManager for shared model caching
 from .constants import DEFAULT_TEXT_MODEL
@@ -190,7 +191,7 @@ class TokenCounter:
     def count(self, text: str) -> int:
         """Count tokens in text"""
         if self.encoding:
-            return len(self.encoding.encode(text))
+            return len(encode_document_text(self.encoding, text))
         else:
             # Fallback: approximate as 1.3 tokens per word
             return int(len(text.split()) * 1.3)

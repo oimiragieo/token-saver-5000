@@ -7,11 +7,12 @@ from typing import Any
 import tiktoken
 
 from .extractive_baseline import ExtractiveCompressor
+from .token_estimation import encode_document_text
 
 
 def _count_tokens(text: str) -> int:
     encoding = tiktoken.get_encoding("cl100k_base")
-    return len(encoding.encode(text))
+    return len(encode_document_text(encoding, text))
 
 
 def _render_messages(messages: list[dict[str, Any]]) -> str:

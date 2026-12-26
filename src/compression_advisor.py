@@ -38,6 +38,7 @@ from .cache_economics import (
     get_provider_cache_profile,
 )
 from .metrics import compute_cost_savings
+from .token_estimation import encode_document_text
 
 
 @dataclass
@@ -100,7 +101,7 @@ class CompressionAdvisor:
             Medium document (500 tokens) with moderate redundancy...
         """
         # Step 1: Count tokens
-        original_tokens = len(self.encoder.encode(text))
+        original_tokens = len(encode_document_text(self.encoder, text))
 
         # Step 2: Analyze document characteristics
         redundancy_score = self._estimate_redundancy(text)

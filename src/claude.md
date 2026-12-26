@@ -1525,6 +1525,7 @@ Token estimation utilities for Semantic Modulator.
 |------|------|
 | `def` | `_load_tiktoken_encoder` |
 | `def` | `_get_shared_tiktoken_encoder` |
+| `def` | `encode_document_text` |
 | `def` | `_text_cache_key` |
 | `def` | `_count_tokens_with_encoder` |
 | `class` | `TokenEstimator` |

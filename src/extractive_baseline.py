@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from .segment_compression_cache import SegmentCompressionCache
-from .token_estimation import _get_shared_tiktoken_encoder
+from .token_estimation import _get_shared_tiktoken_encoder, encode_document_text
 
 
 class ExtractiveCompressor:
@@ -21,7 +21,7 @@ class ExtractiveCompressor:
             self._encoding = tiktoken.get_encoding("cl100k_base")
 
     def _count_tokens(self, text: str) -> int:
-        return len(self._encoding.encode(text))
+        return len(encode_document_text(self._encoding, text))
 
     def _split_sentences(self, text: str) -> list[str]:
         sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text) if part.strip()]

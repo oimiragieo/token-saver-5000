@@ -137,12 +137,8 @@ class SemanticCompressorIngestMixin:
         #
         async with AsyncExitStack() as stack:
             if use_async_lock:
-                # Get or create per-document lock for async path
-                async with self._async_lock:  # Brief global lock to get/create doc lock
-                    if file_id not in self._doc_locks:
-                        self._doc_locks[file_id] = asyncio.Lock()
-                    doc_lock = self._doc_locks[file_id]
-                # Enter per-document lock (will be exited automatically when stack closes)
+                # No await during lookup. Owners and waiters keep the lock alive until the last exit.
+                doc_lock = self._doc_locks.setdefault(file_id, asyncio.Lock())
                 await stack.enter_async_context(doc_lock)
 
             if incremental:

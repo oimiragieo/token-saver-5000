@@ -241,3 +241,19 @@ async def test_reingest_as_another_content_type_replaces_the_document(encoder):
     await adapter.ingest_file_async(code, "doc", file_path="m.py")
     assert not any("New text" in str(vars(node)) for node in adapter.chunks.values())
     assert set(adapter.chunks) == set(adapter.graphs["doc"].nodes())
+
+
+@pytest.mark.asyncio
+async def test_completed_async_ingests_release_per_document_locks(compressor):
+    import asyncio
+
+    await asyncio.gather(
+        *(compressor.ingest_file_async(f"alpha version {i}", "same") for i in range(6))
+    )
+    _assert_nothing_lost(compressor, "same", "alpha version 5")
+    assert not compressor._doc_locks
+
+    await asyncio.gather(
+        *(compressor.ingest_file_async("alpha record", f"new_{i}") for i in range(8))
+    )
+    assert not compressor._doc_locks

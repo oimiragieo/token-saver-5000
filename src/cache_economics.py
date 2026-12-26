@@ -16,6 +16,8 @@ import threading
 from typing import Any
 from weakref import WeakKeyDictionary
 
+from .token_estimation import encode_document_text
+
 
 @dataclass(frozen=True)
 class ProviderCacheProfile:
@@ -128,7 +130,7 @@ def _count_segment_tokens(enc: Any, seg: str) -> int:
     if not seg:
         return 0
     if len(seg) > _SEGMENT_CACHE_MAX_CHARS:
-        return len(enc.encode(seg))
+        return len(encode_document_text(enc, seg))
 
     key = _segment_cache_key(seg)
     with _SEGMENT_CACHE_LOCK:
@@ -145,7 +147,7 @@ def _count_segment_tokens(enc: Any, seg: str) -> int:
                 cache.move_to_end(key)
                 return cached
 
-    count = len(enc.encode(seg))
+    count = len(encode_document_text(enc, seg))
     with _SEGMENT_CACHE_LOCK:
         try:
             cache = _SEGMENT_COUNT_CACHES.get(enc)
@@ -218,10 +220,10 @@ def bill_prefix_turn(
 
     prev_rem: list[int] = []
     for seg in prev_ne[k:]:
-        prev_rem.extend(enc.encode(seg))
+        prev_rem.extend(encode_document_text(enc, seg))
     curr_rem: list[int] = []
     for seg in curr_ne[k:]:
-        curr_rem.extend(enc.encode(seg))
+        curr_rem.extend(encode_document_text(enc, seg))
 
     total_tokens += len(curr_rem)
     for p_tok, c_tok in zip(prev_rem, curr_rem):

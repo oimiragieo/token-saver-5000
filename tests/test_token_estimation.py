@@ -230,3 +230,39 @@ def test_json_estimated_field_matches_estimate_json(estimator):
     text = "Testing json estimate consistency"
     result = estimator.estimate_all(text)
     assert result["json_estimated"] == estimator.estimate_json(text)
+
+
+@pytest.mark.parametrize(
+    "counter", ["estimator", "advisor", "history", "extractive", "afm", "cache", "semantic"]
+)
+def test_literal_tokenizer_markers_are_ordinary_document_text(counter, estimator):
+    from types import SimpleNamespace
+    import tiktoken
+    from src.afm import TokenCounter
+    from src.cache_economics import OPENAI_GPT5, bill_prefix_turn
+    from src.compression_advisor import CompressionAdvisor
+    from src.extractive_baseline import ExtractiveCompressor
+    from src.history_compaction import _count_tokens
+    from src.semantic_compressor import SemanticCompressor
+
+    text = "Show <|endoftext|> and <|fim_prefix|> as examples."
+    encoding = tiktoken.get_encoding("cl100k_base")
+    expected = len(encoding.encode(text, disallowed_special=()))
+    if counter == "estimator":
+        result = estimator.count_tokens(text)
+    elif counter == "advisor":
+        result = CompressionAdvisor().estimate_compression(text).original_tokens
+    elif counter == "history":
+        result = _count_tokens(text)
+    elif counter == "extractive":
+        result = ExtractiveCompressor()._count_tokens(text)
+    elif counter == "afm":
+        result = TokenCounter("gpt-4").count(text)
+    elif counter == "cache":
+        result = bill_prefix_turn([text, "old"], [text, text], OPENAI_GPT5)["total_tokens"]
+        expected *= 2
+    else:
+        result = SemanticCompressor._count_tokens(
+            SimpleNamespace(use_tiktoken=True, tokenizer=encoding), text
+        )
+    assert result == expected

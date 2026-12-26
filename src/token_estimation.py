@@ -63,6 +63,13 @@ def _get_shared_tiktoken_encoder():
         return enc
 
 
+def encode_document_text(encoder: Any, text: str) -> list[int]:
+    """Treat literal tokenizer markers as text. Other encoders may only implement encode()."""
+    if hasattr(type(encoder), "encode_ordinary"):
+        return encoder.encode_ordinary(text)
+    return encoder.encode(text)
+
+
 def _text_cache_key(text: str) -> tuple[bytes, int]:
     digest = hashlib.blake2b(text.encode("utf-8", errors="surrogatepass"), digest_size=32).digest()
     return (digest, len(text))
@@ -74,7 +81,7 @@ def _count_tokens_with_encoder(
     fallback_cache: OrderedDict[tuple[bytes, int], int] | None = None,
 ) -> int:
     if len(text) > _TOKEN_CACHE_MAX_CHARS:
-        return len(enc.encode(text))
+        return len(encode_document_text(enc, text))
 
     key = _text_cache_key(text)
     with _ENCODER_CACHE_LOCK:
@@ -91,7 +98,7 @@ def _count_tokens_with_encoder(
                 cache.move_to_end(key)
                 return cached
 
-    count = len(enc.encode(text))
+    count = len(encode_document_text(enc, text))
     with _ENCODER_CACHE_LOCK:
         try:
             cache = _ENCODER_COUNT_CACHES.get(enc)
