@@ -2314,6 +2314,7 @@ MCP over HTTP: who may connect, what they can reach, and that the server keeps a
 
 | Kind | Name |
 |------|------|
+| `def` | `test_package_and_log_version_follow_the_installed_distribution` |
 | `def` | `test_module_installer_updates_the_requested_config` |
 | `def` | `test_pyproject_declares_mcp_console_scripts` |
 | `def` | `test_claude_desktop_config_example_uses_token_saver_command` |

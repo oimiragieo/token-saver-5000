@@ -7,11 +7,11 @@ and rationale.
 
 Many constants support environment variable overrides for production
 configuration without code changes.
-
-Version: 0.7.0
 """
 
 import os
+
+from . import __version__
 
 # ============================================================================
 # Embedding Models
@@ -439,7 +439,7 @@ WHY: 10 seconds balances responsiveness with performance overhead.
 # Version Information
 # ============================================================================
 
-VERSION = "0.11.0"
+VERSION = __version__
 """Current version of Token Saver 5000 (Single source of truth)"""
 
 VERSION_STRING = f"Token Saver 5000 v{VERSION}"

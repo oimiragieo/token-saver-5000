@@ -107,6 +107,8 @@ import os
 from contextlib import contextmanager
 from typing import Any, Dict, Generator, Optional
 
+from . import __version__
+
 # Try to import OpenTelemetry - graceful fallback if not installed
 try:
     from opentelemetry import trace
@@ -132,12 +134,6 @@ try:
 except ImportError:
     OPENTELEMETRY_AVAILABLE = False
     OTLP_AVAILABLE = False
-
-# Import version from package
-try:
-    from src import __version__
-except ImportError:
-    __version__ = "0.7.0"  # Default fallback
 
 logger = logging.getLogger(__name__)
 

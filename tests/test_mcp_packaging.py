@@ -25,6 +25,29 @@ from src.mcp_install import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_package_and_log_version_follow_the_installed_distribution(tmp_path):
+    for name, version in [("gotcontext-server", "4.3.2"), ("semantic-modulator", "9.9.9")]:
+        info = tmp_path / f"{name.replace('-', '_')}-{version}.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n", encoding="utf-8")
+    probe = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import src
+from src import constants, observability
+print(src.__version__, constants.VERSION, observability.__version__)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", probe, str(tmp_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == "4.3.2 4.3.2 4.3.2"
+
+
 def test_module_installer_updates_the_requested_config(tmp_path):
     target = tmp_path / "with spaces" / "desktop.json"
     command = [sys.executable, "-m", "src.mcp_install", "--config-path", str(target)]
