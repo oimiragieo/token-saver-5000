@@ -2,7 +2,7 @@
 
 **A comprehensive guide to understanding the technology behind 85-90% token reduction**
 
-> **Proven Performance:** 7.9× compression (485 → 61 tokens, 87.4% reduction) on real quantum computing document. See [demo_proof.py](demo_proof.py).
+> **Proven Performance:** 7.9× compression (485 → 61 tokens, 87.4% reduction) on real quantum computing document. See [demo_proof.py](../../examples/demo_proof.py).
 
 ---
 
@@ -1710,8 +1710,8 @@ The result: Work with massive documents using a fraction of the context window, 
 
 **Next Steps:**
 
-- [**README.md**](README.md) - Project overview and quick start
-- [**GETTING_STARTED.md**](GETTING_STARTED.md) - Step-by-step installation
-- [**ARCHITECTURE.md**](ARCHITECTURE.md) - System architecture details
-- [**API_REFERENCE.md**](API_REFERENCE.md) - Module and API documentation
-- [**Examples**](examples/) - Hands-on demonstrations
+- [**README.md**](../../README.md) - Project overview and quick start
+- [**GETTING_STARTED.md**](../getting-started/GETTING_STARTED.md) - Step-by-step installation
+- [**ARCHITECTURE.md**](../reference/ARCHITECTURE.md) - System architecture details
+- [**API_REFERENCE.md**](../reference/API_REFERENCE.md) - Module and API documentation
+- [**Examples**](../../examples/) - Hands-on demonstrations

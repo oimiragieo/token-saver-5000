@@ -1,776 +1,144 @@
-# Getting Started with Token Saver 5000 🚀
+# Getting started with Token Saver 5000
 
-**Your step-by-step guide to achieving 80-95% token savings in 10 minutes!**
+[Project overview](../../README.md) · [Documentation](../README.md) · [Troubleshooting](../guides/TROUBLESHOOTING.md)
 
-Token Saver 5000 provides **two complementary compression systems**:
-1. **Document Compression** (SemanticCompressor) - Compress long documents 80-95%
-2. **Dialogue Compression** (AFM) - Manage multi-turn conversations with ~66% fewer tokens
+This guide connects an MCP client to a local server, then uses a document in this repository to check the answer against the original source. You need Git, an MCP client and internet access for installation and the first download of the default embedding model.
 
----
+## Install from source
 
-## What You'll Learn
-
-By the end of this guide, you will:
-- ✅ Install and verify Token Saver 5000 works
-- ✅ Run tests proving 80-95% document compression
-- ✅ Test AFM dialogue memory retaining critical context
-- ✅ Try all features with real examples
-- ✅ Integrate with Claude Desktop or your AI platform
-- ✅ Understand when to use Document vs Dialogue compression
-- ✅ Explore SCAR enhancements for advanced use cases
-
-**Time required:** 10-15 minutes
-
----
-
-## Step 1: Installation (2 minutes)
-
-### 1.1 Clone the Repository
+Clone the repository once. Keep it open for the sample document and the optional verification commands.
 
 ```bash
 git clone https://github.com/oimiragieo/token-saver-5000.git
 cd token-saver-5000
 ```
 
-### 1.2 Install as a Tool
+### Isolated command-line installation
 
-**Option A: Using uv (recommended)**
-```bash
-uv tool install -e .
-```
-
-**Option B: Using pipx**
-```bash
-pipx install .
-```
-
-**Option C: Editable install for development**
-```bash
-pip install -r requirements.txt
-pip install -e .
-```
-
-### 1.3 Configure MCP the Easy Way
-
-Run the guided setup command:
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), run the following command. It installs the `gotcontext-server` distribution in an isolated Python environment.
 
 ```bash
-token-saver-setup --auto
+uv tool install --python 3.12 .
 ```
 
-That chooses the most likely target automatically:
-- Claude Desktop users usually get `desktop`
-- repo/workspace users usually get `portable-project`
+If the new commands are missing from your shell, run `uv tool update-shell` and open a new terminal. If you already use pipx, `pipx install .` is another option.
 
-### 1.4 Optional Deep Verification
+### Python environment for development
 
-Run the comprehensive setup verification script if you want a full smoke test that also downloads the embedding model:
+For running repository scripts, tests and Python examples, use a virtual environment instead. We recommend Python 3.12. The [package metadata](../../pyproject.toml) accepts Python 3.10 through 3.14.
+
+| Platform | Create an environment | Activate it |
+| --- | --- | --- |
+| macOS or Linux | `python3.12 -m venv .venv` | `source .venv/bin/activate` |
+| Windows PowerShell | `py -3.12 -m venv .venv` | `.\.venv\Scripts\Activate.ps1` |
 
 ```bash
-python scripts/check_setup.py
+python -m pip install -e ".[dev]"
+python -m pip check
 ```
 
-This script checks:
-- ✅ Python version (>= 3.10)
-- ✅ All dependencies installed
-- ✅ Modules can be imported
-- ✅ Embedding model loads (downloads ~80MB on first run)
-- ✅ Basic functionality works
+<details>
+<summary>Optional storage, code parsing and ONNX support</summary>
 
-**Expected output:**
-```
-======================================================================
-  TOKEN SAVER 5000 - SETUP VERIFICATION
-======================================================================
-1. Checking Python Version...
-✅ Python 3.10 is supported (requirement: >= 3.10)
+The server can use JSON persistence without ChromaDB. To add ChromaDB, use Python 3.10–3.12 and install `python -m pip install -e ".[chromadb]"`. The `code` extra adds the optional code parsers.
 
-2. Checking Dependencies...
-✅ mcp                      - Model Context Protocol
-✅ sentence_transformers    - Sentence Transformers for embeddings
-... (10/10 dependencies)
-
-3. Checking Module Imports...
-✅ src.semantic_compressor
-✅ src.server
-... (9/9 modules)
-
-4. Checking Embedding Model...
-Loading all-MiniLM-L6-v2 model...
-✅ Model loaded successfully
-
-5. Running Smoke Test...
-✅ Document ingested: 3 nodes
-✅ Compression: 47 → 23 tokens (2.0x)
-
-======================================================================
-Result: 5/5 checks passed
-======================================================================
-🎉 All checks passed! Token Saver 5000 is ready to use.
-```
-
-**If you see errors**, the script will tell you exactly what's wrong and how to fix it. For detailed troubleshooting, see [**TROUBLESHOOTING.md**](TROUBLESHOOTING.md).
-
----
-
-## Step 2: Prove Token Savings (5 minutes)
-
-### 2.1 Run Token Savings Tests
-
-These tests prove that Semantic Modulator achieves 80-95% token reduction:
+To export ONNX models locally, start in a fresh virtual environment. Resolve the runtime requirements and the ONNX extra together to keep Transformers and Hugging Face Hub compatible.
 
 ```bash
-python tests/test_token_savings.py
+python -m pip install -r requirements.txt -e ".[onnx]"
+python -m pip check
 ```
 
-**What you'll see:**
+The [Docker image](../deployment/DOCKER.md) includes a pre-exported model.
 
-```
-📊 Small Document Results:
-   Original tokens: 127
-   Skeleton tokens: 45
-   Compression: 2.8x
-   Token savings: 64.5%
+</details>
 
-📊 Medium Document Results:
-   Original tokens: 584
-   Skeleton tokens: 98
-   Compression: 6.0x
-   Token savings: 83.3%
+## Connect a client
 
-📊 Large Document Results:
-   Original tokens: 2,847
-   Skeleton tokens: 287
-   Compression: 9.9x
-   Token savings: 89.9%
-
-✅ All tests passed! Token savings verified!
-```
-
-**What this proves:**
-- ✅ Small documents: 50-70% savings
-- ✅ Medium documents: 80-85% savings
-- ✅ Large documents: 90-95% savings
-- ✅ SCAR compression: 75% memory savings
-- ✅ Real-world workflows: 80%+ savings
-
-### 2.2 Run Functional Tests
-
-These tests prove all features work correctly:
+First, print a configuration without changing any client files.
 
 ```bash
-python tests/test_functional.py
+token-saver-install-mcp --print-config
 ```
 
-**What you'll see:**
+1. For clients that accept `mcpServers`, merge the `token-saver` entry into the existing object. Preserve the other servers. For clients with a command field, use the printed executable and arguments.
+2. Set `GOTCONTEXT_DATA_DIR` in the entry’s `env` object to a writable, persistent absolute path. Keep the existing environment entries. This keeps your documents independent of the server’s working directory.
+3. Restart the client and confirm that `ingest_context` appears in the tool list. The client starts the server and communicates over standard input and output. Running `gotcontext-mcp` in a terminal will wait for a client.
 
-```
-✅ Document Ingestion: PASSED
-✅ Skeleton Generation: PASSED
-✅ Semantic Search: PASSED
-✅ Fidelity Modulation: PASSED
-✅ Blind Spot Detection: PASSED
-✅ SCAR Enhancements: PASSED
-✅ ALL FUNCTIONAL TESTS PASSED!
-```
+The generated `token-saver-mcp` command and `gotcontext-mcp` start the same server. Both work with the [full or core tool profiles](../reference/MCP_TOOL_COUNTS.md). Set `MCP_TOOL_PROFILE` to `core_stable` to expose only the seven document tools.
 
-**What this proves:**
-- ✅ Core compression works
-- ✅ Semantic search is accurate
-- ✅ Blind spot detection catches missed context
-- ✅ SCAR alignment improves retrieval
-- ✅ All edge cases handled
+### Client-specific helpers
 
-### 2.3 Run AFM Tests (Dialogue Memory)
+| Goal | Command |
+| --- | --- |
+| Inspect the detected command and configuration | `token-saver-install-mcp --doctor --human` |
+| Install the Claude Desktop entry | `gotcontext-setup --desktop` |
+| Write a project entry in `.claude/.mcp.json` | `gotcontext-setup --project` |
+| Write a portable project entry using the workspace folder | `gotcontext-setup --portable-project` |
+| Remove the desktop and current project entries | `gotcontext-setup --uninstall-all` |
 
-These tests prove AFM retains critical context across conversations:
+Run project commands from the target workspace. Portable configuration requires a client that expands `${workspaceFolder}` and a `python` command with the server installed. See the [Claude Code guide](../guides/CLAUDE_CODE_SETUP.md) for the manual alternative.
+
+## Retrieve a source passage
+
+Open [the sample task queue specification](../../benchmarks/corpus/medium.txt) in your client or attach the file. The specification describes a fictional system. Its scheduling intervals are unrelated to Token Saver’s own configuration.
+
+> Use Token Saver to ingest `benchmarks/corpus/medium.txt` as `queue`. Read its skeleton, then search for “How often does the scheduler persist state?” Expand the matching section at `RAW` fidelity and quote the answer.
+
+The client can make the following calls using either profile.
+
+| Step | MCP tool | Arguments |
+| --- | --- | --- |
+| Store the document | `ingest_context` | Set `file_id` to `queue` and pass the file’s contents as `text`. |
+| Inspect the outline | `read_skeleton` | `{"file_id":"queue"}` |
+| Find the scheduler | `search_semantic` | `{"file_id":"queue","query":"How often does the scheduler persist state?"}` |
+| Read the original | `modulate_region` | Pass the matching `node_id` in the `node_ids` array and set `fidelity_level` to `RAW`. |
+
+Select the result for **2.2 Scheduler**. Use the identifier returned by your server, since node boundaries can change. If the first search result is unrelated, check the other matches or search for `Scheduler Internals`.
+
+The [source](../../benchmarks/corpus/medium.txt#L135-L137) reads as follows.
+
+> The Scheduler persists its state to the Result Store every 60 seconds, allowing it to resume after a restart without losing scheduled task state.
+
+The one-second tick in the preceding paragraph describes how often the scheduler checks for work. The persistence interval is **60 seconds**. Expanding the passage lets you verify which interval answers the question.
+
+### Verify a development installation
+
+In the activated Python environment, run the [smoke test](../../scripts/smoke_mcp_server.py) from the repository root. Use the default `full` profile with `GOTCONTEXT_DATA_DIR` unset so the test uses temporary storage. It starts its own processes and checks ingestion, retrieval, persistence after restart and deletion.
 
 ```bash
-python tests/test_afm.py
+python scripts/smoke_mcp_server.py --command gotcontext-mcp
 ```
 
-**What you'll see:**
+For measurements on the bundled corpus, follow the [benchmark guide](../../BENCHMARK.md). For a standalone workflow without a running server, see the [context compression skill](../../skills/token-saver-context-compression/SKILL.md).
 
-```
-test_allergy_retention_short_conversation PASSED
-test_allergy_retention_medium_conversation PASSED
-test_recency_weighting PASSED
-test_token_savings PASSED
-✅ All AFM tests passed!
+## Configure the server
 
-Key Results:
-- Critical messages (allergies) retained across 9+ turns
-- ~66% token reduction with full context preservation
-- Recency weighting working as expected
-- Safety context never lost
-```
+| Setting | Behavior |
+| --- | --- |
+| `GOTCONTEXT_DATA_DIR` | Defaults to `.semantic_modulator_data` under the process working directory. The container uses `/data`. Run a single writer per directory. |
+| `MCP_TRANSPORT=stdio` | Default. The client starts the process. |
+| `MCP_TRANSPORT=http` | Serves MCP at `http://127.0.0.1:8000/mcp` by default outside Docker. Supply `MCP_HTTP_TOKEN` through the environment. Clients send `Authorization: Bearer <token>`. |
+| `HTTP_ENABLED=true` | Starts a separate health and metrics server on port `8080` by default. Keep it on a private interface. |
 
-**What this proves:**
-- ✅ CRITICAL messages always retained at FULL fidelity
-- ✅ RELEVANT messages compressed to summaries
-- ✅ TRIVIAL messages replaced with placeholders
-- ✅ Recency weighting prioritizes recent context
-- ✅ ~66% token savings while preserving safety
+The HTTP token must be at least 32 characters long. Everyone who holds it can read, change and delete all documents on that server. Use a TLS reverse proxy for remote traffic and separate servers and data stores for groups that need isolation. Review [MCP over HTTP](../deployment/SECURITY.md#mcp-over-http) and [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) before sharing access.
 
----
+The health server exposes `/health/liveness`, `/health/readiness`, `/health/diagnostics` and `/metrics`. See [Docker configuration](../deployment/DOCKER.md) for container bind addresses and [upgrades](../deployment/DEPLOYMENT.md#upgrading) for backup and rollback steps.
 
-## Step 3: Try Interactive Examples (3 minutes)
+## Track usage and budgets
 
-### 3.1 Basic Example
+With the `full` profile, call `check_budget` to inspect usage. Pass `record_tokens` once for each usage increment. Omit it when reading the counters. For example, the following arguments record 1,200 tokens against a session limit of 50,000.
 
-```bash
-python examples/example_usage.py
-```
-
-This demonstrates:
-- Ingesting a document
-- Viewing the compressed skeleton
-- Semantic search
-- Progressive retrieval at different fidelity levels
-
-**Expected output:**
-```
-🔬 Ingesting file: quantum_doc
-  Original tokens: 2,847
-  Created 12 semantic chunks
-  Generating embeddings...
-  Building semantic graph...
-  ✅ Compression: 2,847 -> 287 tokens
-  📊 Ratio: 9.9x
-```
-
-### 3.2 AFM Dialogue Memory Demo
-
-```bash
-python examples/afm_demo.py
-```
-
-This demonstrates:
-- Adding messages to dialogue history
-- Automatic importance classification (CRITICAL/RELEVANT/TRIVIAL)
-- Building context with adaptive fidelity
-- Token savings comparison (FULL vs AFM)
-
-**Expected output:**
-```
-=======================================================================
-ADAPTIVE FOCUS MEMORY (AFM) DEMONSTRATION
-=======================================================================
-
-[1] SHORT CONVERSATION (3 turns)
-Adding messages to dialogue history...
-Turn 1: User mentions peanut allergy
-Turn 2: Assistant acknowledges
-Turn 3: User asks about Thai street food
-
-Building context with AFM (budget: 500 tokens)...
-📊 Context Built:
-   Messages: 3
-   FULL fidelity: 3 (100%)
-   Token usage: 342 / 500 (68%)
-
-✅ PASS: Allergy context retained
-
-[2] MEDIUM CONVERSATION (9 turns)
-...
-📊 AFM Results:
-   FULL fidelity: 3 messages (33%)
-   COMPRESSED: 4 messages (44%)
-   PLACEHOLDER: 2 messages (22%)
-   Token usage: 647 / 800 (81%)
-
-✅ PASS: Critical allergy retained across 9 turns!
-
-[3] TOKEN SAVINGS
-Baseline (all FULL): 1,245 tokens
-AFM adaptive: 647 tokens
-Savings: 598 tokens (48.0%)
-```
-
-### 3.3 SCAR Enhanced Example
-
-```bash
-python examples/scar_demo.py
-```
-
-This demonstrates:
-- Learnable compression (4× embedding size reduction)
-- Alignment-guided search (15-25% better relevance)
-- Adaptive fidelity (auto-adjusts detail level)
-
-**Expected output:**
-```
-📦 SCAR Learnable Compression: 384D → 96D (4.0× compression)
-🎯 SCAR Semantic Alignment: Enabled
-
-🔍 Query: What is the error threshold for surface codes?
-
-   SCAR Search (alignment + similarity):
-   1. [Score: 0.873] quantum_ec_n2: Surface codes...error threshold...1%
-```
-
----
-
-## Step 4: Integrate with Claude Desktop (5 minutes)
-
-### 4.1 Find Your Config File
-
-**macOS:**
-```bash
-open ~/Library/Application\ Support/Claude/
-# Edit claude_desktop_config.json
-```
-
-**Windows:**
-```bash
-# Navigate to: %APPDATA%\Claude\
-# Edit claude_desktop_config.json
-```
-
-**Linux:**
-```bash
-nano ~/.config/Claude/claude_desktop_config.json
-```
-
-### 4.2 Add MCP Server Configuration
-
-**Get your absolute path:**
-```bash
-pwd
-# Copy this path
-```
-
-**Edit `claude_desktop_config.json`:**
 ```json
 {
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/PASTE/YOUR/PATH/HERE/token-saver-5000",
-      "env": {}
-    }
-  }
+  "session_id": "review",
+  "session_limit": 50000,
+  "record_tokens": 1200
 }
 ```
 
-**Replace `/PASTE/YOUR/PATH/HERE/token-saver-5000`** with the path you copied!
-
-**Or install it automatically:**
-```bash
-token-saver-install-mcp
-```
-
-### 4.3 Restart Claude Desktop
-
-Completely quit and restart Claude Desktop (not just reload).
-
-### 4.4 Verify Tools Available
-
-In Claude Desktop, type:
-```
-Can you list the available MCP tools?
-```
-
-You should see **16 tools** (9 document + 4 dialogue + 3 discovery/persistence):
-
-**Document Compression Tools (9):**
-- ✅ `ingest_context` - Compress and ingest long documents
-- ✅ `read_skeleton` - View compressed document structure
-- ✅ `modulate_region` - Retrieve specific sections with variable detail
-- ✅ `search_semantic` - Find relevant sections via embedding search
-- ✅ `check_blind_spots` - Detect missed critical context
-- ✅ `detect_hallucination` - Verify AI responses against source
-- ✅ `get_stats` - View compression statistics
-- ✅ `adapt_to_context_window` - Fit content within token budget
-- ✅ `multilevel_encode` - Generate multi-fidelity representations
-
-**Dialogue Memory Tools (AFM) - 4:**
-- ✅ `afm_add_message` - Add message to dialogue history
-- ✅ `afm_build_context` - Build context window with adaptive fidelity
-- ✅ `afm_get_stats` - View dialogue statistics
-- ✅ `afm_clear_history` - Clear dialogue history
-
-**Discovery & Persistence Tools (3) - NEW in v0.2.0:**
-- ✅ `list_documents` - Get inventory of all ingested documents
-- ✅ `afm_export_history` - Save conversation state to file
-- ✅ `afm_import_history` - Restore conversation state from file
-
----
-
-## Step 5: First Real Usage (2 minutes)
-
-### Try This in Claude Desktop:
-
-**Paste a long document** (article, paper, documentation):
-
-```
-I have a technical document to analyze. Let me paste it:
-
-[Paste your document here - can be very long!]
-
-Please:
-1. Compress and analyze this document
-2. Tell me the key topics
-3. Show me the compression ratio
-```
-
-**What Claude will do:**
-
-1. Use `ingest_context()` to compress your document
-   - Example: 10,000 tokens → 500 tokens (20× compression!)
-
-2. Use `read_skeleton()` to view the structure
-   - Shows anchor concepts (important sections)
-   - Hides details (can retrieve on demand)
-
-3. Answer your questions using only the skeleton
-   - Uses ~5% of original tokens
-   - Maintains semantic accuracy
-
-4. Optionally use `check_blind_spots()` after responding
-   - Catches missed context automatically
-   - Self-corrects if needed
-
-**Real Example Output:**
-
-```
-✅ Ingested! Original: 10,234 tokens → Skeleton: 512 tokens (20x compression)
-
-I can see this document covers:
-⭐ [doc_n0] Introduction to quantum algorithms
-⭐ [doc_n5] Shor's algorithm for factoring
-⭐ [doc_n12] Grover's search algorithm
-📦 [doc_n8] Details hidden (complexity analysis)
-📦 [doc_n15] Details hidden (implementation)
-
-Key topics identified:
-1. Quantum algorithms overview
-2. Polynomial speedups vs exponential
-3. Physical implementation challenges
-
-Would you like me to retrieve any section in detail?
-
-Token usage: 512 instead of 10,234 (95% savings!)
-```
-
----
-
-## Understanding the Features
-
-### Feature 1: Semantic Compression
-
-**What it does:** Compresses documents 10-20× while preserving meaning
-
-**How it works:**
-1. Breaks document into semantic chunks
-2. Builds similarity graph (preserves structure)
-3. Ranks by importance (PageRank)
-4. Shows only top 20% in "skeleton"
-
-**When to use:** Any long document you need to analyze
-
-### Feature 2: Adaptive Fidelity
-
-**What it does:** Retrieves content at different detail levels
-
-**Fidelity levels:**
-- `ABSTRACT`: 1-sentence summary (~10 tokens)
-- `STRUCTURE`: Headers + key entities (~50 tokens)
-- `RAW`: Full original text (~500 tokens)
-
-**When to use:** Get overview first, then drill down
-
-### Feature 3: Semantic Search
-
-**What it does:** Finds relevant sections using meaning, not keywords
-
-**Example:**
-- Query: "how fast does it work?"
-- Finds: Sections about "performance", "speed", "latency"
-
-**When to use:** Finding specific information in large documents
-
-### Feature 4: Blind Spot Detection
-
-**What it does:** Catches when AI misses important context
-
-**How it works:**
-1. Compares AI response to document
-2. Finds relevant sections NOT retrieved
-3. Auto-suggests missing context
-
-**When to use:** Critical analysis where accuracy matters
-
-### Feature 5: SCAR Enhancements
-
-**What it does:**
-- Compresses embeddings 4× (384D → 96D)
-- Improves search relevance 15-25%
-- Adaptive fidelity based on alignment
-
-**When to use:** When you need the absolute best retrieval quality
-
-### Feature 6: Adaptive Focus Memory (AFM) (NEW!)
-
-**What it does:**
-- Manages multi-turn conversations with adaptive compression
-- Automatically classifies message importance (CRITICAL/RELEVANT/TRIVIAL)
-- Applies 3 fidelity levels: FULL, COMPRESSED, PLACEHOLDER
-- Uses recency weighting to favor recent context
-
-**How it works:**
-1. Each message added gets an importance score
-2. Recent messages weighted more heavily
-3. CRITICAL messages (allergies, safety) → always FULL
-4. RELEVANT messages → compressed to summaries
-5. TRIVIAL messages → replaced with placeholders
-
-**Fidelity Levels:**
-- **FULL**: Original message text (100% tokens)
-- **COMPRESSED**: 1-2 sentence summary (~33% tokens)
-- **PLACEHOLDER**: Brief stub (~10 tokens)
-
-**When to use:**
-- Multi-turn conversations (customer support, planning sessions)
-- When critical context must be retained (medical info, preferences)
-- Long conversations that exceed context windows
-- Combining with document compression for hybrid workflows
-
-**Token Savings:** ~48-66% while preserving all critical context
-
----
-
-## Common Questions
-
-### Q: How much can I really save?
-
-**A:** Proven savings (see test results):
-- Small docs (100 tokens): 50-70% savings
-- Medium docs (500 tokens): 80-85% savings
-- Large docs (2000+ tokens): 90-95% savings
-- Real workflows: 80%+ end-to-end
-
-### Q: Does compression lose information?
-
-**A:** No! Key insights:
-- Structure preserved via graph
-- Important content prioritized
-- Hidden details retrievable on demand
-- Blind spot detection catches gaps
-
-### Q: What if Claude needs more detail?
-
-**A:** Progressive retrieval:
-1. Start with skeleton (low tokens)
-2. Search for relevant sections (0 tokens)
-3. Retrieve at STRUCTURE level (medium tokens)
-4. Get RAW detail if needed (high tokens)
-
-Total: Still 80%+ savings vs reading full document!
-
-### Q: Can I use this with GPT-4/other models?
-
-**A:** Yes! It's an MCP server, works with:
-- ✅ Claude Desktop
-- ✅ Any MCP-compatible client
-- ✅ Custom integrations via Python API
-
-### Q: What's SCAR and do I need it?
-
-**A:** SCAR adds advanced features:
-- Learnable compression (trainable on your data)
-- Semantic alignment (better relevance)
-- Adaptive fidelity (auto-selects detail level)
-
-**Use SCAR if:** You need the best possible retrieval quality
-
-**Skip SCAR if:** Basic compression is enough for your use case
-
-### Q: How do I train SCAR on my documents?
-
-**A:** See `src/training_utils.py`:
-
-```python
-from src.training_utils import SCARTrainer, TrainingConfig
-
-# Create training data from your documents
-embeddings = your_documents_embeddings
-
-# Train compressor
-trainer = SCARTrainer(compressor, config)
-trainer.train_compressor(train_dataset, eval_dataset)
-
-# Save trained model
-trainer.save_checkpoint("my_trained_scar.pt")
-```
-
-### Q: When should I use AFM vs Document Compression?
-
-**A:** Use both! They're complementary:
-
-**Document Compression:**
-- Use for: Long documents, papers, codebases, articles
-- Saves: 80-95% of document tokens
-- Best for: Analyzing large static content
-
-**AFM (Dialogue Memory):**
-- Use for: Multi-turn conversations, planning sessions
-- Saves: 48-66% of conversation history tokens
-- Best for: Retaining critical context across turns
-
-**Combined Workflow:**
-1. Compress long document with `ingest_context()` (80-95% savings)
-2. Add document insights to conversation with `afm_add_message()`
-3. Build context with `afm_build_context()` (additional 48-66% savings)
-4. Result: Massive token savings with full context retention!
-
-### Q: Is AFM safe for critical information?
-
-**A:** Yes! AFM is designed for safety:
-- CRITICAL importance → Always FULL fidelity (never compressed)
-- Heuristic classifier detects medical info, allergies, safety warnings
-- Test suite verifies retention across 9+ turns
-- Based on research paper (arXiv:2511.12712v1) with safety focus
-
-**Example:** Allergy mentioned in turn 1 is retained at FULL fidelity even at turn 10!
-
-### Q: Can I customize AFM thresholds?
-
-**A:** Yes! Edit `src/afm.py`:
-
-```python
-config = AFMConfig(
-    tau_high=0.45,      # Threshold for FULL (higher = stricter)
-    tau_mid=0.25,       # Threshold for COMPRESSED
-    half_life=12,       # Recency decay parameter
-)
-```
-
-**Trade-offs:**
-- Higher `tau_high` → More compression, but risk missing context
-- Lower `half_life` → Stronger recency bias (favor recent messages)
-
----
-
-## Next Steps
-
-Now that you're set up:
-
-### 1. Try with Your Own Content
-
-**Document Compression:**
-- Technical papers, documentation, long articles
-- See the 80-95% compression ratios!
-- Example: `python examples/example_usage.py`
-
-**Dialogue Memory:**
-- Multi-turn conversations with context preservation
-- Test with critical information (allergies, preferences)
-- Example: `python examples/afm_demo.py`
-
-### 2. Explore Advanced Features
-
-- **Multi-document analysis**: Ingest multiple documents, search across all
-- **Cross-document search**: Find related concepts across your knowledge base
-- **Blind spot detection**: Auto-catch missed context
-- **Hybrid workflows**: Combine document + dialogue compression
-
-### 3. Customize for Your Needs
-
-**Document Compression:**
-- Adjust compression ratio in `src/semantic_compressor.py`
-- Try different embedding models
-- Train SCAR on your domain
-
-**AFM Configuration:**
-- Tune importance thresholds in `src/afm.py`
-- Adjust recency weighting
-- Customize compression ratios per fidelity level
-
-### 4. Read the Full Documentation
-
-**Core Documentation:**
-- [**README.md**](README.md) - Complete feature list & research background
-- [**HOW_IT_WORKS.md**](HOW_IT_WORKS.md) - Technical deep dive on all technology
-- [**MCP_TOOLS_GUIDE.md**](MCP_TOOLS_GUIDE.md) - Complete reference for all 17 MCP tools
-- [**TROUBLESHOOTING.md**](TROUBLESHOOTING.md) - Common issues and solutions
-
-**Advanced Topics:**
-- [**ARCHITECTURE.md**](ARCHITECTURE.md) - System architecture and design
-- [**API_REFERENCE.md**](API_REFERENCE.md) - Module and API documentation
-- [docs/SCAR_PAPER_SUMMARY.md](docs/SCAR_PAPER_SUMMARY.md) - SCAR research details
-- [docs/RESEARCH_SYNTHESIS.md](docs/RESEARCH_SYNTHESIS.md) - Research paper validation
-
----
-
-## Troubleshooting
-
-Having issues? See the comprehensive [**TROUBLESHOOTING.md**](TROUBLESHOOTING.md) guide which covers:
-
-- Installation issues (dependencies, Python version, etc.)
-- Model download issues
-- MCP server configuration
-- Performance problems
-- Storage and resource limits
-- AFM dialogue memory issues
-- Platform-specific fixes (macOS, Windows, Linux)
-
-**Quick fixes for common issues:**
-
-### "Module not found" error
-```bash
-cd token-saver-5000
-pip install -r requirements.txt
-```
-
-### "Model download failed"
-```bash
-python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
-```
-
-### "Claude doesn't see MCP tools"
-1. Check config uses absolute path (not relative)
-2. Completely restart Claude Desktop
-3. See [TROUBLESHOOTING.md#mcp-server-issues](TROUBLESHOOTING.md#mcp-server-issues)
-
----
-
-## Get Help
-
-- **Issues:** [GitHub Issues](https://github.com/oimiragieo/token-saver-5000/issues)
-- **Discussions:** [GitHub Discussions](https://github.com/oimiragieo/token-saver-5000/discussions)
-- **Documentation:** Full docs in [README.md](README.md)
-
----
-
-## Success! 🎉
-
-You now have:
-- ✅ Token Saver 5000 installed and tested
-- ✅ Document compression: 80-95% token savings proven
-- ✅ AFM dialogue memory: 48-66% conversation token savings
-- ✅ All 13 MCP tools working (9 document + 4 dialogue)
-- ✅ Integrated with Claude Desktop
-- ✅ Understanding of when to use each system
-
-**Key Capabilities:**
-- 📄 Compress long documents 10-20× with semantic preservation
-- 💬 Manage multi-turn conversations with adaptive fidelity
-- 🔍 Semantic search across your knowledge base
-- 🎯 Progressive retrieval at variable detail levels
-- 🛡️ Blind spot detection for critical accuracy
-- 🧠 SCAR enhancements for advanced use cases
-
-**Start saving tokens and enjoying infinite context windows!** 🚀
-
----
-
-**Built with ❤️ for the AI community**
-*Making context windows infinite, one semantic graph at a time*
-
-Based on 4 research papers:
-- JSCCM (Joint Semantic Compression & Contextual Memory)
-- FPQE (Full Prompt Quality Evaluation - SSIM metrics)
-- SCAR (Semantic Compression with Alignment & Retrieval)
-- AFM (Adaptive Focus Memory - arXiv:2511.12712v1)
+- Set defaults with `TOKEN_BUDGET_SESSION`, `TOKEN_BUDGET_DAILY` and `TOKEN_BUDGET_MONTHLY`. A supplied limit overrides the default without clearing recorded usage. Zero disables alerts for that period.
+- Sessions have separate session counters. Sessions in the same account, workspace, user and agent scope share daily and monthly counters. Those reset at the next UTC day or month boundary.
+- The monitor reports alerts and projections in memory. A restart resets the counters. Use durable metering for billing.
+
+Continue with [workflow examples](../guides/WORKFLOW_ORCHESTRATION.md), [prompt caching](../guides/PROMPT_CACHING.md) or [troubleshooting](../guides/TROUBLESHOOTING.md).

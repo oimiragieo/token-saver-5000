@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="216" viewBox="0 0 900 216" role="img" aria-labelledby="title description">
+  <title id="title">From a document to a verified passage</title>
+  <desc id="description">The agent searches an outline of the task queue specification and retrieves the original scheduler passage, which says every 60 seconds.</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2="1">
+      <stop stop-color="#102846"/>
+      <stop offset="1" stop-color="#09172a"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#a5caff" opacity=".14"/>
+    </pattern>
+    <linearGradient id="signal">
+      <stop stop-color="#7abaff"/>
+      <stop offset="1" stop-color="#4ae5cc"/>
+    </linearGradient>
+  </defs>
+  <rect width="900" height="216" rx="16" fill="url(#night)"/>
+  <rect width="900" height="216" rx="16" fill="url(#grid)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="2.5" stroke="url(#signal)">
+      <path d="M224 88H351m-10-10 10 10-10 10"/>
+      <path d="M548 88H650m-10-10 10 10-10 10"/>
+    </g>
+    <g stroke="#86bcff" stroke-width="2">
+      <rect x="91" y="49" width="90" height="98" rx="8" fill="#19375a" transform="rotate(-9 136 98)" opacity=".5"/>
+      <rect x="102" y="41" width="90" height="98" rx="8" fill="#1b3d68" transform="rotate(-4 147 90)" opacity=".8"/>
+      <rect x="113" y="32" width="90" height="98" rx="8" fill="#132e51"/>
+      <path stroke-width="5" d="M129 50h32"/>
+      <path stroke-width="3" opacity=".7" d="M129 65h58m-58 10h44m-44 29h58m-58 10h37"/>
+      <path stroke="#58ead3" stroke-width="4" d="M129 89h54"/>
+    </g>
+    <g stroke-width="3">
+      <path stroke="#689acc" d="M392 50v67q0 8 8 8h12m-20-37h20"/>
+      <circle cx="392" cy="50" r="7" fill="#92c7ff"/>
+      <circle cx="419" cy="125" r="7" fill="#92c7ff"/>
+      <path stroke="#92c7ff" stroke-width="6" d="M413 50h79m-52 75h54"/>
+      <rect x="404" y="71" width="121" height="34" rx="8" stroke="#50dcc8" stroke-width="2" fill="#103f4c"/>
+      <circle cx="419" cy="88" r="6" fill="#58ead3"/>
+      <path stroke="#58ead3" stroke-width="6" d="M439 88h69"/>
+    </g>
+    <g stroke="#74e7d6" stroke-width="2">
+      <rect x="670" y="39" width="191" height="98" rx="10" fill="#103543"/>
+      <path stroke-width="3" opacity=".55" d="M687 118h156"/>
+      <path stroke-width="3" d="M827 57l5 5 11-12"/>
+    </g>
+  </g>
+  <g text-anchor="middle" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-weight="600" fill="#f2f7ff">
+    <text x="685" y="63" text-anchor="start" font-size="16" fill="#bee1e9">Scheduler</text>
+    <text x="765" y="98" font-size="19" fill="#87f7df">every 60 seconds</text>
+    <g font-size="24">
+      <text x="146" y="187">Full document</text>
+      <text x="450" y="187">Searchable outline</text>
+      <text x="765" y="187">Source passage</text>
+    </g>
+  </g>
+</svg>

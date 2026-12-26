@@ -1132,8 +1132,7 @@ If your issue isn't covered here:
    - Include: Python version, OS, error message, reproduction steps
    - https://github.com/oimiragieo/token-saver-5000/issues
 
-5. **Community discussions:**
-   - https://github.com/oimiragieo/token-saver-5000/discussions
+5. For sensitive issues, follow the [private reporting instructions](../deployment/SECURITY.md#reporting-a-vulnerability).
 
 ---
 
@@ -1165,4 +1164,4 @@ tail -f server.log
 ---
 
 **Last Updated:** 2024-11-22
-**For more help:** See [GETTING_STARTED.md](GETTING_STARTED.md) or [README.md](README.md)
+**For more help:** See [GETTING_STARTED.md](../getting-started/GETTING_STARTED.md) or [README.md](../../README.md)

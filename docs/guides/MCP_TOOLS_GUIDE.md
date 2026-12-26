@@ -1,6 +1,6 @@
 # MCP Tools Guide: Complete Reference
 
-**Comprehensive documentation for all 128 Token Saver 5000 MCP tools**
+[Documentation](../README.md) · [Tool profiles and counts](../reference/MCP_TOOL_COUNTS.md) · [Request routing](../reference/MCP_ROUTING.md)
 
 ---
 
@@ -12,7 +12,7 @@
 - [Document Compression Tools (9)](#document-compression-tools)
 - [Dialogue Memory Tools (4)](#dialogue-memory-tools)
 - [Discovery & Management Tools (4)](#discovery--management-tools)
-- [File Sync & Version Management Tools (4)](#file-sync--version-management-tools) - NEW in v0.4.0
+- [File sync and version management](FILE_SYNC.md)
 - [ACE Framework Tools (7)](#ace-framework-tools) - NEW in v0.4.0
 - [Health & Assessment Tools (2)](#health--assessment-tools) - Updated in v0.9.2
 - [Token Optimization Tools (20)](#token-optimization-tools-20) - NEW in v0.11.0
@@ -25,10 +25,10 @@
 
 ## Overview
 
-Token Saver 5000 exposes **128 MCP tools** via the stdio transport protocol. These tools enable AI assistants to:
+This guide covers common tools and workflows. Use `tools/list` in your MCP client to see the available tools and input schemas for the active profile.
 
-1. **Compress documents** with 80-95% token reduction
-2. **Manage dialogue memory** with ~66% token savings and safety preservation
+1. **Compress documents** and expand selected sections
+2. **Manage dialogue memory** across turns
 3. **Search semantically** across ingested content
 4. **Detect blind spots** and hallucinations (self-correcting)
 5. **Adapt compression dynamically** based on available context
@@ -36,7 +36,7 @@ Token Saver 5000 exposes **128 MCP tools** via the stdio transport protocol. The
 7. **Evolve contexts** through ACE Framework self-improving playbooks (v0.4.0)
 8. **Mine session knowledge** — extract, compile, lint, and search accumulated insights
 
-All tools operate **locally** (no external API calls required) and use **persistent storage** (documents survive server restarts).
+The [getting started guide](../getting-started/GETTING_STARTED.md) shows how to configure persistence and verify a complete request. The [usage tools](../README.md#usage-tools-in-the-full-profile) include session recovery, budget reporting and output retrieval.
 
 ---
 
@@ -2448,10 +2448,10 @@ Index-first search: compiles index, returns matching articles by query keyword m
 
 ## Conclusion
 
-The 128 MCP tools provide comprehensive capabilities for:
+See the [public benchmark](../../BENCHMARK.md) for measured reductions on the sample corpus.
 
-- **Document compression** (80-95% reduction)
-- **Dialogue memory** (~66% reduction with safety preservation)
+- **Document compression** and selective expansion
+- **Dialogue memory** and context selection
 - **Semantic search** (concept-based, not keyword-based)
 - **Self-correction** (blind spot and hallucination detection)
 - **Adaptive compression** (JSCCM-inspired dynamic allocation)
@@ -2473,9 +2473,9 @@ The 128 MCP tools provide comprehensive capabilities for:
 **For more information:**
 
 - [**HOW_IT_WORKS.md**](HOW_IT_WORKS.md) - Technical deep dive
-- [**README.md**](README.md) - Project overview
-- [**ARCHITECTURE.md**](ARCHITECTURE.md) - System architecture
-- [**Examples**](examples/) - Hands-on demonstrations
+- [**README.md**](../../README.md) - Project overview
+- [**ARCHITECTURE.md**](../reference/ARCHITECTURE.md) - System architecture
+- [**Examples**](../../examples/) - Hands-on demonstrations
 
 ---
 

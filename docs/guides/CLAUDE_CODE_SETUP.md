@@ -1,97 +1,29 @@
 # Using Token Saver 5000 with Claude Code
 
-This guide shows you how to set up Token Saver 5000 as an MCP server for Claude Code and configure it to work automatically.
+[Documentation](../README.md) · [Install the server](../getting-started/GETTING_STARTED.md) · [Tool profiles](../reference/MCP_TOOL_COUNTS.md)
 
-## Table of Contents
-1. [Quick Start](#quick-start-2-minutes)
-2. [CLAUDE.md Configuration](#claudemd-configuration-copy-paste-ready)
-3. [Slash Commands](#slash-commands)
-4. [Hooks for Automation](#hooks-for-automation)
-5. [Prompt Examples](#prompt-examples)
-6. [Available Tools](#available-tools-121-total)
-7. [Troubleshooting](#troubleshooting)
+## Quick start
 
----
+1. [Install the server](../getting-started/GETTING_STARTED.md#install-from-source) and open the project where you want to use it.
+2. Run `token-saver-install-mcp --print-config`. This prints JSON without changing the client configuration.
+3. Merge the `token-saver` entry into the `mcpServers` object in the project’s `.mcp.json`. Keep the other entries. For a machine-local setup, use the executable path printed by the installer. Review paths before committing a shared configuration.
+4. Restart Claude Code, check the connection with `claude mcp list` and try the [sample document](../getting-started/GETTING_STARTED.md#retrieve-a-source-passage).
 
-## Quick Start (2 minutes)
+### Configuration options
 
-### Step 1: Clone and Install
+- **Shared project**. When every team member has `gotcontext-mcp` on their command path, the project configuration can use `"command": "gotcontext-mcp"` with `"args": []`. Keep machine-specific paths out of the shared file.
+- **Local storage**. Use the server entry’s `env` object to set `GOTCONTEXT_DATA_DIR` to a persistent absolute path. Run only one writer per directory.
+- **Tool selection**. The examples below use the default `full` profile. Set `MCP_TOOL_PROFILE` to `core_stable` if you only need the seven document tools.
+- **Installer paths**. The project helpers write `.claude/.mcp.json`. If your client reads `.mcp.json` at the project root, use the manual steps above. Portable output uses `${workspaceFolder}` and runs `python -m src.server`, so it needs a Python environment with the package installed.
 
-```bash
-git clone https://github.com/oimiragieo/token-saver-5000.git
-cd token-saver-5000
-uv tool install -e .
-```
+## Guide
 
-Fallback options:
-
-```bash
-pipx install .
-```
-
-```bash
-pip install -r requirements.txt
-pip install -e .
-```
-
-### Step 2: Configure Claude Code
-
-Recommended:
-
-```bash
-token-saver-setup --portable-project
-```
-
-If you want the installer to choose automatically based on the current workspace:
-
-```bash
-token-saver-setup --auto
-```
-
-Advanced/manual fallback:
-
-Create or edit `.mcp.json` in your project root:
-
-```json
-{
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/path/to/token-saver-5000"
-    }
-  }
-}
-```
-
-**Important:** Replace `/path/to/token-saver-5000` with the actual absolute path.
-
-Or generate the project-scoped `.claude/.mcp.json` automatically:
-
-```bash
-token-saver-install-mcp --project-config
-```
-
-For a team-shared config that uses `${workspaceFolder}` instead of a machine-specific absolute path:
-
-```bash
-token-saver-install-mcp --portable-project-config
-```
-
-To inspect the current Token Saver MCP setup state:
-
-```bash
-token-saver-install-mcp --doctor
-token-saver-install-mcp --doctor --human
-```
-
-### Step 3: Restart Claude Code
-
-```bash
-claude
-```
-
----
+- [Project instructions](#claudemd-configuration-copy-paste-ready)
+- [Slash commands](#slash-commands)
+- [Hooks](#hooks-for-automation)
+- [Prompt examples](#prompt-examples)
+- [Available tools](#available-tools)
+- [Troubleshooting](#troubleshooting)
 
 ## CLAUDE.md Configuration (Copy-Paste Ready)
 
@@ -338,6 +270,8 @@ actions:
 
 ## Prompt Examples
 
+These dialogues illustrate tool sequences. For measured compression results, see the [public benchmark](../../BENCHMARK.md).
+
 ### Example 1: Analyze a Research Paper
 
 ```
@@ -369,7 +303,7 @@ Would you like me to expand any section for more detail?
 
 ### Example 2: Code Review with Compression
 
-```
+````text
 You: Review this 500-line Python file for issues.
 
 Claude: I'll compress and analyze this code systematically.
@@ -392,7 +326,7 @@ response = requests.get(url)  # No error handling!
 Recommendation: Add try/except with specific exceptions.
 
 Want me to check for other issue categories (security, performance)?
-```
+````
 
 ### Example 3: Multi-Document Analysis
 
@@ -456,7 +390,9 @@ All suggestions verified against your stored preferences.
 
 ---
 
-## Available Tools (121 total)
+## Available Tools
+
+The categories below show examples. See [tool profiles](../reference/MCP_TOOL_COUNTS.md) for the current inventory.
 
 ### Document Compression (9 tools)
 | Tool | Description |
@@ -521,59 +457,6 @@ All suggestions verified against your stored preferences.
 | `delete_document` | Remove a document |
 | `get_resource_usage` | View memory/storage usage |
 | `get_health` | Check server health |
-
----
-
-## Configuration Options
-
-### Option A: Project-Level Configuration (Recommended)
-
-Add to your project's `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/absolute/path/to/token-saver-5000",
-      "env": {
-        "PYTHONPATH": "/absolute/path/to/token-saver-5000"
-      }
-    }
-  }
-}
-```
-
-### Option B: User-Level Configuration
-
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/absolute/path/to/token-saver-5000"
-    }
-  }
-}
-```
-
-### Windows Configuration
-
-```json
-{
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "C:/dev/projects/token-saver-5000"
-    }
-  }
-}
-```
 
 ---
 

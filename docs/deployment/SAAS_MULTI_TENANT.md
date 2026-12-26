@@ -4,23 +4,25 @@ Use this guide when Token Saver 5000 is running as shared infrastructure for mul
 
 ## Scope Model
 
-The product uses four scope fields to enforce isolation:
+The [HTTP server](SECURITY.md#mcp-over-http) uses one shared bearer token. Anyone with that token can access all documents stored by that server. Use a separate server, data directory and token for each group that needs isolation.
 
-1. `workspace_id`: top-level tenant or workspace boundary.
-2. `user_id`: end-user boundary inside a workspace.
-3. `agent_id`: automation or assistant boundary inside a workspace.
-4. `session_id`: short-lived conversation or workflow boundary.
+Within a trusted group, use four scope fields to organize requests.
+
+1. `workspace_id` identifies the workspace.
+2. `user_id` identifies the user within that workspace.
+3. `agent_id` identifies the automation or assistant.
+4. `session_id` identifies a conversation or workflow run.
 
 These fields appear across the MCP tool surface and should be forwarded consistently by any web tier, HTTP server, or job worker that fronts Token Saver 5000.
 
 ## Isolation Rules
 
-1. Always treat `workspace_id` as the primary isolation key for multi-tenant traffic.
+1. Select the tenant’s server using the authenticated identity. Set `workspace_id` for the workspace within that server.
 2. Use `user_id` to separate user-specific memories, prompt state, and personalization.
 3. Use `agent_id` when multiple assistants share one workspace but should not leak state.
 4. Use `session_id` for short-lived conversational state, imports, exports, and replayable workflows.
 
-If one of these fields is omitted, the request becomes broader. In a SaaS deployment, that should be a conscious platform decision rather than an accidental default.
+Resolve identity and permissions at the gateway. The caller can choose these fields, so a field value alone cannot establish identity or grant access.
 
 ## Recommended Request Routing
 
@@ -44,9 +46,8 @@ This keeps downstream tools like memory, prompt registry, connector feeds, tempo
 
 ### Multi-tenant web/API deployment
 
-- Many customers behind one HTTP server or worker pool.
-- `workspace_id` must be injected on every request.
-- Use `user_id` and `agent_id` for finer isolation.
+- Route callers through an authenticated gateway to the correct tenant’s server.
+- Derive `workspace_id`, `user_id` and `agent_id` from the authenticated request.
 - Put auth, rate limiting, and audit logging in front of the service.
 
 ### Agent platform deployment
@@ -61,11 +62,11 @@ This keeps downstream tools like memory, prompt registry, connector feeds, tempo
 2. Log resolved `workspace_id`, `user_id`, `agent_id`, and `session_id` in structured request metadata.
 3. Keep customer-specific persistence paths and backups separated.
 4. Test cross-workspace isolation regularly with launch-readiness suites.
-5. Review `docs/guides/WORKFLOW_ORCHESTRATION.md` so upstream callers preserve the right sequencing.
+5. Review the [workflow guide](../guides/WORKFLOW_ORCHESTRATION.md) so callers preserve the same scope across steps.
 
 ## Related Docs
 
-1. `README.md`
-2. `docs/deployment/DOCKER.md`
-3. `docs/deployment/DEPLOYMENT.md`
-4. `docs/guides/WORKFLOW_ORCHESTRATION.md`
+- [Documentation index](../README.md)
+- [Docker configuration](DOCKER.md)
+- [Deployment and upgrades](DEPLOYMENT.md#upgrading)
+- [MCP over HTTP](SECURITY.md#mcp-over-http)

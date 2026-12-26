@@ -456,10 +456,10 @@ A: Falls back to line-based chunking automatically
 
 ## 📚 Related Docs
 
-- [GETTING_STARTED.md](../GETTING_STARTED.md) - Setup guide
+- [GETTING_STARTED.md](../getting-started/GETTING_STARTED.md) - Setup guide
 - [README.md](../README.md) - Full documentation
-- [SCAR_PAPER_SUMMARY.md](SCAR_PAPER_SUMMARY.md) - SCAR implementation
-- [examples/](../examples/) - Runnable examples
+- [SCAR_PAPER_SUMMARY.md](../research/SCAR_PAPER_SUMMARY.md) - SCAR implementation
+- [examples/](../../examples/) - Runnable examples
 
 ---
 

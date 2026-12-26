@@ -68,14 +68,14 @@ claude mcp add --transport http token-saver http://localhost:8000/mcp \
 }
 ```
 
-Restart Claude Desktop. The 30 MCP tools will be available.
+Restart Claude Desktop and confirm that `ingest_context` appears in the connected server’s [tool list](../reference/MCP_TOOL_COUNTS.md).
 
 ## Docker Image Features
 
 The multi-stage Dockerfile provides:
 
 - **Security:** Non-root user (uid 1000), read-only filesystem support, dropped capabilities
-- **Size Optimization:** <500MB target image (~450MB expected) via builder + runtime stages
+- **Multi-stage build** with separate build and runtime stages
 - **Hybrid Deployment:** MCP over stdin and stdout, or over HTTP
 - **Health Checks:** Built-in health check for liveness probe (when HTTP_ENABLED=true)
 - **Model Caching:** Pre-downloads sentence-transformers model during build

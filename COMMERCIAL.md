@@ -1,7 +1,7 @@
 # Commercial licensing — token-saver-5000
 
 token-saver-5000 is **source-available** under the Business Source License 1.1
-(see `LICENSE.draft`). Most use is free. This file explains the one case that
+(see [LICENSE](LICENSE)). Most use is free. This file explains the one case that
 needs a paid license, and how to get it.
 
 ## Free — no license needed

@@ -1,46 +1,37 @@
-# MCP Tool Counts
+# MCP tool profiles
 
-Single source of truth for the Token Saver 5000 MCP tool inventory.
+[Documentation](../README.md) · [MCP tool guide](../guides/MCP_TOOLS_GUIDE.md) · [Request routing](MCP_ROUTING.md)
 
-| Field | Value |
-|-------|-------|
-| **Package** | `semantic-modulator` |
-| **Version** | 0.11.0 |
-| **Total tools** (`MCP_TOOL_PROFILE=full`) | **128** |
-| **Core stable profile** | **7** essential tools |
-| **Profiles** | `full` — all tools; `core_stable` — 7 essential tools only |
+Set `MCP_TOOL_PROFILE` in the server process environment or the `env` object of the MCP client configuration, then restart the server. The profiles in `gotcontext-server` share one registry.
 
-## Configuration
+| Profile | Registered tools | Use when |
+| --- | ---: | --- |
+| `full` (default) | 130 | You need additional tools such as batch ingestion, handoff bundles or budget reporting. |
+| `core_stable` | 7 | You want the document workflow with fewer tool definitions in the client. |
 
-Set in `.env.local` or the process environment:
+## Core tools
 
-```bash
-# full (default) — expose all 128 tools
-MCP_TOOL_PROFILE=full
+| Tool | Purpose |
+| --- | --- |
+| `ingest_context` | Store a document under a `file_id`. |
+| `read_skeleton` | Read its outline and node identifiers. |
+| `search_semantic` | Find relevant nodes using a query. |
+| `modulate_region` | Expand selected nodes, including original text at `RAW` fidelity. |
+| `get_stats` | Inspect compression statistics. |
+| `list_documents` | List stored documents. |
+| `delete_document` | Remove a document with explicit confirmation. |
 
-# core_stable — expose only the 7 essential compression tools
-MCP_TOOL_PROFILE=core_stable
+## Check your installation
+
+The MCP client’s `tools/list` response describes its connected server. To inspect both profiles directly, run this in the Python environment where you installed the package.
+
+```python
+from src.handlers.mcp_core import setup_mcp_tools
+
+for profile in ("full", "core_stable"):
+    tools = setup_mcp_tools(profile)
+    print(profile, len(tools))
+    print(", ".join(tool.name for tool in tools))
 ```
 
-## Where tools are defined
-
-| Location | Role |
-|----------|------|
-| `src/handlers/mcp_core/setup.py` | `setup_mcp_tools()` — concatenates schema modules, sorts, filters by profile |
-| `src/handlers/mcp_core/dispatch.py` | `route_tool_call()` — dispatches by tool name |
-| `src/handlers/mcp_core/schemas_*.py` | Per-category `Tool(...)` schema literals |
-| `src/handlers/mcp_core/_constants.py` | `SCOPE_PROPERTIES`, `CORE_STABLE_TOOL_NAMES` |
-
-## Verification
-
-```bash
-python -c "from src.handlers.mcp_core import setup_mcp_tools; print(len(setup_mcp_tools('full')))"
-python -c "from src.handlers.mcp_core import setup_mcp_tools; print(len(setup_mcp_tools('core_stable')))"
-```
-
-Expected: **128** for `full`, **7** for `core_stable`.
-
-## Related docs
-
-- [MCP Tools Guide](../guides/MCP_TOOLS_GUIDE.md) — usage reference by category
-- [Root CLAUDE.md](../../CLAUDE.md) — architecture and handler routing
+[The registry](../../src/handlers/mcp_core/registry.py) binds tool schemas to handlers. [Setup](../../src/handlers/mcp_core/setup.py) exposes the selected schemas, [the core list](../../src/handlers/mcp_core/_constants.py) defines profile membership, and [dispatch](../../src/handlers/mcp_core/dispatch.py) routes calls.

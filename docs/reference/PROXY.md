@@ -4,7 +4,7 @@ Transparent MCP proxy that compresses upstream tool results before they reach th
 
 | Field | Value |
 |-------|-------|
-| **Package** | `semantic-modulator` |
+| **Package** | [`gotcontext-server`](../../pyproject.toml) |
 | **Version** | 0.11.0 |
 
 ## Layout
@@ -15,7 +15,7 @@ Transparent MCP proxy that compresses upstream tool results before they reach th
 | `src/proxy/upstream_client.py` | Subprocess upstream MCP client |
 | `src/proxy/schema_compressor.py` | Optional meta-tool schema compression |
 | `src/proxy/response_interceptor.py` | Tool-result refiner / meta-token stage |
-| `scripts/token_saver_proxy.py` | stdio run loop entry point |
+| [src/proxy_cli.py](../../src/proxy_cli.py) | `gotcontext-proxy` and `token-saver-proxy` entry points |
 
 ## ProxyConfig
 
@@ -51,12 +51,13 @@ MCP client → ProxyServer (stdio) → upstream MCP subprocess
 
 ## Usage
 
+After [installation](../getting-started/GETTING_STARTED.md), check which command the proxy would start. The dry run prints the configuration and exits.
+
 ```bash
-python scripts/token_saver_proxy.py --help
-token-saver-proxy --upstream-command python --upstream-arg -m --upstream-arg src.server
+gotcontext-proxy --dry-run gotcontext-mcp
 ```
 
-See `scripts/token_saver_proxy.py` for full flags and env overrides.
+To run the proxy over stdio, configure the client to launch `gotcontext-proxy` with `["gotcontext-mcp"]` as its argument list. Use `gotcontext-proxy --help` for optional flags.
 
 ## Related
 

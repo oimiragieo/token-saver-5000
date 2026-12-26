@@ -20,7 +20,7 @@ We are committed to providing a welcoming and inspiring community for all. Pleas
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.10–3.14 (3.12 recommended)
 - Git
 - pip or uv for package management
 
@@ -410,12 +410,12 @@ We welcome contributions in these areas:
 ## Getting Help
 
 - **Issues**: [GitHub Issues](https://github.com/oimiragieo/token-saver-5000/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/oimiragieo/token-saver-5000/discussions)
-- **Documentation**: See README.md and docs/
+- [Product overview](../../README.md) and [documentation index](../README.md)
+- [GitHub Actions](../../.github/WORKFLOWS.md)
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (see the repository LICENSE file).
+By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (see the [license](../../LICENSE)).
 
 ---
 

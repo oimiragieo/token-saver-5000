@@ -273,14 +273,14 @@ Start a conversation with Claude and test the available tools:
 ```plaintext
 You: List available MCP tools for token-saver-5000
 
-Claude should show 30 tools including:
+Look for the following tools in either profile
 - ingest_context
 - read_skeleton
 - modulate_region
 - search_semantic
-- check_resource_health
-...and 25 more
 ```
+
+See [tool profiles](../reference/MCP_TOOL_COUNTS.md) for the complete inventory and how to verify it.
 
 ### 3. Run Integration Test
 
@@ -644,9 +644,9 @@ self.resource_manager = ResourceManager(
 
 ### Getting Help
 
-- **Documentation**: See `README.md`, `SECURITY.md`, `CLAUDE.md`
-- **Issues**: https://github.com/oimiragieo/token-saver-5000/issues
-- **Discussions**: https://github.com/oimiragieo/token-saver-5000/discussions
+- [Documentation](../README.md) and [troubleshooting](../guides/TROUBLESHOOTING.md)
+- [GitHub Issues](https://github.com/oimiragieo/token-saver-5000/issues)
+- [Security reporting](SECURITY.md#reporting-a-vulnerability)
 
 ### Reporting Issues
 

@@ -2238,6 +2238,8 @@ Launch-readiness documentation tests for Phase 10.
 | Kind | Name |
 |------|------|
 | `def` | `_read` |
+| `def` | `test_github_displays_the_product_readme` |
+| `def` | `test_readme_and_docs_index_link_to_existing_files` |
 | `def` | `test_readme_mentions_multi_tenant_and_web_api_positioning` |
 | `def` | `test_saas_multi_tenant_guide_exists_and_covers_scope_fields` |
 | `def` | `test_workflow_orchestration_guide_exists_and_covers_core_sequences` |

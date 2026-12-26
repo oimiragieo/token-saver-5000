@@ -2,12 +2,7 @@
 
 How MCP tool schemas are registered and dispatched to handler modules.
 
-| Field | Value |
-|-------|-------|
-| **Package** | `semantic-modulator` |
-| **Version** | 0.11.0 |
-| **Tools (`full`)** | 128 |
-| **Tools (`core_stable`)** | 7 |
+[Documentation](../README.md) · [Tool profiles and counts](MCP_TOOL_COUNTS.md) · [Tool guide](../guides/MCP_TOOLS_GUIDE.md)
 
 ## Request flow
 
@@ -25,8 +20,9 @@ Bootstrap wiring: `ServerFactoryService.build_default()` → `bind_mcp_handlers(
 
 | Module | Responsibility |
 |--------|----------------|
-| `setup.py` | `setup_mcp_tools(profile)` — merges schema lists, sorts, filters by profile |
-| `dispatch.py` | `route_tool_call(name, args, context, tool_profile)` — router dict |
+| [registry.py](../../src/handlers/mcp_core/registry.py) | `registered_tools(profile)` selects schema and handler pairs. |
+| [setup.py](../../src/handlers/mcp_core/setup.py) | `setup_mcp_tools(profile)` exposes schemas from the selected registry entries. |
+| [dispatch.py](../../src/handlers/mcp_core/dispatch.py) | `route_tool_call(name, args, context, tool_profile)` validates the request and invokes the registered handler. |
 | `_constants.py` | `SCOPE_PROPERTIES`, `CORE_STABLE_TOOL_NAMES` |
 | `_profile.py` | Profile normalization and filtering |
 | `schemas_*.py` | Category `Tool(...)` literals (compression split into `schemas_compression_core.py` + `schemas_compression_batch.py`) |
@@ -35,7 +31,7 @@ Bootstrap wiring: `ServerFactoryService.build_default()` → `bind_mcp_handlers(
 
 | Profile | Env | Tools exposed |
 |---------|-----|----------------|
-| `full` | `MCP_TOOL_PROFILE=full` (default) | All 128 tools |
+| `full` | `MCP_TOOL_PROFILE=full` (default) | All registered tools |
 | `core_stable` | `MCP_TOOL_PROFILE=core_stable` | 7 essential compression tools |
 
 See [MCP_TOOL_COUNTS.md](./MCP_TOOL_COUNTS.md) for verification commands.
@@ -50,11 +46,11 @@ All handlers are `async def` and return JSON-serializable structures.
 
 ## Multi-tenant scoping
 
-Optional args on every tool schema (via `SCOPE_PROPERTIES`):
+Tools that support scoping include fields from `SCOPE_PROPERTIES`.
 
 - `workspace_id`, `user_id`, `agent_id`, `session_id`
 
-Injected in schema modules; handlers use `identity_scope` helpers for file IDs.
+Handlers use `identity_scope` helpers for file IDs. See [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) for isolation requirements.
 
 ## Compression handler split (2026-08-28)
 
@@ -69,7 +65,7 @@ Injected in schema modules; handlers use `identity_scope` helpers for file IDs.
 
 | Test | Asserts |
 |------|---------|
-| `tests/test_all_tools_have_handlers.py` | `setup_mcp_tools('full')` names == `dispatch.py` router keys |
+| `tests/test_all_tools_have_handlers.py` | `setup_mcp_tools('full')` names match `registered_tool_names('full')` |
 | `tests/test_mcp_routing.py` | Routing, profiles, critical tools |
 | `tests/test_mcp_scope_properties.py` | Scope fields on ACE/prompt/model schemas |
 
@@ -77,4 +73,4 @@ Injected in schema modules; handlers use `identity_scope` helpers for file IDs.
 
 - [MCP_TOOL_COUNTS.md](./MCP_TOOL_COUNTS.md)
 - [MCP Tools Guide](../guides/MCP_TOOLS_GUIDE.md)
-- Design note: `docs/design/2026-08-22-mcp-core-split.md`
+- [Design note on the MCP core split](../design/2026-08-22-mcp-core-split.md)

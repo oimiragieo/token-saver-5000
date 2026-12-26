@@ -1,5 +1,6 @@
 """Launch-readiness documentation tests for Phase 10."""
 
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -7,6 +8,33 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def _read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+
+
+def test_github_displays_the_product_readme():
+    # GitHub gives a README directly under .github precedence over the root one.
+    shadows = [
+        path.name
+        for path in (REPO_ROOT / ".github").iterdir()
+        if path.is_file() and path.stem.casefold() == "readme"
+    ]
+    assert not shadows, f"These files hide the product README on GitHub: {shadows}"
+    assert (REPO_ROOT / "README.md").is_file()
+
+
+def test_readme_and_docs_index_link_to_existing_files():
+    # The package description needs absolute GitHub links. The docs index uses relative ones.
+    targets = re.findall(
+        r"^\[[\w-]+\]: https://\S+/token-saver-5000/(?:(?:blob|tree)/)?main/([^#\s]+)",
+        _read("README.md"),
+        re.MULTILINE,
+    )
+    assert "docs/README.md" in targets
+    for target in targets:
+        assert (REPO_ROOT / target).exists(), target
+
+    for target in re.findall(r"\]\(([^)#]+)", _read("docs/README.md")):
+        if not target.startswith("https://"):
+            assert (REPO_ROOT / "docs" / target).exists(), target
 
 
 def test_readme_mentions_multi_tenant_and_web_api_positioning():

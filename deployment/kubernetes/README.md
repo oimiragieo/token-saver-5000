@@ -282,9 +282,9 @@ kubectl delete namespace token-saver-5000
 ## Support
 
 For issues and questions:
-- **GitHub Issues**: [token-saver-5000/issues](https://github.com/your-org/token-saver-5000/issues)
+- **GitHub Issues**: [token-saver-5000/issues](https://github.com/oimiragieo/token-saver-5000/issues)
 - **Documentation**: [DEPLOYMENT.md](../../docs/deployment/DEPLOYMENT.md)
-- **Runbooks**: [Wiki Runbooks](https://github.com/your-org/token-saver-5000/wiki)
+- **Runbooks**: [Upgrade and rollback](../../docs/deployment/DEPLOYMENT.md#upgrading)
 
 ## License
 

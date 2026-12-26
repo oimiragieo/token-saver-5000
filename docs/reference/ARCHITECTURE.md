@@ -591,7 +591,9 @@ ace.execute_cycle(context_id, task, outcome)   # Generate → Reflect → Curate
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### Complete MCP Tool List (121 tools - v0.12.0)
+### MCP tool families
+
+See [tool profiles](MCP_TOOL_COUNTS.md) for current counts and [MCP routing](MCP_ROUTING.md) for the dispatch path.
 
 #### Document Compression Tools (9)
 1. `ingest_context` - Ingest and compress documents
@@ -1014,10 +1016,7 @@ print(f"Metadata: {node.metadata}")
 
 ## Contact
 
-For architecture questions or contributions:
-- **GitHub Issues:** Technical discussions
-- **Pull Requests:** Code contributions welcome
-- **Email:** architecture@example.com
+Use [GitHub Issues](https://github.com/oimiragieo/token-saver-5000/issues) for architecture questions. The [contribution guide](../getting-started/CONTRIBUTING.md) covers development and pull requests.
 
 ---
 

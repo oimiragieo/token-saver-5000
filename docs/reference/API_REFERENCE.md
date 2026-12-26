@@ -29,7 +29,7 @@ src/
 ├── multimodal_compressor.py    # Text + Code + Images
 ├── blind_spot_detector.py      # Hallucination detection
 ├── scar_compressor.py          # Learnable compression
-├── server.py                   # MCP server (121 tools)
+├── server.py                   # MCP server
 ├── persistence.py              # ChromaDB/JSON storage
 ├── resource_manager.py         # Resource limits
 ├── adaptive_rate_allocator.py  # Dynamic compression
@@ -620,7 +620,7 @@ if result.blind_spot_detected:
 
 **File:** `src/server.py`
 
-MCP server exposing 121 tools via stdio transport.
+MCP server with stdio and HTTP transports.
 
 ### Server Setup
 
@@ -633,7 +633,7 @@ server = SemanticModulatorServer()
 
 ### Available Tools
 
-See [**MCP_TOOLS_GUIDE.md**](MCP_TOOLS_GUIDE.md) for complete documentation of all 121 tools.
+See [**MCP_TOOLS_GUIDE.md**](../guides/MCP_TOOLS_GUIDE.md) for examples and [tool profiles](MCP_TOOL_COUNTS.md) for the current inventory.
 
 **Quick reference:**
 - `ingest_context` - Ingest document
@@ -941,10 +941,10 @@ except ResourceLimitExceeded as e:
 
 ## For More Information
 
-- [**HOW_IT_WORKS.md**](HOW_IT_WORKS.md) - Technical deep dive
-- [**MCP_TOOLS_GUIDE.md**](MCP_TOOLS_GUIDE.md) - MCP tools reference
+- [**HOW_IT_WORKS.md**](../guides/HOW_IT_WORKS.md) - Technical deep dive
+- [**MCP_TOOLS_GUIDE.md**](../guides/MCP_TOOLS_GUIDE.md) - MCP tools reference
 - [**ARCHITECTURE.md**](ARCHITECTURE.md) - System architecture
-- [**Examples**](examples/) - Hands-on code examples
+- [**Examples**](../../examples/) - Hands-on code examples
 
 ---
 

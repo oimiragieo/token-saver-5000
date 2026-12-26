@@ -142,9 +142,7 @@ With `MCP_TRANSPORT=http` the server accepts requests from the network. Then:
 
 **Please DO NOT report security vulnerabilities through public GitHub issues.**
 
-Instead, please report them via:
-- Email: [security contact to be added]
-- GitHub Security Advisories: [Create a private security advisory](https://github.com/oimiragieo/token-saver-5000/security/advisories/new)
+[Submit a private report through GitHub Security Advisories](https://github.com/oimiragieo/token-saver-5000/security/advisories/new).
 
 ### What to Include
 
