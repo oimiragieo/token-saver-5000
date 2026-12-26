@@ -314,7 +314,7 @@ Third paragraph here."""
         entities = compressor._extract_key_entities(text)
 
         # Should extract some capitalized words
-        assert len(entities) >= 0  # May or may not find entities depending on implementation
+        assert {"Quantum", "Algorithm"}.issubset(entities)
 
 
 class TestErrorRecovery:

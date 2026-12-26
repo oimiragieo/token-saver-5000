@@ -325,7 +325,10 @@ class CodeSemanticCompressor:
             r"(?:function|const|let|var)\s+(\w+)\s*=?\s*"
             r"(?:\([^)]*\)|async\s*\([^)]*\))\s*(?:=>)?\s*\{"
         )
-        last_end = -1
+        jsdoc_pattern = re.compile(
+            r"(/\*\*(?:[^*]|\*(?!/))*\*/)\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?$"
+        )
+        last_end = 0
         for match in re.finditer(sig_pattern, code, re.MULTILINE | re.DOTALL):
             if match.start() < last_end:
                 continue  # nested inside an already-captured function
@@ -335,12 +338,10 @@ class CodeSemanticCompressor:
                 continue  # unbalanced / truncated source -> skip gracefully
             func_name = match.group(1)
             full = code[match.start() : close_idx + 1]
+            # Accept only the comment attached to this declaration.
+            jsdoc_match = jsdoc_pattern.search(code, last_end, match.start())
+            docstring = jsdoc_match.group(1) if jsdoc_match else None
             last_end = close_idx + 1
-
-            # Extract docstring (JSDoc)
-            jsdoc_pattern = r"/\*\*([^*]|\*(?!/))*\*/"
-            jsdoc_match = re.search(jsdoc_pattern, code[: match.start()])
-            docstring = jsdoc_match.group(0) if jsdoc_match else None
 
             chunks.append(
                 CodeChunk(
@@ -349,8 +350,8 @@ class CodeSemanticCompressor:
                     code=full,
                     name=func_name,
                     docstring=docstring,
-                    start_line=code[: match.start()].count("\n") + 1,
-                    end_line=code[: close_idx + 1].count("\n") + 1,
+                    start_line=code.count("\n", 0, match.start()) + 1,
+                    end_line=code.count("\n", 0, close_idx + 1) + 1,
                     dependencies=[],
                 )
             )

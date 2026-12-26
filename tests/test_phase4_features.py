@@ -643,19 +643,19 @@ class TestCrossDocumentDedup:
 
     def test_find_semantic_duplicates(self):
         """Semantically similar (not identical) text should be detected."""
-        from src.semantic_compressor import SemanticCompressor
+        import numpy as np
+
+        from src.semantic_compressor import SemanticCompressor, SemanticNode
 
         compressor = SemanticCompressor()
-        compressor.ingest_file(
-            "The authentication module validates user credentials using JWT tokens. " * 10, "doc_x"
-        )
-        compressor.ingest_file(
-            "User authentication is handled by verifying JWT-based credentials. " * 10, "doc_y"
-        )
-
-        dupes = compressor.find_duplicates(threshold=0.85)
-        # Should find at least some semantic overlap
-        assert len(dupes) >= 0  # May or may not find depending on embedding
+        compressor.chunks = {
+            "doc_x_n0": SemanticNode("doc_x_n0", "Check credentials", np.array([1.0, 0.0])),
+            "doc_y_n0": SemanticNode("doc_y_n0", "Verify identity", np.array([0.8, 0.6])),
+        }
+        assert compressor.find_duplicates(threshold=0.79) == [
+            {"node_a": "doc_x_n0", "node_b": "doc_y_n0", "similarity": 0.8}
+        ]
+        assert compressor.find_duplicates(threshold=0.81) == []
 
     def test_dedup_result_structure(self):
         """Duplicate results should have proper structure."""
@@ -667,12 +667,11 @@ class TestCrossDocumentDedup:
         compressor.ingest_file(text, "dup_b")
 
         dupes = compressor.find_duplicates(threshold=0.95)
-        if len(dupes) > 0:
-            d = dupes[0]
-            assert "node_a" in d
-            assert "node_b" in d
-            assert "similarity" in d
-            assert d["similarity"] >= 0.95
+        assert dupes
+        for dup in dupes:
+            assert dup["node_a"].startswith("dup_a_n")
+            assert dup["node_b"].startswith("dup_b_n")
+            assert dup["similarity"] >= 0.95
 
     def test_dedup_stats(self):
         """Should report deduplication statistics."""

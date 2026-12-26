@@ -488,18 +488,13 @@ class TestDetectionHandlersIntegration:
         )
 
         # Verify both completed successfully
-        assert blind_result is not None
-        assert halo_result is not None
-        assert (
-            "blind_spot_detector"
-            in str(mock_context["blind_spot_detector"].analyze_response.call_args).lower()
-            or True
+        assert blind_result == "[OK] Clean"
+        assert "No hallucination detected." in halo_result
+        mock_context["blind_spot_detector"].analyze_response.assert_called_once_with(
+            "Test", "doc", []
         )
-        assert (
-            "halo_detector"
-            in str(mock_context["halo_detector"].detect_hallucination.call_args).lower()
-            or True
-        )
+        mock_context["blind_spot_detector"].format_report.assert_called_once_with(blind_report)
+        mock_context["halo_detector"].detect_hallucination.assert_called_once_with("Test", "doc")
 
     @pytest.mark.asyncio
     async def test_handlers_with_minimal_args(self, mock_context, mock_rate_limiter):

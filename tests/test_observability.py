@@ -75,6 +75,18 @@ def observability_enabled():
 
 
 @pytest.fixture
+def recording_observability(observability_enabled):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    provider = TracerProvider()
+    try:
+        observability_enabled.tracer = provider.get_tracer(__name__)
+        yield observability_enabled
+    finally:
+        provider.shutdown()
+
+
+@pytest.fixture
 def observability_disabled():
     """Create observability manager with OTEL disabled."""
     with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
@@ -106,15 +118,17 @@ class TestBasicTracing:
         assert obs1.service_name == "first-service"
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    def test_trace_context_manager(self, observability_enabled):
+    def test_trace_context_manager(self, recording_observability):
         """Test trace() context manager."""
-        obs = observability_enabled
+        obs = recording_observability
 
         with obs.trace("test_operation", doc_id="abc123") as span:
-            assert span is not None
-            # Verify span is recording
-            if hasattr(span, "is_recording"):
-                assert span.is_recording() or True  # NoOp returns False
+            assert span.is_recording()
+            assert span.attributes["doc_id"] == "abc123"
+            assert obs.get_current_trace_context()["span_id"] == format(
+                span.get_span_context().span_id, "016x"
+            )
+        assert obs.get_current_trace_context() == {}
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_span_creation(self, observability_enabled):
@@ -743,14 +757,13 @@ class TestIntegration:
     """Integration tests for full trace workflows."""
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    def test_full_trace_workflow(self, observability_enabled):
+    def test_full_trace_workflow(self, recording_observability):
         """Test complete workflow with tracing and logging."""
-        obs = observability_enabled
+        obs = recording_observability
 
         # Simulate compression workflow
-        with obs.trace("compress_document", doc_id="abc123", fidelity="BALANCED"):
-            # Get trace context for logging
-            obs.get_current_trace_context()
+        with obs.trace("compress_document", doc_id="abc123", fidelity="BALANCED") as span:
+            assert obs.get_current_trace_context()["trace_id"]
 
             # Simulate compression steps
             obs.add_event("compression_started")
@@ -766,27 +779,36 @@ class TestIntegration:
             obs.set_attribute("status", "success")
             obs.add_event("compression_completed")
 
-        # Workflow should complete without errors
-        assert True
+        assert span.attributes["status"] == "success"
+        assert span.attributes["output_tokens"] == 118
+        assert [e.name for e in span.events] == [
+            "compression_started",
+            "graph_construction",
+            "compression_completed",
+        ]
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    async def test_batch_processing_workflow(self, observability_enabled):
+    async def test_batch_processing_workflow(self, recording_observability):
         """Test batch processing with nested spans."""
-        obs = observability_enabled
+        obs = recording_observability
 
         async def compress_doc(doc_id):
             with obs.trace("compress", doc_id=doc_id):
                 obs.set_attribute("status", "processing")
-                await asyncio.sleep(0.01)
+                before = obs.get_current_trace_context()
+                await asyncio.sleep(0)
+                assert obs.get_current_trace_context() == before
                 obs.set_attribute("compression_ratio", 7.5)
                 obs.set_attribute("status", "completed")
+                return before
 
         # Batch processing with parent span
         with obs.trace("batch_ingest", batch_id="batch-456", batch_size=3):
             obs.add_event("batch_started")
 
-            await asyncio.gather(
+            parent = obs.get_current_trace_context()
+            children = await asyncio.gather(
                 compress_doc("doc1"),
                 compress_doc("doc2"),
                 compress_doc("doc3"),
@@ -795,16 +817,18 @@ class TestIntegration:
             obs.set_attribute("status", "all_completed")
             obs.add_event("batch_completed")
 
-        # Should complete without errors
-        assert True
+            assert obs.get_current_trace_context() == parent
+        assert {c["trace_id"] for c in children} == {parent["trace_id"]}
+        assert len({c["span_id"] for c in [parent, *children]}) == 4
+        assert obs.get_current_trace_context() == {}
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    def test_error_handling_workflow(self, observability_enabled):
+    def test_error_handling_workflow(self, recording_observability):
         """Test error handling with exception recording."""
-        obs = observability_enabled
+        obs = recording_observability
 
-        with pytest.raises(ValueError):
-            with obs.trace("compress", doc_id="abc123"):
+        with pytest.raises(ValueError, match="Invalid compression parameters"):
+            with obs.trace("compress", doc_id="abc123") as span:
                 obs.set_attribute("status", "processing")
 
                 # Simulate error
@@ -815,8 +839,10 @@ class TestIntegration:
                     obs.set_attribute("status", "error")
                     raise
 
-        # Error should be recorded and re-raised
-        assert True
+        assert span.status.status_code.name == "ERROR"
+        assert span.attributes["error.type"] == "ValueError"
+        assert any(e.name == "exception" for e in span.events)
+        assert obs.get_current_trace_context() == {}
 
 
 # ============================================================================

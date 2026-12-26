@@ -404,11 +404,25 @@ class TestJavaScriptCodeChunking:
         """Test that JSDoc comments are extracted as docstrings"""
         chunks = self.compressor.chunk_javascript_code(SAMPLE_JAVASCRIPT_CODE, "app.js")
 
-        # Check if any function has JSDoc docstring
-        func_chunks = [c for c in chunks if c.chunk_type == "function"]
-        # At least one function might have JSDoc
-        # (This is best-effort regex matching)
-        assert len(func_chunks) >= 0  # Regex-based, may vary
+        docs = {c.name: c.docstring for c in chunks if c.chunk_type == "function"}
+        assert "Main app component" in docs["App"]
+        assert docs["increment"] is None
+
+    def test_jsdoc_attaches_only_to_the_next_declaration(self):
+        code = """
+        /** unrelated */ const size = 1;
+        function plain() {}
+        /** fetches data */
+        export default async function fetchData() {}
+        /** formats data */
+        export const formatData = (data) => { return data; };
+        """
+        chunks = self.compressor.chunk_javascript_code(code, "app.js")
+        assert {c.name: c.docstring for c in chunks} == {
+            "plain": None,
+            "fetchData": "/** fetches data */",
+            "formatData": "/** formats data */",
+        }
 
 
 class TestLineBasedChunking:
@@ -679,17 +693,9 @@ class TestCodeSkeleton:
         compressor = CodeSemanticCompressor()
         compressor.ingest_code_file(code=SAMPLE_PYTHON_CODE, file_id="doc_test", filepath="test.py")
 
-        # Check if any chunks have docstrings
-        has_docstrings = any(c.docstring for c in compressor.chunks.values())
-
-        if has_docstrings:
-            # Request enough chunks to ensure we see at least one with a docstring
-            skeleton = compressor.generate_code_skeleton("doc_test", show_top_n=5)
-            # Should show docstring snippets for chunks that have them
-            assert "Doc:" in skeleton or "documentation" in skeleton.lower()
-        else:
-            # If no docstrings, test passes (edge case)
-            assert True
+        skeleton = compressor.generate_code_skeleton("doc_test", show_top_n=5)
+        assert "Doc: Preprocess input data for model training." in skeleton
+        assert "Doc: Simple neural network implementation." in skeleton
 
     def test_generate_code_skeleton_for_nonexistent_file(self, mock_embedding_manager_class):
         """Test that skeleton generation fails gracefully for missing files"""

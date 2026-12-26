@@ -134,8 +134,7 @@ class TestResponseInterceptor:
         """At least one pipeline stage should fire on large text."""
         interceptor = ResponseInterceptor()
         _, stats = interceptor.intercept_text(LONG_TEXT)
-        # token_refiner should activate
-        assert len(stats.pipeline_stages) >= 0  # may be 0 if text is random
+        assert stats.pipeline_stages == ["token_refiner", "meta_tokens"]
 
     def test_intercept_text_tokens_saved_non_negative(self) -> None:
         """tokens_saved_estimate must always be >= 0."""

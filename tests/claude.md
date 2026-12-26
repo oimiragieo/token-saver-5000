@@ -2726,6 +2726,7 @@ Tests for OpenTelemetry distributed tracing.
 | `def` | `reset_singleton` |
 | `def` | `mock_tracer` |
 | `def` | `observability_enabled` |
+| `def` | `recording_observability` |
 | `def` | `observability_disabled` |
 | `class` | `TestBasicTracing` |
 | `class` | `TestAsyncContextPropagation` |
