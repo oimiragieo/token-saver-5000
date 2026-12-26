@@ -18,12 +18,11 @@ Hostname rules, error contracts, DNS checks and transport behavior remain local.
 """
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import socket
 import time
+from threading import BoundedSemaphore, Thread
 from typing import Optional
-import weakref
 
 import httpx
 
@@ -46,15 +45,7 @@ _ALLOWED_CONTENT_TYPE_PREFIXES = (
 _TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
 _DNS_RESOLVE_TIMEOUT_S = 5.0
 _FETCH_TOTAL_TIMEOUT_S = 30.0
-_DNS_SEMAPHORE_LIMIT = 8
-
-_DNS_EXECUTOR = ThreadPoolExecutor(
-    max_workers=_DNS_SEMAPHORE_LIMIT,
-    thread_name_prefix="url-dns",
-)
-_DNS_SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
-    weakref.WeakKeyDictionary()
-)
+_DNS_SLOTS = BoundedSemaphore(8)
 
 # Vendored from api/app/services/url_validator.py — _METADATA_HOSTNAMES
 # Plus bare 'metadata' hostname used by some cloud environments.
@@ -237,22 +228,40 @@ def _pin_request(
     return pinned_url, headers, extensions
 
 
-def _get_dns_semaphore() -> asyncio.Semaphore:
-    """Return a per-event-loop semaphore bounding concurrent DNS resolutions."""
+async def _run_dns(function, *args):
+    """Observe DNS in a bounded daemon lane; cancellation does not free a running slot."""
+    slots = _DNS_SLOTS
+    if not slots.acquire(blocking=False):
+        raise URLFetchError("DNS observation capacity is exhausted.", code="timeout")
     loop = asyncio.get_running_loop()
-    sem = _DNS_SEMAPHORES.get(loop)
-    if sem is None:
-        sem = asyncio.Semaphore(_DNS_SEMAPHORE_LIMIT)
-        _DNS_SEMAPHORES[loop] = sem
-    return sem
+    future = loop.create_future()
 
+    def publish(result, error):
+        if not future.done():
+            if error is None:
+                future.set_result(result)
+            else:
+                future.set_exception(error)
 
-async def _run_dns_bounded(fn, *args):
-    """Run blocking DNS lookup in the dedicated DNS executor under a bounded semaphore."""
-    loop = asyncio.get_running_loop()
-    sem = _get_dns_semaphore()
-    async with sem:
-        return await loop.run_in_executor(_DNS_EXECUTOR, fn, *args)
+    def worker():
+        try:
+            try:
+                outcome = (function(*args), None)
+            except BaseException as error:
+                outcome = (None, error)
+            try:
+                loop.call_soon_threadsafe(publish, *outcome)
+            except RuntimeError:
+                pass  # The originating loop may have closed after caller cancellation.
+        finally:
+            slots.release()
+
+    try:
+        Thread(target=worker, name="url-dns", daemon=True).start()
+    except BaseException:
+        slots.release()
+        raise
+    return await future
 
 
 async def _stream_response_body(
@@ -284,10 +293,10 @@ async def _stream_response_body(
             )
 
         # --- Mitigation 8: CONTENT-TYPE ALLOWLIST & NO COMPRESSED RESPONSES ---
-        content_encoding = (response.headers.get("content-encoding") or "").strip().lower()
-        if content_encoding and content_encoding != "identity":
+        content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
+        if content_encoding != "identity":
             raise URLFetchError(
-                f"Compressed Content-Encoding '{content_encoding}' is not allowed.",
+                f"Content-Encoding '{content_encoding}' is not allowed.",
                 code="content_encoding_not_allowed",
             )
 
@@ -371,6 +380,7 @@ async def fetch_url(
 
     Args:
         url: The URL to fetch. Must use https scheme.
+        timeout_s: Overall timeout in seconds including DNS and body reads.
         _transport: Optional httpx transport override (test hook only). When set, DNS
             resolution + IP pinning are skipped by default (the mock has no real socket).
         _skip_dns: Test hook to force-enable or force-disable DNS resolution + IP pinning
@@ -385,6 +395,31 @@ async def fetch_url(
     Raises:
         URLFetchError: If any SSRF mitigation is triggered or a network error occurs.
     """
+    total_timeout_s = _FETCH_TOTAL_TIMEOUT_S if timeout_s is None else float(timeout_s)
+    deadline = time.monotonic() + total_timeout_s
+    task = asyncio.create_task(_fetch_url(url, total_timeout_s, deadline, _transport, _skip_dns))
+    # asyncio.wait_for can swallow an external cancellation on Python 3.10.
+    try:
+        done, _ = await asyncio.wait({task}, timeout=total_timeout_s)
+        if not done:
+            raise URLFetchError(
+                f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                code="timeout",
+            )
+        return await task
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def _fetch_url(
+    url: str,
+    total_timeout_s: float,
+    deadline: float,
+    _transport: Optional[httpx.AsyncBaseTransport],
+    _skip_dns: Optional[bool],
+) -> str:
     # --- Mitigation 1: HTTPS-ONLY ---
     from urllib.parse import urlparse
 
@@ -428,12 +463,10 @@ async def fetch_url(
     skip_dns = _skip_dns if _skip_dns is not None else (_transport is not None)
     first_ips: Optional[set[str]] = None
     if not skip_dns:
-        # socket.getaddrinfo blocks; run it in the dedicated bounded DNS executor
-        # and bound it with wait_for so a stalling authoritative nameserver cannot
-        # hang the worker or starve the default asyncio thread pool.
+        # Bound each lookup as well as the full fetch.
         try:
             first_ips = await asyncio.wait_for(
-                _run_dns_bounded(_resolve_and_check_host, host),
+                _run_dns(_resolve_and_check_host, host),
                 timeout=_DNS_RESOLVE_TIMEOUT_S,
             )
         except (TimeoutError, asyncio.TimeoutError) as exc:
@@ -464,7 +497,7 @@ async def fetch_url(
             # Second resolution (rebind check) — bounded off the event loop (#219).
             try:
                 await asyncio.wait_for(
-                    _run_dns_bounded(_check_dns_rebinding, host, first_ips),
+                    _run_dns(_check_dns_rebinding, host, first_ips),
                     timeout=_DNS_RESOLVE_TIMEOUT_S,
                 )
             except (TimeoutError, asyncio.TimeoutError) as exc:
@@ -476,27 +509,15 @@ async def fetch_url(
             if pinned_headers:
                 request_headers.update(pinned_headers)
 
-        total_timeout_s = _FETCH_TOTAL_TIMEOUT_S if timeout_s is None else float(timeout_s)
-        deadline = time.monotonic() + total_timeout_s
-
         try:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise URLFetchError(
-                    f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
-                    code="timeout",
-                )
-            body_bytes, encoding = await asyncio.wait_for(
-                _stream_response_body(
-                    client,
-                    request_url,
-                    url=url,
-                    headers=request_headers,
-                    extensions=request_extensions,
-                    deadline=deadline,
-                    total_timeout_s=total_timeout_s,
-                ),
-                timeout=remaining,
+            body_bytes, encoding = await _stream_response_body(
+                client,
+                request_url,
+                url=url,
+                headers=request_headers,
+                extensions=request_extensions,
+                deadline=deadline,
+                total_timeout_s=total_timeout_s,
             )
         except (TimeoutError, asyncio.TimeoutError) as exc:
             raise URLFetchError(

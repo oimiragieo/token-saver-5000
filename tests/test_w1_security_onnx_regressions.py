@@ -743,19 +743,17 @@ def test_onnx_optimum_fallback_microbatches_length_sorts_and_preserves_order():
 
 
 @pytest.mark.asyncio
-async def test_fetch_url_uses_dedicated_dns_executor_and_catches_asyncio_timeout(monkeypatch):
+async def test_fetch_url_uses_dedicated_dns_workers_and_catches_asyncio_timeout(monkeypatch):
     import asyncio
-    from concurrent.futures import ThreadPoolExecutor
     import threading
     import src.url_fetcher as uf
 
-    assert isinstance(uf._DNS_EXECUTOR, ThreadPoolExecutor)
-    assert uf._DNS_EXECUTOR._max_workers == 8
-    assert uf._DNS_EXECUTOR._thread_name_prefix == "url-dns"
+    assert isinstance(uf._DNS_SLOTS, threading.BoundedSemaphore)
 
     seen_threads: list[str] = []
 
     def _dns_recording_thread(*_args, **_kwargs):
+        assert threading.current_thread().daemon
         seen_threads.append(threading.current_thread().name)
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
 
