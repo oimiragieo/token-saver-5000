@@ -190,6 +190,12 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
+   To export ONNX models locally, start in a fresh virtual environment and use
+   `pip install -r requirements.txt -e '.[onnx]'` in place of the two developer
+   commands above. Resolving both sets together avoids incompatible Transformers
+   and Hugging Face Hub versions. Run `pip check` to verify the environment.
+   The Docker image includes a pre-exported model.
+
 3. Run guided setup:
 
 ```bash

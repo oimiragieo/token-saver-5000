@@ -23,8 +23,8 @@ ENV PATH="/opt/venv-build/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
     grep -vE '^torch([>=<]|$)' requirements.txt > /tmp/requirements-no-torch.txt && \
-    pip install --no-cache-dir -r /tmp/requirements-no-torch.txt && \
-    pip install --no-cache-dir "optimum[onnxruntime]>=1.15.0"
+    pip install --no-cache-dir -r /tmp/requirements-no-torch.txt "optimum[onnxruntime]>=1.15.0" && \
+    pip check
 
 COPY src/ /app/src/
 COPY pyproject.toml /app/
@@ -73,7 +73,8 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements-docker-runtime.txt /tmp/requirements-docker-runtime.txt
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r /tmp/requirements-docker-runtime.txt && \
-    pip uninstall -y pip setuptools wheel huggingface-hub hf_xet && \
+    pip check && \
+    pip uninstall -y pip setuptools wheel && \
     find /opt/venv -type d -name '__pycache__' -exec rm -rf {} + && \
     find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} + && \
     rm -rf /tmp/requirements-docker-runtime.txt /root/.cache/pip /tmp/*
