@@ -219,6 +219,12 @@ async def test_platform_workflow_spans_memory_prompt_experiment_connector_and_mo
     assert connector_sync["results"][0]["doc_id"].startswith("docs-web/")
     assert "scope__" not in connector_sync["results"][0]["doc_id"]
     assert connector_sync["results"][0]["persisted"] is True
+    manager = platform_context["resource_manager"]
+    manager.reserve_document_async.assert_awaited_once()
+    manager.commit_document_async.assert_awaited_once_with(
+        manager.reserve_document_async.return_value[0]
+    )
+    manager.release_document_async.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -290,3 +296,7 @@ async def test_workspace_scopes_isolate_memory_and_connector_outputs(platform_co
     assert acme_scoped in platform_context["compressor"].graphs
     assert beta_scoped in platform_context["compressor"].graphs
     assert acme_scoped != beta_scoped
+    manager = platform_context["resource_manager"]
+    assert manager.reserve_document_async.await_count == 2
+    assert manager.commit_document_async.await_count == 2
+    manager.release_document_async.assert_not_awaited()

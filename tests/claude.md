@@ -2802,6 +2802,16 @@ Tests for OpenCode enhancements: model database, cache strategy advisor, pricing
 | `class` | `TestBenchmarkProvider` |
 | `class` | `TestMCPCacheStrategyTool` |
 
+#### `test_outbound_address_policy.py`
+
+Public-only address policy exercised through the real engine fetch adapter.
+
+| Kind | Name |
+|------|------|
+| `async def` | `test_fetch_denies_every_nonpublic_dns_answer` |
+| `async def` | `test_fetch_public_control_keeps_host_sni_and_pinning` |
+| `async def` | `test_site_local_only_dns_answer_never_reaches_transport` |
+
 #### `test_output_determinism.py`
 
 Cross-process output determinism regression gate.

@@ -319,6 +319,12 @@ async def test_connector_sync_persists_only_own_chunks_not_prefix_sibling():
     saved_chunks = persistence.save_document.call_args.kwargs["chunks"]
     assert "feed/doc-large_n0" not in saved_chunks
     assert set(saved_chunks) == {"feed/doc_n0"}
+    manager = context["resource_manager"]
+    manager.reserve_document_async.assert_awaited_once_with("feed/doc", len(document.text.encode()))
+    manager.commit_document_async.assert_awaited_once_with(
+        manager.reserve_document_async.return_value[0]
+    )
+    manager.release_document_async.assert_not_awaited()
 
 
 # =========================================================================
