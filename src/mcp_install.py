@@ -609,3 +609,7 @@ def main() -> None:
     path = install_mcp(config_path=args.config_path, root=args.project_root)
     print(f"Installed Token Saver MCP config at: {path}")
     print("Restart Claude Desktop to load the 'token-saver' MCP server.")
+
+
+if __name__ == "__main__":
+    main()

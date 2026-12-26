@@ -774,6 +774,10 @@ Tests for CI workflow definitions related to skill scripts.
 
 | Kind | Name |
 |------|------|
+| `def` | `_bash` |
+| `def` | `test_bash_installer_forwards_print_config_without_writing` |
+| `def` | `test_bash_entrypoints_use_lf_on_every_checkout` |
+| `def` | `test_docker_runtime_install_cannot_ignore_a_failed_dependency` |
 | `def` | `test_ci_workflow_exists_and_runs_canonical_validation` |
 | `def` | `test_legacy_test_workflow_is_manual_deprecated_shim` |
 | `def` | `test_legacy_lint_workflow_is_manual_deprecated_shim` |
@@ -2310,6 +2314,7 @@ MCP over HTTP: who may connect, what they can reach, and that the server keeps a
 
 | Kind | Name |
 |------|------|
+| `def` | `test_module_installer_updates_the_requested_config` |
 | `def` | `test_pyproject_declares_mcp_console_scripts` |
 | `def` | `test_claude_desktop_config_example_uses_token_saver_command` |
 | `def` | `test_claude_code_config_example_uses_token_saver_command` |

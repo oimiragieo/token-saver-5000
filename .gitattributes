@@ -1,2 +1,5 @@
 # Enforce LF for generated folder guides so Windows checkouts match Linux CI.
 **/claude.md text eol=lf
+
+# Keep Bash entry points executable from Windows checkouts and Linux archives.
+*.sh text eol=lf

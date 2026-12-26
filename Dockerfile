@@ -73,9 +73,9 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements-docker-runtime.txt /tmp/requirements-docker-runtime.txt
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r /tmp/requirements-docker-runtime.txt && \
-    pip uninstall -y pip setuptools wheel huggingface-hub hf_xet 2>/dev/null || true && \
-    find /opt/venv -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true && \
-    find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} + 2>/dev/null || true && \
+    pip uninstall -y pip setuptools wheel huggingface-hub hf_xet && \
+    find /opt/venv -type d -name '__pycache__' -exec rm -rf {} + && \
+    find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} + && \
     rm -rf /tmp/requirements-docker-runtime.txt /root/.cache/pip /tmp/*
 
 # Token counting downloads this vocabulary on first use. Include it, so that the server also

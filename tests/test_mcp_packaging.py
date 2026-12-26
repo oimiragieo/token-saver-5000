@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from src.mcp_install import (
@@ -21,6 +23,15 @@ from src.mcp_install import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_module_installer_updates_the_requested_config(tmp_path):
+    target = tmp_path / "with spaces" / "desktop.json"
+    command = [sys.executable, "-m", "src.mcp_install", "--config-path", str(target)]
+    subprocess.run(command, cwd=ROOT, check=True, timeout=30)
+    assert SERVER_KEY in json.loads(target.read_text(encoding="utf-8"))["mcpServers"]
+    subprocess.run([*command, "--uninstall"], cwd=ROOT, check=True, timeout=30)
+    assert not target.exists()
 
 
 def test_pyproject_declares_mcp_console_scripts():

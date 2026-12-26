@@ -1,5 +1,6 @@
 """Tests for CI workflow definitions related to skill scripts."""
 
+import json
 import os
 import re
 import shutil
@@ -16,6 +17,55 @@ LEGACY_LINT_WORKFLOW = ROOT / ".github" / "workflows" / "lint.yml"
 SKILL_CI = ROOT / ".github" / "workflows" / "skill-ci.yml"
 BENCHMARK_GUARD = ROOT / ".github" / "workflows" / "benchmark-guard.yml"
 MCP_PROFILE_GUARD = ROOT / ".github" / "workflows" / "mcp-profile-guard.yml"
+
+
+def _bash():
+    bash = shutil.which("bash")
+    if os.name == "nt" and (git := shutil.which("git")):
+        # System32's WSL launcher does not inherit the Windows file paths in env.
+        git_bash = Path(git).parents[1] / "bin" / "bash.exe"
+        if git_bash.is_file():
+            bash = str(git_bash)
+    assert bash, "Install Bash to exercise the shell entry points"
+    return bash
+
+
+def test_bash_installer_forwards_print_config_without_writing(tmp_path):
+    home = str(tmp_path)
+    result = subprocess.run(
+        [_bash(), "scripts/install_mcp.sh", "--print-config"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+        env={
+            **os.environ,
+            "HOME": home,
+            "USERPROFILE": home,
+            "APPDATA": home,
+            "XDG_CONFIG_HOME": home,
+        },
+    )
+    assert "token-saver" in json.loads(result.stdout)["mcpServers"]
+    assert not list(tmp_path.rglob("claude_desktop_config.json"))
+
+
+def test_bash_entrypoints_use_lf_on_every_checkout():
+    assert "*.sh text eol=lf" in (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    for directory in [ROOT / "scripts", ROOT / "deployment/kubernetes"]:
+        for script in directory.glob("*.sh"):
+            assert b"\r" not in script.read_bytes(), script
+
+
+def test_docker_runtime_install_cannot_ignore_a_failed_dependency():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", " ")
+    install = next(
+        line
+        for line in dockerfile.splitlines()
+        if line.startswith("RUN ") and "-r /tmp/requirements-docker-runtime.txt" in line
+    )
+    assert "|| true" not in install
 
 
 def test_ci_workflow_exists_and_runs_canonical_validation():
@@ -248,13 +298,7 @@ def test_deploy_uses_the_image_tag_that_the_build_publishes(job, tmp_path):
     script = next(step for step in steps if step.get("id") == "image")["run"]
     assert "${{" not in script, "inputs belong in env, where they cannot become shell code"
 
-    bash = shutil.which("bash")
-    if os.name == "nt" and (git := shutil.which("git")):
-        # System32's WSL launcher does not inherit the Windows file paths in env.
-        git_bash = Path(git).parents[1] / "bin" / "bash.exe"
-        if git_bash.is_file():
-            bash = str(git_bash)
-    assert bash, "Install Bash to exercise the deploy workflow"
+    bash = _bash()
     for ref, expected in (("refs/tags/v1.2.3", "1.2.3"), ("refs/heads/main", "chosen")):
         output = tmp_path / "output"
         output.write_text("")
