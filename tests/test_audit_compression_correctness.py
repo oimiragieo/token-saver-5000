@@ -298,7 +298,7 @@ class TestFileIdPrefixIsolation:
         ), "diff stats for 'foo' preserved 'foobar' chunk text (prefix collision)"
 
     @pytest.mark.asyncio
-    async def test_prune_by_relevance_handler_excludes_prefix_sibling(self, monkeypatch):
+    async def test_prune_by_relevance_handler_excludes_prefix_sibling(self):
         """handle_prune_by_relevance must scope nodes by boundary-safe file_id match,
         not bare startswith (audit P1-5 straggler). Model-free: fake chunks + a patched
         embedder so this never touches the SBERT/ONNX model cache."""
@@ -316,7 +316,7 @@ class TestFileIdPrefixIsolation:
         }
         fake_mgr = Mock()
         fake_mgr.encode.return_value = np.array([[1.0, 0.0]], dtype=np.float32)
-        monkeypatch.setattr("src.embeddings.EmbeddingManager", lambda *a, **k: fake_mgr)
+        compressor.model_for_file.return_value = fake_mgr
 
         result = json.loads(
             await ch.handle_prune_by_relevance(
@@ -327,6 +327,7 @@ class TestFileIdPrefixIsolation:
         assert (
             result["total_nodes"] == 2
         ), "prune_by_relevance counted report_archive_* nodes via bare startswith"
+        compressor.model_for_file.assert_called_once_with("report")
         leaked = [nid for nid in result["kept_node_ids"] if nid.startswith("report_archive")]
         assert leaked == [], f"prune leaked prefix-sibling nodes: {leaked}"
 

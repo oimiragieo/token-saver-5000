@@ -660,11 +660,12 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     if not node_embeddings:
         return json.dumps({"error": "No nodes found for document"})
 
-    # Encode query
-    from ..embeddings import EmbeddingManager
-
-    emb_mgr = EmbeddingManager()
-    query_emb = emb_mgr.encode([query])[0]
+    encoder = compressor.model_for_file(scoped_doc_id)
+    query_emb = (await asyncio.to_thread(encoder.encode, [query]))[0]
+    if any(vector.shape != query_emb.shape for vector in node_embeddings.values()):
+        return json.dumps(
+            {"error": "Vector dimensions changed. Re-ingest the document before pruning."}
+        )
 
     kept_ids = prune_by_relevance(node_embeddings, query_emb, keep_ratio)
 

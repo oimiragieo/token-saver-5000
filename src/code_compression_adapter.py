@@ -347,6 +347,12 @@ class CodeCompressionAdapter:
             cc.file_metadata.pop(file_id, None)
         return removed
 
+    def model_for_file(self, file_id: str):
+        """Match query vectors to the model that indexed this document."""
+        if self._code_compressor is not None and file_id in self._code_file_ids:
+            return self._code_compressor.model
+        return self._text_compressor.model
+
     @property
     def model(self):
         """Access to embedding model (delegates to text compressor)."""

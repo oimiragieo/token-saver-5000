@@ -5,6 +5,7 @@ JSCCM (rate adaptation) and FPQE (structure preservation).
 """
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import threading
 from weakref import WeakValueDictionary
@@ -174,6 +175,17 @@ class CompressorState:
         # re-invoking _generate_skeleton (which had MIG-mutation + cost side
         # effects). Keyed by file_id → {"skeleton_tokens": int, "ratio": float}.
         self._baseline_skeleton_stats: Dict[str, Dict[str, float]] = {}
+        self._executor = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4))
+
+    def model_for_file(self, file_id: str) -> _TextEncoder:
+        """Text documents use the compressor's configured encoder."""
+        return self.model
+
+    async def _encode_async(self, texts: List[str]) -> np.ndarray:
+        """Run model inference on the compressor's bounded worker pool."""
+        return await asyncio.get_running_loop().run_in_executor(
+            self._executor, lambda: self.model.encode(texts, show_progress_bar=False)
+        )
 
 
 @dataclass

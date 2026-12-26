@@ -280,10 +280,52 @@ async def test_partial_legacy_vectors_keep_text_readable(
         assert skeleton.total_nodes == 2
         assert first.node_id in skeleton.node_map
     else:
-        monkeypatch.setattr(EmbeddingManager, "encode", encoder.encode)
+        monkeypatch.setattr(
+            EmbeddingManager, "encode", lambda *_a: pytest.fail("used default encoder")
+        )
         result = json.loads(
             await handle_prune_by_relevance(
                 {"compressor": compressor}, {"doc_id": "legacy", "query": "bravo", "keep_ratio": 1}
             )
         )
         assert result["kept_node_ids"] == [second.node_id]
+
+
+@pytest.mark.asyncio
+async def test_prune_uses_the_document_encoder_for_code_and_text(encoder, monkeypatch):
+    import json
+
+    from src.handlers.compression_handlers import handle_prune_by_relevance
+
+    code_encoder = _KeywordEncoder()
+    code_encoder.topics = ("alpha", "bravo")
+    monkeypatch.setattr(EmbeddingManager, "get_code_embedder", lambda *_a, **_k: code_encoder)
+    monkeypatch.setattr(EmbeddingManager, "encode", encoder.encode)
+    adapter = CodeCompressionAdapter()
+    await adapter.ingest_file_async("alpha bravo", "text")
+    await adapter.ingest_file_async("def alpha():\n    return 1\n", "code", file_path="alpha.py")
+
+    for file_id in ("text", "code"):
+        result = json.loads(
+            await handle_prune_by_relevance(
+                {"compressor": adapter}, {"doc_id": file_id, "query": "alpha", "keep_ratio": 1}
+            )
+        )
+        assert set(result["kept_node_ids"]) == set(adapter.graphs[file_id].nodes)
+
+
+@pytest.mark.asyncio
+async def test_prune_explains_incompatible_restored_vectors(compressor, encoder, monkeypatch):
+    import json
+
+    from src.handlers.compression_handlers import handle_prune_by_relevance
+
+    monkeypatch.setattr(EmbeddingManager, "encode", encoder.encode)
+    await compressor.ingest_file_async("alpha", "old")
+    _nodes(compressor, "old")[0].embedding = np.ones(3)
+    result = json.loads(
+        await handle_prune_by_relevance(
+            {"compressor": compressor}, {"doc_id": "old", "query": "alpha"}
+        )
+    )
+    assert "re-ingest" in result["error"].lower()

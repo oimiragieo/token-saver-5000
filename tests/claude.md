@@ -2115,6 +2115,8 @@ Ingest must keep every word of a document, and nothing of its previous version.
 | `async def` | `test_reingest_as_another_content_type_replaces_the_document` |
 | `async def` | `test_completed_async_ingests_release_per_document_locks` |
 | `async def` | `test_partial_legacy_vectors_keep_text_readable` |
+| `async def` | `test_prune_uses_the_document_encoder_for_code_and_text` |
+| `async def` | `test_prune_explains_incompatible_restored_vectors` |
 
 #### `test_integration_workflows.py`
 

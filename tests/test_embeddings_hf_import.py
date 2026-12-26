@@ -6,9 +6,12 @@ utils package which deprecated the re-export. The fix moves to the canonical
 huggingface_hub.utils.tqdm submodule.
 """
 
+import runpy
 import sys
 import types
 from unittest.mock import MagicMock, patch
+
+from src import embeddings
 
 
 def _make_fake_hf_tqdm(enable_fn=None):
@@ -32,11 +35,6 @@ def test_enable_progress_bars_imported_from_tqdm_submodule():
     hf_utils = types.ModuleType("huggingface_hub.utils")
     hf_tqdm = _make_fake_hf_tqdm()
 
-    # Remove cached embeddings module so reload exercises import path
-    for key in list(sys.modules.keys()):
-        if "src.embeddings" in key or key == "src.embeddings":
-            del sys.modules[key]
-
     with patch.dict(
         sys.modules,
         {
@@ -45,7 +43,8 @@ def test_enable_progress_bars_imported_from_tqdm_submodule():
             "huggingface_hub.utils.tqdm": hf_tqdm,
         },
     ):
-        import src.embeddings  # noqa: F401 — side-effect import to exercise the try block
+        # Run a fresh module body without replacing the application's model singleton.
+        runpy.run_path(embeddings.__file__, run_name="src._embeddings_probe")
 
         # The fake enable_progress_bars on the tqdm submodule should have been called
         assert hf_tqdm.enable_progress_bars.called, (
@@ -59,11 +58,6 @@ def test_enable_progress_bars_import_failure_is_swallowed():
     The ImportError fallback must not crash the module load when
     huggingface_hub is not installed at all.
     """
-    # Remove cached embeddings module
-    for key in list(sys.modules.keys()):
-        if "src.embeddings" in key or key == "src.embeddings":
-            del sys.modules[key]
-
     # Hide huggingface_hub entirely
     with patch.dict(
         sys.modules,
@@ -73,7 +67,5 @@ def test_enable_progress_bars_import_failure_is_swallowed():
             "huggingface_hub.utils.tqdm": None,
         },
     ):
-        try:
-            import src.embeddings  # noqa: F401
-        except ImportError:
-            pass  # huggingface_hub absence is gracefully handled by the try/except in embeddings.py
+        probe = runpy.run_path(embeddings.__file__, run_name="src._embeddings_probe")
+        assert "EmbeddingManager" in probe

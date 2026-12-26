@@ -3,8 +3,6 @@
 import asyncio
 import re
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
-from os import cpu_count
 from contextlib import AsyncExitStack
 from typing import Dict, List, Literal, Optional, Set, Tuple
 
@@ -320,32 +318,6 @@ class SemanticCompressorIngestMixin(CompressorState):
             logger.info(f"  Ratio: {skeleton_response.compression_ratio:.1f}x")
 
             return skeleton_response, counts
-
-    async def _encode_async(self, texts: List[str]) -> np.ndarray:
-        """
-        Async wrapper for model.encode() to prevent blocking.
-
-        Uses ThreadPoolExecutor to offload CPU-bound encoding while
-        maintaining async interface for MCP server.
-
-        Args:
-            texts: List of text strings to encode
-
-        Returns:
-            numpy array of embeddings
-        """
-        # Lazy init thread pool (shared across all compressors)
-        if not hasattr(self, "_executor"):
-            # Use up to 4 workers for parallel embedding generation (2-4× speedup)
-            self._executor = ThreadPoolExecutor(max_workers=min(4, cpu_count() or 4))
-
-        # Offload blocking encode() to thread pool
-        loop = asyncio.get_running_loop()
-        embeddings = await loop.run_in_executor(
-            self._executor, lambda: self.model.encode(texts, show_progress_bar=False)
-        )
-
-        return embeddings
 
     def diff_reingest(self, file_id: str, new_text: str) -> "DiffReingestionResult":
         """Re-ingest a document, preserving unchanged chunks.

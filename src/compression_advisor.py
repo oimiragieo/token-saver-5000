@@ -233,13 +233,6 @@ class CompressionAdvisor:
             ),
         )
 
-    def _average_word_length(self, text: str) -> float:
-        """Calculate average word length (proxy for technical density)"""
-        words = text.split()
-        if not words:
-            return 0.0
-        return sum(len(w) for w in words) / len(words)
-
     def _estimate_redundancy(self, text: str) -> float:
         """
         Estimate semantic redundancy (0.0-1.0).
