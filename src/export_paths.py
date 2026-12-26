@@ -46,6 +46,9 @@ def reserved_export_path(requested: str, suffix: str) -> Iterator[str]:
     parent.mkdir(parents=True, exist_ok=True)
     path = parent / target.name
     try:
+        # On Windows an exclusive open may follow an existing dangling link.
+        if path.is_symlink():
+            raise FileExistsError(path)
         path.open("x").close()
     except FileExistsError:
         raise ValueError(f"output_path '{requested}' already exists; choose another name") from None
