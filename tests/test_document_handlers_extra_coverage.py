@@ -540,7 +540,11 @@ class TestDeleteDocumentErrors:
         ctx["sync_manager"].export_metadata.return_value = {}
 
         result = await handle_delete_document(ctx, {"file_id": "doc1", "confirm": True})
-        assert "Deleted" in result or "DELETE" in result
+        assert result.startswith("[ERROR]") and "retry" in result.lower()
+        ctx["compressor"].delete_document_from_memory.assert_not_called()
+        ctx["resource_manager"].unregister_document_async.assert_not_awaited()
+        ctx["version_manager"].delete_versions_async.assert_not_awaited()
+        ctx["sync_manager"].remove_metadata.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_delete_resource_manager_exception_logged(self):

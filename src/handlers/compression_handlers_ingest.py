@@ -27,6 +27,7 @@ from .compression_handlers_common import (
 )
 from .compression_handlers_common import *  # noqa: F403, F401
 from .ingest_state import (
+    _defines,
     commit_capacity,
     record_source,
     release_capacity,
@@ -1127,10 +1128,10 @@ async def handle_delete_document(context: HandlerContext, args: Dict[str, Any]) 
         args: Tool arguments containing file_id and confirm flag
 
     Returns:
-        Confirmation prompt or deletion success message
+        Confirmation prompt, deletion summary or retryable storage error
 
     Raises:
-        RuntimeError: If deletion fails
+        RuntimeError: If in-memory cleanup fails
     """
     file_id = args["file_id"]
     scoped_file_id = _scoped_file_id(file_id, args)
@@ -1162,7 +1163,22 @@ Tip: Use list_documents() to see all available documents first
     stats = context["compressor"].get_stats(scoped_file_id)
     node_count = stats["total_nodes"]
 
-    # Delete from memory
+    # Keep the in-memory document and its history available until a retry can succeed.
+    persistence = context["persistence"]
+    try:
+        persistence_deleted = bool(persistence.delete_document(scoped_file_id))
+        if persistence_deleted:
+            logger.info(f"[OK] Deleted {file_id} from persistent storage")
+        elif _defines(persistence, "has_persisted_document") and persistence.has_persisted_document(
+            scoped_file_id
+        ):
+            raise OSError("Document remains in persistent storage")
+        else:
+            logger.warning(f"Persistent storage deletion was not confirmed for {file_id}")
+    except Exception as exc:
+        logger.error(f"Failed to delete {file_id} from storage: {exc}")
+        return "[ERROR] DELETE failed in persistent storage. Please retry the deletion."
+
     # IMPORTANT: compressor.chunks, compressor.graphs, and
     # compressor.file_metadata are properties on CodeCompressionAdapter
     # that return *copies* of the underlying dicts.  Direct del on those
@@ -1199,21 +1215,8 @@ Tip: Use list_documents() to see all available documents first
         logger.info(f"[OK] Removed {file_id} from memory ({node_count} nodes)")
 
     except Exception as e:
-        # Keep going: stopping here would leave the document on disk, so a deletion the
-        # caller asked for would silently undo itself on the next restart.
         logger.error(f"Failed to delete {file_id} from memory: {e}")
         memory_error = e
-
-    # Delete from persistent storage
-    persistence_deleted = False
-    try:
-        persistence_deleted = bool(context["persistence"].delete_document(scoped_file_id))
-        if persistence_deleted:
-            logger.info(f"[OK] Deleted {file_id} from persistent storage")
-        else:
-            logger.warning(f"[WARN]  Failed to delete {file_id} from persistent storage")
-    except Exception as e:
-        logger.error(f"Failed to delete {file_id} from storage: {e}")
 
     # Unregister from resource manager
     # v0.8.0 audit fix: use async wrapper to avoid blocking event loop

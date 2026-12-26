@@ -223,6 +223,7 @@ Restart durability, VersionManager scoping, and truthful persistence reporting t
 | `def` | `test_graph_links_roundtrip_and_version_manager_confinement` |
 | `async def` | `test_truthful_handler_persistence_reporting_on_failure` |
 | `def` | `test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors` |
+| `async def` | `test_delete_storage_error_allows_immediate_retry` |
 
 #### `test_adaptive_compression.py`
 

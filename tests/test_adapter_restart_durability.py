@@ -525,3 +525,57 @@ def test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors
     assert "persistence_load_error" not in error_messages
     assert "file_sync_load_error" not in error_messages
     assert "file_sync_save_error" not in error_messages
+
+
+@pytest.mark.parametrize("failure", ["json", "legacy_ids", "chroma"])
+@pytest.mark.asyncio
+async def test_delete_storage_error_allows_immediate_retry(tmp_path, monkeypatch, failure):
+    from src.persistence import CHROMADB_AVAILABLE
+    from src.semantic_modulator.app.router_binding import _format_result
+
+    chroma = failure == "chroma"
+    if chroma and not CHROMADB_AVAILABLE:
+        pytest.skip("ChromaDB not available")
+    ctx = _make_adapter_context(tmp_path)
+    store = ctx["persistence"]
+    store.use_chromadb = chroma
+    doc = {"file_id": "retry_doc", "user_id": "reader"}
+    key = compose_scoped_file_id(**doc)
+    response = await handle_ingest(ctx, {**doc, "text": "First save, then retry deletion."})
+    assert json.loads(response)["persisted"] is True
+    ctx["retrieval_history"][key] = ["read"]
+    path = (
+        store._chroma_manifest(key)
+        if chroma
+        else store.documents_dir / f"{storage_key_for_canonical_id(key)}.json"
+    )
+    if failure == "legacy_ids":
+        path = store.documents_dir / f"{storage_key_for_canonical_id(key)}_chunks.ids.json"
+        path.write_text('["old_node"]', encoding="utf-8")
+    assert path.is_file()
+    unlink = Path.unlink
+
+    def fail_once(target, *args, **kwargs):
+        if target == path:
+            raise OSError("temporary storage error")
+        return unlink(target, *args, **kwargs)
+
+    request = {**doc, "confirm": True}
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", fail_once)
+        error = await handle_delete_document(ctx, request)
+    assert _format_result(error, "delete_document")[1] is True
+    assert "Deleted Successfully" not in error and "retry" in error.lower()
+    assert path.exists() and key in ctx["compressor"].graphs
+    assert ctx["retrieval_history"][key] == ["read"]
+    assert len(ctx["version_manager"].get_version_history(key)) == 1
+
+    result = await handle_delete_document(ctx, request)
+    assert "-Persistent storage (ChromaDB/JSON)" in result
+    assert not path.exists() and key not in ctx["compressor"].graphs
+    assert key not in ctx["retrieval_history"]
+    assert ctx["version_manager"].get_version_history(key) == []
+    reopened = _make_adapter_context(tmp_path)["persistence"]
+    reopened.use_chromadb = chroma
+    assert reopened.load_document(key) is None
+    assert key not in reopened.list_documents()

@@ -543,7 +543,14 @@ class PersistenceManager:
 
     def _remove_chroma_target(self, name: str, key: str) -> None:
         paths = self._chroma_sidecars(key)
-        self._chroma.delete_collection(name=name)
+        try:
+            self._chroma.delete_collection(name=name)
+        except Exception:
+            # A retry can find the manifest after the collection was already removed.
+            if not name.startswith("rev_") or any(
+                getattr(c, "name", c) == name for c in self._chroma.list_collections()
+            ):
+                raise
         for path in paths:
             if path.suffix == ".json" and path.exists() and name.startswith("doc_"):
                 # A legacy graph filename can also be a complete JSON document.
@@ -963,6 +970,24 @@ class PersistenceManager:
             logger.error(f"Failed to list JSON documents: {e}")
             return []
 
+    def has_persisted_document(self, file_id: str) -> bool:
+        """Distinguish an unsaved document from an interrupted delete without loading vectors."""
+        canonical_id, key = self._resolve_document_identity(file_id)
+        if canonical_id is None:
+            raise ValueError(key)
+        if self.use_chromadb:
+            with _CHROMA_LOCK:
+                return self._active_revision(canonical_id) is not None or any(
+                    owner == canonical_id for _, owner in self._chroma_documents()
+                )
+        for path in self._json_document_files(key):
+            try:
+                path.stat()
+                return True
+            except FileNotFoundError:
+                continue
+        return False
+
     def delete_document(
         self,
         file_id: str,
@@ -971,15 +996,7 @@ class PersistenceManager:
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> bool:
-        """
-        Delete document from persistent storage.
-
-        Args:
-            file_id: Document identifier
-
-        Returns:
-            True if deleted successfully
-        """
+        """Return true on deletion, false if absent or if cleanup failed."""
         # CWE-22 defense-in-depth -- see the matching check in save_document.
         canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
@@ -1024,13 +1041,27 @@ class PersistenceManager:
             logger.error(f"ChromaDB delete failed for {storage_key}: {e}")
             return False
 
+    def _json_document_files(self, storage_key: str) -> list[Path]:
+        # Graph sidecars belong to the Chroma backend. JSON embeds its graph.
+        paths = [
+            self._json_document_path(storage_key),
+            self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl")),
+            self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.npz")),
+        ]
+        # A v2 IDs file is a list. An independent document can use exactly this name.
+        ids = self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.ids.json"))
+        if ids.exists() and isinstance(read_json(ids), list):
+            paths.append(ids)
+        return paths
+
     def _delete_document_json(self, file_id: str) -> bool:
         """Delete document from JSON storage (v0.8.0 - cleans up all file formats)."""
         deleted = False
         storage_key = storage_key_for_canonical_id(file_id)
 
         try:
-            json_file = self._json_document_path(storage_key)
+            files_to_delete = self._json_document_files(storage_key)
+            json_file = files_to_delete[0]
             if storage_key.startswith("sc_") and not file_id.startswith(SCOPE_PREFIX):
                 if json_file.exists():
                     try:
@@ -1042,19 +1073,6 @@ class PersistenceManager:
                             return False
                     except (OSError, ValueError, TypeError):
                         return False
-
-            # Graph sidecars belong to the Chroma backend. JSON embeds its graph.
-            files_to_delete = [
-                json_file,
-                self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl")),
-                self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.npz")),
-            ]
-            # A v2 IDs file is a list. An independent document can use exactly this name.
-            ids_file = self._confine_path(
-                self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
-            )
-            if ids_file.exists() and isinstance(read_json(ids_file), list):
-                files_to_delete.append(ids_file)
 
             for f in files_to_delete:
                 if f.exists():
