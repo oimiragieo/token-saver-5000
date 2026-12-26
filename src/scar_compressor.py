@@ -19,6 +19,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .embeddings import embedding_dimension
 from .node_identity import extract_file_id_from_node
 from .similarity import cosine_similarity
 
@@ -309,7 +310,7 @@ class SCAREnhancedCompressor:
         self.use_alignment_guidance = use_alignment_guidance
 
         # Get embedding dimension from base compressor's model
-        embedding_dim = base_compressor.model.get_sentence_embedding_dimension()
+        embedding_dim = embedding_dimension(base_compressor.model)
         compressed_dim = int(embedding_dim / compression_ratio)
 
         # Initialize SCAR modules

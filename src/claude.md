@@ -598,6 +598,7 @@ Centralized Embedding Management for Semantic Modulator (v0.6.0)
 | `def` | `_tier_from_env` |
 | `class` | `EmbeddingManager` |
 | `def` | `get_embedding_manager` |
+| `def` | `embedding_dimension` |
 
 #### `embeddings_onnx.py`
 

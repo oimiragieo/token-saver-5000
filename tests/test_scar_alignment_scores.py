@@ -1,5 +1,7 @@
 """Targeted tests for SCAR alignment score behavior."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from src.scar_compressor import SCAREnhancedCompressor
@@ -49,3 +51,11 @@ def test_search_with_alignment_rejects_invalid_weight():
             top_k=3,
             alignment_weight=1.2,
         )
+
+
+@pytest.mark.parametrize("method", ["get_embedding_dimension", "get_sentence_embedding_dimension"])
+def test_scar_uses_encoder_dimension(method):
+    model = SimpleNamespace(**{method: lambda: 16})
+    scar = SCAREnhancedCompressor(SimpleNamespace(model=model), use_alignment_guidance=False)
+    assert scar.learnable_compressor.input_dim == 16
+    assert scar.learnable_compressor.compressed_dim == 4

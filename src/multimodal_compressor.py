@@ -35,7 +35,7 @@ from enum import Enum
 import numpy as np
 import networkx as nx
 
-from .embeddings import EmbeddingManager
+from .embeddings import EmbeddingManager, embedding_dimension
 from .pagerank_numpy import compute_pagerank
 from .similarity import cosine_similarity
 
@@ -116,10 +116,7 @@ class MultiModalCompressor:
         self.graphs: Dict[str, nx.Graph] = {}
 
         # Embedding dimension (should be same across modalities for cross-modal search)
-        get_dimension = getattr(self.text_encoder, "get_embedding_dimension", None)
-        if get_dimension is None:
-            get_dimension = self.text_encoder.get_sentence_embedding_dimension
-        self.embedding_dim = get_dimension()
+        self.embedding_dim = embedding_dimension(self.text_encoder)
 
     def _encode_text(self, text: str) -> np.ndarray:
         """Encode text to embedding"""

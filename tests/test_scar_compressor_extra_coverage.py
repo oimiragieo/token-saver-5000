@@ -93,7 +93,7 @@ class TestSCAREnhancedCompressor:
         from src.scar_compressor import SCAREnhancedCompressor
 
         mock_compressor = MagicMock()
-        mock_compressor.model.get_sentence_embedding_dimension.return_value = 16
+        mock_compressor.model.get_embedding_dimension.return_value = 16
         comp = SCAREnhancedCompressor(
             base_compressor=mock_compressor,
             use_learnable_compression=False,
@@ -109,7 +109,7 @@ class TestSCAREnhancedCompressor:
         from src.scar_compressor import SCAREnhancedCompressor
 
         mock_compressor = MagicMock()
-        mock_compressor.model.get_sentence_embedding_dimension.return_value = 16
+        mock_compressor.model.get_embedding_dimension.return_value = 16
         mock_compressor.model.encode.return_value = [np.random.rand(16)]
         node = MagicMock()
         node.embedding = np.random.rand(16)
@@ -131,7 +131,7 @@ class TestSCAREnhancedCompressor:
         from src.scar_compressor import SCAREnhancedCompressor
 
         mock_compressor = MagicMock()
-        mock_compressor.model.get_sentence_embedding_dimension.return_value = 16
+        mock_compressor.model.get_embedding_dimension.return_value = 16
         mock_compressor.model.encode.return_value = [np.random.rand(16)]
         mock_compressor.modulate_region.return_value = "content"
 

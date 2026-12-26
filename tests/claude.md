@@ -3557,6 +3557,7 @@ Targeted tests for SCAR alignment score behavior.
 |------|------|
 | `def` | `test_search_with_alignment_scores_are_normalized` |
 | `def` | `test_search_with_alignment_rejects_invalid_weight` |
+| `def` | `test_scar_uses_encoder_dimension` |
 
 #### `test_scar_compressor_extra_coverage.py`
 

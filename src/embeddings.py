@@ -752,3 +752,11 @@ def get_embedding_manager() -> EmbeddingManager:
         >>> model = manager.get_text_embedder()
     """
     return EmbeddingManager()
+
+
+def embedding_dimension(model: Any) -> int:
+    """Read the encoder width from current or legacy SentenceTransformer APIs."""
+    get_dimension = getattr(model, "get_embedding_dimension", None)
+    if get_dimension is None:
+        get_dimension = model.get_sentence_embedding_dimension
+    return get_dimension()
