@@ -64,9 +64,11 @@ def test_onnx_installs_include_the_export_backend():
         import tomli as tomllib
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    for extra in ("onnx", "all"):
-        deps = project["optional-dependencies"][extra]
-        assert any(dep.startswith("optimum[onnxruntime]") for dep in deps), extra
+    extras = project["optional-dependencies"]
+    exporters = [d for d in extras["onnx"] if d.startswith("optimum-onnx[onnxruntime]")]
+    assert len(exporters) == 1
+    assert exporters[0] in extras["all"]
+    assert exporters[0] in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 def test_pyproject_declares_mcp_console_scripts():

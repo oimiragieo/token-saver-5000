@@ -23,7 +23,7 @@ ENV PATH="/opt/venv-build/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
     grep -vE '^torch([>=<]|$)' requirements.txt > /tmp/requirements-no-torch.txt && \
-    pip install --no-cache-dir -r /tmp/requirements-no-torch.txt "optimum[onnxruntime]>=1.15.0" && \
+    pip install --no-cache-dir -r /tmp/requirements-no-torch.txt "optimum-onnx[onnxruntime]>=0.1.0,<1" && \
     pip check
 
 COPY src/ /app/src/

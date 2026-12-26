@@ -70,7 +70,7 @@ chromadb = [
 # ONNX tier: 60-70% memory reduction, 3-5x faster CPU inference. Optional.
 onnx = [
     "onnxruntime>=1.16.0",
-    "optimum[onnxruntime]>=1.15.0",
+    "optimum-onnx[onnxruntime]>=0.1.0,<1",
 ]
 # Visualization: interactive HTML graph export via pyvis. Optional.
 vis = [
@@ -102,7 +102,7 @@ observability = [
 all = [
     "chromadb>=0.4.0",
     "onnxruntime>=1.16.0",
-    "optimum[onnxruntime]>=1.15.0",
+    "optimum-onnx[onnxruntime]>=0.1.0,<1",
     "pyvis>=0.3.2",
     "tensor-grep>=1.8.0",
     "opentelemetry-api>=1.20.0",
