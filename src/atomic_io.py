@@ -9,12 +9,12 @@ import json
 import os
 import tempfile
 import threading
-from contextlib import contextmanager
+import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, BinaryIO, Iterator
 
-# Concurrent replacements of the same destination can fail with WinError 5.
-# Only serialize the rename, never serialization or file I/O before it.
+# Windows can deny a rename while a reader has the destination open.
 _replace_lock = threading.Lock()
 
 
@@ -26,11 +26,28 @@ def replacing(target: Path) -> Iterator[BinaryIO]:
     try:
         with os.fdopen(handle, "wb") as stream:
             yield stream
-        with _replace_lock:
-            os.replace(temporary, target)
+        # Windows readers can briefly deny a rename. Release the lock between
+        # attempts so an open destination never holds up unrelated writers.
+        for attempt in range(7):
+            try:
+                with _replace_lock:
+                    os.replace(temporary, target)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 6:
+                    raise
+                time.sleep(0.001 * 2**attempt)
     except BaseException:
         os.unlink(temporary)
         raise
+
+
+def read_json(target: Path) -> Any:
+    """Read one revision without holding the Windows rename lock during parsing."""
+    with _replace_lock if os.name == "nt" else nullcontext():
+        with open(target, encoding="utf-8") as stream:
+            raw = stream.read()
+    return json.loads(raw)
 
 
 def write_json(target: Path, data: Any, **dump_options: Any) -> None:

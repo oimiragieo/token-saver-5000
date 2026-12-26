@@ -636,7 +636,7 @@ class TestPersistenceLoadGraphSafe:
         graph_file.write_text('{"nodes": []}')
 
         # Cause a non-ValueError exception during processing
-        with patch("json.load", side_effect=OSError("read fail")):
+        with patch("src.persistence.read_json", side_effect=OSError("read fail")):
             result = pm._load_graph_data_safe("test")
         assert result is None
 

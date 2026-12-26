@@ -23,7 +23,6 @@ to prevent unbounded memory growth (v0.4.2 - Week 3 Day 13).
 
 import asyncio
 import difflib
-import json
 import logging
 import os
 import stat
@@ -35,7 +34,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional
 
-from .atomic_io import write_json
+from .atomic_io import read_json, write_json
 from .constants import DEFAULT_VERSION_RETENTION
 from .data_dir import data_path
 from .identity_scope import SCOPE_PREFIX, parse_scoped_file_id_strict, storage_key_for_canonical_id
@@ -771,8 +770,7 @@ class VersionManager:
                 if not resolved_file.is_relative_to(base_dir):
                     continue
 
-                with open(resolved_file, "r", encoding="utf-8") as f:
-                    versions_data = json.load(f)
+                versions_data = read_json(resolved_file)
 
                 if not isinstance(versions_data, list) or not versions_data:
                     continue

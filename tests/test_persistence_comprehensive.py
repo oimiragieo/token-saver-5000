@@ -855,6 +855,37 @@ class TestErrorHandlingAndRecovery:
 class TestConcurrentAccess:
     """Test concurrent access safety."""
 
+    def test_replace_retries_only_transient_windows_sharing_errors(self, tmp_path):
+        from src.atomic_io import write_json
+
+        target = tmp_path / "state.json"
+        target.write_text("{}", encoding="utf-8")
+        blocked = PermissionError("file held by a reader")
+        blocked.winerror = 32
+        replace = os.replace
+        attempts = 0
+
+        def busy_once(source, dest):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise blocked
+            replace(source, dest)
+
+        with patch("src.atomic_io.os.replace", side_effect=busy_once):
+            write_json(target, {"revision": 1})
+        assert attempts == 2
+        with patch("src.atomic_io.os.replace", side_effect=blocked) as busy:
+            with pytest.raises(PermissionError):
+                write_json(target, {"revision": 2})
+            assert 1 < busy.call_count <= 10
+        with patch("src.atomic_io.os.replace", side_effect=OSError("disk full")) as failed:
+            with pytest.raises(OSError, match="disk full"):
+                write_json(target, {"revision": 3})
+            failed.assert_called_once()
+        assert json.loads(target.read_text(encoding="utf-8")) == {"revision": 1}
+        assert not list(tmp_path.glob("*.tmp"))
+
     def test_concurrent_document_saves(self, persistence_manager, sample_document_data):
         """Test concurrent saves to different documents."""
         persistence_manager.use_chromadb = False
@@ -973,6 +1004,7 @@ class TestConcurrentAccess:
         """Test concurrent save and load operations on same document."""
         persistence_manager.use_chromadb = False
 
+        assert persistence_manager.save_document("test_doc", **sample_document_data)
         results = {"saves": [], "loads": []}
 
         def save_document():
@@ -1001,8 +1033,8 @@ class TestConcurrentAccess:
         for t in threads:
             t.join()
 
-        # All operations should complete (some loads may fail if concurrent with save)
-        assert all(results["saves"])
+        assert results["saves"] == [True] * 5
+        assert results["loads"] == [True] * 5
 
     def test_concurrent_delete_operations(self, persistence_manager, sample_document_data):
         """Test concurrent delete operations."""

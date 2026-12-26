@@ -98,6 +98,7 @@ Crash-safe replacement of state files.
 | Kind | Name |
 |------|------|
 | `def` | `replacing` |
+| `def` | `read_json` |
 | `def` | `write_json` |
 
 #### `attention_pruning.py`

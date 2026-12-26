@@ -31,7 +31,7 @@ from typing import Dict, List, Optional, Any
 import numpy as np
 
 from .account_registry import account_digest, registry_account
-from .atomic_io import replacing, write_json
+from .atomic_io import read_json, replacing, write_json
 from .data_dir import data_path
 from .identity_scope import (
     SCOPE_PREFIX,
@@ -372,16 +372,14 @@ class PersistenceManager:
         try:
             # Try new safe format first
             if graph_file.exists():
-                with open(graph_file, "r", encoding="utf-8") as f:
-                    graph_data = json.load(f)
+                graph_data = read_json(graph_file)
 
                 # Load embeddings if available
                 if embeddings_file.exists():
                     with np.load(embeddings_file, allow_pickle=False) as vectors:
                         embeddings = vectors["embeddings"]
                         if ids_file.exists():
-                            with ids_file.open(encoding="utf-8") as f:
-                                ids = json.load(f)
+                            ids = read_json(ids_file)
                         elif "ids" in vectors.files:
                             ids = vectors["ids"].tolist()
                         else:
@@ -614,8 +612,7 @@ class PersistenceManager:
     def _json_document_path(self, storage_key: str) -> Path:
         path = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
         if storage_key.lower().endswith(_SIDECAR_SUFFIXES) and path.exists():
-            with path.open(encoding="utf-8") as stream:
-                payload = json.load(stream)
+            payload = read_json(path)
             if (
                 not isinstance(payload, dict)
                 or payload.get("file_id") != storage_key
@@ -768,8 +765,7 @@ class PersistenceManager:
         try:
             # Try new safe JSON format first
             if json_file.exists():
-                with open(json_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = read_json(json_file)
 
                 if (file_id.startswith(SCOPE_PREFIX) or storage_key.startswith("sc_")) and (
                     data.get("file_id") != file_id
@@ -786,8 +782,7 @@ class PersistenceManager:
                     with np.load(embeddings_file, allow_pickle=False) as vectors:
                         embeddings = vectors["embeddings"]
                         if ids_file.exists():
-                            with ids_file.open(encoding="utf-8") as f:
-                                ids = json.load(f)
+                            ids = read_json(ids_file)
                         elif "ids" in vectors.files:
                             ids = vectors["ids"].tolist()
                         else:
@@ -914,8 +909,7 @@ class PersistenceManager:
                     continue
                 if f.stem.lower().startswith("sc_"):
                     try:
-                        with open(resolved_f, "r", encoding="utf-8") as fh:
-                            payload = json.load(fh)
+                        payload = read_json(resolved_f)
                         if not isinstance(payload, dict):
                             continue
                         stored_id = payload.get("file_id")
@@ -929,8 +923,7 @@ class PersistenceManager:
                         continue
                 else:
                     try:
-                        with open(resolved_f, "r", encoding="utf-8") as fh:
-                            payload = json.load(fh)
+                        payload = read_json(resolved_f)
                         if not isinstance(payload, dict):
                             continue
                     except (OSError, ValueError, TypeError):
@@ -1042,8 +1035,7 @@ class PersistenceManager:
             if storage_key.startswith("sc_") and not file_id.startswith(SCOPE_PREFIX):
                 if json_file.exists():
                     try:
-                        with open(json_file, "r", encoding="utf-8") as fh:
-                            payload = json.load(fh)
+                        payload = read_json(json_file)
                         if isinstance(payload.get("file_id"), str) and payload[
                             "file_id"
                         ].startswith(SCOPE_PREFIX):
@@ -1062,10 +1054,8 @@ class PersistenceManager:
             ids_file = self._confine_path(
                 self.documents_dir, Path(f"{storage_key}_chunks.ids.json")
             )
-            if ids_file.exists():
-                with ids_file.open(encoding="utf-8") as f:
-                    if isinstance(json.load(f), list):
-                        files_to_delete.append(ids_file)
+            if ids_file.exists() and isinstance(read_json(ids_file), list):
+                files_to_delete.append(ids_file)
 
             for f in files_to_delete:
                 if f.exists():
@@ -1266,8 +1256,7 @@ class PersistenceManager:
 
             # Try new safe JSON format first
             if json_file.exists():
-                with open(json_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = read_json(json_file)
 
                 # Load embeddings if available
                 if embeddings_file.exists():
@@ -1420,8 +1409,7 @@ class PersistenceManager:
             return None
 
         try:
-            with open(sync_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = read_json(sync_file)
 
             logger.info(f"[OK] Loaded file sync metadata ({len(data)} files)")
             return data
