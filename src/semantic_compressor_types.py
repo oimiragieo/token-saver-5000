@@ -4,14 +4,18 @@ Fidelity-Preserving Semantic Compressor — core encoding/decoding inspired by
 JSCCM (rate adaptation) and FPQE (structure preservation).
 """
 
+import asyncio
 import logging
+import threading
+from weakref import WeakValueDictionary
 import os
 import re
-from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from dataclasses import dataclass, field
+from typing import Dict, List, Protocol, Tuple
 from enum import Enum
 
 import numpy as np
+import networkx as nx
 
 from .bm25_utils import (
     query_has_lexical_shape as _gate_query_has_lexical_shape,
@@ -136,13 +140,40 @@ class SemanticNode:
 
     node_id: str
     text: str
-    embedding: np.ndarray
+    embedding: np.ndarray | None
     importance: float = 0.0
-    metadata: Dict = None
+    metadata: Dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.metadata is None:
             self.metadata = {}
+
+
+class _TextEncoder(Protocol):
+    def encode(self, texts: List[str], **kwargs) -> np.ndarray: ...
+
+
+class CompressorState:
+    """Shared document storage for the ingestion and retrieval mixins."""
+
+    model: _TextEncoder
+    similarity_threshold: float
+    skeleton_ratio: float | str
+    _file_skeleton_ratio_overrides: Dict[str, float | str]
+
+    def __init__(self) -> None:
+        # Sync callers create separate event loops. Async callers share the MCP loop.
+        self._sync_lock = threading.Lock()
+        self._doc_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+        self.graphs: Dict[str, nx.Graph] = {}
+        self.chunks: Dict[str, SemanticNode] = {}
+        self.file_metadata: Dict[str, Dict] = {}
+        self._baseline_skeleton_cache: Dict[str, str] = {}
+        # Audit P2-4: cache the baseline skeleton's token counts at ingest so
+        # get_stats() can report skeleton_tokens / compression_ratio WITHOUT
+        # re-invoking _generate_skeleton (which had MIG-mutation + cost side
+        # effects). Keyed by file_id → {"skeleton_tokens": int, "ratio": float}.
+        self._baseline_skeleton_stats: Dict[str, Dict[str, float]] = {}
 
 
 @dataclass

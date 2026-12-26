@@ -556,6 +556,12 @@ class PersistenceManager:
             logger.error(f"Failed to save document {storage_key_or_err}: {e}", exc_info=True)
             return False
 
+    @property
+    def _chroma(self) -> Any:
+        if self.chroma_client is None:
+            raise RuntimeError("ChromaDB client is unavailable")
+        return self.chroma_client
+
     def _chroma_manifest(self, file_id: str) -> Path:
         return self._confine_path(
             self.documents_dir, Path(f"{self._collection_name_for_key(file_id)}.chroma")
@@ -589,14 +595,14 @@ class PersistenceManager:
         key = storage_key_for_canonical_id(file_id)
         name = self._collection_name_for_key(file_id)
         try:
-            self.chroma_client.get_collection(name=name)
+            self._chroma.get_collection(name=name)
         except Exception:
             if file_id.startswith(SCOPE_PREFIX):
                 raise
             legacy = f"doc_{file_id}".replace("-", "_").replace(".", "_")
             if legacy == name:
                 raise
-            coll = self.chroma_client.get_collection(name=legacy)
+            coll = self._chroma.get_collection(name=legacy)
             if (coll.metadata or {}).get("file_id") != file_id:
                 raise ValueError("Legacy ChromaDB collection file_id mismatch")
             return legacy, key
@@ -604,7 +610,7 @@ class PersistenceManager:
 
     def _remove_chroma_target(self, name: str, key: str) -> None:
         paths = self._chroma_sidecars(key)
-        self.chroma_client.delete_collection(name=name)
+        self._chroma.delete_collection(name=name)
         for path in paths:
             if path.suffix == ".json" and path.exists() and name.startswith("doc_"):
                 # A legacy graph filename can also be a complete JSON document.
@@ -634,7 +640,7 @@ class PersistenceManager:
                 if manifest.exists():
                     raise
                 previous = None
-            collection = self.chroma_client.create_collection(
+            collection = self._chroma.create_collection(
                 name=name, metadata={**metadata, "file_id": file_id}
             )
             cleanup = (name, name)
@@ -767,7 +773,7 @@ class PersistenceManager:
         storage_key = storage_key_for_canonical_id(file_id)
         try:
             collection_name, graph_key = self._chroma_target(file_id)
-            collection = self.chroma_client.get_collection(name=collection_name)
+            collection = self._chroma.get_collection(name=collection_name)
             if (collection.metadata or {}).get("file_id") != file_id:
                 raise ValueError("ChromaDB collection file_id mismatch")
 
@@ -930,9 +936,9 @@ class PersistenceManager:
         ]
 
     def _chroma_documents(self) -> Iterator[tuple[str, str]]:
-        for collection in self.chroma_client.list_collections():
+        for collection in self._chroma.list_collections():
             if isinstance(collection, str):
-                collection = self.chroma_client.get_collection(name=collection)
+                collection = self._chroma.get_collection(name=collection)
             if collection.name.startswith(("doc_", "rev_")):
                 file_id = (collection.metadata or {}).get("file_id")
                 if file_id:
@@ -1489,7 +1495,7 @@ class PersistenceManager:
         Returns:
             Dictionary with storage stats
         """
-        stats = {
+        stats: dict[str, Any] = {
             "storage_dir": str(self.storage_dir),
             "backend": "ChromaDB" if self.use_chromadb else "JSON/Pickle",
             "chromadb_available": CHROMADB_AVAILABLE,

@@ -30,7 +30,7 @@ import time
 from concurrent import futures
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TextIO
+from typing import IO, Any
 
 _TG_ARG_MAX_LEN = 512
 _MAX_STREAM_BYTES = 10 * 1024 * 1024  # 10MB limit on subprocess output stream
@@ -188,7 +188,7 @@ def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
 
 
 def _read_search_matches(
-    stream: TextIO, max_bytes: int, max_matches: int
+    stream: IO[str], max_bytes: int, max_matches: int
 ) -> tuple[list[dict[str, Any]], bool]:
     """Read NDJSON up to either limit, even if the last line is a batch."""
     matches: list[dict[str, Any]] = []

@@ -520,12 +520,12 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
 async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Re-ingest a document preserving unchanged chunk embeddings."""
     file_id = args.get("file_id")
-    scoped_file_id = _scoped_file_id(file_id, args) if file_id else None
     text = args.get("text")
 
     if not file_id or not text:
         return json.dumps({"error": "Both 'file_id' and 'text' are required"}, indent=2)
 
+    scoped_file_id = _scoped_file_id(file_id, args)
     try:
         compressor = context["compressor"]
         async with replacement_capacity(context, scoped_file_id, text):
@@ -654,7 +654,7 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     # cross-contaminate: 'report_archive_n3'.startswith('report') is True. (audit P1-5)
     node_embeddings = {}
     for nid, node in compressor.chunks.items():
-        if extract_file_id_from_node(nid) == scoped_doc_id:
+        if extract_file_id_from_node(nid) == scoped_doc_id and node.embedding is not None:
             node_embeddings[nid] = node.embedding
 
     if not node_embeddings:

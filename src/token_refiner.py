@@ -203,71 +203,22 @@ class MIGScorer:
             # Can fail on empty vocabulary
             return self._fallback_scores(tokens, forced)
 
-        # Dense arrays for simplicity (avoids scipy dependency)
-        token_vecs = matrix[:n].toarray()  # shape (n, features)
-        query_vec = matrix[n].toarray().flatten()  # shape (features,)
-        query_norm = np.linalg.norm(query_vec)
-
-        # Compute relevance: cosine(token_vec, query_vec)
-        if query_norm == 0:
-            relevances = np.zeros(n)
-        else:
-            norms = np.linalg.norm(token_vecs, axis=1)
-            relevances = np.where(
-                norms > 0,
-                (token_vecs @ query_vec) / (norms * query_norm),
-                0.0,
-            )
-
-        # Greedy MIG selection
+        # TF-IDF already L2-normalizes nonempty rows. Punctuation stays a zero row.
+        token_vecs = matrix[:n].toarray()
+        relevances = token_vecs @ matrix[n].toarray().ravel()
         scores = np.full(n, -1.0)
-        selected_vecs: list[np.ndarray] = []
-
-        # First pass: force-assign preserved tokens
+        max_sim = np.zeros(n)
         for i in sorted(forced):
             scores[i] = 1.0
-            selected_vecs.append(token_vecs[i])
+            np.maximum(max_sim, token_vecs @ token_vecs[i], out=max_sim)
 
-        # Remaining tokens: greedy MIG
-        unscored = [i for i in range(n) if scores[i] < 0]
-        for _ in range(len(unscored)):
-            best_idx = -1
-            best_mig = -float("inf")
-
-            for i in unscored:
-                if scores[i] >= 0:
-                    continue
-                relevance = float(relevances[i])
-                redundancy = 0.0
-                if selected_vecs:
-                    selected_matrix = np.array(selected_vecs)  # (k, features)
-                    tok_norm = np.linalg.norm(token_vecs[i])
-                    if tok_norm > 0:
-                        sel_norms = np.linalg.norm(selected_matrix, axis=1)
-                        dot_products = selected_matrix @ token_vecs[i]
-                        sims = np.where(
-                            sel_norms > 0,
-                            dot_products / (sel_norms * tok_norm),
-                            0.0,
-                        )
-                        redundancy = float(np.max(sims)) if len(sims) > 0 else 0.0
-
-                mig = relevance - self.config.lambda_redundancy * redundancy
-                if mig > best_mig:
-                    best_mig = mig
-                    best_idx = i
-
-            if best_idx >= 0:
-                # Map MIG score to [0.01, 1.0] range
-                raw = max(0.01, min(1.0, best_mig + 0.5))
-                scores[best_idx] = raw
-                selected_vecs.append(token_vecs[best_idx])
-            else:
-                break
-
-        # Any remaining unscored (shouldn't happen) get 0.5
-        scores = np.where(scores < 0, 0.5, scores)
-
+        # Only the newest selection can increase a candidate's redundancy.
+        for _ in range(n - len(forced)):
+            gains = relevances - self.config.lambda_redundancy * max_sim
+            gains[scores >= 0] = -np.inf
+            best = int(np.argmax(gains))
+            scores[best] = max(0.01, min(1.0, float(gains[best]) + 0.5))
+            np.maximum(max_sim, token_vecs @ token_vecs[best], out=max_sim)
         return [(tokens[i], float(scores[i])) for i in range(n)]
 
 

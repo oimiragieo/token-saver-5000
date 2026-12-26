@@ -521,3 +521,11 @@ class TestFilterIntegration:
         result = self.opt.filter(GIT_DIFF_FIXTURE)
         assert result.original_lines == len(GIT_DIFF_FIXTURE.splitlines())
         assert result.filtered_lines == len(result.filtered_text.splitlines())
+
+
+def test_mixed_json_lint_output_preserves_unrecognized_entries():
+    from src.cli_output_optimizer import CLIOutputOptimizer
+
+    text = '[{"code":"E1","message":"first error"}, "build stopped"]'
+    result = CLIOutputOptimizer().filter(text, command_hint="lint_output")
+    assert result.filtered_text == text

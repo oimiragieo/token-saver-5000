@@ -1359,6 +1359,8 @@ Types, constants, and helpers for semantic compression.
 | `def` | `_strip_admonition_markers` |
 | `class` | `FidelityLevel` |
 | `class` | `SemanticNode` |
+| `class` | `_TextEncoder` |
+| `class` | `CompressorState` |
 | `class` | `SkeletonResponse` |
 | `class` | `EvidenceResult` |
 | `class` | `DiffReingestionResult` |

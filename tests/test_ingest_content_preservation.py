@@ -257,3 +257,33 @@ async def test_completed_async_ingests_release_per_document_locks(compressor):
         *(compressor.ingest_file_async("alpha record", f"new_{i}") for i in range(8))
     )
     assert not compressor._doc_locks
+
+
+@pytest.mark.parametrize("operation", ["search", "skeleton", "prune"])
+@pytest.mark.asyncio
+async def test_partial_legacy_vectors_keep_text_readable(
+    compressor, encoder, monkeypatch, operation
+):
+    import json
+
+    from src.handlers.compression_handlers import handle_prune_by_relevance
+
+    monkeypatch.setattr(compressor, "_prepare_raw_chunks", lambda *a, **k: ["alpha", "bravo"])
+    await compressor.ingest_file_async("alpha bravo", "legacy")
+    first, second = _nodes(compressor, "legacy")
+    first.embedding = None
+    if operation == "search":
+        assert compressor.search_semantic("bravo", file_id="legacy") == [second.node_id]
+        assert compressor._max_dense_cosine("bravo", file_id="legacy") == pytest.approx(1)
+    elif operation == "skeleton":
+        skeleton = compressor._generate_skeleton("legacy", query="bravo")
+        assert skeleton.total_nodes == 2
+        assert first.node_id in skeleton.node_map
+    else:
+        monkeypatch.setattr(EmbeddingManager, "encode", encoder.encode)
+        result = json.loads(
+            await handle_prune_by_relevance(
+                {"compressor": compressor}, {"doc_id": "legacy", "query": "bravo", "keep_ratio": 1}
+            )
+        )
+        assert result["kept_node_ids"] == [second.node_id]

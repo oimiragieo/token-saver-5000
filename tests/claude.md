@@ -865,6 +865,7 @@ Tests for CLIOutputOptimizer (TDD — written before implementation).
 | `class` | `TestProgressStrip` |
 | `class` | `TestTreeCompress` |
 | `class` | `TestFilterIntegration` |
+| `def` | `test_mixed_json_lint_output_preserves_unrecognized_entries` |
 
 #### `test_client_config.py`
 
@@ -2161,6 +2162,7 @@ Ingest must keep every word of a document, and nothing of its previous version.
 | `def` | `test_code_reingest_leaves_nothing_of_the_old_version` |
 | `async def` | `test_reingest_as_another_content_type_replaces_the_document` |
 | `async def` | `test_completed_async_ingests_release_per_document_locks` |
+| `async def` | `test_partial_legacy_vectors_keep_text_readable` |
 
 #### `test_integration_workflows.py`
 
@@ -2551,6 +2553,7 @@ Tests for MIG (Marginal Information Gain) scoring in src/token_refiner.py.
 | `class` | `TestMIGConfig` |
 | `class` | `TestMIGScorer` |
 | `class` | `TestTokenRefinerMIG` |
+| `def` | `test_zero_vectors_in_mig_do_not_trigger_uniform_fallback` |
 
 #### `test_mmr_vectorization_equivalence.py`
 

@@ -1,9 +1,7 @@
 """Read, search, and evidence retrieval mixin for SemanticCompressor."""
 
-import asyncio
 import math
 import re
-from collections import Counter
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
@@ -15,7 +13,7 @@ from .node_identity import extract_file_id_from_node
 from .reranker_gate import RerankConfig, rerank_candidates
 from .similarity import cosine_similarity
 from .semantic_compressor_types import (
-    DiffReingestionResult,
+    CompressorState,
     EvidenceResult,
     FidelityLevel,
     SemanticNode,
@@ -35,7 +33,7 @@ def _f11_ranker_path() -> str:
     return F11_RANKER_PATH
 
 
-class SemanticCompressorRetrievalMixin:
+class SemanticCompressorRetrievalMixin(CompressorState):
     def read_skeleton(
         self,
         file_id: str,
@@ -201,6 +199,9 @@ class SemanticCompressorRetrievalMixin:
                 scores.extend(self._score_dense_block(q_arr, block))
             except (ValueError, TypeError):
                 for node in block:
+                    if node.embedding is None:
+                        scores.append(float("nan"))
+                        continue
                     node_arr = np.asarray(node.embedding)
                     if node_arr.ndim == 1 and node_arr.shape[0] == q_arr.shape[1]:
                         node_check = (
@@ -761,7 +762,7 @@ class SemanticCompressorRetrievalMixin:
         """Alias for get_stats() - provided for API compatibility."""
         return self.get_stats(file_id)
 
-    async def stream_skeleton(self, file_id: str, query: str = None):
+    async def stream_skeleton(self, file_id: str, query: Optional[str] = None):
         """Async generator that yields skeleton text in chunks.
 
         Note: Not exposed as MCP tool because MCP protocol requires single
@@ -782,76 +783,6 @@ class SemanticCompressorRetrievalMixin:
                 yield line + "\n"
             else:
                 yield line
-
-    def diff_reingest(self, file_id: str, new_text: str) -> "DiffReingestionResult":
-        """Re-ingest a document, preserving unchanged chunks.
-
-        Compares new text against existing chunks and only recomputes
-        embeddings for changed sections.
-
-        Args:
-            file_id: Existing document file ID
-            new_text: Updated document text
-
-        Returns:
-            DiffReingestionResult with change statistics
-        """
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            pass
-        else:
-            raise RuntimeError("Use await diff_reingest_async() from an async context")
-        with self._sync_lock:
-            _, counts = asyncio.run(
-                self._ingest_file_impl(new_text, file_id, use_async_lock=False, incremental=True)
-            )
-        return DiffReingestionResult(file_id=file_id, **counts)
-
-    async def diff_reingest_async(self, file_id: str, new_text: str) -> "DiffReingestionResult":
-        """Compare and replace while holding the same per-document lock as normal ingest."""
-        _, counts = await self._ingest_file_impl(new_text, file_id, incremental=True)
-        return DiffReingestionResult(file_id=file_id, **counts)
-
-    def _chunk_for_diff(self, new_text: str) -> List[str]:
-        """Chunk ``new_text`` the way ingest does."""
-        # #190: mirror the ingest chunking so a re-ingested structured doc diffs
-        # against record-level chunks, not the text chunker — otherwise every record
-        # reads as changed (codex P2). Flag OFF -> _diff_kind None -> identical.
-        from .constants import STRUCTURED_CHUNKING_ENABLED  # noqa: PLC0415
-        from .structured_content import detect_structured_content  # noqa: PLC0415
-
-        _diff_kind = detect_structured_content(new_text) if STRUCTURED_CHUNKING_ENABLED else None
-        return self._prepare_raw_chunks(new_text, _diff_kind)
-
-    def _compute_diff_stats(
-        self, file_id: str, new_text: str, new_chunk_texts: Optional[List[str]] = None
-    ) -> Dict:
-        """Compute diff statistics and preserve unchanged embeddings."""
-        if new_chunk_texts is None:
-            new_chunk_texts = self._chunk_for_diff(new_text)
-        old_chunks = {
-            nid: node for nid, node in self.chunks.items() if _node_belongs_to_file(nid, file_id)
-        }
-        old_counts = Counter(node.text for node in old_chunks.values())
-        new_counts = Counter(new_chunk_texts)
-        unchanged = sum((old_counts & new_counts).values())
-        added = len(new_chunk_texts) - unchanged
-        removed = len(old_chunks) - unchanged
-        updated = min(added, removed)
-        return {
-            "preserved": {
-                node.text: node.embedding
-                for node in old_chunks.values()
-                if node.text in new_counts and node.embedding is not None
-            },
-            "counts": {
-                "chunks_unchanged": unchanged,
-                "chunks_updated": updated,
-                "chunks_added": added - updated,
-                "chunks_removed": removed - updated,
-            },
-        }
 
     def find_duplicates(self, threshold: float = 0.95, timeout_seconds: float = 30.0) -> List[Dict]:
         """Find semantically duplicate chunks across all documents.

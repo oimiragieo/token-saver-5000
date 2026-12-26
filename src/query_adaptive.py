@@ -50,7 +50,7 @@ def compute_section_ratios(
     relevance_scores = []
     for section in sections:
         emb = section["embedding"]
-        emb_norm = np.linalg.norm(emb)
+        emb_norm = 0.0 if emb is None else np.linalg.norm(emb)
         if emb_norm == 0:
             relevance_scores.append(0.0)
         else:

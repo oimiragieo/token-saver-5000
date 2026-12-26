@@ -158,3 +158,14 @@ class TestTokenRefinerMIG:
         assert len(result) == len(tokens)
         for _, score in result:
             assert 0.0 <= score <= 1.0
+
+
+def test_zero_vectors_in_mig_do_not_trigger_uniform_fallback():
+    import numpy as np
+    import pytest
+
+    pytest.importorskip("sklearn")
+    scorer = MIGScorer()
+    with np.errstate(invalid="raise", divide="raise"):
+        scores = scorer._score_tfidf_mig(["!", "cat", "cat", "other", "other"], "cat", {0})
+    assert scores == [("!", 1), ("cat", 1), ("cat", 1), ("other", 0.5), ("other", 0.01)]

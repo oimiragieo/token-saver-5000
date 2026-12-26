@@ -40,9 +40,13 @@ import threading
 import time
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from .filter_rules import FilterRuleEngine
+
+if TYPE_CHECKING:
+    from .extractive_lora_adapter import ExtractiveLoRAAdapter
+    from .tee_recovery import TeeStore
 
 # ---------------------------------------------------------------------------
 # Public data structures
@@ -674,8 +678,8 @@ class CLIOutputOptimizer:
 
     def __init__(
         self,
-        tee_store: Optional[object] = None,
-        extractive_adapter: Optional[object] = None,
+        tee_store: Optional["TeeStore"] = None,
+        extractive_adapter: Optional["ExtractiveLoRAAdapter"] = None,
     ):
         self._tee_store = tee_store
         self._extractive_adapter = extractive_adapter
@@ -1135,7 +1139,7 @@ class CLIOutputOptimizer:
         # --- Tier 1: Try structured JSON input (ruff --output-format json) ---
         try:
             data = json.loads(text)
-            if isinstance(data, list) and data and isinstance(data[0], dict):
+            if isinstance(data, list) and data and all(isinstance(item, dict) for item in data):
                 code_counts: Counter = Counter()
                 file_counts: Counter = Counter()
                 code_desc: dict[str, str] = {}
@@ -1176,7 +1180,7 @@ class CLIOutputOptimizer:
             return text
 
         code_counts = Counter()
-        file_counts: Counter = Counter()
+        file_counts = Counter()
         code_desc = {}
         for filename, _line, _col, code, desc in matches:
             code_counts[code] += 1

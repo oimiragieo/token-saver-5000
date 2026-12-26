@@ -2,6 +2,9 @@
 
 import asyncio
 import re
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from os import cpu_count
 from contextlib import AsyncExitStack
 from typing import Dict, List, Literal, Optional, Set, Tuple
 
@@ -12,6 +15,8 @@ from .constants import DEFAULT_CHUNK_SIZE
 from .intra_doc_dedup import pick_diverse
 from .node_identity import drop_document_chunks
 from .semantic_compressor_types import (
+    CompressorState,
+    DiffReingestionResult,
     SemanticNode,
     SkeletonResponse,
     compute_adaptive_ratio,
@@ -22,7 +27,7 @@ from .semantic_compressor_types import (
 )
 
 
-class SemanticCompressorIngestMixin:
+class SemanticCompressorIngestMixin(CompressorState):
     async def ingest_file_async(
         self,
         text: str,
@@ -155,23 +160,10 @@ class SemanticCompressorIngestMixin:
             total_tokens = self._count_tokens(text)
             logger.info(f"  Original tokens: {total_tokens}")
 
-            # #190: detect structured data (JSON/table) on the ORIGINAL text: the text
-            # chunker would collapse a raw JSON array into one hidden mega-node, so
-            # structured content is chunked on record boundaries instead (see below).
-            from .constants import STRUCTURED_CHUNKING_ENABLED  # noqa: PLC0415
-            from .structured_content import detect_structured_content  # noqa: PLC0415
-
-            _structured_kind = (
-                detect_structured_content(text) if STRUCTURED_CHUNKING_ENABLED else None
-            )
-
-            # 1. Chunk the text — record-level for a structured JSON array (#190,
-            # so records survive as rankable nodes), else the semantic/fixed chunker.
-            # In a thread: it runs the model, which would block every other request.
+            # Detect and split records off the event loop, including model-based chunking.
             raw_chunks = await asyncio.to_thread(
-                self._prepare_raw_chunks,
+                self._chunk_for_ingest,
                 text,
-                _structured_kind,
                 strategy=chunking_strategy,
                 max_chunk_size=DEFAULT_CHUNK_SIZE if max_chunk_size is None else max_chunk_size,
             )
@@ -329,6 +321,103 @@ class SemanticCompressorIngestMixin:
 
             return skeleton_response, counts
 
+    async def _encode_async(self, texts: List[str]) -> np.ndarray:
+        """
+        Async wrapper for model.encode() to prevent blocking.
+
+        Uses ThreadPoolExecutor to offload CPU-bound encoding while
+        maintaining async interface for MCP server.
+
+        Args:
+            texts: List of text strings to encode
+
+        Returns:
+            numpy array of embeddings
+        """
+        # Lazy init thread pool (shared across all compressors)
+        if not hasattr(self, "_executor"):
+            # Use up to 4 workers for parallel embedding generation (2-4× speedup)
+            self._executor = ThreadPoolExecutor(max_workers=min(4, cpu_count() or 4))
+
+        # Offload blocking encode() to thread pool
+        loop = asyncio.get_running_loop()
+        embeddings = await loop.run_in_executor(
+            self._executor, lambda: self.model.encode(texts, show_progress_bar=False)
+        )
+
+        return embeddings
+
+    def diff_reingest(self, file_id: str, new_text: str) -> "DiffReingestionResult":
+        """Re-ingest a document, preserving unchanged chunks.
+
+        Compares new text against existing chunks and only recomputes
+        embeddings for changed sections.
+
+        Args:
+            file_id: Existing document file ID
+            new_text: Updated document text
+
+        Returns:
+            DiffReingestionResult with change statistics
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("Use await diff_reingest_async() from an async context")
+        with self._sync_lock:
+            _, counts = asyncio.run(
+                self._ingest_file_impl(new_text, file_id, use_async_lock=False, incremental=True)
+            )
+        return DiffReingestionResult(file_id=file_id, **counts)
+
+    async def diff_reingest_async(self, file_id: str, new_text: str) -> "DiffReingestionResult":
+        """Compare and replace while holding the same per-document lock as normal ingest."""
+        _, counts = await self._ingest_file_impl(new_text, file_id, incremental=True)
+        return DiffReingestionResult(file_id=file_id, **counts)
+
+    def _chunk_for_ingest(
+        self, text: str, *, strategy: str = "auto", max_chunk_size: int = DEFAULT_CHUNK_SIZE
+    ) -> List[str]:
+        """Use the same record boundaries for initial ingestion and diffs."""
+        from .constants import STRUCTURED_CHUNKING_ENABLED
+        from .structured_content import detect_structured_content
+
+        kind = detect_structured_content(text) if STRUCTURED_CHUNKING_ENABLED else None
+        return self._prepare_raw_chunks(
+            text, kind, strategy=strategy, max_chunk_size=max_chunk_size
+        )
+
+    def _compute_diff_stats(
+        self, file_id: str, new_text: str, new_chunk_texts: Optional[List[str]] = None
+    ) -> Dict:
+        """Compute diff statistics and preserve unchanged embeddings."""
+        if new_chunk_texts is None:
+            new_chunk_texts = self._chunk_for_ingest(new_text)
+        old_chunks = {
+            nid: node for nid, node in self.chunks.items() if _node_belongs_to_file(nid, file_id)
+        }
+        old_counts = Counter(node.text for node in old_chunks.values())
+        new_counts = Counter(new_chunk_texts)
+        unchanged = sum((old_counts & new_counts).values())
+        added = len(new_chunk_texts) - unchanged
+        removed = len(old_chunks) - unchanged
+        updated = min(added, removed)
+        return {
+            "preserved": {
+                node.text: node.embedding
+                for node in old_chunks.values()
+                if node.text in new_counts and node.embedding is not None
+            },
+            "counts": {
+                "chunks_unchanged": unchanged,
+                "chunks_updated": updated,
+                "chunks_added": added - updated,
+                "chunks_removed": removed - updated,
+            },
+        }
+
     def set_lambda_redundancy(self, lambda_redundancy: float) -> None:
         """Set the COMI/MIG redundancy weight for query-guided skeleton selection.
 
@@ -463,7 +552,16 @@ class SemanticCompressorIngestMixin:
         # contiguous). cosine(a, b) == dot(a/||a||, b/||b||); normalising up front
         # means relevance and redundancy are pure dot products against unit rows.
         embeddings = np.ascontiguousarray(
-            np.stack([np.asarray(node.embedding, dtype=np.float64) for _, node in file_nodes])
+            np.stack(
+                [
+                    (
+                        np.asarray(node.embedding, dtype=np.float64)
+                        if node.embedding is not None
+                        else np.zeros_like(query_embedding, dtype=np.float64)
+                    )
+                    for _, node in file_nodes
+                ]
+            )
         )
         norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
         # Guard zero-norm rows (degenerate embeddings) — leave them as zero so
@@ -504,10 +602,10 @@ class SemanticCompressorIngestMixin:
         n = len(node_ids)
         target = min(num_skeleton, n)
         selected_order: List[str] = []
-        chosen_mask = np.zeros(n, dtype=bool)
+        chosen_mask: np.ndarray = np.zeros(n, dtype=bool)
         # Running max cosine similarity of each node vs the already-selected set.
         # -inf sentinel means "no selection yet" so the first pick uses hybrid only.
-        max_sim = np.full(n, -np.inf, dtype=np.float64)
+        max_sim: np.ndarray = np.full(n, -np.inf, dtype=np.float64)
 
         while len(selected_order) < target:
             if not selected_order:
@@ -639,6 +737,7 @@ class SemanticCompressorIngestMixin:
             total_tokens_estimate = sum(len(node.text.split()) for _, node in file_nodes)
             effective_ratio = compute_adaptive_ratio(total_tokens_estimate)
 
+        effective_ratio = float(effective_ratio)
         num_skeleton = max(1, int(len(file_nodes) * effective_ratio))
 
         # COMI coarse-to-fine pass (arXiv 2602.01719, ICLR 2026):
@@ -712,25 +811,21 @@ class SemanticCompressorIngestMixin:
                 from .token_refiner import MIGConfig, MIGScorer
 
                 mig_scorer = MIGScorer(config=MIGConfig())
-                mig_importance_override = {}
+                mig_scores: Dict[str, float] = {}
                 for nid, node in file_nodes:
                     tokens = node.text.split()
                     if tokens:
                         scored = mig_scorer.score_tokens_mig(tokens, query)
                         # Aggregate: mean MIG score across tokens → query-local score
-                        mig_importance_override[nid] = float(
-                            sum(s for _, s in scored) / len(scored)
-                        )
+                        mig_scores[nid] = float(sum(s for _, s in scored) / len(scored))
                     else:
                         # nodes with no tokens keep their PageRank importance
-                        mig_importance_override[nid] = node.importance
+                        mig_scores[nid] = node.importance
 
                 # Re-sort by the query-local MIG override for stable downstream
                 # order WITHOUT touching node.importance.
-                file_nodes.sort(
-                    key=lambda x: mig_importance_override.get(x[0], x[1].importance),
-                    reverse=True,
-                )
+                file_nodes.sort(key=lambda x: mig_scores[x[0]], reverse=True)
+                mig_importance_override = mig_scores
                 logger.info(
                     f"  MIG re-ranking applied for '{file_id}' " f"({len(file_nodes)} nodes scored)"
                 )

@@ -19,7 +19,7 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 import networkx as nx
 import numpy as np
@@ -229,7 +229,7 @@ class CodeCompressionAdapter:
     @property
     def chunks(self) -> Dict[str, Union[SemanticNode, CodeChunk]]:
         """Unified chunk storage from both compressors."""
-        result = dict(self._text_compressor.chunks)
+        result: dict[str, SemanticNode | CodeChunk] = dict(self._text_compressor.chunks)
         if self._code_compressor:
             result.update(self._code_compressor.chunks)
         return result
@@ -716,14 +716,19 @@ class CodeCompressionAdapter:
             P1-2 fix: Uses appropriate embedding model per domain.
             Text chunks use text model embedding, code chunks use code model embedding.
         """
-        candidates = []
-        for compressor in (self._text_compressor, self._code_compressor):
+        candidates: list[tuple[str, float]] = []
+        compressors: tuple[SemanticCompressor | CodeSemanticCompressor | None, ...] = (
+            self._text_compressor,
+            self._code_compressor,
+        )
+        for compressor in compressors:
             if compressor is None:
                 continue
             # Snapshot before encoding. Ingest and deletion may run on another thread.
+            chunks: Mapping[str, SemanticNode | CodeChunk] = compressor.chunks
             nodes = [
                 (node_id, node.embedding)
-                for node_id, node in list(compressor.chunks.items())
+                for node_id, node in list(chunks.items())
                 if (not file_id or extract_file_id_from_node(node_id) == file_id)
                 and node.embedding is not None
             ]
@@ -806,7 +811,7 @@ class CodeCompressionAdapter:
         nodes = [nid for nid in graph.nodes() if nid.startswith(f"{file_id}::")]
 
         total_lines = 0
-        chunk_types = {}
+        chunk_types: dict[str, int] = {}
 
         for nid in nodes:
             if nid in self._code_compressor.chunks:

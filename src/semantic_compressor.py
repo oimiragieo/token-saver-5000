@@ -1,14 +1,9 @@
 """Fidelity-Preserving Semantic Compressor (facade + core graph/chunking)."""
 
-import asyncio
 import hashlib
 import logging
 import re
-import threading
-from concurrent.futures import ThreadPoolExecutor
-from os import cpu_count
 from typing import Dict, List, Tuple
-from weakref import WeakValueDictionary
 
 import numpy as np
 import networkx as nx
@@ -72,6 +67,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
             skeleton_ratio: Fraction of nodes to include in skeleton (top N%),
                 or "auto" to adapt based on corpus size
         """
+        super().__init__()
         # Use EmbeddingManager for shared model caching.
         # In ONNX-only deployments (no torch/sentence-transformers),
         # get_text_embedder() raises ImportError.  Fall back to using
@@ -116,37 +112,10 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
         self.lambda_redundancy: float = MIGConfig().lambda_redundancy
 
-        # Storage
-        self.graphs: Dict[str, nx.Graph] = {}
-        self.chunks: Dict[str, SemanticNode] = {}
-        self.file_metadata: Dict[str, Dict] = {}
-        self._baseline_skeleton_cache: Dict[str, str] = {}
-        # Audit P2-4: cache the baseline skeleton's token counts at ingest so
-        # get_stats() can report skeleton_tokens / compression_ratio WITHOUT
-        # re-invoking _generate_skeleton (which had MIG-mutation + cost side
-        # effects). Keyed by file_id → {"skeleton_tokens": int, "ratio": float}.
-        self._baseline_skeleton_stats: Dict[str, Dict[str, float]] = {}
-
         # PageRank cache for performance optimization (v0.4.4)
         # Caches PageRank results to avoid O(K×(N+M)) recomputation
         # Cache key: (doc_id, graph_hash) -> pagerank scores
         self._pagerank_cache: Dict[str, Dict[str, float]] = {}
-
-        # Concurrency protection (v0.8.0 audit fix - CORRECTED)
-        #
-        # TWO SEPARATE LOCK MECHANISMS:
-        #
-        # 1. SYNC PATH (ingest_file): Uses threading.Lock
-        #    - asyncio.run() creates a NEW event loop each time
-        #    - asyncio.Lock cannot protect across different event loops
-        #    - threading.Lock provides correct protection for sync callers
-        #
-        # 2. ASYNC PATH (ingest_file_async): Uses asyncio.Lock
-        #    - All async calls share the MCP server's event loop
-        #    - asyncio.Lock works correctly within a single event loop
-        #
-        self._sync_lock = threading.Lock()  # For sync ingest_file() calls
-        self._doc_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
         # Token counter with graceful fallback
         try:
@@ -870,29 +839,3 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
                         edges.append((node_ids[i], node_ids[j], sim))
 
         return edges
-
-    async def _encode_async(self, texts: List[str]) -> np.ndarray:
-        """
-        Async wrapper for model.encode() to prevent blocking.
-
-        Uses ThreadPoolExecutor to offload CPU-bound encoding while
-        maintaining async interface for MCP server.
-
-        Args:
-            texts: List of text strings to encode
-
-        Returns:
-            numpy array of embeddings
-        """
-        # Lazy init thread pool (shared across all compressors)
-        if not hasattr(self, "_executor"):
-            # Use up to 4 workers for parallel embedding generation (2-4× speedup)
-            self._executor = ThreadPoolExecutor(max_workers=min(4, cpu_count() or 4))
-
-        # Offload blocking encode() to thread pool
-        loop = asyncio.get_running_loop()
-        embeddings = await loop.run_in_executor(
-            self._executor, lambda: self.model.encode(texts, show_progress_bar=False)
-        )
-
-        return embeddings

@@ -7,6 +7,7 @@ the same limits, survives a restart and can be refreshed no matter which tool ad
 import hashlib
 import inspect
 import logging
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -24,7 +25,7 @@ def _defines(obj: Any, method: str) -> bool:
     return inspect.getattr_static(obj, method, None) is not None
 
 
-async def reserve_capacity(context: HandlerContext, scoped_file_id: str, text: str) -> Any:
+async def reserve_capacity(context: Mapping[str, Any], scoped_file_id: str, text: str) -> Any:
     """Hold room for a document before it is ingested.
 
     Returns a token for ``commit_capacity`` or ``release_capacity``, or None when the
@@ -34,6 +35,8 @@ async def reserve_capacity(context: HandlerContext, scoped_file_id: str, text: s
         ValueError: If the document does not fit within the resource limits.
     """
     manager = context.get("resource_manager")
+    if manager is None:
+        return None
     size_bytes = len(text.encode("utf-8"))
     token, error = None, None
     if _defines(manager, "reserve_document_async"):
@@ -50,20 +53,20 @@ async def reserve_capacity(context: HandlerContext, scoped_file_id: str, text: s
     return token
 
 
-async def release_capacity(context: HandlerContext, token: Any) -> None:
+async def release_capacity(context: Mapping[str, Any], token: Any) -> None:
     """Give back the room held for a document that was not ingested."""
     if token is not None and _defines(context["resource_manager"], "release_document_async"):
         await context["resource_manager"].release_document_async(token)
 
 
 async def commit_capacity(
-    context: HandlerContext, token: Any, scoped_file_id: str, text: str
+    context: Mapping[str, Any], token: Any, scoped_file_id: str, text: str
 ) -> None:
     """Count an ingested document against the limits."""
     manager = context.get("resource_manager")
     if token is not None:
-        await manager.commit_document_async(token)
-    elif hasattr(manager, "register_document_async"):
+        await context["resource_manager"].commit_document_async(token)
+    elif manager is not None and hasattr(manager, "register_document_async"):
         await _resolve_awaitable(
             manager.register_document_async(scoped_file_id, len(text.encode("utf-8")))
         )

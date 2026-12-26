@@ -31,7 +31,7 @@ NEAR_DUPLICATE_THRESHOLD = 0.92
 
 
 def pick_diverse(
-    ranked: Sequence[Tuple[str, np.ndarray]],
+    ranked: Sequence[Tuple[str, np.ndarray | None]],
     count: int,
     threshold: float = NEAR_DUPLICATE_THRESHOLD,
     max_nodes: int = _MAX_DEDUP_NODES,
@@ -57,7 +57,7 @@ def pick_diverse(
         if len(picked) >= count:
             break
         norm = 0.0 if embedding is None else float(np.linalg.norm(embedding))
-        if position < max_nodes and norm > 0.0:
+        if position < max_nodes and embedding is not None and norm > 0.0:
             unit = np.asarray(embedding, dtype=np.float64) / norm
             if compared is None:
                 compared = np.empty((min(count, max_nodes, len(ranked)), unit.size))
