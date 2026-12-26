@@ -1,10 +1,4 @@
-"""Regression test: PromptRegistry._templates is bounded via BoundedDict.
-
-Per docs/plans/2026-08-24-a1-bounded-registries.md -- constructs a fresh
-PromptRegistry directly (never via get_registry()) with a small max_templates,
-inserts one more than the cap, and asserts the oldest-inserted record is
-evicted while the rest survive.
-"""
+"""Check that PromptRegistry evicts the oldest template when it exceeds the cap."""
 
 from __future__ import annotations
 

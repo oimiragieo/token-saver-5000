@@ -1,18 +1,7 @@
 """The cross-encoder rerank scorer must run torch-free on a cached model.
 
-WHY. The embeddings path already proved (docs/spikes/2026-08-19-torch-free-
-onnx-equivalence.py, machine-epsilon agreement) that onnxruntime + tokenizers
-alone can replace optimum + transformers + torch. The cross-encoder scorer
-(``src/cross_encoder_scorer.py``) still hard-imports ``optimum.onnxruntime``
-and ``transformers.AutoTokenizer`` in ``_ensure_loaded``, and ``torch`` in
-``__call__``, so it is the ONE reranker still requiring the full torch stack
-even in a runtime image (docs/spikes/2026-08-19...) that has already dropped
-torch everywhere else. Task B of
-docs/superpowers/plans/2026-08-20-backlog-closeout-plan.md ports it, gated by
-docs/spikes/2026-08-20-cross-encoder-raw-ort-equivalence.py, which measured
-bit-identical (0.000e+00 worst |logit delta|) agreement between raw
-onnxruntime + tokenizers and the production optimum path, on all 4 shipped
-ONNX artifacts including the production default (model_quint8_avx2.onnx).
+The cached ONNX scorer must preserve ranking results without importing torch.
+Compare the direct runtime implementation with the reference scorer.
 
 WHY A SUBPROCESS for the torch-free tests. Same reason as
 test_mcp_chain_imports_without_torch.py: in this pytest process torch is

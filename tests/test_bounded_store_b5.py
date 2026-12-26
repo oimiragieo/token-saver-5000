@@ -1,10 +1,7 @@
-"""Bounded-store regression tests for EvidenceStore + CompressionReplayLog (B5, A1 sibling).
+"""Check FIFO eviction in EvidenceStore and CompressionReplayLog.
 
-See docs/plans/2026-08-24-a1-bounded-registries.md for the FIFO-eviction design
-this mirrors, and src/constants.py::MAX_EVIDENCE_BUNDLES / MAX_REPLAY_LOG_ENTRIES
-for the caps. Both stores are append-only sequences (not dict-keyed registries),
-so they use collections.deque(maxlen=...) rather than BoundedDict.
-"""
+The limits are MAX_EVIDENCE_BUNDLES and MAX_REPLAY_LOG_ENTRIES in src/constants.py.
+Both stores use bounded deques to retain recent entries."""
 
 from src.compression_replay import CompressionReplayLog
 from src.evidence_bundle import EvidenceBundle, EvidenceStore

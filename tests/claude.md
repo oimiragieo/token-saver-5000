@@ -524,7 +524,7 @@ Contract tests for app bootstrap entrypoints.
 
 #### `test_bounded_registry.py`
 
-Tests for src.bounded_registry.BoundedDict (A1 bounded-registry fix).
+Test FIFO eviction and bulk writes in src.bounded_registry.BoundedDict.
 
 | Kind | Name |
 |------|------|
@@ -574,7 +574,7 @@ BoundedDict cap regression test for MemoryAPI (A1 bounded registries).
 
 #### `test_bounded_registry_prompt_registry.py`
 
-Regression test: PromptRegistry._templates is bounded via BoundedDict.
+Check that PromptRegistry evicts the oldest template when it exceeds the cap.
 
 | Kind | Name |
 |------|------|
@@ -583,7 +583,7 @@ Regression test: PromptRegistry._templates is bounded via BoundedDict.
 
 #### `test_bounded_store_b5.py`
 
-Bounded-store regression tests for EvidenceStore + CompressionReplayLog (B5, A1 sibling).
+Check FIFO eviction in EvidenceStore and CompressionReplayLog.
 
 | Kind | Name |
 |------|------|
@@ -927,7 +927,7 @@ Comprehensive tests for code_compressor.py (AST-based code compression)
 
 #### `test_code_compressor_no_stdout_print.py`
 
-Regression lock: code-ingest path must never write to stdout (2026-07-06).
+Keep code ingestion from writing to stdout.
 
 | Kind | Name |
 |------|------|
@@ -1393,6 +1393,7 @@ Documentation and help-surface contract tests for launch readiness.
 
 | Kind | Name |
 |------|------|
+| `def` | `test_tool_inventory_matches_the_registry_and_public_guide` |
 | `def` | `test_help_registry_covers_all_registered_mcp_tools` |
 | `async def` | `test_tool_help_list_reports_real_tool_count` |
 | `async def` | `test_formerly_missing_tools_return_help` |
@@ -2243,8 +2244,8 @@ Launch-readiness documentation tests for Phase 10.
 | `def` | `test_readme_mentions_multi_tenant_and_web_api_positioning` |
 | `def` | `test_saas_multi_tenant_guide_exists_and_covers_scope_fields` |
 | `def` | `test_workflow_orchestration_guide_exists_and_covers_core_sequences` |
-| `def` | `test_claude_workspace_strategy_is_consistent_with_gitignore` |
-| `def` | `test_competitor_analysis_submodules_are_declared_and_documented` |
+| `def` | `test_gitignore_separates_workspaces_from_public_inputs` |
+| `def` | `test_public_checkout_has_no_tracked_ignored_files` |
 
 #### `test_lifecycle_service.py`
 

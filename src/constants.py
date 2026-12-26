@@ -338,7 +338,7 @@ if MAX_ACE_CONTEXTS < 1:
     raise ValueError("MAX_ACE_CONTEXTS must be >= 1")
 
 # ----------------------------------------------------------------------------
-# Bounded-registry caps (A1, docs/plans/2026-08-24-a1-bounded-registries.md)
+# Capacity limits for the in-memory registries.
 # ----------------------------------------------------------------------------
 # These bound 5 previously-unbounded in-memory registries (MemoryAPI,
 # PromptRegistry, ConnectorRegistry, DatasetRegistry, ExperimentTracker) via

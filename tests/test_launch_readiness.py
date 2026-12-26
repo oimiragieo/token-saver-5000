@@ -1,6 +1,7 @@
 """Launch-readiness documentation tests for Phase 10."""
 
 import re
+import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -67,31 +68,52 @@ def test_workflow_orchestration_guide_exists_and_covers_core_sequences():
         assert term in guide
 
 
-def test_claude_workspace_strategy_is_consistent_with_gitignore():
-    gitignore = _read(".gitignore")
-    claude_guide = _read(".claude/CLAUDE.md").lower()
-
-    assert ".claude/*" in gitignore
-    assert "!.claude/CLAUDE.md" in gitignore
-    assert "\n.claude/\n" not in gitignore
-    assert "local-only by default" in claude_guide
-    assert "fresh clones" in claude_guide
-    assert "active in this repository" not in claude_guide
-
-
-def test_competitor_analysis_submodules_are_declared_and_documented():
-    gitmodules = _read(".gitmodules")
-    competitor_readme = _read("artifacts/competitor-analysis/README.md").lower()
-
-    expected_submodules = {
-        "Contextual-Compression": "https://github.com/SrGrace/Contextual-Compression.git",
-        "LLMLingua": "https://github.com/microsoft/LLMLingua.git",
-        "Selective_Context": "https://github.com/liyucheng09/Selective_Context.git",
-        "langchain": "https://github.com/langchain-ai/langchain.git",
+def test_gitignore_separates_workspaces_from_public_inputs(tmp_path):
+    # Exercise Git's path and negation rules in a clean repo, including on Linux.
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text(_read(".gitignore"), encoding="utf-8")
+    local = {
+        "backlog.md",
+        "docs/BACKLOG.md",
+        "workflow-ledger.md",
+        ".orchestrator/state.json",
+        ".wayfinder/task/MAP.md",
+        ".claude/CLAUDE.md",
+        ".mcp.json",
+        ".env.production",
+        "artifacts/ceo-update-2026-08-28.md",
+        "artifacts/benchmarks/latest_baseline.json",
+        "artifacts/competitor-analysis/checkout/source.py",
+        "docs/plans/internal.md",
+        "skills/example-workspace/iteration-1/outputs/result.json",
     }
+    public = {
+        ".env.example",
+        ".github/workflows/ci.yml",
+        "CLAUDE.md",
+        "docs/README.md",
+        "docs/reference/MCP_ROUTING.md",
+        "artifacts/benchmarks/golden_thresholds.json",
+        "benchmarks/corpus/medium.txt",
+        "skills/token-saver-context-compression/evals/evals.json",
+        "config/claude_desktop_config.example.json",
+    }
+    result = subprocess.run(
+        ["git", "-c", "core.excludesFile=/dev/null", "check-ignore", "-z", "--stdin"],
+        cwd=tmp_path,
+        input="\0".join(sorted(local | public)) + "\0",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert set(result.stdout.rstrip("\0").split("\0")) == local
 
-    for name, url in expected_submodules.items():
-        assert f"path = artifacts/competitor-analysis/{name}" in gitmodules
-        assert f"url = {url}" in gitmodules
 
-    assert "git submodule update --init --recursive" in competitor_readme
+def test_public_checkout_has_no_tracked_ignored_files():
+    # Ignore rules alone cannot protect a file already in Git's index.
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore"],
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    assert not tracked, f"Local-only paths are still tracked:\n{tracked}"

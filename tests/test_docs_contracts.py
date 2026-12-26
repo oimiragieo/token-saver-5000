@@ -1,11 +1,25 @@
 """Documentation and help-surface contract tests for launch readiness."""
 
 import json
+import runpy
+from pathlib import Path
 
 import pytest
 
 from src.handlers.help_handlers import get_tool_help_registry, handle_tool_help
-from src.handlers.mcp_core import setup_mcp_tools
+from src.handlers.mcp_core import SUPPORTED_TOOL_PROFILES, setup_mcp_tools
+
+
+def test_tool_inventory_matches_the_registry_and_public_guide(capsys):
+    runpy.run_module("scripts.count_mcp_tools", run_name="__main__")
+    counts = capsys.readouterr().out.splitlines()
+    guide = Path(__file__).resolve().parents[1] / "docs/reference/MCP_TOOL_COUNTS.md"
+    inventory = guide.read_text(encoding="utf-8").splitlines()
+    for profile in SUPPORTED_TOOL_PROFILES:
+        total = len(setup_mcp_tools(profile))
+        assert f"{profile}: {total}" in counts
+        row = next(line for line in inventory if line.startswith(f"| `{profile}`"))
+        assert int(row.split("|")[2]) == total
 
 
 def test_help_registry_covers_all_registered_mcp_tools():

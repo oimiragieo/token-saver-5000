@@ -1,8 +1,4 @@
-"""Tests for src.bounded_registry.BoundedDict (A1 bounded-registry fix).
-
-See docs/plans/2026-08-24-a1-bounded-registries.md for the full design
-rationale (FIFO-not-LRU, the bulk-mutation bypass rounds, etc).
-"""
+"""Test FIFO eviction and bulk writes in src.bounded_registry.BoundedDict."""
 
 from __future__ import annotations
 

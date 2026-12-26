@@ -12,10 +12,9 @@ logger = get_logger("semantic-modulator")
 
 
 class BoundedDict(OrderedDict):
-    """Generic FIFO-evicting OrderedDict: past max_items, the OLDEST-INSERTED key
-    is dropped first (never the least-recently-READ key -- see the
-    "FIFO, not LRU" note in docs/plans/2026-08-24-a1-bounded-registries.md for
-    why this is deliberately NOT read-recency LRU). Mirrors the eviction
+    """Evict the oldest inserted key when max_items is exceeded.
+
+    Reading a key leaves the insertion order intact. This mirrors the eviction
     strategy MAX_FILE_SYNC_ENTRIES already ships in file_sync_manager.py.
 
     Re-assigning an EXISTING key does not move it -- it keeps its original

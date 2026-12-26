@@ -1,8 +1,6 @@
 """
 F11 Path C — BM25 + Reciprocal Rank Fusion hybrid retrieval tests.
 
-Plan: docs/superpowers/plans/2026-05-25-f11-path-c-bm25-rrf-plan.md
-
 Council patches verified:
   P1 — BM25 receives file_id-filtered candidate set (NOT self.chunks globally).
        test_bm25_uses_file_id_filtered_candidates_not_full_chunks

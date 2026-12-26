@@ -27,7 +27,7 @@ A `v*` tag can start all three workflows. Check the target revision and environm
 
 ## Maintainer guides
 
-- [Workflow reference](workflows/README.md) and [quick reference](WORKFLOWS_QUICK_REFERENCE.md)
-- [Setup checklist](WORKFLOWS_SETUP_CHECKLIST.md)
-- [Workflow design](WORKFLOWS_ARCHITECTURE.md) and [overview](WORKFLOWS_SUMMARY.md)
+- [Development and local checks](../docs/getting-started/CONTRIBUTING.md)
+- [Benchmark regression checks](../docs/guides/BENCHMARK_HARNESS.md)
 - [Container deployment](../docs/deployment/DOCKER.md) and [Kubernetes manifests](../deployment/kubernetes/README.md)
+- [Backup, upgrade and rollback](../docs/deployment/DEPLOYMENT.md#upgrading)

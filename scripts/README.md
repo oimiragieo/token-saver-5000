@@ -4,6 +4,8 @@ This directory contains utility scripts for Token Saver 5000.
 
 ## Scripts
 
+Run `python -m scripts.count_mcp_tools` from the repository root to check the [MCP tool profiles](../docs/reference/MCP_TOOL_COUNTS.md) against the installed registry. For a client-level check, follow the [smoke test instructions](../docs/getting-started/GETTING_STARTED.md#verify-a-development-installation).
+
 ### `check_setup.py`
 
 **Purpose:** Verify installation and check that all dependencies are correctly installed.
@@ -25,7 +27,7 @@ python scripts/check_setup.py
 🎉 All checks passed! Token Saver 5000 is ready to use.
 ```
 
-**If checks fail:** See [TROUBLESHOOTING.md](../TROUBLESHOOTING.md)
+**If checks fail:** See [TROUBLESHOOTING.md](../docs/guides/TROUBLESHOOTING.md)
 
 ---
 
@@ -222,7 +224,7 @@ token-saver-install-mcp --portable-project-config
 token-saver-install-mcp --doctor
 ```
 
-**Manual alternative:** See [GETTING_STARTED.md](../GETTING_STARTED.md#configure-claude-desktop)
+**Manual alternative:** See [GETTING_STARTED.md](../docs/getting-started/GETTING_STARTED.md#connect-a-client)
 
 ---
 
@@ -230,9 +232,9 @@ token-saver-install-mcp --doctor
 
 These scripts are primarily for development and testing. For normal usage, see:
 
-- [GETTING_STARTED.md](../GETTING_STARTED.md) - Installation guide
-- [QUICKSTART.md](../QUICKSTART.md) - Quick reference
-- [TROUBLESHOOTING.md](../TROUBLESHOOTING.md) - Common issues
+- [GETTING_STARTED.md](../docs/getting-started/GETTING_STARTED.md) - Installation guide
+- [Quickstart](../README.md#quickstart) - Install and connect a client
+- [TROUBLESHOOTING.md](../docs/guides/TROUBLESHOOTING.md) - Common issues
 
 ---
 

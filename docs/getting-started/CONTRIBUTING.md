@@ -4,6 +4,7 @@ Thank you for your interest in contributing to Token Saver 5000! This document p
 
 ## Table of Contents
 
+- [Public repository files](#public-repository-files)
 - [Code of Conduct](#code-of-conduct)
 - [Getting Started](#getting-started)
 - [Development Setup](#development-setup)
@@ -11,6 +12,16 @@ Thank you for your interest in contributing to Token Saver 5000! This document p
 - [Testing](#testing)
 - [Submitting Changes](#submitting-changes)
 - [Documentation](#documentation)
+
+## Public repository files
+
+Commit source, tests, reproducible fixtures and configuration examples. Keep local client configuration, planning notes, generated reports and skill evaluation workspaces outside the public tree.
+
+- Keep `.env.example` and the [sample MCP configurations](../../config/) usable without personal paths or account data.
+- Benchmark runs generate local reports. The [thresholds](../../artifacts/benchmarks/golden_thresholds.json) are versioned. CI uploads reports separately.
+- Before pushing, review `git diff --cached --name-status` and run `python -m pytest -o addopts= -q tests/test_launch_readiness.py`. To diagnose an ignored path, use `git check-ignore -v --no-index <path>`.
+
+Ignore rules only affect untracked files. Removing a tracked path from a new commit leaves previous revisions intact.
 
 ## Code of Conduct
 

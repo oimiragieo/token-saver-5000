@@ -1,11 +1,7 @@
 """Independent, sealed-fixture utility oracle for compression-quality gating (MF1).
 
-This module is the callable/product form of the graders proven in
-``tests/test_quality_gate.py`` -- promoted out of the test file so a real
-ratio-flip / reranker-flip / TOON-routing change (see the design doc
-``docs/superpowers/plans/2026-07-06-ultimate-compression-architecture.md``,
-section 8, Wave 3) can call the SAME oracle a CI gate would use, instead of
-re-deriving the grading logic inline in a test.
+Callers can use the same graders as ``tests/test_quality_gate.py`` when
+comparing compression ratios, rerankers and output formats.
 
 THE DEFECT THIS ROUTES AROUND: ``benchmark_harness.py::_quality_overlap_metrics``
 (``token-saver-5000/src/benchmark_harness.py:132-153``) defines "relevant"

@@ -1,19 +1,7 @@
-"""Regression lock: code-ingest path must never write to stdout (2026-07-06).
+"""Keep code ingestion from writing to stdout.
 
-Architecture plan `docs/superpowers/plans/2026-07-06-ultimate-compression-
-architecture.md` section 1.4 / Move 5 flagged ``CodeSemanticCompressor.
-ingest_code_file`` (``src/code_compressor.py``) as using bare ``print(...)``
-calls on every code ingestion. The MCP server's default transport is stdio —
-JSON-RPC frames are read from / written to stdout — so any stray ``print()``
-on a hot code path corrupts the protocol stream for every client using the
-default (non-HTTP) transport. This is a LIVE bug: ``CodeCompressionAdapter.
-ingest_file_async`` calls ``ingest_code_file`` directly on every code-file
-ingest (``ingest_directory`` / any ``ingest_context`` call whose file_path
-resolves to a code extension), not behind an opt-in flag.
-
-Fixed by replacing the prints with ``logger.info`` (matches the rest of the
-module, which already uses ``logging`` for the surrounding lines).
-"""
+CodeCompressionAdapter invokes CodeSemanticCompressor.ingest_code_file for
+code files. A print in that path would corrupt the MCP stdio JSON-RPC stream."""
 
 from unittest.mock import patch
 

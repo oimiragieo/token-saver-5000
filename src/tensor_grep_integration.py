@@ -4,7 +4,6 @@ All public functions gracefully return fallback values (with ``available=False``
 when the ``tg`` CLI is not installed, so callers never need to guard against
 ImportError or FileNotFoundError.
 
-tensor-grep is our own sibling project (``C:/dev/projects/tensor-grep``).
 The integration layer here wraps the four CLI surfaces that gotcontext uses:
 
   * ``tg map``              → :func:`get_repo_map`

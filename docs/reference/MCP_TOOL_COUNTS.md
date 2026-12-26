@@ -23,7 +23,7 @@ Set `MCP_TOOL_PROFILE` in the server process environment or the `env` object of 
 
 ## Check your installation
 
-The MCP client’s `tools/list` response describes its connected server. To inspect both profiles directly, run this in the Python environment where you installed the package.
+The MCP client’s `tools/list` response describes its connected server. From a checkout with the Python environment activated, run `python -m scripts.count_mcp_tools` to see the counts. To inspect the individual names, use the following code.
 
 ```python
 from src.handlers.mcp_core import setup_mcp_tools

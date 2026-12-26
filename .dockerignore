@@ -26,8 +26,20 @@ build/
 .coverage
 htmlcov/
 
-# Claude Code
+# Local workspaces, reports and runtime state
 .claude/
+.codex/
+.cursor/
+.orchestrator/
+.wayfinder/
+.mcp/
+.mcp.json
+.env
+.env.*
+.semantic_modulator_data/
+artifacts/
+skills/*-workspace/
+skills/*/references/skill-creator-reference/
 
 # Documentation (not needed in runtime)
 docs/

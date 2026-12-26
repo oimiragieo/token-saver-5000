@@ -168,7 +168,6 @@ Read these only when they are relevant:
 - `references\workflow-guide.md`: command selection, mode choice, and example flows
 - `references\prompt-caching.md`: stable-prefix ordering, cache telemetry, and cache-safe prompt structure
 - `references\evaluation.md`: how to benchmark the skill and interpret results
-- `references\skill-creator-reference\`: the downloaded Anthropic reference skill kept for local comparison
 
 ## Eval scaffolding
 
