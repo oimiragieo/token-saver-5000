@@ -141,75 +141,47 @@ class TestComponentHealth:
             assert "unavailable" in component.message.lower()
             assert "error" in component.details
 
-    def test_check_cache(self):
-        """Test cache health check."""
-        health = get_health()
-        health.reset_metrics()
+    @pytest.mark.parametrize(
+        ("inserts", "expected", "message"),
+        [
+            (0, HealthStatus.HEALTHY, "operational"),
+            (1, HealthStatus.HEALTHY, "operational"),
+            (8, HealthStatus.DEGRADED, "nearing capacity"),
+            (11, HealthStatus.DEGRADED, "at capacity"),
+        ],
+    )
+    def test_check_cache(self, monkeypatch, inserts, expected, message):
+        """Use the serving cache. Normal LRU evictions must never take a server offline."""
+        import numpy as np
 
-        component = health._check_cache()
+        from src.embedding_cache import LRUEmbeddingCache
+        from src.embeddings import EmbeddingManager
 
+        monkeypatch.setattr(EmbeddingManager, "_instance", None)
+        manager = EmbeddingManager()
+        cache = LRUEmbeddingCache(max_entries=10)
+        manager._lru_cache = cache
+        for i in range(inserts):
+            cache.put(str(i), np.array([i]))
+        assert cache.get("missing") is None
+        if inserts:
+            assert cache.get(str(inserts - 1)) is not None
+
+        component = get_health()._check_cache()
         assert component.name == "cache"
-        assert component.status in [
-            HealthStatus.HEALTHY,
-            HealthStatus.DEGRADED,
-            HealthStatus.UNHEALTHY,
-        ]
-        assert isinstance(component.last_check, datetime)
-
-        # Should have cache metrics in details
-        if component.status != HealthStatus.DEGRADED or "error" not in component.details:
-            assert "entries" in component.details
-            assert "capacity" in component.details
-            assert "usage_ratio" in component.details
-            assert "hit_rate" in component.details
-
-    def test_check_cache_near_capacity(self):
-        """Test cache health when nearing capacity."""
-        health = get_health()
-        health.reset_metrics()
-
-        # Mock cache stats to show high usage
-        mock_stats = Mock()
-        mock_stats.entries = 850
-        mock_stats.capacity = 1000
-        mock_stats.hit_rate = 0.75
-
-        # Create mock cache instance
-        mock_cache_instance = Mock()
-        mock_cache_instance.get_stats.return_value = mock_stats
-
-        # Mock the LRUEmbeddingCache class at import location
-        with patch("src.embedding_cache.LRUEmbeddingCache") as MockCache:
-            MockCache.get_cache.return_value = mock_cache_instance
-
-            component = health._check_cache()
-
-            assert component.status == HealthStatus.DEGRADED
-            assert "nearing capacity" in component.message.lower()
-
-    def test_check_cache_at_capacity(self):
-        """Test cache health when at capacity."""
-        health = get_health()
-        health.reset_metrics()
-
-        # Mock cache stats to show critical usage
-        mock_stats = Mock()
-        mock_stats.entries = 970
-        mock_stats.capacity = 1000
-        mock_stats.hit_rate = 0.80
-
-        # Create mock cache instance
-        mock_cache_instance = Mock()
-        mock_cache_instance.get_stats.return_value = mock_stats
-
-        # Mock the LRUEmbeddingCache class at import location
-        with patch("src.embedding_cache.LRUEmbeddingCache") as MockCache:
-            MockCache.get_cache.return_value = mock_cache_instance
-
-            component = health._check_cache()
-
-            assert component.status == HealthStatus.UNHEALTHY
-            assert "at capacity" in component.message.lower()
+        assert component.status == expected
+        assert message in component.message.lower()
+        assert component.details["entries"] == min(inserts, 10)
+        assert component.details["capacity"] == 10
+        assert component.details["usage_ratio"] == min(inserts, 10) / 10
+        assert component.details["hit_rate"] == (0.5 if inserts else 0.0)
+        assert get_health()._get_cache_usage() == {
+            "entries": min(inserts, 10),
+            "capacity": 10,
+            "hits": int(bool(inserts)),
+            "misses": 1,
+            "hit_rate": 0.5 if inserts else 0.0,
+        }
 
     def test_check_disk_space(self):
         """Test disk space health check."""
@@ -721,22 +693,14 @@ class TestDiagnostics:
             assert "total_gb" in disk
             assert "percent_used" in disk
 
-    def test_diagnostics_cache_usage(self):
-        """Test cache usage metrics."""
+    def test_diagnostics_cache_disabled(self, monkeypatch):
+        from src.embeddings import EmbeddingManager
+
+        monkeypatch.setattr(EmbeddingManager, "_instance", None)
+        EmbeddingManager(enable_cache=False)
         health = get_health()
-        health.reset_metrics()
-
-        cache = health._get_cache_usage()
-
-        # Should have cache metrics or error
-        if "available" in cache and not cache["available"]:
-            assert "error" in cache
-        else:
-            assert "entries" in cache
-            assert "capacity" in cache
-            assert "hit_rate" in cache
-            assert "hits" in cache
-            assert "misses" in cache
+        assert health._get_cache_usage() == {"available": False, "enabled": False}
+        assert health._check_cache().status == HealthStatus.HEALTHY
 
 
 class TestComponentHealthDataclass:

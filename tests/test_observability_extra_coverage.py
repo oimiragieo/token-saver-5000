@@ -295,23 +295,16 @@ class TestHealth_boost4b:
                     result = mgr._check_persistence()
                     assert result.status.value in ("degraded", "unhealthy")
 
-    def test_cache_high_usage(self):
-        """Cover lines 403-404 - cache at high usage."""
+    def test_cache_statistics_failure_degrades_readiness(self):
         from src.health import HealthChecker, HealthStatus
 
         mgr = HealthChecker.__new__(HealthChecker)
-        mock_cache = MagicMock()
-        mock_stats = MagicMock()
-        mock_stats.entries = 9500
-        mock_stats.capacity = 10000
-        mock_stats.hit_rate = 0.8
-        mock_stats.hits = 800
-        mock_stats.misses = 200
-        mock_cache.get_stats.return_value = mock_stats
-        with patch("src.embedding_cache.LRUEmbeddingCache") as mock_cls:
-            mock_cls.get_cache.return_value = mock_cache
+        with patch(
+            "src.embeddings.EmbeddingManager.get_cache_stats", side_effect=RuntimeError("offline")
+        ):
             result = mgr._check_cache()
-            assert result.status in (HealthStatus.DEGRADED, HealthStatus.UNHEALTHY)
+        assert result.status == HealthStatus.DEGRADED
+        assert result.details["error"] == "offline"
 
     def test_disk_space_failure(self):
         """Cover lines 464-466 - disk space check failure."""
@@ -332,19 +325,25 @@ class TestHealth_boost4b:
             assert result["available"] is False
 
     def test_cache_usage_metrics(self):
-        """Cover lines 554-556 - cache usage."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
-        mock_cache = MagicMock()
-        mock_stats = MagicMock()
-        mock_stats.entries = 100
-        mock_stats.capacity = 10000
-        mock_stats.hit_rate = 0.9
-        mock_stats.hits = 900
-        mock_stats.misses = 100
-        mock_cache.get_stats.return_value = mock_stats
-        with patch("src.embedding_cache.LRUEmbeddingCache") as mock_cls:
-            mock_cls.get_cache.return_value = mock_cache
+        stats = {
+            "cache_enabled": True,
+            "lru_cache": {
+                "entries": 100,
+                "max_entries": 10000,
+                "hit_rate": 2 / 3,
+                "hits": 2,
+                "misses": 1,
+            },
+        }
+        with patch("src.embeddings.EmbeddingManager.get_cache_stats", return_value=stats):
             result = mgr._get_cache_usage()
-            assert "entries" in result
+        assert result == {
+            "entries": 100,
+            "capacity": 10000,
+            "hit_rate": 0.667,
+            "hits": 2,
+            "misses": 1,
+        }

@@ -389,49 +389,38 @@ class HealthChecker:
             )
 
     def _check_cache(self) -> ComponentHealth:
-        """Check cache health."""
-        try:
-            from src.embedding_cache import LRUEmbeddingCache
-
-            # Get cache stats (cache is singleton, so this gets the shared instance)
-            cache = LRUEmbeddingCache.get_cache()
-            stats = cache.get_stats()
-
-            # Calculate usage ratio
-            usage_ratio = stats.entries / stats.capacity if stats.capacity > 0 else 0
-
-            # Determine status based on usage
-            if usage_ratio < 0.8:
-                status = HealthStatus.HEALTHY
-                message = "Cache operational"
-            elif usage_ratio < 0.95:
+        """Report the serving cache's occupancy without failing readiness on eviction."""
+        usage = self._get_cache_usage()
+        status = HealthStatus.HEALTHY
+        if "error" in usage:
+            status = HealthStatus.DEGRADED
+            message = f"Cache unavailable: {usage['error']}"
+            details = {"error": usage["error"]}
+        elif usage.get("enabled") is False:
+            message = "Embedding cache disabled"
+            details = usage
+        else:
+            capacity = usage["capacity"]
+            usage_ratio = usage["entries"] / capacity if capacity > 0 else 0
+            message = "Cache operational"
+            if usage_ratio >= 0.8:
+                # The LRU evicts old entries on insertion. A full cache still serves requests.
                 status = HealthStatus.DEGRADED
-                message = "Cache nearing capacity"
-            else:
-                status = HealthStatus.UNHEALTHY
-                message = "Cache at capacity"
+                message = "Cache at capacity" if usage_ratio >= 1 else "Cache nearing capacity"
+            details = {
+                "entries": usage["entries"],
+                "capacity": capacity,
+                "usage_ratio": round(usage_ratio, 3),
+                "hit_rate": usage["hit_rate"],
+            }
 
-            return ComponentHealth(
-                name="cache",
-                status=status,
-                message=message,
-                last_check=datetime.now(timezone.utc),
-                details={
-                    "entries": stats.entries,
-                    "capacity": stats.capacity,
-                    "usage_ratio": round(usage_ratio, 3),
-                    "hit_rate": round(stats.hit_rate, 3),
-                },
-            )
-        except Exception as e:
-            logger.warning(f"Cache health check failed: {e}")
-            return ComponentHealth(
-                name="cache",
-                status=HealthStatus.DEGRADED,
-                message=f"Cache unavailable: {str(e)[:100]}",
-                last_check=datetime.now(timezone.utc),
-                details={"error": str(e)[:200]},
-            )
+        return ComponentHealth(
+            name="cache",
+            status=status,
+            message=message,
+            last_check=datetime.now(timezone.utc),
+            details=details,
+        )
 
     def _check_disk_space(self) -> ComponentHealth:
         """Check disk space availability."""
@@ -550,17 +539,19 @@ class HealthChecker:
     def _get_cache_usage(self) -> Dict[str, Any]:
         """Get cache usage metrics."""
         try:
-            from src.embedding_cache import LRUEmbeddingCache
+            from .embeddings import EmbeddingManager
 
-            cache = LRUEmbeddingCache.get_cache()
-            stats = cache.get_stats()
+            snapshot = EmbeddingManager().get_cache_stats()
+            if not snapshot["cache_enabled"]:
+                return {"available": False, "enabled": False}
 
+            stats = snapshot["lru_cache"]
             return {
-                "entries": stats.entries,
-                "capacity": stats.capacity,
-                "hit_rate": round(stats.hit_rate, 3),
-                "hits": stats.hits,
-                "misses": stats.misses,
+                "entries": stats["entries"],
+                "capacity": stats["max_entries"],
+                "hit_rate": round(stats["hit_rate"], 3),
+                "hits": stats["hits"],
+                "misses": stats["misses"],
             }
         except Exception as e:
             logger.warning(f"Cache usage check failed: {e}")
