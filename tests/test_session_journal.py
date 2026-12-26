@@ -27,6 +27,23 @@ def _make_journal(tmp_path: Path, session_id: str = "test-session") -> SessionJo
 
 
 class TestWriteEvent:
+    def test_shared_journal_serializes_insert_and_id(self, tmp_path):
+        from concurrent.futures import ThreadPoolExecutor
+
+        journal = _make_journal(tmp_path)
+        try:
+
+            def write(i):
+                return journal.write_event("savings", {"file_id": str(i), "original_tokens": i})
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                writes = list(pool.map(write, range(96)))
+            stored = {e.event_id: e.data["file_id"] for e in journal.recover().operations}
+            assert len(stored) == journal.event_count() == len(writes)
+            assert all(stored[e.event_id] == e.data["file_id"] for e in writes)
+        finally:
+            journal.close()
+
     def test_write_event_stores_in_db(self, tmp_path: Path) -> None:
         """Event data should be persisted and retrievable via raw SQL."""
         j = _make_journal(tmp_path)

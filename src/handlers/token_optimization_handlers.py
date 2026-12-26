@@ -304,7 +304,7 @@ async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) 
             "status": "success",
             "session_id": summary.session_id,
             "event_count": summary.event_count,
-            "ingested_files": summary.ingested_files,
+            "ingested_files": summary.recovered_files,
             "client_config": summary.client_config,
             "active_profile": summary.active_profile,
             "tool_call_stats": summary.tool_call_stats,

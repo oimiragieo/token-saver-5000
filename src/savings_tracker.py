@@ -6,14 +6,13 @@ configured model's pricing, and provides cumulative ROI reports.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .account_registry import registry_account
+from .account_registry import account_digest, registry_account
 from .cli_benchmark.pricing import get_model_rates
 
 logger = logging.getLogger("semantic-modulator")
@@ -99,11 +98,8 @@ class SavingsTracker:
             owner = registry_account.get()
             storage_dir = self._storage_dir
             if owner is not None:
-                account_digest = hashlib.sha256(
-                    f"{type(owner).__qualname__}:{owner!r}".encode("utf-8")
-                ).hexdigest()
                 base_dir = Path(storage_dir) if storage_dir is not None else default_journal_dir()
-                storage_dir = base_dir / "accounts" / account_digest
+                storage_dir = base_dir / "accounts" / account_digest(owner)
             self._journal = SessionJournal(self._session_id, storage_dir=storage_dir)
         except Exception as exc:
             logger.warning(f"SavingsTracker: could not initialize SessionJournal: {exc}")
@@ -114,89 +110,61 @@ class SavingsTracker:
         if self._journal is None:
             return
         try:
-            from collections import Counter
-
-            summary = self._journal.recover()
-            # Reconcile explicit ingest-tool "savings" events with legacy "ingest"
-            # events so mixed journals preserve all unique events without
-            # double-counting, and non-ingest tools (e.g. read_skeleton) never
-            # suppress legacy ingest savings.
-            _ingest_tools = {
-                "ingest_context",
-                "ingest_directory",
-                "batch_ingest_documents",
-                "ingest_file",
-            }
-            savings_file_counts = Counter(
-                ev["file_id"]
-                for ev in summary.savings_events
-                if ev.get("file_id") and ev.get("tool_name") in _ingest_tools
-            )
-            compress_records = list(summary.savings_events)
-            for inf in summary.ingested_files:
-                fid = inf.get("file_id") or inf.get("doc_id")
-                if fid and savings_file_counts[fid] > 0:
-                    savings_file_counts[fid] -= 1
-                else:
-                    compress_records.append(inf)
-            for f in compress_records:
-                orig = f.get("original_tokens")
-                comp = f.get("compressed_tokens")
-                if orig is None or comp is None:
-                    continue
-                orig = int(orig)
-                comp = int(comp)
-                saved = orig - comp
-                if saved > 0:
-                    ev_model = f.get("model") or self._model
-                    rates = get_model_rates(ev_model)
-                    cost_without = orig * rates["input"] / 1_000_000
-                    cost_with = comp * rates["input"] / 1_000_000
-                    dollars_saved = max(0.0, cost_without - cost_with)
-                    self._events.append(
-                        SavingsEvent(
-                            timestamp=f.get("timestamp", 0),
-                            tool_name=f.get("tool_name", "ingest_context"),
-                            original_tokens=orig,
-                            compressed_tokens=comp,
-                            tokens_saved=saved,
-                            model=ev_model,
-                            cost_without_compression=round(cost_without, 6),
-                            cost_with_compression=round(cost_with, 6),
-                            dollars_saved=round(dollars_saved, 6),
-                            compression_ratio=round(orig / max(1, comp), 1),
-                            event_type="compress",
-                            uncached_tokens=comp,
-                            net_billed_dollars_saved=round(dollars_saved, 6),
-                            file_id=f.get("file_id") or f.get("doc_id") or None,
-                        )
-                    )
-
-            for d in getattr(summary, "expansion_debits", []):
-                tokens = max(0, int(d.get("expanded_tokens", 0)))
-                ev_model = d.get("model") or self._model
-                rates = get_model_rates(ev_model)
-                debit_dollars = round(tokens * rates["input"] / 1_000_000, 6)
+            for row in self._journal.recover().operations:
+                data = row.data
+                debit = row.event_type == "expansion_debit"
                 self._events.append(
-                    SavingsEvent(
-                        timestamp=d.get("timestamp", 0),
-                        tool_name=d.get("tool_name", "expansion"),
-                        original_tokens=0,
-                        compressed_tokens=tokens,
-                        tokens_saved=-tokens,
-                        model=ev_model,
-                        cost_without_compression=0.0,
-                        cost_with_compression=debit_dollars,
-                        dollars_saved=-debit_dollars,
-                        compression_ratio=0.0,
-                        event_type="expansion_debit",
-                        cached_tokens=0,
-                        uncached_tokens=tokens,
-                        net_billed_dollars_saved=-debit_dollars,
+                    self._make_event(
+                        timestamp=row.timestamp,
+                        tool_name=data.get("tool_name", "ingest_context"),
+                        original_tokens=data.get("original_tokens", 0),
+                        compressed_tokens=(
+                            data["expanded_tokens"] if debit else data["compressed_tokens"]
+                        ),
+                        model=data.get("model") or self._model,
+                        file_id=data.get("file_id") or None,
+                        debit=debit,
                     )
                 )
         except Exception as exc:
             logger.warning(f"SavingsTracker: could not load events from journal: {exc}")
+
+    @staticmethod
+    def _make_event(
+        timestamp: float,
+        tool_name: str,
+        original_tokens: int,
+        compressed_tokens: int,
+        model: str,
+        file_id: str | None = None,
+        *,
+        debit: bool = False,
+    ) -> SavingsEvent:
+        """Use the same pricing, rounding and zero-savings rules for live and replayed calls."""
+        rate = get_model_rates(model)["input"]
+        cost_without = original_tokens * rate / 1_000_000
+        cost_with = compressed_tokens * rate / 1_000_000
+        dollars = round(-cost_with if debit else max(0.0, cost_without - cost_with), 6)
+        return SavingsEvent(
+            timestamp=timestamp,
+            tool_name=tool_name,
+            original_tokens=original_tokens,
+            compressed_tokens=compressed_tokens,
+            tokens_saved=(
+                -compressed_tokens if debit else max(0, original_tokens - compressed_tokens)
+            ),
+            model=model,
+            cost_without_compression=round(cost_without, 6),
+            cost_with_compression=round(cost_with, 6),
+            dollars_saved=dollars,
+            compression_ratio=(
+                round(original_tokens / compressed_tokens, 1) if compressed_tokens > 0 else 0.0
+            ),
+            event_type="expansion_debit" if debit else "compress",
+            uncached_tokens=compressed_tokens,
+            net_billed_dollars_saved=dollars,
+            file_id=file_id,
+        )
 
     def record(
         self,
@@ -210,31 +178,13 @@ class SavingsTracker:
 
         Call this after any compression operation to track savings.
         """
-        model = model or self._model
-        saved = max(0, original_tokens - compressed_tokens)
-        rates = get_model_rates(model)
-        cost_without = original_tokens * rates["input"] / 1_000_000
-        cost_with = compressed_tokens * rates["input"] / 1_000_000
-        dollars_saved = max(0.0, cost_without - cost_with)
-        ratio = (
-            round(original_tokens / max(1, compressed_tokens), 1) if compressed_tokens > 0 else 0.0
-        )
-
-        event = SavingsEvent(
-            timestamp=time.time(),
-            tool_name=tool_name,
-            original_tokens=original_tokens,
-            compressed_tokens=compressed_tokens,
-            tokens_saved=saved,
-            model=model,
-            cost_without_compression=round(cost_without, 6),
-            cost_with_compression=round(cost_with, 6),
-            dollars_saved=round(dollars_saved, 6),
-            compression_ratio=ratio,
-            event_type="compress",
-            uncached_tokens=compressed_tokens,
-            net_billed_dollars_saved=round(dollars_saved, 6),
-            file_id=file_id,
+        event = self._make_event(
+            time.time(),
+            tool_name,
+            original_tokens,
+            compressed_tokens,
+            model or self._model,
+            file_id,
         )
         self._events.append(event)
 
@@ -246,14 +196,14 @@ class SavingsTracker:
                     "tool_name": tool_name,
                     "original_tokens": original_tokens,
                     "compressed_tokens": compressed_tokens,
-                    "tokens_saved": saved,
-                    "dollars_saved": round(dollars_saved, 6),
-                    "model": model,
-                    "compression_ratio": ratio,
+                    "tokens_saved": event.tokens_saved,
+                    "dollars_saved": event.dollars_saved,
+                    "model": event.model,
+                    "compression_ratio": event.compression_ratio,
                 }
                 if file_id is not None:
                     payload["file_id"] = file_id
-                self._journal.write_event("savings", payload)
+                self._journal.write_event("savings", payload, timestamp=event.timestamp)
             except Exception as exc:
                 logger.warning(f"SavingsTracker: failed to persist savings event: {exc}")
 
@@ -269,25 +219,7 @@ class SavingsTracker:
         """Record an honest expansion debit when compressed content is re-expanded."""
         model = model or self._model
         tokens = max(0, int(expanded_tokens))
-        rates = get_model_rates(model)
-        debit_dollars = round(tokens * rates["input"] / 1_000_000, 6)
-
-        event = SavingsEvent(
-            timestamp=time.time(),
-            tool_name=tool_name,
-            original_tokens=0,
-            compressed_tokens=tokens,
-            tokens_saved=-tokens,
-            model=model,
-            cost_without_compression=0.0,
-            cost_with_compression=debit_dollars,
-            dollars_saved=-debit_dollars,
-            compression_ratio=0.0,
-            event_type="expansion_debit",
-            cached_tokens=0,
-            uncached_tokens=tokens,
-            net_billed_dollars_saved=-debit_dollars,
-        )
+        event = self._make_event(time.time(), tool_name, 0, tokens, model, debit=True)
         self._events.append(event)
 
         if self._journal is not None:
@@ -299,10 +231,11 @@ class SavingsTracker:
                         "tool_name": tool_name,
                         "expanded_tokens": tokens,
                         "tokens_saved": -tokens,
-                        "dollars_saved": -debit_dollars,
+                        "dollars_saved": event.dollars_saved,
                         "reason": reason,
                         "model": model,
                     },
+                    timestamp=event.timestamp,
                 )
             except Exception as exc:
                 logger.warning(f"SavingsTracker: failed to persist expansion debit: {exc}")

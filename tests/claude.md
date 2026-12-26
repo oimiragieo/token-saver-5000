@@ -4511,6 +4511,9 @@ Unit tests for honest expansion debits in SavingsTracker (CL 2).
 | `def` | `test_savings_dashboard_includes_expansion_debits` |
 | `def` | `test_distinct_file_ids_with_identical_tokens_do_not_collide` |
 | `def` | `test_read_skeleton_and_doc_id_alias_do_not_suppress_legacy_ingest` |
+| `def` | `test_replay_keeps_order_and_zero_savings_across_restarts` |
+| `async def` | `test_recover_session_reports_real_ingests_only_once` |
+| `def` | `test_later_revision_of_same_file_is_not_a_duplicate` |
 
 #### `test_w1_security_onnx_regressions.py`
 

@@ -277,3 +277,64 @@ def test_read_skeleton_and_doc_id_alias_do_not_suppress_legacy_ingest(tmp_path):
     restored._journal.close()
     assert report.total_operations == 2
     assert report.total_tokens_saved == 1_200
+
+
+def test_replay_keeps_order_and_zero_savings_across_restarts(tmp_path, monkeypatch):
+    tracker = SavingsTracker("replay", storage_dir=tmp_path)
+    with monkeypatch.context() as clock:
+        clock.setattr("time.time", lambda: 1000)
+        tracker.record("ingest_context", 10_000, 5000, file_id="draft")
+        clock.setattr("time.time", lambda: 1100)
+        tracker.record_expansion_debit("modulate_region", 1000)
+        tracker.record("filter_cli_output", 100, 110)
+        clock.setattr("time.time", lambda: 1900)
+        tracker.record("ingest_context", 10_000, 6000, file_id="more")
+        tracker.record("read_skeleton", 18, 0, file_id="draft")
+    tracker._journal.close()
+    restored = SavingsTracker("replay", storage_dir=tmp_path)
+    try:
+        assert restored._events == tracker._events
+        assert restored.get_report() == tracker.get_report()
+        assert restored._journal.event_count() == 5
+    finally:
+        restored._journal.close()
+
+
+@pytest.mark.asyncio
+async def test_recover_session_reports_real_ingests_only_once(tmp_path, monkeypatch):
+    import json
+    from src.handlers import token_optimization_handlers as handlers
+
+    tracker = SavingsTracker("replay", storage_dir=tmp_path)
+    journal = tracker._journal
+    monkeypatch.setattr(handlers, "_get_journal", lambda _: journal)
+    try:
+        tracker.record("ingest_context", 800, 200, file_id="first")
+        journal.write_event(
+            "ingest", {"doc_id": "first", "original_tokens": 800, "compressed_tokens": 200}
+        )
+        tracker.record("batch_ingest_documents", 400, 100, file_id="second")
+        tracker.record("read_skeleton", 200, 50, file_id="not-an-ingest")
+        result = json.loads(await handlers.handle_recover_session({}, {"session_id": "replay"}))
+        assert result["ingested_files"] == [
+            {"file_id": "first", "original_tokens": 800, "compressed_tokens": 200},
+            {"file_id": "second", "original_tokens": 400, "compressed_tokens": 100},
+        ]
+        assert result["total_tokens_saved"] == 1050
+        assert "first, second" in journal.recover().to_context_digest()
+    finally:
+        journal.close()
+
+
+def test_later_revision_of_same_file_is_not_a_duplicate(tmp_path):
+    tracker = SavingsTracker("revisions", storage_dir=tmp_path)
+    try:
+        tracker._journal.write_event(
+            "ingest", {"file_id": "draft", "original_tokens": 80, "compressed_tokens": 20}
+        )
+        tracker.record("ingest_context", 100, 20, file_id="draft")
+        summary = tracker._journal.recover()
+        assert len(summary.recovered_files) == 2
+        assert summary.total_tokens_saved == 140
+    finally:
+        tracker._journal.close()
