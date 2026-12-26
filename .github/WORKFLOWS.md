@@ -19,7 +19,7 @@ The three focused checks use path filters. The legacy [lint](workflows/lint.yml)
 
 | Workflow | When to use it |
 | --- | --- |
-| [Build](workflows/build.yml) | Build and test the container. The event and workflow inputs determine whether the image is pushed. |
+| [Build](workflows/build.yml) | Build once and check the image's licenses, stdio and HTTP before pushing the tested image and its provenance. Pushes to `main`, `develop` and matching version tags publish automatically. Manual runs require `push_to_registry` to publish. Pull requests only test. |
 | [Deploy](workflows/deploy.yml) | Deploy to Kubernetes from a version tag or a manual dispatch. |
 | [Publish](workflows/publish.yml) | Publish the exact wheel and source archive validated by CI through the PyPI environment. |
 

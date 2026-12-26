@@ -277,8 +277,9 @@ def test_image_licenses_are_checked_before_push():
     labels = next(s["with"]["labels"] for s in steps if s.get("id") == "meta")
     assert "org.opencontainers.image.licenses=BUSL-1.1" in labels
     check = next(i for i, s in enumerate(steps) if "COMMERCIAL.md" in s.get("run", ""))
-    builds = [i for i, s in enumerate(steps) if "docker/build-push-action@" in s.get("uses", "")]
-    assert builds[0] < check < builds[1]
+    load = next(i for i, s in enumerate(steps) if "docker-daemon:" in s.get("run", ""))
+    push = next(i for i, s in enumerate(steps) if s.get("id") == "publish_image")
+    assert load < check < push
     assert not {"if", "continue-on-error"} & set(steps[check])
     assert all(name in steps[check]["run"] for name in ("LICENSE", "NOTICE", "docker run", "cmp"))
 
@@ -291,26 +292,53 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
         for number, step in enumerate(steps)
         if "docker/build-push-action@" in step.get("uses", "")
     ]
-    (test_at, test_build), (push_at, push_build) = builds
+    [(build_at, build)] = builds
+    test_at, load = next(
+        (i, s) for i, s in enumerate(steps) if "docker-daemon:" in s.get("run", "")
+    )
+    push_at, publish = next((i, s) for i, s in enumerate(steps) if s.get("id") == "publish_image")
     stdio, http = (
         (number, step)
         for number, step in enumerate(steps)
         if "scripts/smoke_mcp_server.py" in step.get("run", "")
     )
 
-    assert test_build["load"] is True and "push" not in test_build
+    assert build_at < test_at and "push" not in build
+    assert build["provenance"] == "mode=max"
+    assert build["outputs"] == "type=oci,tar=false,dest=${{ runner.temp }}/image"
+    assert "docker-daemon:token-saver-5000:test" in load["run"]
+    for step in load, publish:
+        assert "oci:$RUNNER_TEMP/image" in step["run"]
+    assert "skopeo copy --all --preserve-digests" in publish["run"]
     for smoke_at, smoke in (stdio, http):
         assert test_at < smoke_at < push_at
-        assert test_build["tags"] in smoke["run"]
+        assert "token-saver-5000:test" in smoke["run"]
         for option in ("--read-only", ":/data"):
             assert option in smoke["run"], "test the image the way it is documented to run"
         assert not {"if", "continue-on-error"} & set(smoke), "the test must stop the push"
     assert "docker run --rm -i " in stdio[1]["run"] and "--network none" in stdio[1]["run"]
     assert "MCP_TRANSPORT=http" in http[1]["run"]
     assert "docker run --rm --read-only" in http[1]["run"], "Kubernetes gives pods no stdin"
-    # Same inputs, so the push reuses the tested layers instead of resolving dependencies again.
-    for key in ("context", "file", "labels", "builder", "build-args"):
-        assert test_build[key] == push_build[key]
+
+
+def test_docker_validation_checks_tags_and_manual_builds_default_to_local():
+    workflow = _workflow("build.yml")
+    manual = workflow[True]["workflow_dispatch"]["inputs"]["push_to_registry"]
+    assert manual["type"] == "boolean" and manual["default"] is False
+    ci = workflow["jobs"]["ci"]["with"]
+    assert ci["release_tag"] == "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
+    job = workflow["jobs"]["build"]
+    assert job["env"]["PUBLISH_IMAGE"] == (
+        "${{ github.event_name == 'push' || "
+        "(github.event_name == 'workflow_dispatch' && inputs.push_to_registry) }}"
+    )
+    gated = [
+        s
+        for s in job["steps"]
+        if "docker/login-action" in s.get("uses", "") or "docker://" in s.get("run", "")
+    ]
+    assert len(gated) == 2
+    assert all(s["if"] == "env.PUBLISH_IMAGE == 'true'" for s in gated)
 
 
 def test_image_tags_are_valid_on_version_tags_and_pull_requests():

@@ -797,6 +797,7 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_pypi_uploads_the_license_checked_distributions_from_ci` |
 | `def` | `test_image_licenses_are_checked_before_push` |
 | `def` | `test_image_completes_a_real_mcp_session_before_it_is_pushed` |
+| `def` | `test_docker_validation_checks_tags_and_manual_builds_default_to_local` |
 | `def` | `test_image_tags_are_valid_on_version_tags_and_pull_requests` |
 | `def` | `test_deploy_uses_the_image_tag_that_the_build_publishes` |
 | `def` | `test_deploy_checks_can_fail` |

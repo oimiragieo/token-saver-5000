@@ -27,7 +27,8 @@ on:
       push_to_registry:
         description: 'Push image to registry'
         required: false
-        default: 'false'
+        type: boolean
+        default: false
 
 # Environment variables for Docker builds
 env:
@@ -43,6 +44,8 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     permissions:
       contents: read
 
@@ -58,6 +61,7 @@ jobs:
 
     # Environment variables specific to this job
     env:
+      PUBLISH_IMAGE: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push_to_registry) }}
       DOCKER_BUILDKIT: 1  # Enable BuildKit for advanced caching
 
     steps:
@@ -81,7 +85,7 @@ jobs:
     # Login to GitHub Container Registry
     # Uses GITHUB_TOKEN which has automatic permissions
     - name: Log in to GitHub Container Registry
-      if: github.event_name != 'pull_request'
+      if: env.PUBLISH_IMAGE == 'true'
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
       with:
         registry: ${{ env.REGISTRY }}
@@ -115,20 +119,25 @@ jobs:
     # Test the Image Before Publishing It
     # ========================================================================
     # The image installs its own dependency list, so passing CI does not prove that it works.
-    # The push below reuses these layers from the builder's cache.
+    # Keep the image and its provenance together through testing and publication.
     - name: Build image for testing
+      id: docker_build
       uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25  # v5.4.0
       with:
         context: .
         file: ./Dockerfile
         builder: ${{ steps.buildx.outputs.name }}
-        load: true
+        outputs: type=oci,tar=false,dest=${{ runner.temp }}/image
+        provenance: mode=max
         tags: token-saver-5000:test
         labels: ${{ steps.meta.outputs.labels }}
         cache-from: type=gha
         cache-to: type=gha,mode=max
         build-args: |
           BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
+
+    - name: Load the runtime from the release image
+      run: skopeo copy "oci:$RUNNER_TEMP/image" docker-daemon:token-saver-5000:test
 
     - name: Verify the runtime license and attribution
       run: |
@@ -162,30 +171,18 @@ jobs:
           -v "$RUNNER_TEMP/state-http:/data" token-saver-5000:test
 
     # ========================================================================
-    # Build and Push Docker Image
-    # ========================================================================
-    # Multi-stage build with advanced caching:
-    # - type=gha: Uses GitHub Actions cache (fast, free)
-    # - type=registry: Uses registry cache (for multi-arch builds)
-    # - Builder stage: Compiles dependencies
-    # - Runtime stage: Minimal production image
-    - name: Build and push Docker image
-      id: docker_build
-      uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25  # v5.4.0
-      with:
-        context: .
-        file: ./Dockerfile
-        push: ${{ github.event_name != 'pull_request' }}  # Don't push on PR
-        tags: ${{ steps.meta.outputs.tags }}
-        labels: ${{ steps.meta.outputs.labels }}
-        # Cache configuration for faster builds
-        cache-from: type=gha
-        cache-to: type=gha,mode=max
-        # BuildKit settings for advanced features
-        builder: ${{ steps.buildx.outputs.name }}
-        # Build arguments (optional)
-        build-args: |
-          BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
+    # Publish the tested image without rebuilding or dropping attestations.
+    - name: Push the verified image
+      id: publish_image
+      if: env.PUBLISH_IMAGE == 'true'
+      env:
+        TAGS: ${{ steps.meta.outputs.tags }}
+      run: |
+        set -euo pipefail
+        : "${TAGS:?No image tags}"
+        while IFS= read -r tag; do
+          skopeo copy --all --preserve-digests "oci:$RUNNER_TEMP/image" "docker://$tag"
+        done <<< "$TAGS"
 
     # ========================================================================
     # Image Scanning with Trivy (Optional but Recommended)
@@ -195,7 +192,7 @@ jobs:
     # - Misconfigurations
     # - Secret exposure
     - name: Scan image for vulnerabilities
-      if: github.event_name != 'pull_request'
+      if: env.PUBLISH_IMAGE == 'true'
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
       with:
         image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
@@ -205,7 +202,7 @@ jobs:
 
     # Upload Trivy scan results to GitHub Security tab
     - name: Upload Trivy scan results
-      if: always() && github.event_name != 'pull_request'
+      if: always() && steps.publish_image.outcome == 'success'
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       with:
         sarif_file: 'trivy-results.sarif'
@@ -213,9 +210,8 @@ jobs:
       continue-on-error: true
 
     # ========================================================================
-    # Image Size Report
+    # Image Report
     # ========================================================================
-    # Reports final image size to help track bloat
     - name: Report image and license
       env:
         TAGS: ${{ steps.meta.outputs.tags }}
@@ -226,6 +222,7 @@ jobs:
           echo "- Image: $REGISTRY/$IMAGE_NAME"
           echo "- Digest: $DIGEST"
           echo '- License: BUSL-1.1. Verified LICENSE, NOTICE and COMMERCIAL.md in /app.'
+          echo "- Published: $PUBLISH_IMAGE"
           echo '### Tags'
           printf '%s\n' "$TAGS"
         } >> "$GITHUB_STEP_SUMMARY"
@@ -236,7 +233,7 @@ jobs:
     # Creates a detailed list of all dependencies in the image
     # Useful for compliance, vulnerability scanning, and auditing
     - name: Generate SBOM
-      if: github.event_name != 'pull_request'
+      if: env.PUBLISH_IMAGE == 'true'
       uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
       with:
         image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
@@ -246,7 +243,7 @@ jobs:
 
     # Upload SBOM as artifact
     - name: Upload SBOM
-      if: always() && github.event_name != 'pull_request'
+      if: always() && steps.publish_image.outcome == 'success'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
       with:
         name: sbom
@@ -257,7 +254,7 @@ jobs:
     # Notify on Build Success
     # ========================================================================
     - name: Build success notification
-      if: success() && github.event_name != 'pull_request'
+      if: success() && env.PUBLISH_IMAGE == 'true'
       run: |
         echo "✓ Docker image built and pushed successfully"
         echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
