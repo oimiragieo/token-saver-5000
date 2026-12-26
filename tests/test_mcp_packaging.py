@@ -57,6 +57,18 @@ def test_module_installer_updates_the_requested_config(tmp_path):
     assert not target.exists()
 
 
+def test_onnx_installs_include_the_export_backend():
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    for extra in ("onnx", "all"):
+        deps = project["optional-dependencies"][extra]
+        assert any(dep.startswith("optimum[onnxruntime]") for dep in deps), extra
+
+
 def test_pyproject_declares_mcp_console_scripts():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 

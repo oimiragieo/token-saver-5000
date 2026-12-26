@@ -1225,7 +1225,6 @@ Tests for CrossEncoderScorer (#187 rerank model-wire).
 |------|------|
 | `def` | `test_empty_documents_returns_empty_without_loading` |
 | `def` | `test_usable_as_injected_scorer_when_rerank_disabled_no_load` |
-| `def` | `_model_cached` |
 | `def` | `test_real_onnx_cross_encoder_ranks_relevant_above_irrelevant` |
 
 #### `test_cujs.py`
@@ -2318,6 +2317,7 @@ MCP over HTTP: who may connect, what they can reach, and that the server keeps a
 |------|------|
 | `def` | `test_package_and_log_version_follow_the_installed_distribution` |
 | `def` | `test_module_installer_updates_the_requested_config` |
+| `def` | `test_onnx_installs_include_the_export_backend` |
 | `def` | `test_pyproject_declares_mcp_console_scripts` |
 | `def` | `test_claude_desktop_config_example_uses_token_saver_command` |
 | `def` | `test_claude_code_config_example_uses_token_saver_command` |

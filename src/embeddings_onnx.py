@@ -206,7 +206,7 @@ class ONNXEmbeddingManager:
             except ImportError as e:
                 logger.error(
                     f"ONNX dependencies not available: {e}. "
-                    "Install with: pip install onnxruntime optimum"
+                    "Install with pip install 'gotcontext-server[onnx]'"
                 )
                 raise
             except Exception as e:

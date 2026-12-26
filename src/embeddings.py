@@ -177,8 +177,8 @@ class _EmbeddingManagerAdapter:
             raise RuntimeError(
                 "No usable embedding backend: sentence-transformers is "
                 "unavailable (ONNX-only adapter active) and the ONNX tier is "
-                "also unavailable (missing onnxruntime/optimum). Install one of "
-                "sentence-transformers or onnxruntime+optimum, or request "
+                "also unavailable. Install one of "
+                "sentence-transformers or gotcontext-server[onnx], or request "
                 "EmbeddingTier.TFIDF explicitly."
             )
         return self._manager.encode(texts, tier=EmbeddingTier.ONNX, normalize=normalize)
@@ -409,7 +409,7 @@ class EmbeddingManager:
     def _encode_onnx(self, texts: List[str], normalize: bool) -> np.ndarray:
         """Encode using ONNX-optimized model."""
         if not ONNX_AVAILABLE:
-            raise ImportError("ONNX tier unavailable (missing onnxruntime/optimum)")
+            raise ImportError("ONNX tier unavailable. Install gotcontext-server[onnx]")
 
         if not self._onnx_manager:
             self._onnx_manager = ONNXEmbeddingManager()

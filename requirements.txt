@@ -36,7 +36,7 @@ pyvis>=0.3.2  # Interactive HTML graph visualization
 
 # Memory Optimization (v0.6.0)
 onnxruntime>=1.16.0  # ONNX inference runtime (60-70% memory reduction)
-optimum[exporters]>=1.15.0  # ONNX model export and optimization
+# For first-use model export also install '.[onnx]'. CI uses pre-exported models.
 msgpack>=1.0.7  # LRU cache serialization
 transformers>=4.35.0  # Tokenization for ONNX models
 

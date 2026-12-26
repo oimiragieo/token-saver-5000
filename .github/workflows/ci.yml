@@ -235,13 +235,7 @@ jobs:
         # 4186 passed / 19 skipped. A skip reads as green, so the guard for the
         # 3.62GB -> 2.32GB torch-free image was not executing in CI at all.
         #
-        # WHY snapshot_download AND NOT the Dockerfile's export. v1 of this step
-        # copied api/Dockerfile (AutoTokenizer + ORTModelForFeatureExtraction)
-        # and FAILED: `ModuleNotFoundError: No module named 'optimum.onnxruntime'`.
-        # requirements.txt pins `optimum[exporters]`, and that extra does NOT
-        # ship the onnxruntime integration -- reading the requirement line is not
-        # the same as verifying the module imports.
-        #
+        # The optional .[onnx] export stack is separate from the raw runtime.
         # The Hub already hosts a PRE-EXPORTED onnx/model.onnx for this model, so
         # fetching it needs neither optimum nor torch -- which also matches the
         # direction of travel (the runtime path is deliberately torch-free), and

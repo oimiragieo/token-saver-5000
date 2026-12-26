@@ -25,11 +25,12 @@ import os
 try:
     from src.embeddings_onnx import ONNXEmbeddingManager
 
-    # Check if onnxruntime AND optimum are actually available
-    import onnxruntime  # noqa: F401
-    import optimum.onnxruntime  # noqa: F401
+    from tests.test_onnx_torch_free_path import _model_is_cached
 
-    ONNX_AVAILABLE = True
+    import onnxruntime  # noqa: F401
+    import tokenizers  # noqa: F401
+
+    ONNX_AVAILABLE = _model_is_cached()
 except (ImportError, ModuleNotFoundError):
     ONNX_AVAILABLE = False
 
@@ -60,7 +61,7 @@ except ImportError:
 # ===========================
 
 
-@pytest.mark.skipif(not ONNX_AVAILABLE, reason="ONNX dependencies not installed")
+@pytest.mark.skipif(not ONNX_AVAILABLE, reason="ONNX dependencies or cached model missing")
 class TestONNXEmbeddings:
     """Test ONNX-optimized embedding functionality."""
 
