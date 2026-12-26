@@ -125,6 +125,43 @@ class TestCodeSkeletonWithNodeMap:
                 assert "function" in desc.lower() or "main" in desc.lower()
 
 
+def test_search_filters_exact_file_before_ranking_and_skips_unused_models():
+    from src.code_compression_adapter import CodeCompressionAdapter
+
+    with patch("src.code_compression_adapter.SemanticCompressor") as text:
+        adapter = CodeCompressionAdapter()
+        text.return_value.model.encode.return_value = [np.array([1.0, 0.0])]
+        text.return_value.chunks = {
+            "notes_old_n0": Mock(embedding=np.array([1.0, 0.0])),
+            "notes_n0": Mock(embedding=np.array([0.0, 1.0])),
+            "notes_n1": Mock(embedding=None),
+        }
+        adapter._code_compressor = Mock(
+            chunks={"notes_tools::main": Mock(embedding=np.array([1.0, 0.0]))}
+        )
+        assert adapter.search_semantic("q", file_id="notes", top_k=1) == ["notes_n0"]
+        adapter._code_compressor.model.encode.assert_not_called()
+
+
+def test_search_ranks_across_batches_and_uses_one_query_per_model():
+    from src.code_compression_adapter import CodeCompressionAdapter
+
+    with patch("src.code_compression_adapter.SemanticCompressor") as text:
+        adapter = CodeCompressionAdapter()
+        text.return_value.model.encode.return_value = [np.array([1.0, 0.0])]
+        text.return_value.chunks = {
+            f"notes_n{i}": Mock(embedding=np.array([0.0, 1.0])) for i in range(1100)
+        }
+        text.return_value.chunks["notes_n1100"] = Mock(embedding=np.array([1.0, 0.0]))
+        code = adapter._code_compressor = Mock(
+            chunks={"tools::run": Mock(embedding=np.array([1.0, 1.0, 0.0]))}
+        )
+        code.model.encode.return_value = [np.array([0.0, 1.0, 0.0])]
+        assert adapter.search_semantic("q", top_k=3) == ["notes_n1100", "tools::run", "notes_n0"]
+        text.return_value.model.encode.assert_called_once_with(["q"])
+        code.model.encode.assert_called_once_with(["q"])
+
+
 class TestFileIdWithSlashes:
     """Test that file_id with slashes (like src/main.py) works correctly (P2-2 fix)"""
 
@@ -415,6 +452,7 @@ class TestDeletionDoesNotOverreach:
             # Two files sharing prefix
             mock_text.graphs = {"src/mod": Mock(), "src/module.py": Mock()}
             mock_text.chunks = {
+                "src/mod_old_n0": Mock(),
                 "src/mod_n0": Mock(),  # belongs to src/mod
                 "src/mod_n1": Mock(),  # belongs to src/mod
                 "src/module.py_n0": Mock(),  # belongs to src/module.py
@@ -436,6 +474,7 @@ class TestDeletionDoesNotOverreach:
             assert "src/module.py" in mock_text.graphs
 
             # src/mod chunks should be deleted
+            assert "src/mod_old_n0" in mock_text.chunks
             assert "src/mod_n0" not in mock_text.chunks
             assert "src/mod_n1" not in mock_text.chunks
 

@@ -897,6 +897,8 @@ Tests for CodeCompressionAdapter v0.9.0 fixes.
 | Kind | Name |
 |------|------|
 | `class` | `TestCodeSkeletonWithNodeMap` |
+| `def` | `test_search_filters_exact_file_before_ranking_and_skips_unused_models` |
+| `def` | `test_search_ranks_across_batches_and_uses_one_query_per_model` |
 | `class` | `TestFileIdWithSlashes` |
 | `class` | `TestModulateRegionForCodeFiles` |
 | `class` | `TestValidateNodeIdsWithSlashesAndColons` |

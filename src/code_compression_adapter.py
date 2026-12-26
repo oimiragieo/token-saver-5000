@@ -708,31 +708,25 @@ class CodeCompressionAdapter:
             Text chunks use text model embedding, code chunks use code model embedding.
         """
         candidates = []
-
-        # Search text compressor chunks with text model embedding
-        text_query_embedding = self._text_compressor.model.encode([query])[0]
-        for node_id, node in self._text_compressor.chunks.items():
-            # P2-2 fix: Use explicit delimiter to avoid prefix overlap
-            if file_id and not node_id.startswith(f"{file_id}_"):
+        for compressor in (self._text_compressor, self._code_compressor):
+            if compressor is None:
                 continue
-            similarity = cosine_similarity([text_query_embedding], [node.embedding])[0][0]
-            candidates.append((node_id, float(similarity)))
-
-        # Search code compressor chunks with code model embedding (if available)
-        if self._code_compressor:
-            # P1-2 fix: Use code model for code chunk queries
-            code_query_embedding = self._code_compressor.model.encode([query])[0]
-            for node_id, chunk in self._code_compressor.chunks.items():
-                # P2-2 fix: Code chunks use :: separator, check appropriately
-                if file_id:
-                    # Code node IDs use :: separator (e.g., "file.py::function_name")
-                    if not (
-                        node_id.startswith(f"{file_id}::") or node_id.startswith(f"{file_id}_")
-                    ):
-                        continue
-                if chunk.embedding is not None:
-                    similarity = cosine_similarity([code_query_embedding], [chunk.embedding])[0][0]
-                    candidates.append((node_id, float(similarity)))
+            # Snapshot before encoding. Ingest and deletion may run on another thread.
+            nodes = [
+                (node_id, node.embedding)
+                for node_id, node in list(compressor.chunks.items())
+                if (not file_id or extract_file_id_from_node(node_id) == file_id)
+                and node.embedding is not None
+            ]
+            if not nodes:
+                continue
+            query_vector = compressor.model.encode([query])[0]
+            # Bound the dense normalization buffers even for a whole workspace.
+            batch_size = 512
+            for start in range(0, len(nodes), batch_size):
+                ids, vectors = zip(*nodes[start : start + batch_size])
+                scores = cosine_similarity([query_vector], vectors)[0]
+                candidates.extend((node_id, float(score)) for node_id, score in zip(ids, scores))
 
         # Sort by similarity
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -827,38 +821,12 @@ class CodeCompressionAdapter:
     def delete_document(self, file_id: str) -> bool:
         """Delete a document from the appropriate compressor."""
         deleted = False
-
-        # Try text compressor
         if file_id in self._text_compressor.graphs:
-            # Delete chunks - use delimiter-aware check to avoid prefix overlap
-            # Text node IDs use format: {file_id}_n{i}
-            chunks_to_delete = [
-                k for k in self._text_compressor.chunks.keys() if k.startswith(f"{file_id}_")
-            ]
-            for chunk_id in chunks_to_delete:
-                del self._text_compressor.chunks[chunk_id]
-            # Delete graph
-            del self._text_compressor.graphs[file_id]
-            # Delete metadata
-            if file_id in self._text_compressor.file_metadata:
-                del self._text_compressor.file_metadata[file_id]
+            self._forget_text_document(file_id)
             deleted = True
-
-        # Try code compressor
         if self._code_compressor and file_id in self._code_compressor.graphs:
-            # Delete chunks - use delimiter-aware check to avoid prefix overlap
-            # Code node IDs use format: {file_id}::{name}
-            chunks_to_delete = [
-                k for k in self._code_compressor.chunks.keys() if k.startswith(f"{file_id}::")
-            ]
-            for chunk_id in chunks_to_delete:
-                del self._code_compressor.chunks[chunk_id]
-            del self._code_compressor.graphs[file_id]
-            if file_id in self._code_compressor.file_metadata:
-                del self._code_compressor.file_metadata[file_id]
-            self._code_file_ids.discard(file_id)
+            self._forget_code_document(file_id)
             deleted = True
-
         return deleted
 
     def cleanup(self):

@@ -200,27 +200,10 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return hashlib.sha1(content.encode()).hexdigest()[:16]
 
     def _clear_cache_for_doc(self, file_id: str) -> int:
-        """
-        Clear all cached PageRank entries for a document (v0.8.0 audit fix backstop).
-
-        Called on ingest/refresh/delete as a backstop to ensure cache invalidation.
-
-        Args:
-            file_id: Document identifier
-
-        Returns:
-            Number of cache entries removed
-
-        Note (v0.8.0 audit fix):
-            Uses exact prefix matching (pagerank_{file_id}_) not substring matching.
-            This prevents "doc" from clearing caches for "doc2", "product_doc", etc.
-        """
-        # v0.8.0 audit fix: Use exact prefix matching, not substring
-        # Cache keys are formatted as: pagerank_{doc_id}_{graph_hash}
-        # Old bug: "doc" in k would match "pagerank_doc2_hash" (substring of doc2)
-        # Fix: k.startswith("pagerank_doc_") only matches exact doc_id prefix
-        cache_prefix = f"pagerank_{file_id}_"
-        keys_to_remove = [k for k in self._pagerank_cache if k.startswith(cache_prefix)]
+        """Remove this document's entries, keeping siblings such as doc_old."""
+        # The final component is the graph hash. The document ID may contain underscores.
+        cache_id = f"pagerank_{file_id}"
+        keys_to_remove = [k for k in self._pagerank_cache if k.rpartition("_")[0] == cache_id]
         for k in keys_to_remove:
             del self._pagerank_cache[k]
         if keys_to_remove:

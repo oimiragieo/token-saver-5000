@@ -12,6 +12,7 @@ def test_semantic_compressor_purge_document_caches():
     }
     compressor._pagerank_cache = {
         "pagerank_doc_1_abc123": {"node1": 0.5},
+        "pagerank_doc_1_old_abc123": {"node3": 0.6},
         "pagerank_doc_2_def456": {"node2": 0.8},
     }
 
@@ -24,6 +25,7 @@ def test_semantic_compressor_purge_document_caches():
     assert "doc_1" not in compressor._baseline_skeleton_cache
     assert "doc_1" not in compressor._baseline_skeleton_stats
     assert "pagerank_doc_1_abc123" not in compressor._pagerank_cache
+    assert "pagerank_doc_1_old_abc123" in compressor._pagerank_cache
 
     # doc_2 preserved
     assert "doc_2" in compressor._baseline_skeleton_cache
