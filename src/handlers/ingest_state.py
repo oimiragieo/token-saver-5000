@@ -7,6 +7,7 @@ the same limits, survives a restart and can be refreshed no matter which tool ad
 import hashlib
 import inspect
 import logging
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import networkx as nx
@@ -66,6 +67,18 @@ async def commit_capacity(
         await _resolve_awaitable(
             manager.register_document_async(scoped_file_id, len(text.encode("utf-8")))
         )
+
+
+@asynccontextmanager
+async def replacement_capacity(context: HandlerContext, scoped_file_id: str, text: str):
+    """Keep the previous charge until a refresh or incremental update succeeds."""
+    token = await reserve_capacity(context, scoped_file_id, text)
+    try:
+        yield
+        await commit_capacity(context, token, scoped_file_id, text)
+    except BaseException:
+        await release_capacity(context, token)
+        raise
 
 
 async def save_document(context: HandlerContext, scoped_file_id: str) -> bool:

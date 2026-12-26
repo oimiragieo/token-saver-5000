@@ -308,6 +308,7 @@ The state every ingest leaves behind, however the document arrived.
 | `async def` | `reserve_capacity` |
 | `async def` | `release_capacity` |
 | `async def` | `commit_capacity` |
+| `async def` | `replacement_capacity` |
 | `async def` | `save_document` |
 | `async def` | `record_source` |
 | `async def` | `save_sync_metadata` |

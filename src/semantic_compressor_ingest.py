@@ -34,9 +34,10 @@ class SemanticCompressorIngestMixin:
         Async version of ingest_file for MCP server use.
         See ingest_file() for full documentation.
         """
-        return await self._ingest_file_impl(
+        skeleton, _ = await self._ingest_file_impl(
             text, file_id, metadata, chunking_strategy=chunking_strategy
         )
+        return skeleton
 
     def ingest_file(
         self,
@@ -75,11 +76,12 @@ class SemanticCompressorIngestMixin:
         # This is necessary because asyncio.run() creates a NEW event loop each time,
         # making asyncio.Lock useless for cross-call protection
         with self._sync_lock:
-            return asyncio.run(
+            skeleton, _ = asyncio.run(
                 self._ingest_file_impl(
                     text, file_id, metadata, use_async_lock=False, max_chunk_size=max_chunk_size
                 )
             )
+            return skeleton
 
     async def _ingest_file_impl(
         self,
@@ -90,7 +92,8 @@ class SemanticCompressorIngestMixin:
         chunking_strategy: str = "auto",
         *,
         max_chunk_size: Optional[int] = None,
-    ) -> SkeletonResponse:
+        incremental: bool = False,
+    ) -> Tuple[SkeletonResponse, Dict[str, int]]:
         """
         Step 1: Fidelity-Preserving Encoding
 
@@ -109,7 +112,7 @@ class SemanticCompressorIngestMixin:
                            path (ingest_file_async()) where asyncio.Lock is appropriate.
 
         Returns:
-            SkeletonResponse with compressed view
+            The skeleton and, for incremental updates, the chunk change counts.
         """
         # Validate inputs
         if not text or not text.strip():
@@ -142,6 +145,10 @@ class SemanticCompressorIngestMixin:
                 # Enter per-document lock (will be exited automatically when stack closes)
                 await stack.enter_async_context(doc_lock)
 
+            if incremental:
+                if file_id not in self.graphs:
+                    raise ValueError(f"File {file_id} not found for diff re-ingestion")
+                metadata = self.file_metadata.get(file_id)
             logger.info(f"Ingesting file: {file_id}")
 
             # Clear stale PageRank cache entries for this document (v0.8.0 audit fix)
@@ -176,7 +183,17 @@ class SemanticCompressorIngestMixin:
 
             # 2. Generate embeddings (async to prevent MCP timeout)
             logger.info("  Generating embeddings...")
-            embeddings = await self._encode_async(raw_chunks)
+            counts = {}
+            if incremental:
+                diff = self._compute_diff_stats(file_id, text, raw_chunks)
+                counts = diff["counts"]
+                vectors = diff["preserved"]
+                missing = list(dict.fromkeys(chunk for chunk in raw_chunks if chunk not in vectors))
+                if missing:
+                    vectors.update(zip(missing, await self._encode_async(missing)))
+                embeddings = np.asarray([vectors[chunk] for chunk in raw_chunks])
+            else:
+                embeddings = await self._encode_async(raw_chunks)
 
             # 2a. Guard against non-finite embeddings (NaN/Inf) — poisoned vectors
             # corrupt every downstream cosine similarity and PageRank score.
@@ -213,10 +230,7 @@ class SemanticCompressorIngestMixin:
 
             graph = nx.Graph(source_bytes=len(text.encode("utf-8")))
 
-            # Replacing a document replaces all of it: a shorter new version must not
-            # leave the tail of the old one searchable. Done only now, once encoding has
-            # succeeded, and with no await before the new nodes are in place.
-            drop_document_chunks(self.chunks, file_id)
+            staged: Dict[str, SemanticNode] = {}
 
             # --- Pass A: create all nodes (no similarity computation yet) ---
             for i, chunk in enumerate(raw_chunks):
@@ -233,7 +247,7 @@ class SemanticCompressorIngestMixin:
                     embedding=embeddings[i],
                     metadata=_node_meta,
                 )
-                self.chunks[node_id] = node
+                staged[node_id] = node
                 graph.add_node(node_id, **node.metadata)
 
             # --- Pass B: block-wise edge building (O(block × N) peak memory) ---
@@ -257,17 +271,15 @@ class SemanticCompressorIngestMixin:
 
                 # Update importance scores
                 for node_id, score in pagerank.items():
-                    if node_id in self.chunks:
-                        self.chunks[node_id].importance = score
+                    if node_id in staged:
+                        staged[node_id].importance = score
 
                 # F3: Content-based importance boosts (applied after PageRank, then re-normalised)
                 # Rationale: PageRank measures graph connectivity, not semantic signal strength.
                 # Structured audit docs have verdict/CRITICAL nodes that are peripheral in the
                 # graph (few neighbours) but maximally important to the reader.
                 _boosted: Dict[str, float] = {}
-                for node_id, node in self.chunks.items():
-                    if not _node_belongs_to_file(node_id, file_id):
-                        continue
+                for node_id, node in staged.items():
                     t = node.text
                     boost = 0.0
                     # Heading-level boosts
@@ -294,21 +306,19 @@ class SemanticCompressorIngestMixin:
                 if _boosted:
                     # Re-normalise only the boosted nodes' scores across all file nodes
                     all_scores = {
-                        nid: (_boosted.get(nid, n.importance))
-                        for nid, n in self.chunks.items()
-                        if _node_belongs_to_file(nid, file_id)
+                        nid: (_boosted.get(nid, n.importance)) for nid, n in staged.items()
                     }
                     normalised = self._normalize_scores(all_scores)
                     for node_id, score in normalised.items():
-                        if node_id in self.chunks:
-                            self.chunks[node_id].importance = score
+                        if node_id in staged:
+                            staged[node_id].importance = score
 
-            # Store graph
+            # Build the complete replacement before publishing anything to readers.
+            skeleton_response = self._generate_skeleton(file_id, staged_chunks=staged)
+            drop_document_chunks(self.chunks, file_id)
+            self.chunks.update(staged)
             self.graphs[file_id] = graph
             self.file_metadata[file_id] = metadata or {}
-
-            # 5. Generate skeleton
-            skeleton_response = self._generate_skeleton(file_id)
             self._baseline_skeleton_cache[file_id] = skeleton_response.skeleton_text
             # Audit P2-4: cache numeric stats so get_stats() need not re-generate.
             self._baseline_skeleton_stats[file_id] = {
@@ -321,7 +331,7 @@ class SemanticCompressorIngestMixin:
             )
             logger.info(f"  Ratio: {skeleton_response.compression_ratio:.1f}x")
 
-            return skeleton_response
+            return skeleton_response, counts
 
     def set_lambda_redundancy(self, lambda_redundancy: float) -> None:
         """Set the COMI/MIG redundancy weight for query-guided skeleton selection.
@@ -560,6 +570,8 @@ class SemanticCompressorIngestMixin:
         anchor_node_ids: Optional[Set[str]] = None,
         exclude_node_ids: Optional[Set[str]] = None,
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
+        *,
+        staged_chunks: Optional[Dict[str, SemanticNode]] = None,
     ) -> SkeletonResponse:
         """
         Step 2: Rate Allocation (JSCCM)
@@ -584,15 +596,20 @@ class SemanticCompressorIngestMixin:
                 - ``"pagerank"``: skip the COMI coarse filter entirely, relying
                   only on PageRank importance scores for selection.
         """
-        graph = self.graphs.get(file_id)
-        if not graph:
-            raise ValueError(f"File {file_id} not found")
+        if staged_chunks is None:
+            graph = self.graphs.get(file_id)
+            if not graph:
+                raise ValueError(f"File {file_id} not found")
+            chunks = self.chunks
+            node_ids = graph.nodes()
+        else:
+            chunks = staged_chunks
+            node_ids = staged_chunks.keys()
 
-        # Get all nodes for this file
         excluded = exclude_node_ids or set()
         file_nodes = [
-            (nid, self.chunks[nid])
-            for nid in graph.nodes()
+            (nid, chunks[nid])
+            for nid in node_ids
             if _node_belongs_to_file(nid, file_id) and nid not in excluded
         ]
 

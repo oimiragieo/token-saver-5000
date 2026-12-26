@@ -1,18 +1,16 @@
 """Compression handlers: batch, directory, codebase, and extended ops."""
 
 from .compression_handlers_common import (
-    chunks_for_file,
     display_file_id,
     scope_matches,
     validate_file_id,
     _has_scope_args,
-    _resolve_awaitable,
     _scope_kwargs,
     _scoped_file_id,
     _scope_filtered_duplicates,
 )
 from .compression_handlers_common import *  # noqa: F403, F401
-from .ingest_state import ingest_batch
+from .ingest_state import ingest_batch, replacement_capacity, save_document
 
 
 def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
@@ -530,29 +528,10 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
 
     try:
         compressor = context["compressor"]
-        result = await compressor.diff_reingest_async(scoped_file_id, text)
+        async with replacement_capacity(context, scoped_file_id, text):
+            result = await compressor.diff_reingest_async(scoped_file_id, text)
+        doc_persisted = await save_document(context, scoped_file_id)
 
-        # Persist updated document to disk (same as handle_ingest)
-        doc_persisted = False
-        try:
-            import networkx as nx
-
-            graph_data = nx.node_link_data(compressor.graphs[scoped_file_id], edges="links")
-            save_result = context["persistence"].save_document(
-                file_id=scoped_file_id,
-                chunks=dict(chunks_for_file(compressor.chunks, scoped_file_id)),
-                graph_data=graph_data,
-                metadata=compressor.file_metadata.get(scoped_file_id, {}),
-            )
-            doc_persisted = bool(await _resolve_awaitable(save_result))
-            if doc_persisted:
-                logger.info(f"[OK] Persisted diff-reingested document {file_id}")
-            else:
-                logger.warning(f"[WARN] Failed to persist diff-reingested {file_id}")
-        except Exception as e:
-            logger.error(f"Failed to persist diff-reingested {file_id}: {e}")
-
-        # Save version history
         try:
             checksum = hashlib.md5(text.encode()).hexdigest()
             await context["version_manager"].add_version_async(

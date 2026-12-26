@@ -425,6 +425,7 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `def` | `_docs` |
 | `def` | `_by_id` |
 | `async def` | `test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_delete` |
+| `async def` | `test_update_handlers_reserve_space_before_changing_the_document` |
 | `async def` | `test_restart_preserves_the_utf8_storage_charge` |
 | `async def` | `test_batch_documents_survive_a_restart` |
 | `async def` | `test_directory_documents_survive_a_restart_and_track_their_source` |
@@ -2152,6 +2153,8 @@ Ingest must keep every word of a document, and nothing of its previous version.
 | `def` | `_reingest_sync` |
 | `def` | `_reingest_diff` |
 | `def` | `test_reingest_leaves_nothing_of_the_old_version` |
+| `def` | `test_late_failure_keeps_previous_chunks_graph_and_metadata` |
+| `async def` | `test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata` |
 | `def` | `test_failed_reingest_keeps_the_previous_version` |
 | `def` | `test_code_reingest_leaves_nothing_of_the_old_version` |
 | `async def` | `test_reingest_as_another_content_type_replaces_the_document` |

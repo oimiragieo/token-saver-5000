@@ -19,7 +19,7 @@ from typing import Any, Dict
 
 from ..identity_scope import compose_scoped_file_id
 from ..types import HandlerContext  # TypedDict for handler context
-from .compression_handlers import chunks_for_file
+from .ingest_state import replacement_capacity, save_document, save_sync_metadata
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -182,7 +182,6 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     sync_manager = context["sync_manager"]
     version_manager = context["version_manager"]
     compressor = context["compressor"]
-    persistence = context["persistence"]
 
     # Validation - check if file exists in compressor
     if scoped_file_id not in compressor.graphs:
@@ -237,11 +236,15 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
 
     # Re-ingest the document
     try:
-        skeleton = await compressor.ingest_file_async(
-            text=content,
-            file_id=scoped_file_id,
-            metadata={"refreshed_at": __import__("datetime").datetime.now().isoformat()},
-        )
+        async with replacement_capacity(context, scoped_file_id, content):
+            skeleton = await compressor.ingest_file_async(
+                text=content,
+                file_id=scoped_file_id,
+                metadata={
+                    **compressor.file_metadata.get(scoped_file_id, {}),
+                    "refreshed_at": datetime.now().isoformat(),
+                },
+            )
     except Exception as e:
         return (
             f"[ERROR] Error re-ingesting document\n"
@@ -255,15 +258,8 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     checksum = hashlib.md5(content.encode()).hexdigest()
     sync_manager.update_metadata(scoped_file_id, metadata.file_path, content)
 
-    # Persist file sync metadata
-    sync_persisted = False
-    try:
-        metadata_export = sync_manager.export_metadata()
-        sync_persisted = bool(persistence.save_file_sync_metadata(metadata_export))
-        if not sync_persisted:
-            logger.warning(f"[WARN] Failed to save file sync metadata for {file_id}")
-    except Exception as e:
-        logger.warning(f"Failed to save file sync metadata: {e}")
+    doc_persisted = await save_document(context, scoped_file_id)
+    sync_persisted = doc_persisted and await save_sync_metadata(context)
 
     # Store new version (v0.8.0: use async version to avoid blocking event loop)
     await version_manager.add_version_async(
@@ -277,25 +273,6 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
             "compression_ratio": skeleton.compression_ratio,
         },
     )
-
-    # Update persistence
-    doc_persisted = False
-    try:
-        import networkx as nx
-
-        graph_data = nx.node_link_data(compressor.graphs[scoped_file_id], edges="links")
-        doc_persisted = bool(
-            persistence.save_document(
-                file_id=scoped_file_id,
-                chunks=dict(chunks_for_file(compressor.chunks, scoped_file_id)),
-                graph_data=graph_data,
-                metadata=compressor.file_metadata.get(scoped_file_id, {}),
-            )
-        )
-        if not doc_persisted:
-            logger.warning(f"[WARN] Failed to persist refreshed {file_id}, will be lost on restart")
-    except Exception as e:
-        logger.error(f"Failed to persist refreshed {file_id}: {e}")
 
     # v0.8.0 audit fix: Use async wrapper to avoid blocking event loop
     history = await version_manager.get_version_history_async(scoped_file_id)

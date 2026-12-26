@@ -161,6 +161,51 @@ def test_reingest_leaves_nothing_of_the_old_version(compressor, reingest):
     assert set(compressor.chunks) == {n for g in compressor.graphs.values() for n in g.nodes()}
 
 
+@pytest.mark.parametrize("failure", ["_build_similarity_edges", "_generate_skeleton"])
+def test_late_failure_keeps_previous_chunks_graph_and_metadata(compressor, monkeypatch, failure):
+    compressor.ingest_file(LONG, "doc", metadata={"title": "original"})
+    old_graph = compressor.graphs["doc"]
+    old_nodes = _nodes(compressor, "doc")
+    old_summary = compressor._baseline_skeleton_cache["doc"]
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("late failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(compressor, failure, fail)
+        with pytest.raises(RuntimeError, match="late failure"):
+            compressor.ingest_file(SHORT, "doc", metadata={"title": "changed"})
+    assert compressor.graphs["doc"] is old_graph
+    assert all(compressor.chunks[n.node_id] is n for n in old_nodes)
+    assert compressor.file_metadata["doc"] == {"title": "original"}
+    assert compressor._generate_skeleton("doc").skeleton_text == old_summary
+
+
+@pytest.mark.asyncio
+async def test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata(
+    compressor, monkeypatch
+):
+    monkeypatch.setattr(compressor, "_prepare_raw_chunks", lambda text, *_a, **_k: text.split("|"))
+    await compressor.ingest_file_async("alpha|alpha|bravo", "doc", metadata={"title": "original"})
+    calls = []
+    original_encode = compressor._encode_async
+
+    async def record(chunks):
+        calls.append(list(chunks))
+        return await original_encode(chunks)
+
+    monkeypatch.setattr(compressor, "_encode_async", record)
+    same = await compressor.diff_reingest_async("doc", "alpha|alpha|bravo")
+    assert same.chunks_unchanged == 3
+    assert calls == []
+    result = await compressor.diff_reingest_async("doc", "alpha|bravo|delta")
+    assert (result.chunks_unchanged, result.chunks_updated) == (2, 1)
+    assert result.chunks_added == result.chunks_removed == 0
+    assert calls == [["delta"]]
+    assert compressor.file_metadata["doc"] == {"title": "original"}
+    assert [n.text for n in _nodes(compressor, "doc")] == ["alpha", "bravo", "delta"]
+
+
 def test_failed_reingest_keeps_the_previous_version(compressor, encoder):
     compressor.ingest_file(LONG, "doc")
     before = {node_id: node.text for node_id, node in compressor.chunks.items()}

@@ -3,6 +3,7 @@
 import asyncio
 import math
 import re
+from collections import Counter
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
@@ -795,30 +796,22 @@ class SemanticCompressorRetrievalMixin:
         Returns:
             DiffReingestionResult with change statistics
         """
-        if file_id not in self.graphs:
-            raise ValueError(f"File {file_id} not found for diff re-ingestion")
-
-        diff_stats = self._compute_diff_stats(file_id, new_text)
-
-        # Re-ingest with embedding preservation
-        self.ingest_file(new_text, file_id)
-        self._restore_preserved_embeddings(file_id, diff_stats["preserved"])
-
-        return DiffReingestionResult(file_id=file_id, **diff_stats["counts"])
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("Use await diff_reingest_async() from an async context")
+        with self._sync_lock:
+            _, counts = asyncio.run(
+                self._ingest_file_impl(new_text, file_id, use_async_lock=False, incremental=True)
+            )
+        return DiffReingestionResult(file_id=file_id, **counts)
 
     async def diff_reingest_async(self, file_id: str, new_text: str) -> "DiffReingestionResult":
-        """Async version of diff_reingest."""
-        if file_id not in self.graphs:
-            raise ValueError(f"File {file_id} not found for diff re-ingestion")
-
-        # In a thread: it runs the model, which would block every other request.
-        new_chunk_texts = await asyncio.to_thread(self._chunk_for_diff, new_text)
-        diff_stats = self._compute_diff_stats(file_id, new_text, new_chunk_texts)
-
-        await self.ingest_file_async(new_text, file_id)
-        self._restore_preserved_embeddings(file_id, diff_stats["preserved"])
-
-        return DiffReingestionResult(file_id=file_id, **diff_stats["counts"])
+        """Compare and replace while holding the same per-document lock as normal ingest."""
+        _, counts = await self._ingest_file_impl(new_text, file_id, incremental=True)
+        return DiffReingestionResult(file_id=file_id, **counts)
 
     def _chunk_for_diff(self, new_text: str) -> List[str]:
         """Chunk ``new_text`` the way ingest does."""
@@ -840,37 +833,25 @@ class SemanticCompressorRetrievalMixin:
         old_chunks = {
             nid: node for nid, node in self.chunks.items() if _node_belongs_to_file(nid, file_id)
         }
-        old_texts = {nid: node.text for nid, node in old_chunks.items()}
-
-        old_text_set = set(old_texts.values())
-        new_text_set = set(new_chunk_texts)
-
-        unchanged_texts = old_text_set & new_text_set
-        removed_texts = old_text_set - new_text_set
-        added_texts = new_text_set - old_text_set
-
-        chunks_updated = min(len(removed_texts), len(added_texts))
-
-        preserved = {}
-        for node in old_chunks.values():
-            if node.text in unchanged_texts and node.embedding is not None:
-                preserved[node.text] = node.embedding.copy()
-
+        old_counts = Counter(node.text for node in old_chunks.values())
+        new_counts = Counter(new_chunk_texts)
+        unchanged = sum((old_counts & new_counts).values())
+        added = len(new_chunk_texts) - unchanged
+        removed = len(old_chunks) - unchanged
+        updated = min(added, removed)
         return {
-            "preserved": preserved,
+            "preserved": {
+                node.text: node.embedding
+                for node in old_chunks.values()
+                if node.text in new_counts and node.embedding is not None
+            },
             "counts": {
-                "chunks_unchanged": len(unchanged_texts),
-                "chunks_updated": chunks_updated,
-                "chunks_added": max(0, len(added_texts) - chunks_updated),
-                "chunks_removed": max(0, len(removed_texts) - chunks_updated),
+                "chunks_unchanged": unchanged,
+                "chunks_updated": updated,
+                "chunks_added": added - updated,
+                "chunks_removed": removed - updated,
             },
         }
-
-    def _restore_preserved_embeddings(self, file_id: str, preserved: Dict) -> None:
-        """Restore preserved embeddings after re-ingestion."""
-        for nid, node in self.chunks.items():
-            if _node_belongs_to_file(nid, file_id) and node.text in preserved:
-                node.embedding = preserved[node.text]
 
     def find_duplicates(self, threshold: float = 0.95, timeout_seconds: float = 30.0) -> List[Dict]:
         """Find semantically duplicate chunks across all documents.

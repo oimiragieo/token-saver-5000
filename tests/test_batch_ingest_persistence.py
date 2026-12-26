@@ -117,6 +117,37 @@ async def test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_d
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["diff", "refresh"])
+async def test_update_handlers_reserve_space_before_changing_the_document(
+    start_server, tmp_path, mode
+):
+    from src.handlers.compression_handlers_extended import handle_diff_reingest
+
+    context = start_server(max_total_storage_mb=256 / (1024 * 1024))
+    path = tmp_path / "notes.txt"
+    path.write_text(TEXT, encoding="utf-8")
+    await handle_ingest(context, {"file_id": "notes", "text": TEXT, "file_path": str(path)})
+    manager = context["resource_manager"]
+
+    async def update(text):
+        if mode == "diff":
+            return await handle_diff_reingest(context, {"file_id": "notes", "text": text})
+        path.write_text(text, encoding="utf-8")
+        return await handle_refresh_document(context, {"file_id": "notes"})
+
+    assert "Total storage limit exceeded" in await update(TEXT * 10)
+    assert context["compressor"].chunks["notes_n0"].text == TEXT
+    assert manager.document_sizes["notes"] == len(TEXT.encode()) / (1024 * 1024)
+    assert not manager.pending_reservations
+
+    admitted = TEXT + " Another note."
+    response = await update(admitted)
+    assert ("success" if mode == "diff" else "[OK]") in response
+    assert manager.document_sizes["notes"] == len(admitted.encode()) / (1024 * 1024)
+    assert not manager.pending_reservations
+
+
+@pytest.mark.asyncio
 async def test_restart_preserves_the_utf8_storage_charge(start_server):
     server = start_server()
     text = "Café avec 東京. " * 30 + "\n\n☕  "
