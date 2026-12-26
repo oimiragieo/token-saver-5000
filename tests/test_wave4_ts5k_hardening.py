@@ -31,6 +31,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 
+from src import __version__
 from src.embedding_cache import LRUEmbeddingCache
 from src.handlers import docs_handlers as dh
 from src.http_server import create_app, handle_metrics
@@ -449,13 +450,14 @@ def test_proxy_cli_forwards_upstream_cwd_to_stdio_params(monkeypatch, tmp_path):
         patch("mcp.client.stdio.stdio_client", side_effect=fake_stdio_client),
         patch("mcp.ClientSession", _FakeSession),
         patch("mcp.server.stdio.stdio_server", side_effect=fake_stdio_server),
-        patch("mcp.server.Server.run", new=AsyncMock(return_value=None)),
+        patch("mcp.server.Server.run", new=AsyncMock(return_value=None)) as run,
     ):
         rc = proxy_cli_main()
 
     assert rc == 0
     assert len(captured_params) == 1
     assert captured_params[0].cwd == target_cwd
+    assert run.await_args.args[2].server_version == __version__
 
 
 # ---------------------------------------------------------------------------

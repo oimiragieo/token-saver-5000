@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from unittest.mock import patch
 
+from src import __version__
 from src.server import SemanticModulatorServer
 
 
@@ -24,5 +25,6 @@ async def test_server_run_delegates_to_runtime_service():
     await server.run()
 
     assert called["server"] is server.server
+    assert server.server.create_initialization_options().server_version == __version__
     assert called["logger"] is not None
     assert callable(called["stdio_server_fn"])

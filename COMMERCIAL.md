@@ -12,10 +12,10 @@ You can run Token Saver 5000 for personal use or inside your company, including 
 | Write an independent editor integration that connects to a server the user supplies | The client can use the protocol without licensing our code. The server's terms still apply to its operator. |
 | Operate a hosted compression API or managed MCP endpoint for outside users | Get a commercial agreement before production use, even for a free tier. |
 | Embed our engine in an IDE or SDK so customers can compress their own context as a feature | Get a commercial agreement for that production offering, even when bundled or rebranded. |
-| Distribute copies or a modified fork under BUSL | Permitted. Display the full license with each copy. Everyone running it must follow the production grant. |
+| Distribute copies or a modified fork under BUSL | Permitted. Display the full license with each copy. The production grant applies when someone runs it in production. |
 | Ship the code under different terms or with additional contractual guarantees | Contact us about a separate agreement. |
 
-The distinction is what your customers can do. A paid application can use the engine internally. Giving customers the engine's compression or selective retrieval functionality as a feature requires separate permission for that production use.
+The distinction is what your customers can do. A paid application can use the engine internally. If you use this code or a modified version in production to give third parties access to **all or a substantial part** of its context compression or selective retrieval functionality as a feature, you need separate permission. The price and branding of the offering do not change that test.
 
 ## Copies and attribution
 

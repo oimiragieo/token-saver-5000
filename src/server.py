@@ -18,6 +18,8 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent
 
+from . import __version__
+
 # Compatibility imports for unit-test patch targets.
 from .ace_framework import ACEFramework  # noqa: F401
 from .adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder  # noqa: F401
@@ -51,7 +53,7 @@ class SemanticModulatorServer:
 
     def __init__(self):
         self.http_settings = McpHttpSettings.from_env()
-        self.server = Server("semantic-modulator")
+        self.server = Server("semantic-modulator", version=__version__)
 
         self.factory_service = ServerFactoryService()
         components = self.factory_service.build_default(

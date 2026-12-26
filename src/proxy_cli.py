@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-
+from src import __version__
 from src.proxy.schema_compressor import tool_to_dict as _tool_to_dict
 
 
@@ -201,7 +201,7 @@ def main() -> int:
                     await session.initialize()
                     upstream_tools = [_tool_to_dict(t) async for t in iter_upstream_tools(session)]
                     proxy.setup_schema_compression(upstream_tools)
-                    mcp_server = Server("token-saver-proxy")
+                    mcp_server = Server("token-saver-proxy", version=__version__)
 
                     @mcp_server.list_tools()
                     async def handle_list_tools():

@@ -61,7 +61,9 @@ Read the [contribution guide][contributing] and [CI workflows][actions] before s
 
 Token Saver 5000 is source-available under the [Business Source License 1.1][license]. Personal use, internal production use, and apps that use compression behind the scenes are free. You can connect an independent MCP client to your own server.
 
-If you plan to offer the engine’s compression or selective retrieval features to customers, read the [licensing examples][commercial] before deployment. Keep the license and [notices][notices] with redistributed copies.
+Offering third parties all or a substantial part of the engine’s context compression or selective retrieval as a feature requires a separate agreement for production use, even in a free product. See the [licensing examples][commercial] for hosted services, embedded tools, and independent integrations.
+
+Keep the license and [notices][notices] with redistributed copies. For an installed release, run `python -m pip show -f gotcontext-server` to find the license files that shipped with your version.
 
 [ci-badge]: https://github.com/oimiragieo/token-saver-5000/actions/workflows/ci.yml/badge.svg?branch=main
 [ci]: https://github.com/oimiragieo/token-saver-5000/actions/workflows/ci.yml
