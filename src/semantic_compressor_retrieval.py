@@ -1,5 +1,6 @@
 """Read, search, and evidence retrieval mixin for SemanticCompressor."""
 
+import asyncio
 import math
 import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
@@ -810,20 +811,17 @@ class SemanticCompressorRetrievalMixin:
         if file_id not in self.graphs:
             raise ValueError(f"File {file_id} not found for diff re-ingestion")
 
-        diff_stats = self._compute_diff_stats(file_id, new_text)
+        # In a thread: it runs the model, which would block every other request.
+        new_chunk_texts = await asyncio.to_thread(self._chunk_for_diff, new_text)
+        diff_stats = self._compute_diff_stats(file_id, new_text, new_chunk_texts)
 
         await self.ingest_file_async(new_text, file_id)
         self._restore_preserved_embeddings(file_id, diff_stats["preserved"])
 
         return DiffReingestionResult(file_id=file_id, **diff_stats["counts"])
 
-    def _compute_diff_stats(self, file_id: str, new_text: str) -> Dict:
-        """Compute diff statistics and preserve unchanged embeddings."""
-        old_chunks = {
-            nid: node for nid, node in self.chunks.items() if _node_belongs_to_file(nid, file_id)
-        }
-        old_texts = {nid: node.text for nid, node in old_chunks.items()}
-
+    def _chunk_for_diff(self, new_text: str) -> List[str]:
+        """Chunk ``new_text`` the way ingest does."""
         # #190: mirror the ingest chunking so a re-ingested structured doc diffs
         # against record-level chunks, not the text chunker — otherwise every record
         # reads as changed (codex P2). Flag OFF -> _diff_kind None -> identical.
@@ -831,7 +829,18 @@ class SemanticCompressorRetrievalMixin:
         from .structured_content import detect_structured_content  # noqa: PLC0415
 
         _diff_kind = detect_structured_content(new_text) if STRUCTURED_CHUNKING_ENABLED else None
-        new_chunk_texts = self._prepare_raw_chunks(new_text, _diff_kind)
+        return self._prepare_raw_chunks(new_text, _diff_kind)
+
+    def _compute_diff_stats(
+        self, file_id: str, new_text: str, new_chunk_texts: Optional[List[str]] = None
+    ) -> Dict:
+        """Compute diff statistics and preserve unchanged embeddings."""
+        if new_chunk_texts is None:
+            new_chunk_texts = self._chunk_for_diff(new_text)
+        old_chunks = {
+            nid: node for nid, node in self.chunks.items() if _node_belongs_to_file(nid, file_id)
+        }
+        old_texts = {nid: node.text for nid, node in old_chunks.items()}
 
         old_text_set = set(old_texts.values())
         new_text_set = set(new_chunk_texts)

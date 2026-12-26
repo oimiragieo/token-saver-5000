@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive a real MCP server over stdio through its core document lifecycle.
+"""Drive a real MCP server through its core document lifecycle, over stdio or HTTP.
 
 Runs ingest -> read -> expand -> delete -> restart against an actual server process, using the
 same MCP client library that hosts use. Handler unit tests build their own context, so only a
@@ -8,6 +8,8 @@ real session proves that the server supplies everything the handlers need.
 Usage:
   python scripts/smoke_mcp_server.py                      # python -m src.server
   python scripts/smoke_mcp_server.py --command token-saver-mcp
+  MCP_TRANSPORT=http MCP_HTTP_TOKEN=$(openssl rand -hex 32) \\
+    python scripts/smoke_mcp_server.py --http-url http://127.0.0.1:8000/mcp
 """
 
 from __future__ import annotations
@@ -19,11 +21,18 @@ import os
 import re
 import sys
 import tempfile
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from functools import partial
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, AsyncIterator, Callable, Sequence
 
+import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+
+# Starts a fresh server process and yields a session with it.
+Connect = Callable[[], AbstractAsyncContextManager[ClientSession]]
 
 BATCH_FILE_ID = "smoke_batch"
 SMOKE_FILE_ID = "smoke_doc"
@@ -56,14 +65,66 @@ async def _call(session: ClientSession, tool: str, arguments: dict[str, Any]) ->
     return text
 
 
-async def run_lifecycle(command: Sequence[str], workdir: Path, env: dict[str, str]) -> None:
-    """Run the lifecycle and raise ``SmokeFailure`` on the first broken step."""
+@asynccontextmanager
+async def stdio_session(
+    command: Sequence[str], workdir: Path, env: dict[str, str]
+) -> AsyncIterator[ClientSession]:
+    """Start a server and talk to it over its stdin and stdout."""
     params = StdioServerParameters(
         command=command[0], args=list(command[1:]), cwd=str(workdir), env=env
     )
-
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
+        yield session
+
+
+async def _wait_until_guarded(url: str, process: asyncio.subprocess.Process) -> None:
+    """Wait for the server, and make sure that it refuses callers without the token."""
+    async with httpx.AsyncClient() as http:
+        while process.returncode is None:
+            try:
+                status = (await http.post(url, json={})).status_code
+            except httpx.TransportError:
+                await asyncio.sleep(0.2)
+                continue
+            if status != 401:
+                raise SmokeFailure(f"a request without a token got {status} instead of 401")
+            return
+    raise SmokeFailure(f"the server exited with code {process.returncode} instead of serving")
+
+
+@asynccontextmanager
+async def http_session(
+    command: Sequence[str], workdir: Path, env: dict[str, str], url: str
+) -> AsyncIterator[ClientSession]:
+    """Start a server without stdin, talk to it over HTTP, then ask it to stop."""
+    process = await asyncio.create_subprocess_exec(
+        *command, cwd=workdir, env=env, stdin=asyncio.subprocess.DEVNULL
+    )
+    try:
+        await _wait_until_guarded(url, process)
+        async with (
+            httpx.AsyncClient(
+                headers={"Authorization": f"Bearer {env['MCP_HTTP_TOKEN']}"}, timeout=120
+            ) as http,
+            streamable_http_client(url, http_client=http) as (read, write, _),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            yield session
+        process.terminate()
+        code = await asyncio.wait_for(process.wait(), 25)
+        if code != 0:
+            raise SmokeFailure(f"the server exited with code {code} when asked to stop")
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+
+
+async def run_lifecycle(connect: Connect) -> None:
+    """Run the lifecycle and raise ``SmokeFailure`` on the first broken step."""
+    async with connect() as session:
         if not (await session.list_tools()).tools:
             raise SmokeFailure("tools/list returned no tools")
 
@@ -86,16 +147,14 @@ async def run_lifecycle(command: Sequence[str], workdir: Path, env: dict[str, st
         batch = {"documents": [{"file_id": BATCH_FILE_ID, "text": SMOKE_TEXT}]}
         await _call(session, "batch_ingest_documents", batch)
 
-    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-        await session.initialize()
+    async with connect() as session:
         listed = await _call(session, "list_documents", {})
         for file_id in (SMOKE_FILE_ID, BATCH_FILE_ID):
             if file_id not in listed:
                 raise SmokeFailure(f"ingested document {file_id} did not survive a restart")
         await _call(session, "delete_document", {"file_id": SMOKE_FILE_ID, "confirm": True})
 
-    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-        await session.initialize()
+    async with connect() as session:
         if SMOKE_FILE_ID in await _call(session, "list_documents", {}):
             raise SmokeFailure("deleted document came back after a restart")
 
@@ -103,6 +162,7 @@ async def run_lifecycle(command: Sequence[str], workdir: Path, env: dict[str, st
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--timeout", type=float, default=600.0)
+    parser.add_argument("--http-url", help="connect here instead of over stdin and stdout")
     parser.add_argument(
         "--command",
         nargs=argparse.REMAINDER,
@@ -115,8 +175,13 @@ def main() -> int:
         env = dict(os.environ)
         if args.command[0] == sys.executable:
             env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+        workdir = Path(tmp)
+        if args.http_url:
+            connect = partial(http_session, args.command, workdir, env, args.http_url)
+        else:
+            connect = partial(stdio_session, args.command, workdir, env)
         try:
-            asyncio.run(asyncio.wait_for(run_lifecycle(args.command, Path(tmp), env), args.timeout))
+            asyncio.run(asyncio.wait_for(run_lifecycle(connect), args.timeout))
         except SmokeFailure as exc:
             print(f"MCP smoke test FAILED: {exc}", file=sys.stderr)
             return 1

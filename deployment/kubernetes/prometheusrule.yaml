@@ -171,31 +171,18 @@ spec:
   - name: token-saver-5000.infrastructure
     interval: 30s
     rules:
-    # Alert: Deployment has insufficient replicas
+    # Alert: Deployment is down
     - alert: TokenSaverInsufficientReplicas
       expr: |
-        kube_deployment_status_replicas_available{namespace="token-saver-5000", deployment="token-saver-5000"} < 2
-      for: 5m  # Alert if < 2 replicas available for 5 minutes
+        kube_deployment_status_replicas_available{namespace="token-saver-5000", deployment="token-saver-5000"} < 1
+      for: 5m  # Longer than an update, which replaces the only pod
       labels:
         severity: warning
         component: mcp-server
       annotations:
-        summary: "Token Saver 5000 has insufficient replicas"
-        description: "Only {{ $value }} replicas are available (minimum: 2). High availability compromised."
+        summary: "Token Saver 5000 is not available"
+        description: "The only replica has been unavailable for more than 5 minutes."
         runbook_url: "https://github.com/your-org/token-saver-5000/wiki/Runbook-InsufficientReplicas"
-
-    # Alert: HPA at maximum replicas
-    - alert: TokenSaverHPAMaxedOut
-      expr: |
-        kube_horizontalpodautoscaler_status_current_replicas{namespace="token-saver-5000", horizontalpodautoscaler="token-saver-5000-hpa"} >= 10
-      for: 15m  # Alert if at max replicas (10) for 15 minutes
-      labels:
-        severity: warning
-        component: mcp-server
-      annotations:
-        summary: "Token Saver 5000 HPA is at maximum replicas"
-        description: "HPA has scaled to maximum ({{ $value }} replicas). Consider increasing max replicas or optimizing performance."
-        runbook_url: "https://github.com/your-org/token-saver-5000/wiki/Runbook-HPAMaxedOut"
 
     # Alert: Persistent volume near full
     - alert: TokenSaverPVNearFull

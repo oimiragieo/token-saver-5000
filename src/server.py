@@ -26,6 +26,8 @@ from .blind_spot_detector import BlindSpotDetector, HaloEffectDetector  # noqa: 
 from .code_compression_adapter import CodeCompressionAdapter  # noqa: F401
 from .constants import MAX_ACE_CONTEXTS
 from .file_sync_manager import FileSyncManager  # noqa: F401
+from .mcp_http import McpHttpSettings, serve_mcp_http
+from .path_validator import PathValidator
 from .persistence import PersistenceManager  # noqa: F401
 from .resource_manager import ResourceLimits, ResourceManager  # noqa: F401
 from .semantic_modulator.app.ace_context_manager import ACEContextManager  # noqa: F401
@@ -48,6 +50,7 @@ class SemanticModulatorServer:
     """MCP Server for Semantic Modulation"""
 
     def __init__(self):
+        self.http_settings = McpHttpSettings.from_env()
         self.server = Server("semantic-modulator")
 
         self.factory_service = ServerFactoryService()
@@ -60,6 +63,8 @@ class SemanticModulatorServer:
             class_overrides=build_server_class_overrides(globals()),
         )
         self.__dict__.update(components)
+        if self.http_settings is not None:
+            self.path_validator = PathValidator(self.http_settings.readable_dirs)
         configured_profile = os.environ.get("MCP_TOOL_PROFILE", "full")
         self.tool_profile, self.enabled_tool_names = self.tool_profile_service.bootstrap(
             configured_profile=configured_profile,
@@ -197,6 +202,9 @@ class SemanticModulatorServer:
 
     async def run(self):
         """Run the MCP server"""
+        if self.http_settings is not None:
+            await serve_mcp_http(self.server, self.http_settings)
+            return
         await self.runtime_service.run(
             server=self.server,
             logger=logger,

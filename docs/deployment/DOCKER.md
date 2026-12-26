@@ -2,7 +2,7 @@
 
 Run Token Saver 5000 as a Docker container for easy deployment and isolation.
 
-> **Production Kubernetes Deployment:** For production environments, see [deployment/kubernetes/README.md](deployment/kubernetes/README.md) for comprehensive Kubernetes manifests with health checks, autoscaling, and monitoring.
+> **Production Kubernetes Deployment:** For production environments, see [deployment/kubernetes/README.md](../../deployment/kubernetes/README.md).
 
 ## Quick Start
 
@@ -15,17 +15,39 @@ docker run -i --rm \
   -v token-saver-data:/data \
   token-saver-5000:latest
 
-# Run in the background with the HTTP server for health checks and metrics
-docker run -d -i \
+```
+
+The server talks MCP over stdin and stdout, and exits when stdin closes, so always pass `-i`.
+
+## MCP over HTTP
+
+For clients that cannot start the container themselves, run it as a service. Clients need a token:
+
+```bash
+export MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
+```
+
+```bash
+docker run -d \
   --name token-saver-mcp \
-  -e HTTP_ENABLED=true \
-  -p 8080:8080 \
+  -e MCP_TRANSPORT=http \
+  -e MCP_HTTP_TOKEN \
+  -p 127.0.0.1:8000:8000 \
   -v token-saver-data:/data \
   token-saver-5000:latest
 ```
 
-The server talks MCP over stdin and stdout, and exits when stdin closes. Always pass `-i`, also
-together with `-d`. The HTTP server offers health checks and metrics only, not MCP.
+```bash
+claude mcp add --transport http token-saver http://localhost:8000/mcp \
+  --header "Authorization: Bearer $MCP_HTTP_TOKEN"
+```
+
+- Everyone who has the token can read, change and delete all documents.
+- The connection is not encrypted. `-p 127.0.0.1:8000:8000` allows this computer only; for others,
+  put a proxy with TLS in front of it.
+- Tools that take a path refuse it, because clients send text instead. To let them read files,
+  mount a directory and set `MCP_HTTP_FILES_DIR` to its path in the container.
+- Run one container per volume. Two would overwrite each other's documents.
 
 ## Claude Desktop Integration
 
@@ -54,12 +76,16 @@ The multi-stage Dockerfile provides:
 
 - **Security:** Non-root user (uid 1000), read-only filesystem support, dropped capabilities
 - **Size Optimization:** <500MB target image (~450MB expected) via builder + runtime stages
-- **Hybrid Deployment:** Supports both stdio mode (MCP) and HTTP mode (Kubernetes)
+- **Hybrid Deployment:** MCP over stdin and stdout, or over HTTP
 - **Health Checks:** Built-in health check for liveness probe (when HTTP_ENABLED=true)
 - **Model Caching:** Pre-downloads sentence-transformers model during build
 
 ### Environment Variables
 
+- `MCP_TRANSPORT` (default: stdio) - `http` serves MCP at `/mcp` on port 8000
+- `MCP_HTTP_TOKEN` (required for `http`) - Token that clients send, at least 32 characters
+- `MCP_HTTP_HOST` (default: 0.0.0.0), `MCP_HTTP_PORT` (default: 8000) - Address of the MCP endpoint
+- `MCP_HTTP_FILES_DIR` (default: none) - The only directory whose files tools may read over HTTP
 - `HTTP_ENABLED` (default: false) - Enable HTTP server for health checks and metrics
 - `HTTP_HOST` (default: 0.0.0.0) - HTTP server bind address
 - `HTTP_PORT` (default: 8080) - HTTP server port
@@ -107,24 +133,22 @@ docker logs token-saver-mcp
 
 ## Production Deployment
 
-> **Recommended:** For production Kubernetes deployments, see [deployment/kubernetes/README.md](deployment/kubernetes/README.md) for:
-> - Horizontal Pod Autoscaling (2-10 replicas based on CPU/memory)
-> - Prometheus metrics and alerting (16 production-ready alerts)
-> - Zero-downtime rolling updates
-> - Health probes (liveness, readiness, startup)
-> - High availability (pod anti-affinity)
+> **Recommended:** For production Kubernetes deployments, see [deployment/kubernetes/README.md](../../deployment/kubernetes/README.md).
 
 ### Docker Standalone Production
 
 For standalone Docker production deployments:
 
 ```bash
-# Run with HTTP server for monitoring
-docker run -d -i \
+# MCP on port 8000, health checks and metrics on port 8080
+docker run -d \
   --name token-saver-mcp \
   --restart unless-stopped \
+  -e MCP_TRANSPORT=http \
+  -e MCP_HTTP_TOKEN \
   -e HTTP_ENABLED=true \
-  -p 8080:8080 \
+  -p 127.0.0.1:8000:8000 \
+  -p 127.0.0.1:8080:8080 \
   -v /opt/token-saver/data:/data \
   --memory="2g" \
   --cpus="1.0" \

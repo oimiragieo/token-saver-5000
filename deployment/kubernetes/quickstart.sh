@@ -5,16 +5,14 @@
 # Usage: ./quickstart.sh [options]
 #
 # Options:
-#   --namespace NAME   Namespace to deploy to (default: token-saver-5000)
 #   --skip-monitoring  Skip Prometheus Operator resources (if not installed)
 #   --delete           Delete deployment instead of creating
 #   --help             Show this help message
 #
 # Examples:
-#   ./quickstart.sh                          # Deploy to default namespace
-#   ./quickstart.sh --namespace production   # Deploy to 'production' namespace
-#   ./quickstart.sh --skip-monitoring        # Deploy without monitoring
-#   ./quickstart.sh --delete                 # Delete deployment
+#   ./quickstart.sh                    # Deploy
+#   ./quickstart.sh --skip-monitoring  # Deploy without monitoring
+#   ./quickstart.sh --delete           # Delete deployment
 
 set -euo pipefail
 
@@ -25,7 +23,7 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-# Default values
+# The manifests name this namespace themselves
 NAMESPACE="token-saver-5000"
 SKIP_MONITORING=false
 DELETE_MODE=false
@@ -34,10 +32,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Parse arguments
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --namespace)
-      NAMESPACE="$2"
-      shift 2
-      ;;
     --skip-monitoring)
       SKIP_MONITORING=true
       shift
@@ -47,7 +41,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --help)
-      head -n 15 "$0" | tail -n 13
+      head -n 14 "$0" | tail -n 12
       exit 0
       ;;
     *)
@@ -117,12 +111,6 @@ deploy() {
   print_success "kubectl found and cluster accessible"
 
   # Check optional components
-  if ! kubectl get deployment metrics-server -n kube-system &> /dev/null; then
-    print_info "Metrics Server not found (HPA may not work)"
-  else
-    print_success "Metrics Server detected"
-  fi
-
   if ! $SKIP_MONITORING && ! kubectl get crd servicemonitors.monitoring.coreos.com &> /dev/null; then
     print_info "Prometheus Operator not found (using --skip-monitoring)"
     SKIP_MONITORING=true
@@ -132,47 +120,21 @@ deploy() {
 
   # Create namespace
   print_section "Creating Namespace: $NAMESPACE"
-  if kubectl get namespace "$NAMESPACE" &> /dev/null; then
-    print_info "Namespace already exists"
-  else
-    kubectl create namespace "$NAMESPACE"
-    print_success "Namespace created"
-  fi
+  kubectl apply -f "$SCRIPT_DIR/namespace.yaml"
 
-  # Apply ConfigMap
-  print_section "Applying ConfigMap"
-  kubectl apply -f "$SCRIPT_DIR/configmap.yaml" -n "$NAMESPACE"
-  print_success "ConfigMap applied"
-
-  # Check Secret
+  # Create the token once; an existing one is never replaced
   print_section "Checking Secret"
-  if grep -q "PLACEHOLDER" "$SCRIPT_DIR/secret.yaml"; then
-    print_error "secret.yaml contains PLACEHOLDER values!"
-    print_info "For quick testing, creating empty secret..."
-    kubectl create secret generic token-saver-5000-secrets \
-      --from-literal=api-key="" \
-      --namespace="$NAMESPACE" \
-      --dry-run=client -o yaml | kubectl apply -f -
-    print_info "Note: Update secrets before production use!"
+  if kubectl get secret token-saver-5000-secrets -n "$NAMESPACE" &> /dev/null; then
+    print_success "Secret exists"
   else
-    kubectl apply -f "$SCRIPT_DIR/secret.yaml" -n "$NAMESPACE"
-    print_success "Secret applied"
+    kubectl create secret generic token-saver-5000-secrets \
+      --namespace="$NAMESPACE" --from-literal=mcp-token="$(openssl rand -hex 32)"
+    print_success "Secret created with a random token"
   fi
 
-  # Apply Deployment
+  # Apply everything else
   print_section "Deploying Application"
-  kubectl apply -f "$SCRIPT_DIR/deployment.yaml" -n "$NAMESPACE"
-  print_success "Deployment created"
-
-  # Apply Service
-  print_section "Creating Service"
-  kubectl apply -f "$SCRIPT_DIR/service.yaml" -n "$NAMESPACE"
-  print_success "Service created"
-
-  # Apply HPA
-  print_section "Configuring Autoscaling"
-  kubectl apply -f "$SCRIPT_DIR/hpa.yaml" -n "$NAMESPACE"
-  print_success "HPA configured"
+  kubectl apply -k "$SCRIPT_DIR"
 
   # Apply monitoring (if not skipped)
   if ! $SKIP_MONITORING; then
@@ -184,7 +146,7 @@ deploy() {
 
   # Wait for deployment
   print_section "Waiting for Deployment"
-  print_info "This may take 1-2 minutes (downloading embedding models)..."
+  print_info "This may take 1-2 minutes (downloading the image)..."
 
   if kubectl wait --for=condition=available --timeout=300s \
     deployment/token-saver-5000 -n "$NAMESPACE" &> /dev/null; then
@@ -192,23 +154,22 @@ deploy() {
   else
     print_error "Deployment timeout - check pod logs"
     print_info "kubectl logs -n $NAMESPACE -l app=token-saver-5000 --tail=50"
+    exit 1
   fi
 
   # Show status
   print_section "Deployment Status"
-  kubectl get pods,svc,hpa -n "$NAMESPACE"
+  kubectl get pods,svc,pvc -n "$NAMESPACE"
 
   # Show next steps
   print_section "Next Steps"
-  print_info "1. Test health endpoint:"
-  echo "     kubectl port-forward -n $NAMESPACE svc/token-saver-5000 8080:8080"
-  echo "     curl http://localhost:8080/health/liveness"
-  print_info "2. View logs:"
+  print_info "1. Show the token that MCP clients need:"
+  echo "     kubectl get secret token-saver-5000-secrets -n $NAMESPACE -o jsonpath='{.data.mcp-token}' | base64 -d"
+  print_info "2. Make the server available on this computer, at http://localhost:8000/mcp:"
+  echo "     kubectl port-forward -n $NAMESPACE svc/token-saver-5000 8000:8000"
+  print_info "3. View logs:"
   echo "     kubectl logs -n $NAMESPACE -l app=token-saver-5000 --tail=50 -f"
-  print_info "3. View metrics:"
-  echo "     curl http://localhost:8080/metrics"
-  print_info "4. Scale manually:"
-  echo "     kubectl scale deployment token-saver-5000 --replicas=5 -n $NAMESPACE"
+  print_info "4. For access from other computers, see the Ingress section in README.md"
 
   echo -e "\n${GREEN}✓ Deployment complete!${NC}\n"
 }
@@ -228,37 +189,25 @@ delete() {
   fi
 
   # Delete monitoring
-  if ! $SKIP_MONITORING; then
+  if ! $SKIP_MONITORING && kubectl get crd servicemonitors.monitoring.coreos.com &> /dev/null; then
     print_info "Deleting monitoring resources..."
-    kubectl delete -f "$SCRIPT_DIR/servicemonitor.yaml" -n "$NAMESPACE" --ignore-not-found=true
-    kubectl delete -f "$SCRIPT_DIR/prometheusrule.yaml" -n "$NAMESPACE" --ignore-not-found=true
+    kubectl delete --ignore-not-found=true \
+      -f "$SCRIPT_DIR/servicemonitor.yaml" -f "$SCRIPT_DIR/prometheusrule.yaml"
   fi
 
-  # Delete HPA
-  print_info "Deleting autoscaler..."
-  kubectl delete -f "$SCRIPT_DIR/hpa.yaml" -n "$NAMESPACE" --ignore-not-found=true
-
-  # Delete Service
-  print_info "Deleting service..."
-  kubectl delete -f "$SCRIPT_DIR/service.yaml" -n "$NAMESPACE" --ignore-not-found=true
-
-  # Delete Deployment
-  print_info "Deleting deployment..."
-  kubectl delete -f "$SCRIPT_DIR/deployment.yaml" -n "$NAMESPACE" --ignore-not-found=true
-
-  # Delete ConfigMap & Secret
-  print_info "Deleting configuration..."
-  kubectl delete -f "$SCRIPT_DIR/configmap.yaml" -n "$NAMESPACE" --ignore-not-found=true
-  kubectl delete -f "$SCRIPT_DIR/secret.yaml" -n "$NAMESPACE" --ignore-not-found=true
+  # Everything except the namespace, the Secret and the volume with the documents
+  print_info "Deleting the application..."
+  kubectl delete deployment,service,hpa,pdb,networkpolicy,configmap -n "$NAMESPACE" \
+    -l app=token-saver-5000 --ignore-not-found=true
 
   # Delete namespace (optional)
-  read -p "Delete namespace '$NAMESPACE' as well? [y/N] " -n 1 -r
+  read -p "Delete namespace '$NAMESPACE' as well, WITH ALL DOCUMENTS and the token? [y/N] " -n 1 -r
   echo
   if [[ $REPLY =~ ^[Yy]$ ]]; then
     kubectl delete namespace "$NAMESPACE" --ignore-not-found=true
     print_success "Namespace deleted"
   else
-    print_info "Namespace preserved"
+    print_info "Namespace, documents and token preserved"
   fi
 
   echo -e "\n${GREEN}✓ Deletion complete!${NC}\n"

@@ -1,0 +1,17 @@
+# Documents, versions and statistics. Kept when the pod is replaced; deleted with the claim.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: token-saver-5000-data
+  namespace: token-saver-5000
+  labels:
+    app: token-saver-5000
+    component: mcp-server
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  # Uses the default storage class of the cluster. To choose another:
+  # storageClassName: standard

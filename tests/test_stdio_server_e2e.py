@@ -7,15 +7,18 @@ never supplies. These tests use the context the server actually builds.
 import ast
 import asyncio
 import os
+import socket
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from scripts.smoke_mcp_server import run_lifecycle
+from scripts.smoke_mcp_server import http_session, run_lifecycle, stdio_session
 from src.semantic_modulator.app.context_service import ServerContextService
 
 ROOT = Path(__file__).resolve().parents[1]
+SERVER = [sys.executable, "-m", "src.server"]
 
 
 def test_handlers_only_subscript_context_keys_the_server_supplies():
@@ -42,6 +45,23 @@ def test_handlers_only_subscript_context_keys_the_server_supplies():
 @pytest.mark.integration
 def test_document_lifecycle_over_stdio(tmp_path):
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
-    asyncio.run(
-        asyncio.wait_for(run_lifecycle([sys.executable, "-m", "src.server"], tmp_path, env), 300)
-    )
+    connect = partial(stdio_session, SERVER, tmp_path, env)
+    asyncio.run(asyncio.wait_for(run_lifecycle(connect), 300))
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot ask a process to stop")
+def test_document_lifecycle_over_http(tmp_path):
+    """Without stdin, as in a container that nobody attached to."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT),
+        "MCP_TRANSPORT": "http",
+        "MCP_HTTP_TOKEN": "t" * 40,
+        "MCP_HTTP_PORT": str(port),
+    }
+    connect = partial(http_session, SERVER, tmp_path, env, f"http://127.0.0.1:{port}/mcp")
+    asyncio.run(asyncio.wait_for(run_lifecycle(connect), 300))

@@ -127,6 +127,12 @@ class PathValidator:
             for base_dir in self.allowed_base_dirs
         )
 
+        if not self.allowed_base_dirs:
+            raise ValueError(
+                "Access denied: this server does not read local files\n"
+                "Tip: Send the content itself instead of a path"
+            )
+
         if not is_allowed:
             # Provide detailed error message for debugging
             allowed_str = "\n   ".join(self.allowed_base_dirs)

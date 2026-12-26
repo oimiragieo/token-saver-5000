@@ -805,6 +805,8 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_images_and_packages_are_published_only_after_ci_passes` |
 | `def` | `test_image_completes_a_real_mcp_session_before_it_is_pushed` |
 | `def` | `test_image_tags_are_valid_on_version_tags_and_pull_requests` |
+| `def` | `test_deploy_uses_the_image_tag_that_the_build_publishes` |
+| `def` | `test_deploy_checks_can_fail` |
 | `def` | `test_ci_concurrency_group_is_unique_per_calling_workflow` |
 | `def` | `test_built_wheel_is_exercised_through_a_real_mcp_session` |
 
@@ -2236,6 +2238,24 @@ Tests for knowledge lint (src/knowledge_lint.py).
 | `class` | `TestOrphanCheck` |
 | `class` | `TestLintFromAPI` |
 
+#### `test_kubernetes_manifests.py`
+
+The Kubernetes manifests must run a server that MCP clients can use, and keep its data.
+
+| Kind | Name |
+|------|------|
+| `def` | `load` |
+| `def` | `settings` |
+| `def` | `pod` |
+| `def` | `container` |
+| `def` | `test_every_setting_is_read` |
+| `def` | `test_pods_serve_mcp_and_health_on_the_ports_that_are_published` |
+| `def` | `test_the_token_comes_from_a_secret_that_applying_never_overwrites` |
+| `def` | `test_exactly_one_pod_owns_the_persistent_data` |
+| `def` | `test_node_maintenance_is_not_blocked` |
+| `def` | `test_the_network_policy_names_every_source` |
+| `def` | `test_kustomization_applies_everything_that_any_cluster_accepts` |
+
 #### `test_launch_readiness.py`
 
 Launch-readiness documentation tests for Phase 10.
@@ -2303,6 +2323,25 @@ Phase 0 MCP contract tests for core stable runtime surfaces.
 | `def` | `test_model_optimization_tools_expose_expected_contracts` |
 | `async def` | `test_ingest_runtime_output_matches_canonical_contract` |
 | `async def` | `test_read_and_search_runtime_outputs_match_canonical_contracts` |
+
+#### `test_mcp_http.py`
+
+MCP over HTTP: who may connect, what they can reach, and that the server keeps answering.
+
+| Kind | Name |
+|------|------|
+| `def` | `http_env` |
+| `async def` | `running_endpoint` |
+| `async def` | `test_a_standard_client_with_the_token_can_call_tools` |
+| `async def` | `test_requests_without_the_token_are_refused` |
+| `async def` | `test_a_call_needs_no_earlier_session` |
+| `async def` | `test_browser_oversized_and_misdirected_requests_are_refused` |
+| `def` | `test_stdio_stays_the_default` |
+| `def` | `test_http_defaults_are_local_and_the_token_stays_out_of_logs` |
+| `def` | `test_unsafe_or_mistyped_settings_stop_the_server` |
+| `def` | `test_remote_callers_reach_no_local_files_by_default` |
+| `async def` | `test_every_tool_that_takes_a_path_refuses_it` |
+| `async def` | `test_the_server_keeps_answering_while_a_document_is_ingested` |
 
 #### `test_mcp_packaging.py`
 
@@ -3918,6 +3957,7 @@ End-to-end tests against the real server process and its real handler context.
 |------|------|
 | `def` | `test_handlers_only_subscript_context_keys_the_server_supplies` |
 | `def` | `test_document_lifecycle_over_stdio` |
+| `def` | `test_document_lifecycle_over_http` |
 
 #### `test_structural_summary.py`
 

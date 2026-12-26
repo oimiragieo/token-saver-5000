@@ -33,7 +33,7 @@ The server automatically installs all required dependencies:
 # Core dependencies
 sentence-transformers>=2.2.0  # Semantic embeddings
 networkx>=3.0                  # Graph operations
-mcp>=1.0.0                     # Model Context Protocol
+mcp>=1.30.0                    # Model Context Protocol
 
 # Optional (auto-fallback if unavailable)
 chromadb>=0.4.0               # Vector storage (uses JSON fallback)
@@ -108,7 +108,8 @@ pip install -e .
 
 ### Claude Desktop Configuration
 
-Claude Desktop uses stdio transport for local MCP servers.
+Claude Desktop uses stdio transport for local MCP servers. To run one server for several clients, see
+[MCP over HTTP](DOCKER.md#mcp-over-http).
 
 #### Configuration File Location
 

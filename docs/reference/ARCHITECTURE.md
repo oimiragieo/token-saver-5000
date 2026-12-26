@@ -561,7 +561,7 @@ ace.execute_cycle(context_id, task, outcome)   # Generate → Reflect → Curate
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│          MCP Server (stdio transport)                        │
+│          MCP Server (stdio transport, or HTTP)               │
 │                                                               │
 │  Handlers:                                                    │
 │  ┌───────────────────────────────────────────┐              │

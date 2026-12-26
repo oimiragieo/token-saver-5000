@@ -7,7 +7,6 @@
 # Options:
 #   --dry-run          Perform dry-run validation (default)
 #   --apply            Actually apply manifests (use with caution!)
-#   --namespace NAME   Override namespace (default: token-saver-5000)
 #   --skip-monitoring  Skip ServiceMonitor and PrometheusRule (if Prometheus Operator not installed)
 #   --help             Show this help message
 
@@ -36,16 +35,12 @@ while [[ $# -gt 0 ]]; do
       DRY_RUN=false
       shift
       ;;
-    --namespace)
-      NAMESPACE="$2"
-      shift 2
-      ;;
     --skip-monitoring)
       SKIP_MONITORING=true
       shift
       ;;
     --help)
-      head -n 12 "$0" | tail -n 10
+      head -n 11 "$0" | tail -n 9
       exit 0
       ;;
     *)
@@ -96,70 +91,38 @@ if ! kubectl cluster-info &> /dev/null; then
 fi
 print_success "Connected to cluster: $(kubectl config current-context)"
 
-# Check metrics-server (for HPA)
 print_section "Checking Optional Components"
-
-if kubectl get deployment metrics-server -n kube-system &> /dev/null; then
-  print_success "Metrics Server is installed (required for HPA)"
-else
-  print_error "Metrics Server not found (HPA will not work)"
-  print_info "Install: kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml"
-fi
 
 # Check Prometheus Operator (for ServiceMonitor/PrometheusRule)
 if ! $SKIP_MONITORING; then
   if kubectl get crd servicemonitors.monitoring.coreos.com &> /dev/null; then
     print_success "Prometheus Operator is installed (ServiceMonitor/PrometheusRule will work)"
   else
-    print_error "Prometheus Operator not found (ServiceMonitor/PrometheusRule will be ignored)"
+    print_error "Prometheus Operator not found, skipping ServiceMonitor and PrometheusRule"
+    SKIP_MONITORING=true
     print_info "Install: helm install prometheus prometheus-community/kube-prometheus-stack"
-    print_info "Or skip monitoring with: --skip-monitoring"
   fi
 fi
 
 # Validate manifests
 print_section "Validating Manifests"
 
-MANIFESTS=(
-  "namespace.yaml"
-  "configmap.yaml"
-  "secret.yaml"
-  "deployment.yaml"
-  "service.yaml"
-  "hpa.yaml"
-)
+MONITORING=(-f "$SCRIPT_DIR/servicemonitor.yaml" -f "$SCRIPT_DIR/prometheusrule.yaml")
 
-# Add monitoring manifests if not skipped
+kubectl apply --dry-run=client -k "$SCRIPT_DIR"
 if ! $SKIP_MONITORING; then
-  MANIFESTS+=("servicemonitor.yaml" "prometheusrule.yaml")
+  kubectl apply --dry-run=client "${MONITORING[@]}"
 fi
+print_success "The manifests are complete and well-formed"
 
-for manifest in "${MANIFESTS[@]}"; do
-  manifest_path="$SCRIPT_DIR/$manifest"
+print_section "Checking the Secret"
 
-  if [[ ! -f "$manifest_path" ]]; then
-    print_error "Manifest not found: $manifest"
-    continue
-  fi
-
-  # Validate YAML syntax
-  if kubectl apply --dry-run=client -f "$manifest_path" &> /dev/null; then
-    print_success "Valid: $manifest"
-  else
-    print_error "Invalid: $manifest"
-    kubectl apply --dry-run=client -f "$manifest_path"
-    exit 1
-  fi
-done
-
-# Check for placeholder secrets
-print_section "Checking Configuration"
-
-if grep -q "PLACEHOLDER" "$SCRIPT_DIR/secret.yaml"; then
-  print_error "secret.yaml contains PLACEHOLDER values. Update with real secrets before deploying!"
-  print_info "Use: kubectl create secret generic token-saver-5000-secrets --from-literal=api-key=<value>"
+if kubectl get secret token-saver-5000-secrets -n "$NAMESPACE" &> /dev/null; then
+  print_success "Secret token-saver-5000-secrets exists"
 else
-  print_success "secret.yaml does not contain PLACEHOLDER values"
+  print_error "Secret token-saver-5000-secrets is missing; the pod cannot start without it"
+  print_info "Create it as described in secret.yaml, or run ./quickstart.sh"
+  $DRY_RUN || exit 1
 fi
 
 # Validate resource limits
@@ -177,46 +140,19 @@ print_info "Resource limits: CPU=$cpu_limit, Memory=$memory_limit"
 print_section "Deployment Action"
 
 if $DRY_RUN; then
-  print_info "Performing dry-run validation (--dry-run=server)..."
-
-  for manifest in "${MANIFESTS[@]}"; do
-    manifest_path="$SCRIPT_DIR/$manifest"
-
-    if kubectl apply --dry-run=server -f "$manifest_path" &> /dev/null; then
-      print_success "Server dry-run valid: $manifest"
-    else
-      print_error "Server dry-run failed: $manifest"
-      kubectl apply --dry-run=server -f "$manifest_path"
-      exit 1
-    fi
-  done
-
-  print_success "All manifests are valid!"
+  if kubectl get namespace "$NAMESPACE" &> /dev/null; then
+    print_info "Asking the cluster whether it accepts the manifests (--dry-run=server)..."
+    kubectl apply --dry-run=server -k "$SCRIPT_DIR"
+    $SKIP_MONITORING || kubectl apply --dry-run=server "${MONITORING[@]}"
+    print_success "The cluster accepts all manifests"
+  else
+    print_info "Namespace $NAMESPACE does not exist yet, so the cluster cannot check the rest"
+  fi
   print_info "To apply manifests, run: ./validate.sh --apply"
 
 else
-  print_info "Applying manifests to namespace: $NAMESPACE"
-
-  # Create namespace first
-  kubectl apply -f "$SCRIPT_DIR/namespace.yaml"
-
-  # Apply configuration
-  kubectl apply -f "$SCRIPT_DIR/configmap.yaml"
-  kubectl apply -f "$SCRIPT_DIR/secret.yaml"
-
-  # Apply core resources
-  kubectl apply -f "$SCRIPT_DIR/deployment.yaml"
-  kubectl apply -f "$SCRIPT_DIR/service.yaml"
-
-  # Apply autoscaling
-  kubectl apply -f "$SCRIPT_DIR/hpa.yaml"
-
-  # Apply monitoring (if not skipped)
-  if ! $SKIP_MONITORING; then
-    kubectl apply -f "$SCRIPT_DIR/servicemonitor.yaml"
-    kubectl apply -f "$SCRIPT_DIR/prometheusrule.yaml"
-  fi
-
+  kubectl apply -k "$SCRIPT_DIR"
+  $SKIP_MONITORING || kubectl apply "${MONITORING[@]}"
   print_success "All manifests applied successfully!"
 
   # Wait for deployment
@@ -226,10 +162,10 @@ else
 
   # Show status
   print_section "Deployment Status"
-  kubectl get pods,svc,hpa -n "$NAMESPACE"
+  kubectl get pods,svc,pvc -n "$NAMESPACE"
 
   print_info "Check logs: kubectl logs -n $NAMESPACE -l app=token-saver-5000 --tail=50"
-  print_info "Test health: kubectl port-forward -n $NAMESPACE svc/token-saver-5000 8080:8080"
+  print_info "Connect: kubectl port-forward -n $NAMESPACE svc/token-saver-5000 8000:8000"
 fi
 
 print_section "Validation Complete"

@@ -31,15 +31,20 @@ services:
     # Environment variables
     environment:
       - GOTCONTEXT_DATA_DIR=/data
+      # MCP over HTTP instead of stdin and stdout; also uncomment port 8000 below.
+      # Create the token with: export MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
+      # - MCP_TRANSPORT=http
+      # - MCP_HTTP_TOKEN
       # HTTP server for health checks and metrics (disabled by default)
       # Uncomment for production monitoring:
       # - HTTP_ENABLED=true
       # - HTTP_HOST=0.0.0.0
       # - HTTP_PORT=8080
 
-    # Expose HTTP port for health checks and metrics (if HTTP_ENABLED=true)
+    # MCP (if MCP_TRANSPORT=http), and health checks and metrics (if HTTP_ENABLED=true)
     # ports:
-    #   - "8080:8080"
+    #   - "127.0.0.1:8000:8000"
+    #   - "127.0.0.1:8080:8080"
 
     # Restart policy
     restart: unless-stopped

@@ -7,12 +7,12 @@ metadata:
     app: token-saver-5000
     component: mcp-server
   annotations:
-    description: "Internal service for Token Saver 5000 MCP server health checks and metrics"
+    description: "Internal service for Token Saver 5000: MCP, health checks and metrics"
     # Prometheus scraping via ServiceMonitor (not annotations)
     # ServiceMonitor provides more control than annotation-based discovery
 spec:
   # ClusterIP - internal only, not exposed outside cluster
-  # For external access, create an Ingress or LoadBalancer service separately
+  # For external access, put an Ingress with TLS in front of the mcp port (see README.md)
   type: ClusterIP
 
   # Selector matches Deployment pod labels
@@ -20,10 +20,13 @@ spec:
     app: token-saver-5000
     component: mcp-server
 
-  # Session affinity - none (stateless service)
-  sessionAffinity: None
-
   ports:
+  # MCP endpoint at /mcp, needs the bearer token
+  - name: mcp
+    port: 8000
+    targetPort: mcp
+    protocol: TCP
+
   # Health check port (liveness, readiness probes)
   - name: http-health
     port: 8080           # Service port
@@ -36,12 +39,6 @@ spec:
     port: 9090           # Service port for Prometheus scraping
     targetPort: http-health  # Same container port (8080), different path (/metrics)
     protocol: TCP
-
-  # Optional: MCP server port (if stdio mode is replaced with TCP mode)
-  # - name: mcp-server
-  #   port: 3000
-  #   targetPort: 3000
-  #   protocol: TCP
 
 ---
 # Optional: Headless service for StatefulSet or direct pod access

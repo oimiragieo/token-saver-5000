@@ -164,7 +164,9 @@ class SemanticCompressorIngestMixin:
 
             # 1. Chunk the text — record-level for a structured JSON array (#190,
             # so records survive as rankable nodes), else the semantic/fixed chunker.
-            raw_chunks = self._prepare_raw_chunks(
+            # In a thread: it runs the model, which would block every other request.
+            raw_chunks = await asyncio.to_thread(
+                self._prepare_raw_chunks,
                 text,
                 _structured_kind,
                 strategy=chunking_strategy,

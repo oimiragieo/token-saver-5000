@@ -96,6 +96,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     HTTP_ENABLED=false \
     HTTP_HOST=0.0.0.0 \
     HTTP_PORT=8080 \
+    MCP_HTTP_HOST=0.0.0.0 \
     GOTCONTEXT_DATA_DIR=/data \
     PYTHONPATH=/app
 
@@ -104,7 +105,7 @@ USER mcp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD if [ "$HTTP_ENABLED" = "true" ]; then python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:'+__import__('os').environ.get('HTTP_PORT','8080')+'/health/liveness')" || exit 1; else exit 0; fi
 
-EXPOSE 8080
+EXPOSE 8000 8080
 VOLUME ["/data"]
 
 CMD ["python", "-m", "src.server"]

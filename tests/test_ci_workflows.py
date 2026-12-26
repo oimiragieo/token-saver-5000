@@ -1,8 +1,11 @@
 """Tests for CI workflow definitions related to skill scripts."""
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -205,18 +208,22 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
         if "docker/build-push-action@" in step.get("uses", "")
     ]
     (test_at, test_build), (push_at, push_build) = builds
-    smoke_at, smoke = next(
+    stdio, http = (
         (number, step)
         for number, step in enumerate(steps)
         if "scripts/smoke_mcp_server.py" in step.get("run", "")
     )
 
-    assert test_at < smoke_at < push_at
     assert test_build["load"] is True and "push" not in test_build
-    assert test_build["tags"] in smoke["run"]
-    for option in ("--read-only", "--network none", ":/data"):
-        assert option in smoke["run"], "test the image the way it is documented to run"
-    assert not {"if", "continue-on-error"} & set(smoke), "the test must be able to stop the push"
+    for smoke_at, smoke in (stdio, http):
+        assert test_at < smoke_at < push_at
+        assert test_build["tags"] in smoke["run"]
+        for option in ("--read-only", ":/data"):
+            assert option in smoke["run"], "test the image the way it is documented to run"
+        assert not {"if", "continue-on-error"} & set(smoke), "the test must stop the push"
+    assert "docker run --rm -i " in stdio[1]["run"] and "--network none" in stdio[1]["run"]
+    assert "MCP_TRANSPORT=http" in http[1]["run"]
+    assert "docker run --rm --read-only" in http[1]["run"], "Kubernetes gives pods no stdin"
     # Same inputs, so the push reuses the tested layers instead of resolving dependencies again.
     for key in ("context", "file", "labels", "build-args"):
         assert test_build[key] == push_build[key]
@@ -231,6 +238,38 @@ def test_image_tags_are_valid_on_version_tags_and_pull_requests():
     assert uses_branch
     for rule in uses_branch:
         assert "enable=${{ startsWith(github.ref, 'refs/heads/') }}" in rule
+
+
+@pytest.mark.parametrize("job", ["deploy-staging", "deploy-production"])
+def test_deploy_uses_the_image_tag_that_the_build_publishes(job, tmp_path):
+    """The build turns the git tag ``v1.2.3`` into the image tag ``1.2.3``."""
+    steps = _workflow("deploy.yml")["jobs"][job]["steps"]
+    script = next(step for step in steps if step.get("id") == "image")["run"]
+    assert "${{" not in script, "inputs belong in env, where they cannot become shell code"
+
+    for ref, expected in (("refs/tags/v1.2.3", "1.2.3"), ("refs/heads/main", "chosen")):
+        output = tmp_path / "output"
+        output.write_text("")
+        environment = {
+            **os.environ,
+            "GITHUB_REF": ref,
+            "GITHUB_OUTPUT": str(output),
+            "INPUT_TAG": "chosen",
+        }
+        subprocess.run(["bash", "-ec", script], env=environment, check=True)
+        assert output.read_text() == f"tag={expected}\n"
+
+
+@pytest.mark.parametrize("job", ["deploy-staging", "deploy-production"])
+def test_deploy_checks_can_fail(job):
+    steps = _workflow("deploy.yml")["jobs"][job]["steps"]
+    script = {step.get("name"): step.get("run", "") for step in steps}
+
+    assert "get secret token-saver-5000-secrets" in script["Check the MCP token"]
+    health = script["Run health checks"]
+    assert "/health/readiness" in health and "/mcp" in health
+    assert "||" not in health
+    assert "$1 < 2" not in "".join(script.values()), "there is exactly one replica"
 
 
 def test_ci_concurrency_group_is_unique_per_calling_workflow():

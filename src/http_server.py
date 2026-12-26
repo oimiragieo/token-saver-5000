@@ -20,13 +20,13 @@ Wired into the server via bootstrap.async_main() when HTTP_ENABLED=true.
 """
 
 import asyncio
-import hmac
 import logging
 import os
 from typing import Any, Dict
 
 from aiohttp import web
 
+from src.bearer_auth import is_valid_bearer
 from src.health import get_health
 from src.metrics import get_metrics
 
@@ -60,23 +60,12 @@ async def handle_diagnostics(request: web.Request) -> web.Response:
     return web.json_response(result, status=200)
 
 
-def _is_valid_metrics_bearer(auth_header: str, expected_token: str) -> bool:
-    """Verify Authorization: Bearer <token> in constant time without non-ASCII TypeError."""
-    scheme, sep, supplied = auth_header.partition(" ")
-    if not sep or scheme.lower() != "bearer" or not supplied:
-        return False
-    return hmac.compare_digest(
-        supplied.encode("utf-8", errors="surrogatepass"),
-        expected_token.encode("utf-8", errors="surrogatepass"),
-    )
-
-
 async def handle_metrics(request: web.Request) -> web.Response:
     """Prometheus metrics in text exposition format."""
     expected_token = os.getenv("HTTP_METRICS_TOKEN", "")
     if expected_token:
         auth_header = request.headers.get("Authorization", "")
-        if not _is_valid_metrics_bearer(auth_header, expected_token):
+        if not is_valid_bearer(auth_header, expected_token):
             return web.Response(
                 status=401,
                 text="Unauthorized",

@@ -698,7 +698,15 @@ Skill scripts support:
 token-saver-mcp
 ```
 
-For web/API deployments, set `HTTP_ENABLED=true` to start an HTTP server with health/metrics endpoints alongside the MCP server:
+For clients that cannot start the server themselves, serve MCP over HTTP at `http://127.0.0.1:8000/mcp`:
+
+```bash
+MCP_TRANSPORT=http MCP_HTTP_TOKEN="$(openssl rand -hex 32)" token-saver-mcp
+```
+
+Clients send the token as `Authorization: Bearer <token>`. Everyone who has it can use all documents, and the connection is not encrypted, so read [MCP over HTTP](docs/deployment/SECURITY.md#mcp-over-http) before you open it to other computers.
+
+Set `HTTP_ENABLED=true` to start a second HTTP server with health/metrics endpoints alongside the MCP server:
 
 ```bash
 HTTP_ENABLED=true HTTP_PORT=8080 token-saver-mcp

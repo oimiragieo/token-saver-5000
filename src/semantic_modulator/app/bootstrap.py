@@ -28,7 +28,7 @@ async def async_main(
     """Async entry point with lifespan management.
 
     When HTTP_ENABLED=true, starts the HTTP health/metrics server as a
-    background task alongside the MCP stdio server.
+    background task alongside the MCP server.
     """
     server = create_server_fn()
     http_task: asyncio.Task | None = None

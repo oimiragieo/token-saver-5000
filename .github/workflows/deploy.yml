@@ -66,15 +66,30 @@ jobs:
     # Determine image tag from event
     - name: Extract image tag
       id: image
+      env:
+        INPUT_TAG: ${{ github.event.inputs.image_tag }}
       run: |
-        if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-          TAG=${GITHUB_REF#refs/tags/}
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+        # The build publishes the git tag v1.2.3 as the image tag 1.2.3
+        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          TAG="${GITHUB_REF#refs/tags/}"
+          TAG="${TAG#v}"
         else
-          TAG="${{ github.event.inputs.image_tag }}"
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          TAG="$INPUT_TAG"
         fi
-        echo "Image tag: $(cat $GITHUB_OUTPUT | grep tag | cut -d= -f2)"
+        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+        echo "Image tag: ${TAG}"
+
+    # A version tag starts this workflow and the image build at the same time
+    - name: Wait for the image
+      if: github.event_name == 'push'
+      timeout-minutes: 90
+      env:
+        IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}
+      run: |
+        until docker manifest inspect "$IMAGE" > /dev/null 2>&1; do
+          echo "Waiting for $IMAGE"
+          sleep 30
+        done
 
     # =====================================================================
     # Kubernetes Authentication
@@ -96,6 +111,14 @@ jobs:
         kubectl cluster-info
         kubectl get nodes -o wide
         kubectl auth can-i get deployments --namespace token-saver-5000
+
+    # Not part of the manifests, so that deploying never overwrites it
+    - name: Check the MCP token
+      run: |
+        if ! kubectl get secret token-saver-5000-secrets -n token-saver-5000; then
+          echo "::error::Create this Secret first, see deployment/kubernetes/README.md"
+          exit 1
+        fi
 
     # =====================================================================
     # Kustomize Build & Apply
@@ -161,22 +184,18 @@ jobs:
     - name: Run health checks
       timeout-minutes: 2
       run: |
-        # Wait for service to be ready
-        kubectl wait --for=condition=ready pod \
-          -l app=token-saver-5000 \
-          -n token-saver-5000 \
-          --timeout=120s || true
-
-        echo "Getting service endpoint..."
         kubectl get svc -n token-saver-5000
-
-        # Try port-forward to test health endpoint
-        POD=$(kubectl get pod -n token-saver-5000 -l app=token-saver-5000 -o jsonpath='{.items[0].metadata.name}')
-
-        if [ ! -z "$POD" ]; then
-          echo "Testing health endpoint on pod: $POD"
-          kubectl exec -n token-saver-5000 $POD -- curl -s http://localhost:8080/health/liveness || echo "Health check completed"
-        fi
+        kubectl exec -n token-saver-5000 deploy/token-saver-5000 -- python -c "
+        import urllib.error, urllib.request
+        urllib.request.urlopen('http://127.0.0.1:8080/health/readiness', timeout=10)
+        try:
+            urllib.request.urlopen('http://127.0.0.1:8000/mcp', data=b'{}', timeout=10)
+        except urllib.error.HTTPError as error:
+            assert error.code == 401, error
+        else:
+            raise SystemExit('the MCP endpoint answered without a token')
+        "
+        echo "✓ Ready, and the MCP endpoint asks for the token"
 
     # Check recent logs
     - name: Check deployment logs
@@ -229,15 +248,18 @@ jobs:
     # Determine image tag from event
     - name: Extract image tag
       id: image
+      env:
+        INPUT_TAG: ${{ github.event.inputs.image_tag }}
       run: |
-        if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-          TAG=${GITHUB_REF#refs/tags/}
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+        # The build publishes the git tag v1.2.3 as the image tag 1.2.3
+        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          TAG="${GITHUB_REF#refs/tags/}"
+          TAG="${TAG#v}"
         else
-          TAG="${{ github.event.inputs.image_tag }}"
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          TAG="$INPUT_TAG"
         fi
-        echo "Deploying production image: $(cat $GITHUB_OUTPUT | grep tag | cut -d= -f2)"
+        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+        echo "Deploying production image: ${TAG}"
 
     # =====================================================================
     # Kubernetes Authentication (Production)
@@ -259,6 +281,14 @@ jobs:
         kubectl get nodes -o wide
         kubectl auth can-i get deployments --namespace token-saver-5000
 
+    # Not part of the manifests, so that deploying never overwrites it
+    - name: Check the MCP token
+      run: |
+        if ! kubectl get secret token-saver-5000-secrets -n token-saver-5000; then
+          echo "::error::Create this Secret first, see deployment/kubernetes/README.md"
+          exit 1
+        fi
+
     # =====================================================================
     # Pre-deployment Checks
     # =====================================================================
@@ -267,8 +297,6 @@ jobs:
       run: |
         echo "Checking cluster resources..."
         kubectl get ns token-saver-5000
-        kubectl get deployment token-saver-5000 -n token-saver-5000 -o jsonpath='{.spec.replicas}' | \
-          awk '{if ($1 < 2) exit 1}' && echo "✓ Production has HA setup (2+ replicas)"
 
         echo "Checking persistent volumes..."
         kubectl get pvc -n token-saver-5000 || echo "⚠ No persistent volumes found"
@@ -295,17 +323,9 @@ jobs:
         kustomize edit set image "token-saver-5000=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}"
         kustomize build . > /tmp/manifests-production.yaml
 
-    # =====================================================================
-    # Blue-Green Deployment (Optional)
-    # =====================================================================
-    # For production, consider blue-green deployments for zero downtime
-    - name: Perform blue-green deployment
+    # Replaces the only pod, so the service is interrupted until the new one is ready
+    - name: Apply Kubernetes manifests
       run: |
-        echo "Checking existing deployments..."
-        kubectl get deployment -n token-saver-5000
-
-        # For now, use rolling update strategy defined in deployment.yaml
-        echo "Applying manifests with rolling update strategy..."
         kubectl apply -f /tmp/manifests-production.yaml
 
     # =====================================================================
@@ -338,24 +358,21 @@ jobs:
     # =====================================================================
     # Post-deployment Health Checks
     # =====================================================================
-    - name: Run production health checks
+    - name: Run health checks
       timeout-minutes: 2
       run: |
-        echo "Waiting for pods to be ready..."
-        kubectl wait --for=condition=ready pod \
-          -l app=token-saver-5000 \
-          -n token-saver-5000 \
-          --timeout=120s || true
-
-        echo "Checking service endpoints..."
         kubectl get svc -n token-saver-5000
-
-        echo "Validating metrics endpoint..."
-        POD=$(kubectl get pod -n token-saver-5000 -l app=token-saver-5000 -o jsonpath='{.items[0].metadata.name}')
-
-        if [ ! -z "$POD" ]; then
-          kubectl exec -n token-saver-5000 $POD -- curl -s http://localhost:8080/metrics | head -10 || echo "Metrics endpoint check completed"
-        fi
+        kubectl exec -n token-saver-5000 deploy/token-saver-5000 -- python -c "
+        import urllib.error, urllib.request
+        urllib.request.urlopen('http://127.0.0.1:8080/health/readiness', timeout=10)
+        try:
+            urllib.request.urlopen('http://127.0.0.1:8000/mcp', data=b'{}', timeout=10)
+        except urllib.error.HTTPError as error:
+            assert error.code == 401, error
+        else:
+            raise SystemExit('the MCP endpoint answered without a token')
+        "
+        echo "✓ Ready, and the MCP endpoint asks for the token"
 
     # Check pod logs for errors
     - name: Verify no error logs

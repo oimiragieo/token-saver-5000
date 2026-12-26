@@ -2,7 +2,7 @@
 # Builder stage still uses full requirements.txt to export ONNX models.
 # sklearn/scipy omitted — src.similarity provides NumPy cosine fallback.
 
-mcp>=1.0.0,<2
+mcp>=1.30.0,<2
 networkx>=3.0
 numpy>=1.26,<3
 pydantic>=2.0.0

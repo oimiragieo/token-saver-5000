@@ -41,9 +41,16 @@ All notable changes to Token Saver 5000.
   starting. It also no longer needs internet access for the first ingest. If you mounted a volume at
   `/app/.semantic_modulator_data` to keep data, mount it at `/data` instead.
 - Free disk space is measured on the disk that holds the data.
+- **The Kubernetes manifests run a usable server.** They now use MCP over HTTP, exactly one replica, a
+  persistent volume and a token from a Secret that you create once. The network policy no longer
+  admits everyone, and no longer blocks name resolution when it is applied with kustomize. The
+  deploy workflow uses the image tag that the build publishes, and its health checks can fail.
+- The server answers other requests while it splits a document into chunks. With a 300 KB document
+  it did not respond for about 8 seconds.
 
 ### Changed
 
+- The minimum version of `mcp` is 1.30.0, which limits the size of HTTP requests.
 - **`GOTCONTEXT_DATA_DIR`** sets the directory for everything the server stores. The default is still
   `.semantic_modulator_data` in the directory the server is started from. `DATA_DIR`, which was
   documented but never read, is no longer mentioned.
@@ -52,6 +59,10 @@ All notable changes to Token Saver 5000.
   Docker image must complete the same lifecycle before it is pushed.
 
 ### Added
+
+- **MCP over HTTP.** `MCP_TRANSPORT=http` serves MCP at `/mcp` on port 8000, for clients that cannot
+  start the server themselves. Clients need the token in `MCP_HTTP_TOKEN`, and tools read no local
+  files unless `MCP_HTTP_FILES_DIR` names a directory. See `docs/deployment/SECURITY.md`.
 
 #### Knowledge Management Pipeline (claude-memory-compiler inspired)
 - **Transcript extraction** (`src/transcript_extractor.py`): splits conversation transcripts

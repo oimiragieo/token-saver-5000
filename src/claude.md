@@ -123,6 +123,14 @@ Batch Compression Manager for Token Saver 5000
 | `async def` | `batch_ingest_from_dict` |
 | `async def` | `batch_ingest_from_files` |
 
+#### `bearer_auth.py`
+
+Checking a shared bearer token on HTTP requests.
+
+| Kind | Name |
+|------|------|
+| `def` | `is_valid_bearer` |
+
 #### `benchmark_guard.py`
 
 Benchmark regression guard utilities.
@@ -780,7 +788,6 @@ HTTP Server for Health Checks and Metrics Endpoints
 | `async def` | `handle_liveness` |
 | `async def` | `handle_readiness` |
 | `async def` | `handle_diagnostics` |
-| `def` | `_is_valid_metrics_bearer` |
 | `async def` | `handle_metrics` |
 | `async def` | `handle_root` |
 | `async def` | `create_app` |
@@ -850,6 +857,18 @@ Knowledge lint — quality checks on stored memories and compiled articles.
 | `class` | `LintFinding` |
 | `class` | `LintReport` |
 | `class` | `KnowledgeLinter` |
+
+#### `mcp_http.py`
+
+MCP over Streamable HTTP, for clients that cannot start the server themselves.
+
+| Kind | Name |
+|------|------|
+| `class` | `McpHttpSettings` |
+| `class` | `_RequireToken` |
+| `class` | `_McpEndpoint` |
+| `def` | `_ignore` |
+| `async def` | `serve_mcp_http` |
 
 #### `mcp_install.py`
 

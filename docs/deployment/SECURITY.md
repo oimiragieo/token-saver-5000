@@ -69,8 +69,21 @@ Token Saver 5000 is a **local MCP server** that runs on the user's machine and c
 
 - **Privileges:** Runs with user's file system permissions
 - **Access:** Can read/write files accessible to the user
-- **Network:** No network exposure (stdio-only communication)
+- **Network:** No network exposure by default (stdio-only communication); see the next section
 - **Attack Surface:** 30 MCP tool handlers accepting various inputs
+
+### MCP over HTTP
+
+With `MCP_TRANSPORT=http` the server accepts requests from the network. Then:
+
+- **One token, one group of people.** Everyone who has `MCP_HTTP_TOKEN` can read, change and delete
+  all documents. `workspace_id`, `user_id` and similar arguments are chosen by the caller and protect
+  nothing. Run a separate server for each group that must not see the others' documents.
+- **No encryption.** Put a proxy with TLS in front of it. It listens on 127.0.0.1 unless
+  `MCP_HTTP_HOST` says otherwise; the Docker image listens on all interfaces of the container.
+- **No local files.** Tools that take a path refuse it, unless `MCP_HTTP_FILES_DIR` names a directory.
+- **No browsers.** Requests with an `Origin` header are refused, against DNS rebinding.
+- **Separate health port.** `HTTP_PORT` (8080) needs no token. Do not publish it.
 
 ### Primary Threats
 

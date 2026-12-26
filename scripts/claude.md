@@ -197,12 +197,15 @@ Public, reproducible-by-anyone compression benchmark for token-saver-5000.
 
 #### `smoke_mcp_server.py`
 
-Drive a real MCP server over stdio through its core document lifecycle.
+Drive a real MCP server through its core document lifecycle, over stdio or HTTP.
 
 | Kind | Name |
 |------|------|
 | `class` | `SmokeFailure` |
 | `async def` | `_call` |
+| `async def` | `stdio_session` |
+| `async def` | `_wait_until_guarded` |
+| `async def` | `http_session` |
 | `async def` | `run_lifecycle` |
 | `def` | `main` |
 

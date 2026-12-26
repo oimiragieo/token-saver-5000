@@ -16,6 +16,4 @@ The documented `DATA_DIR` is never read, so containers write below `/app`.
 **Why not `DATA_DIR`:** the server also runs from users' shells, where another project may set
 that name. Documents would silently move.
 
-**Out of scope:** the Kubernetes deployment. Its pods have no stdin, so the stdio server exits,
-and the HTTP server has no MCP route. It needs either an HTTP MCP endpoint or to be withdrawn;
-that is the maintainer's decision.
+**Out of scope:** the Kubernetes deployment, see `2026-12-26-mcp-over-http.md`.
