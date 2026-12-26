@@ -89,14 +89,28 @@ class MetaTokenCompressor:
         """
         min_len = min_length if min_length is not None else self.min_length
         max_len = min(20, len(tokens) // 2 + 1)
-        subs: dict[tuple[str, ...], list[int]] = defaultdict(list)
+        words = tuple(tokens)
+        repeated: dict[tuple[str, ...], list[int]] = {}
+        starts: dict[tuple[str, ...], list[int]] = defaultdict(list)
 
         for length in range(min_len, max_len + 1):
-            for i in range(len(tokens) - length + 1):
-                key = tuple(tokens[i : i + length])
-                subs[key].append(i)
+            for i in range(len(words) - length + 1):
+                starts[words[i : i + length]].append(i)
 
-        return {k: v for k, v in subs.items() if len(v) >= self.min_frequency}
+            # Legacy negative slice bounds can produce the same key at different lengths.
+            if min_len < 0 and length < max_len:
+                continue
+            matches = {
+                seq: indices
+                for seq, indices in starts.items()
+                if len(indices) >= self.min_frequency
+            }
+            if not matches:
+                break  # A longer match would have a matching prefix of this length.
+            repeated.update(matches)
+            starts.clear()
+
+        return repeated
 
     def rank_by_savings(
         self, subsequences: dict[tuple[str, ...], list[int]]

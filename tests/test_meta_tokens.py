@@ -22,6 +22,30 @@ def make_compressor(**kwargs) -> MetaTokenCompressor:
 
 
 class TestFindRepeatedSubsequences:
+    def test_stops_after_unique_bigrams(self):
+        # Count work without a wall-clock cutoff. All longer windows are unique too.
+        hashes = 0
+
+        class Word(str):
+            def __hash__(self):
+                nonlocal hashes
+                hashes += 1
+                return super().__hash__()
+
+        tokens = [Word(str(i)) for i in range(200)]
+        assert make_compressor().find_repeated_subsequences(tokens) == {}
+        assert hashes <= 8 * len(tokens)
+
+    def test_overlapping_matches_keep_start_positions_and_tie_order(self):
+        found = make_compressor(min_frequency=3).find_repeated_subsequences(list("abababab"))
+        assert list(found.items()) == [
+            (tuple("ab"), [0, 2, 4, 6]),
+            (tuple("ba"), [1, 3, 5]),
+            (tuple("aba"), [0, 2, 4]),
+            (tuple("bab"), [1, 3, 5]),
+            (tuple("abab"), [0, 2, 4]),
+        ]
+
     def test_find_repeated_returns_dict(self):
         """Returns a dict with tuple keys and list-of-int values."""
         c = make_compressor()
