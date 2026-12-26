@@ -342,17 +342,33 @@ class EmbeddingManager:
         A fallback encodes the entire batch on one backend. TF-IDF must be
         requested explicitly because its vectors depend on a fitted vocabulary.
         """
-        # Use manager's tier if not overridden
-        tier = tier or self._tier
+        return self._encode_batch(
+            [texts] if isinstance(texts, str) else texts, tier or self._tier, normalize
+        )
 
-        # Handle single text
-        if isinstance(texts, str):
-            texts = [texts]
+    def encode_for_ingest(self, texts: List[str], model_name: str, model) -> np.ndarray:
+        """Use the compressor's exact model, preserving its output and error semantics."""
+        return self._encode_batch(texts, EmbeddingTier.STANDARD, False, model_name, model)
 
+    def _encode_batch(
+        self,
+        texts: List[str],
+        tier: EmbeddingTier,
+        normalize: bool,
+        model_name: str = "",
+        model=None,
+    ) -> np.ndarray:
         # A TF-IDF refit can change the meaning of every column.
         cache = None if tier == EmbeddingTier.TFIDF else self._lru_cache
+        if model is not None:
+            # Custom encoders and the ONNX adapter manage their own caching.
+            if self._model_cache.get(model_name) is not model:
+                return model.encode(texts, show_progress_bar=False)
+            namespace = f"ingest:{len(model_name)}:{model_name}"
+        else:
+            namespace = f"{tier.value}:{int(normalize)}"
         if cache is not None:
-            keys = [f"{tier.value}:{int(normalize)}:{text}" for text in texts]
+            keys = [f"{namespace}:{text}" for text in texts]
             cached, misses = cache.get_batch(keys)
             if not misses:
                 return np.asarray(cached)
@@ -362,7 +378,9 @@ class EmbeddingManager:
 
         # Compute missing embeddings using tier hierarchy
         try:
-            if tier == EmbeddingTier.STANDARD:
+            if model is not None:
+                missing_embeddings = model.encode(missing_texts, show_progress_bar=False)
+            elif tier == EmbeddingTier.STANDARD:
                 missing_embeddings = self._encode_standard(missing_texts, normalize)
             elif tier == EmbeddingTier.ONNX:
                 missing_embeddings = self._encode_onnx(missing_texts, normalize)
@@ -372,6 +390,8 @@ class EmbeddingManager:
                 raise ValueError(f"Unknown embedding tier: {tier}")
 
         except Exception as e:
+            if model is not None:
+                raise
             # Mixing backends within a batch can make even same-size vectors incomparable.
             logger.warning(f"Tier {tier.value} failed: {e}. Attempting fallback...")
             return self._encode_with_fallback(texts, tier, normalize)
@@ -381,7 +401,9 @@ class EmbeddingManager:
 
         if len(missing_embeddings) != len(misses):
             raise ValueError("Embedding count does not match the number of uncached inputs")
-        cache.put_batch([keys[i] for i in misses], list(missing_embeddings))
+        if np.isfinite(missing_embeddings).all():
+            # Each entry must be evictable without retaining its whole inference batch.
+            cache.put_batch([keys[i] for i in misses], [row.copy() for row in missing_embeddings])
         for i, vector in zip(misses, missing_embeddings):
             cached[i] = vector
         return np.asarray(cached)
@@ -619,6 +641,9 @@ class EmbeddingManager:
         with self._cache_lock:
             num_models = len(self._model_cache)
             self._model_cache.clear()
+            if self._lru_cache is not None:
+                # In-flight encodes can finish writing to the old cache after a reload.
+                self._lru_cache = LRUEmbeddingCache(max_entries=self._lru_cache.max_entries)
             logger.info(f"Cleared embedding cache ({num_models} models released)")
 
     def set_tier(self, tier: EmbeddingTier):

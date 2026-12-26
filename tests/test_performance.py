@@ -55,8 +55,8 @@ class TestThroughputPerformance:
         compressor.chunks.clear()
         compressor.file_metadata.clear()
 
-        # Batch processing
-
+        # Both paths must encode the same inputs from a cold cache.
+        compressor._embedding_manager._lru_cache.clear()
         batch_start = time.perf_counter()
         manager = BatchCompressionManager(compressor)
         # performance_documents already returns BatchDocument objects
@@ -71,6 +71,7 @@ class TestThroughputPerformance:
         # In some environments, batch may not be faster than sequential
         assert speedup > 0.5, f"Speedup {speedup:.2f}× too slow (expected > 0.5×)"
         assert batch_throughput > 0.5, f"Batch throughput {batch_throughput:.2f} docs/sec too slow"
+        assert len(results) == 20
         assert all(r.success for r in results)
 
     @pytest.mark.asyncio
@@ -261,7 +262,7 @@ class TestMemoryUsagePerformance:
 
 
 class TestCacheEffectiveness:
-    """Exercise the cache itself. Document ingestion can call a model directly."""
+    """Exercise the bounded embedding cache independently of graph construction."""
 
     def test_cache_hit_rate_repeated_documents(self, monkeypatch):
         from src.embeddings import EmbeddingManager

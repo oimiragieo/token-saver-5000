@@ -58,6 +58,10 @@ def _reset_shared_state():
         orig_tier = getattr(orig_emb, "_tier", None) if orig_emb else None
         orig_cache = getattr(orig_emb, "_enable_cache", None) if orig_emb else None
 
+        # Keep loaded model weights, but never let a prior test satisfy an encoder call.
+        if orig_emb is not None and orig_emb._lru_cache is not None:
+            orig_emb._lru_cache.clear()
+
         # Reset rate limiters before test
         for limiter in RATE_LIMITERS.values():
             limiter.reset()

@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Protocol, Tuple
+from typing import TYPE_CHECKING, Dict, List, Protocol, Tuple
 from enum import Enum
 
 import numpy as np
@@ -22,6 +22,9 @@ from .bm25_utils import (
     query_has_lexical_shape as _gate_query_has_lexical_shape,
 )
 from .node_identity import extract_file_id_from_node
+
+if TYPE_CHECKING:
+    from .embeddings import EmbeddingManager
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +161,8 @@ class CompressorState:
     """Shared document storage for the ingestion and retrieval mixins."""
 
     model: _TextEncoder
+    model_name: str
+    _embedding_manager: "EmbeddingManager"
     similarity_threshold: float
     skeleton_ratio: float | str
     _file_skeleton_ratio_overrides: Dict[str, float | str]
@@ -184,7 +189,11 @@ class CompressorState:
     async def _encode_async(self, texts: List[str]) -> np.ndarray:
         """Run model inference on the compressor's bounded worker pool."""
         return await asyncio.get_running_loop().run_in_executor(
-            self._executor, lambda: self.model.encode(texts, show_progress_bar=False)
+            self._executor,
+            self._embedding_manager.encode_for_ingest,
+            texts,
+            self.model_name,
+            self.model,
         )
 
 

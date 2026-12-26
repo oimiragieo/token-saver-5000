@@ -215,6 +215,59 @@ async def test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata(
     assert [n.text for n in _nodes(compressor, "doc")] == ["alpha", "bravo", "delta"]
 
 
+def test_managed_model_reuses_exact_vectors_across_documents(monkeypatch):
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    manager = EmbeddingManager()
+    calls = []
+
+    class Model:
+        def __init__(self, name):
+            self.name = name
+
+        def encode(self, texts, **kwargs):
+            calls.append((self.name, texts))
+            return np.array([[len(t), len(self.name)] for t in texts], dtype=float)
+
+    monkeypatch.setattr("src.embeddings._sentence_transformer_cls", lambda: Model)
+    compressor = SemanticCompressor(model_name="one")
+    monkeypatch.setattr(compressor, "_prepare_raw_chunks", lambda text, *_a, **_k: text.split("|"))
+    compressor.ingest_file("alpha|bravo", "first")
+    _nodes(compressor, "first")[0].embedding[:] = 99
+    compressor.ingest_file("longer|alpha", "second")
+    assert calls == [("one", ["alpha", "bravo"]), ("one", ["longer"])]
+    np.testing.assert_array_equal(_nodes(compressor, "second")[0].embedding, [6, 3])
+    np.testing.assert_array_equal(_nodes(compressor, "second")[1].embedding, [5, 3])
+
+    other = SemanticCompressor(model_name="second")
+    other.ingest_file("alpha", "other")
+    np.testing.assert_array_equal(_nodes(other, "other")[0].embedding, [5, 6])
+    compressor.model = Model("alternate")
+    compressor.ingest_file("alpha", "custom")
+    np.testing.assert_array_equal(_nodes(compressor, "custom")[0].embedding, [5, 9])
+    manager.clear_cache()
+    SemanticCompressor(model_name="one").ingest_file("alpha", "after-clear")
+    assert calls[-3:] == [("second", ["alpha"]), ("alternate", ["alpha"]), ("one", ["alpha"])]
+
+
+def test_failed_model_output_is_not_cached(monkeypatch):
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    manager = EmbeddingManager()
+    model = _KeywordEncoder()
+    manager._model_cache["retry"] = model
+    compressor = SemanticCompressor(model_name="retry")
+    with monkeypatch.context() as broken:
+        broken.setattr(model, "encode", lambda *_a, **_k: np.array([[np.nan, 0]]))
+        with pytest.raises(ValueError, match="non-finite"):
+            compressor.ingest_file("alpha", "doc")
+    assert manager.get_cache_stats()["lru_cache"]["entries"] == 0
+    compressor.ingest_file("alpha", "doc")
+    assert manager.get_cache_stats()["lru_cache"]["entries"] == 1
+    model.fail = True
+    with pytest.raises(RuntimeError, match="encoder is down"):
+        compressor.ingest_file("bravo", "doc")
+    assert [node.text for node in _nodes(compressor, "doc")] == ["alpha"]
+
+
 @pytest.mark.parametrize("returned", [1, 3])
 def test_wrong_embedding_count_leaves_existing_graph_intact(compressor, monkeypatch, returned):
     monkeypatch.setattr(compressor, "_prepare_raw_chunks", lambda text, *_a, **_k: text.split("|"))

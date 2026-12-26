@@ -203,81 +203,49 @@ class TestModelCrashes:
     """Test system resilience to embedding model failures."""
 
     @pytest.mark.asyncio
-    async def test_embedding_model_cuda_oom(self, handler_context, sample_text_short):
-        """Test error handling when CUDA runs out of memory.
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            RuntimeError("CUDA out of memory"),
+            ValueError("Error loading model weights: corrupted file"),
+            RuntimeError("All embedding tiers unavailable"),
+        ],
+        ids=["cuda-oom", "corrupted-weights", "tiers-unavailable"],
+    )
+    async def test_embedding_failure_and_retry(self, handler_context, sample_text_short, failure):
+        """The handler must retain the encoder error and allow a clean retry."""
+        compressor = handler_context["compressor"]
+        args = {"text": sample_text_short, "file_id": "retry_doc"}
+        with patch.object(compressor.model, "encode", side_effect=failure) as encode:
+            with pytest.raises(RuntimeError, match="Failed to ingest document") as raised:
+                await compression_handlers.handle_ingest(handler_context, args)
+            encode.assert_called_once()
+            assert raised.value.__cause__ is failure
+            assert "retry_doc" not in compressor.graphs
 
-        Expected behavior:
-        - CUDA OOM error raised during encoding
-        - Error is caught and appropriate error message returned
-        - System remains stable for subsequent operations
-        """
-        handler_context["compressor"].model.encode
-
-        def failing_encode(*args, **kwargs):
-            """Simulate CUDA out of memory."""
-            raise RuntimeError("CUDA out of memory")
-
-        # Mock embedding manager to fail
-        with patch.object(
-            handler_context["compressor"].model, "encode", side_effect=failing_encode
-        ):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_cuda_oom",
-            }
-
-            # Should raise an exception (no automatic fallback at handler level)
-            with pytest.raises(Exception):
-                await compression_handlers.handle_ingest(handler_context, ingest_args)
+        result = await compression_handlers.handle_ingest(handler_context, args)
+        assert json.loads(result)["file_id"] == "retry_doc"
+        assert "retry_doc" in compressor.graphs
 
     @pytest.mark.asyncio
     async def test_embedding_model_timeout(self, compressor):
-        """Test timeout enforcement for embedding generation.
+        """A caller timing out during encoding must be able to retry the same ID."""
+        started = asyncio.Event()
 
-        Expected behavior:
-        - Embedding takes too long (>30s)
-        - TimeoutManager raises OperationTimeoutError
-        - Clear error message provided to user
-        """
-
-        async def slow_encode(*args, **kwargs):
-            """Simulate slow embedding that exceeds timeout."""
-            await asyncio.sleep(35.0)  # Exceeds 30s embedding timeout
-            return np.zeros((1, 384))
+        async def slow_encode(texts):
+            started.set()
+            await asyncio.Event().wait()
 
         with patch.object(compressor, "_encode_async", side_effect=slow_encode):
+            task = asyncio.create_task(compressor.ingest_file_async("Test text", "timeout_doc"))
+            await asyncio.wait_for(started.wait(), timeout=5)
             with pytest.raises(asyncio.TimeoutError):
-                # This should timeout during embedding
-                await asyncio.wait_for(
-                    compressor.ingest_file_async("Test text", "timeout_doc", {}),
-                    timeout=32.0,  # Slightly longer than embedding timeout
-                )
+                await asyncio.wait_for(task, timeout=0.01)
+            assert task.cancelled()
+            assert "timeout_doc" not in compressor.graphs
 
-    @pytest.mark.asyncio
-    async def test_embedding_model_corrupted_weights(self, handler_context, sample_text_short):
-        """Test error handling when model weights are corrupted.
-
-        Expected behavior:
-        - Model loading fails with ValueError
-        - Error is caught and appropriate error message returned
-        - System remains stable for subsequent operations
-        """
-
-        def failing_encode(*args, **kwargs):
-            """Simulate corrupted model weights."""
-            raise ValueError("Error loading model weights: corrupted file")
-
-        with patch.object(
-            handler_context["compressor"].model, "encode", side_effect=failing_encode
-        ):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_corrupted_weights",
-            }
-
-            # Should raise an exception (no automatic fallback at handler level)
-            with pytest.raises(Exception):
-                await compression_handlers.handle_ingest(handler_context, ingest_args)
+        result = await compressor.ingest_file_async("Test text", "timeout_doc")
+        assert result.total_nodes == 1
 
     @pytest.mark.asyncio
     async def test_embedding_model_retry_on_transient_error(self, handler_context):
@@ -317,33 +285,6 @@ class TestModelCrashes:
             result = await compression_handlers.handle_ingest(handler_context, ingest_args)
             assert isinstance(result, str)
             assert call_count == 2  # Failed once, succeeded on retry
-
-    @pytest.mark.asyncio
-    async def test_embedding_all_tiers_fail(self, handler_context, sample_text_short):
-        """Test behavior when all embedding tiers fail.
-
-        Expected behavior:
-        - STANDARD tier fails
-        - ONNX tier fails
-        - TFIDF tier fails
-        - Raises exception with clear message
-        """
-
-        def failing_encode(*args, **kwargs):
-            """All tiers fail."""
-            raise RuntimeError("All embedding tiers unavailable")
-
-        with patch.object(
-            handler_context["compressor"].model, "encode", side_effect=failing_encode
-        ):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_all_tiers_fail",
-            }
-
-            # Should raise exception (no fallback available)
-            with pytest.raises(Exception):
-                await compression_handlers.handle_ingest(handler_context, ingest_args)
 
 
 # ===========================

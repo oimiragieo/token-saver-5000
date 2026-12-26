@@ -2114,6 +2114,8 @@ Ingest must keep every word of a document, and nothing of its previous version.
 | `def` | `test_reingest_leaves_nothing_of_the_old_version` |
 | `def` | `test_late_failure_keeps_previous_chunks_graph_and_metadata` |
 | `async def` | `test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata` |
+| `def` | `test_managed_model_reuses_exact_vectors_across_documents` |
+| `def` | `test_failed_model_output_is_not_cached` |
 | `def` | `test_wrong_embedding_count_leaves_existing_graph_intact` |
 | `def` | `test_failed_reingest_keeps_the_previous_version` |
 | `def` | `test_code_reingest_leaves_nothing_of_the_old_version` |
