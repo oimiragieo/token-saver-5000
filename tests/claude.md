@@ -1509,6 +1509,10 @@ embedding manager — consolidated from coverage_boost1-4/4b (backlog N10 re-fil
 | `class` | `TestONNXEmbeddings` |
 | `class` | `TestEmbeddingsImports` |
 | `class` | `TestONNXEmbeddings_boost4b` |
+| `def` | `test_same_text_respects_tier_normalization_and_cache_order` |
+| `def` | `test_partial_cache_fallback_does_not_mix_backends_or_persist_fallback` |
+| `def` | `test_tfidf_refit_does_not_reuse_vectors_from_an_old_vocabulary` |
+| `def` | `test_incomplete_embedding_batch_does_not_populate_cache` |
 
 #### `test_embeddings_hf_import.py`
 

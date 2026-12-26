@@ -643,3 +643,71 @@ class TestONNXEmbeddings_boost4b:
         with patch.object(mgr, "encode", return_value=np.random.rand(1, 384)):
             dim = mgr.get_embedding_dim()
             assert dim == 384
+
+
+def test_same_text_respects_tier_normalization_and_cache_order(monkeypatch):
+    from src.embeddings import EmbeddingManager, EmbeddingTier
+
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    manager = EmbeddingManager(tier=EmbeddingTier.STANDARD)
+
+    def encode(texts, normalize):
+        return np.array([[len(t), 1 if normalize else 3] for t in texts])
+
+    monkeypatch.setattr(manager, "_encode_standard", encode)
+    monkeypatch.setattr(
+        manager, "_encode_onnx", lambda texts, normalize: encode(texts, normalize) * 10
+    )
+    np.testing.assert_array_equal(manager.encode("a"), [[1, 1]])
+    np.testing.assert_array_equal(manager.encode("a", normalize=False), [[1, 3]])
+    np.testing.assert_array_equal(manager.encode("a", tier=EmbeddingTier.ONNX), [[10, 10]])
+    np.testing.assert_array_equal(
+        manager.encode(["bb", "a", "ccc", "a"]), [[2, 1], [1, 1], [3, 1], [1, 1]]
+    )
+    assert manager.get_cache_stats()["lru_cache"]["hits"] == 2
+
+
+def test_partial_cache_fallback_does_not_mix_backends_or_persist_fallback(monkeypatch):
+    from src.embeddings import EmbeddingManager, EmbeddingTier
+
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    manager = EmbeddingManager(tier=EmbeddingTier.STANDARD)
+
+    def encode(texts, normalize):
+        return np.array([[len(t)] for t in texts])
+
+    monkeypatch.setattr(manager, "_encode_standard", encode)
+    manager.encode("a")
+    with monkeypatch.context() as failed:
+        failed.setattr(manager, "_encode_standard", MagicMock(side_effect=OSError("offline")))
+        failed.setattr("src.embeddings.ONNX_AVAILABLE", True)
+        failed.setattr(manager, "_encode_onnx", lambda texts, normalize: -encode(texts, normalize))
+        np.testing.assert_array_equal(manager.encode(["a", "bb"]), [[-1], [-2]])
+    np.testing.assert_array_equal(manager.encode(["a", "bb"]), [[1], [2]])
+
+
+def test_tfidf_refit_does_not_reuse_vectors_from_an_old_vocabulary(monkeypatch):
+    from src.embeddings import EmbeddingManager, EmbeddingTier
+    from src.embeddings_tfidf import TFIDFEmbeddingManager
+
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    manager = EmbeddingManager(tier=EmbeddingTier.TFIDF)
+    tfidf = TFIDFEmbeddingManager()
+    manager._tfidf_manager = tfidf
+    tfidf.fit(["apples", "berries"])
+    first = manager.encode("apples")
+    tfidf.fit(["lemons", "pears"])
+    second = manager.encode("apples")
+    assert first.any()
+    assert not second.any()
+
+
+def test_incomplete_embedding_batch_does_not_populate_cache(monkeypatch):
+    from src.embeddings import EmbeddingManager, EmbeddingTier
+
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    manager = EmbeddingManager(tier=EmbeddingTier.STANDARD)
+    monkeypatch.setattr(manager, "_encode_standard", lambda texts, normalize: np.ones((1, 2)))
+    with pytest.raises(ValueError, match="Embedding count"):
+        manager.encode(["a", "b"])
+    assert manager.get_cache_stats()["lru_cache"]["entries"] == 0

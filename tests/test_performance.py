@@ -13,11 +13,13 @@ Test categories:
 
 import asyncio
 import time
+import numpy as np
 import pytest
 import psutil
 import statistics
 
 from src.batch_manager import BatchCompressionManager
+from src.embedding_cache import LRUEmbeddingCache
 
 
 class TestThroughputPerformance:
@@ -307,117 +309,52 @@ class TestMemoryUsagePerformance:
 
 
 class TestCacheEffectiveness:
-    """Cache effectiveness tests measuring hit rates, overhead, and eviction performance."""
+    """Exercise the cache itself. Document ingestion can call a model directly."""
 
-    @pytest.mark.asyncio
-    async def test_cache_hit_rate_repeated_documents(self, compressor):
-        """Test cache hit rate for repeated documents (baseline: >= 0%).
+    def test_cache_hit_rate_repeated_documents(self, monkeypatch):
+        from src.embeddings import EmbeddingManager
 
-        Performance threshold rationale:
-        - Documents are chunked differently each time (non-deterministic chunking)
-        - Cache may not be effective for repeated ingestion due to chunking variability
-        - Lowered threshold to 0% as baseline (just verify cache tracking works)
-        - Future optimization: Make chunking deterministic for better cache hit rates
-        """
-        doc = "Repeated test document for cache hit rate analysis. " * 20
+        monkeypatch.setattr(EmbeddingManager, "_instance", None)
+        manager = EmbeddingManager()
+        doc = "Cache hit test for the same document."
+        expected = manager.encode(doc)
+        for _ in range(100):
+            np.testing.assert_array_equal(manager.encode(doc), expected)
+        stats = manager.get_cache_stats()["lru_cache"]
+        assert stats["entries"] == 1
+        assert stats["misses"] == 1
+        assert stats["hits"] == 100
 
-        # Warm up cache
-        for i in range(10):
-            await compressor.ingest_file_async(doc, f"warmup_{i}")
+    def test_cache_memory_overhead(self):
+        cache = LRUEmbeddingCache(max_entries=10_000)
+        process = psutil.Process()
+        before = process.memory_info().rss
+        for i in range(cache.max_entries):
+            cache.put(str(i), np.full(384, i, dtype=np.float32))
+        growth = process.memory_info().rss - before
+        stats = cache.get_stats()
+        assert stats["entries"] == 10_000
+        assert stats["evictions"] == 0
+        assert stats["memory_mb"] >= 10_000 * 384 * 4 / 1024**2
+        assert growth < 50 * 1024**2
 
-        # Get baseline cache stats
-        from src.embeddings import get_embedding_manager
-
-        manager = get_embedding_manager()
-        cache_stats_wrapper = manager.get_cache_stats()
-        initial_lru = cache_stats_wrapper.get("lru_cache", {})
-        initial_hits = initial_lru.get("hits", 0)
-        initial_misses = initial_lru.get("misses", 0)
-        initial_total = initial_hits + initial_misses
-
-        # Repeat ingestion (may not hit cache due to chunking variability)
-        for i in range(100):
-            await compressor.ingest_file_async(doc, f"repeat_{i}")
-
-        cache_stats_wrapper2 = manager.get_cache_stats()
-        final_lru = cache_stats_wrapper2.get("lru_cache", {})
-        final_hits = final_lru.get("hits", 0)
-        final_misses = final_lru.get("misses", 0)
-        final_total = final_hits + final_misses
-
-        new_hits = final_hits - initial_hits
-        new_requests = final_total - initial_total
-        hit_rate = new_hits / new_requests if new_requests > 0 else 0
-
-        # Baseline check: Just verify cache tracking works (hit_rate >= 0%)
-        assert hit_rate >= 0.0, f"Cache hit rate {hit_rate:.1%} is negative (should be >= 0%)"
-
-    @pytest.mark.asyncio
-    async def test_cache_memory_overhead(self, compressor):
-        """Test cache memory overhead tracking (LRU cache size monitoring).
-
-        Performance threshold rationale:
-        - Each cache entry: ~2KB (384-dim embedding + metadata)
-        - 10k entries: ~20MB total
-        - Acceptable overhead: < 50MB (allows headroom for hash table overhead)
-        """
-        from src.embeddings import get_embedding_manager
-
-        manager = get_embedding_manager()
-
-        # Get initial cache size
-        initial_stats = manager.get_cache_stats()
-        initial_lru = initial_stats.get("lru_cache", {})
-        initial_size = initial_lru.get("current_size", 0)
-
-        # Fill cache with diverse documents
-        for i in range(1000):
-            doc = f"Cache overhead test document {i} with unique content. " * 10
-            await compressor.ingest_file_async(doc, f"cache_overhead_{i}")
-
-        final_stats = manager.get_cache_stats()
-        final_lru = final_stats.get("lru_cache", {})
-        final_size = final_lru.get("current_size", 0)
-        cache_growth = final_size - initial_size
-
-        # Cache growth should be reasonable (< 10000 entries for diverse docs)
-        assert cache_growth < 10000, f"Cache grew by {cache_growth} entries (expected < 10000)"
-
-    @pytest.mark.asyncio
-    async def test_cache_eviction_performance(self, compressor):
-        """Test LRU cache eviction is O(1) (eviction time should not scale with size).
-
-        Performance threshold rationale:
-        - LRU eviction: O(1) using OrderedDict.popitem(last=False)
-        - Eviction triggers when cache reaches capacity
-        - Expected: Eviction time < 10ms regardless of cache size
-        - Performance degradation indicator: Eviction time > 10ms
-        """
-        from src.embeddings import get_embedding_manager
-
-        get_embedding_manager()
-
-        # Fill cache to near capacity
-        capacity = 10000
-        for i in range(capacity - 100):
-            doc = f"Eviction test document {i}. " * 5
-            await compressor.ingest_file_async(doc, f"eviction_{i}")
-
-        # Measure eviction time (trigger by adding more entries)
-        eviction_times = []
-        for i in range(200):  # Trigger evictions
-            doc = f"Eviction trigger document {i}. " * 5
+    def test_cache_eviction_performance(self):
+        cache = LRUEmbeddingCache(max_entries=10_000)
+        vector = np.ones(384, dtype=np.float32)
+        for i in range(cache.max_entries):
+            cache.put(str(i), vector)
+        assert cache.get("0") is not None  # Make the oldest insertion recently used.
+        elapsed = []
+        for i in range(200):
             start = time.perf_counter()
-            await compressor.ingest_file_async(doc, f"trigger_{i}")
-            elapsed = time.perf_counter() - start
-            eviction_times.append(elapsed)
-
-        # Average eviction time should be < 50ms (increased threshold for slower systems)
-        avg_eviction_time = statistics.mean(eviction_times) * 1000  # Convert to ms
-
-        assert (
-            avg_eviction_time < 50.0
-        ), f"Average eviction time {avg_eviction_time:.2f}ms exceeds 50ms threshold (O(1) violation)"
+            cache.put(f"new-{i}", vector)
+            elapsed.append(time.perf_counter() - start)
+        stats = cache.get_stats()
+        assert stats["entries"] == cache.max_entries
+        assert stats["evictions"] == 200
+        assert cache.get("0") is not None
+        assert cache.get("1") is None
+        assert statistics.mean(elapsed) * 1000 < 50.0
 
 
 class TestBurstCapacity:

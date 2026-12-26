@@ -339,9 +339,8 @@ class EmbeddingManager:
             >>> embeddings = manager.encode(["hello world", "foo bar"])
             >>> embeddings.shape  # (2, 384)
 
-        Fallback Behavior:
-            If requested tier unavailable, automatically falls back:
-            STANDARD → ONNX → TFIDF
+        A fallback encodes the entire batch on one backend. TF-IDF must be
+        requested explicitly because its vectors depend on a fitted vocabulary.
         """
         # Use manager's tier if not overridden
         tier = tier or self._tier
@@ -350,21 +349,16 @@ class EmbeddingManager:
         if isinstance(texts, str):
             texts = [texts]
 
-        # Try cache first (if enabled)
-        if self._lru_cache:
-            cached_embeddings, miss_indices = self._lru_cache.get_batch(texts)
-
-            if not miss_indices:
-                # Full cache hit
-                return np.array([emb for emb in cached_embeddings])
-
-            # Partial cache hit - compute missing embeddings
-            missing_texts = [texts[i] for i in miss_indices]
+        # A TF-IDF refit can change the meaning of every column.
+        cache = None if tier == EmbeddingTier.TFIDF else self._lru_cache
+        if cache is not None:
+            keys = [f"{tier.value}:{int(normalize)}:{text}" for text in texts]
+            cached, misses = cache.get_batch(keys)
+            if not misses:
+                return np.asarray(cached)
+            missing_texts = [texts[i] for i in misses]
         else:
-            # No cache - compute all
             missing_texts = texts
-            miss_indices = list(range(len(texts)))
-            cached_embeddings = [None] * len(texts)
 
         # Compute missing embeddings using tier hierarchy
         try:
@@ -378,28 +372,19 @@ class EmbeddingManager:
                 raise ValueError(f"Unknown embedding tier: {tier}")
 
         except Exception as e:
-            # Automatic fallback
+            # Mixing backends within a batch can make even same-size vectors incomparable.
             logger.warning(f"Tier {tier.value} failed: {e}. Attempting fallback...")
-            missing_embeddings = self._encode_with_fallback(missing_texts, tier, normalize)
+            return self._encode_with_fallback(texts, tier, normalize)
 
-        # Update cache with missing embeddings
-        if self._lru_cache:
-            self._lru_cache.put_batch(missing_texts, list(missing_embeddings))
+        if cache is None:
+            return np.asarray(missing_embeddings)
 
-        # Merge cached and computed embeddings
-        result_embeddings = []
-        miss_idx_set = set(miss_indices)
-
-        for i, text in enumerate(texts):
-            if i in miss_idx_set:
-                # Use computed embedding
-                miss_position = miss_indices.index(i)
-                result_embeddings.append(missing_embeddings[miss_position])
-            else:
-                # Use cached embedding
-                result_embeddings.append(cached_embeddings[i])
-
-        return np.array(result_embeddings)
+        if len(missing_embeddings) != len(misses):
+            raise ValueError("Embedding count does not match the number of uncached inputs")
+        cache.put_batch([keys[i] for i in misses], list(missing_embeddings))
+        for i, vector in zip(misses, missing_embeddings):
+            cached[i] = vector
+        return np.asarray(cached)
 
     def _encode_standard(self, texts: List[str], normalize: bool) -> np.ndarray:
         """Encode using standard SentenceTransformer."""
@@ -438,7 +423,7 @@ class EmbeddingManager:
         """
         Encode with automatic tier fallback.
 
-        Fallback hierarchy: STANDARD → ONNX → TFIDF
+        Try the other neural backend before an explicitly requested TF-IDF tier.
 
         CORRECTNESS (audit P1-6): TF-IDF vectors are vocabulary-order-dependent
         and semantically meaningless when used as drop-in replacements for SBERT
