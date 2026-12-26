@@ -170,16 +170,19 @@ class SemanticCompressorIngestMixin(CompressorState):
             # 2. Generate embeddings (async to prevent MCP timeout)
             logger.info("  Generating embeddings...")
             counts = {}
+            vectors: Dict[str, np.ndarray] = {}
             if incremental:
                 diff = self._compute_diff_stats(file_id, text, raw_chunks)
                 counts = diff["counts"]
                 vectors = diff["preserved"]
-                missing = list(dict.fromkeys(chunk for chunk in raw_chunks if chunk not in vectors))
-                if missing:
-                    vectors.update(zip(missing, await self._encode_async(missing)))
+            # Encode each exact text once, then restore every occurrence in document order.
+            missing = list(dict.fromkeys(chunk for chunk in raw_chunks if chunk not in vectors))
+            embeddings = await self._encode_async(missing) if missing else np.empty((0, 0))
+            if len(embeddings) != len(missing):
+                raise ValueError("Embedding count does not match the number of requested chunks")
+            if len(missing) != len(raw_chunks):
+                vectors.update(zip(missing, embeddings))
                 embeddings = np.asarray([vectors[chunk] for chunk in raw_chunks])
-            else:
-                embeddings = await self._encode_async(raw_chunks)
 
             # 2a. Guard against non-finite embeddings (NaN/Inf) — poisoned vectors
             # corrupt every downstream cosine similarity and PageRank score.

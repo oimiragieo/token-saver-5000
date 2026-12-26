@@ -186,7 +186,6 @@ async def test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata(
     compressor, monkeypatch
 ):
     monkeypatch.setattr(compressor, "_prepare_raw_chunks", lambda text, *_a, **_k: text.split("|"))
-    await compressor.ingest_file_async("alpha|alpha|bravo", "doc", metadata={"title": "original"})
     calls = []
     original_encode = compressor._encode_async
 
@@ -195,6 +194,16 @@ async def test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata(
         return await original_encode(chunks)
 
     monkeypatch.setattr(compressor, "_encode_async", record)
+    await compressor.ingest_file_async("alpha|alpha|bravo", "doc", metadata={"title": "original"})
+    assert calls == [["alpha", "bravo"]]
+    nodes = _nodes(compressor, "doc")
+    assert [node.text for node in nodes] == ["alpha", "alpha", "bravo"]
+    assert [node.metadata["position"] for node in nodes] == [0, 1, 2]
+    np.testing.assert_array_equal(nodes[0].embedding, nodes[1].embedding)
+    assert not np.shares_memory(nodes[0].embedding, nodes[1].embedding)
+    assert not np.array_equal(nodes[0].embedding, nodes[2].embedding)
+
+    calls.clear()
     same = await compressor.diff_reingest_async("doc", "alpha|alpha|bravo")
     assert same.chunks_unchanged == 3
     assert calls == []
@@ -204,6 +213,16 @@ async def test_diff_reuses_vectors_counts_repeated_text_and_preserves_metadata(
     assert calls == [["delta"]]
     assert compressor.file_metadata["doc"] == {"title": "original"}
     assert [n.text for n in _nodes(compressor, "doc")] == ["alpha", "bravo", "delta"]
+
+
+@pytest.mark.parametrize("returned", [1, 3])
+def test_wrong_embedding_count_leaves_existing_graph_intact(compressor, monkeypatch, returned):
+    monkeypatch.setattr(compressor, "_prepare_raw_chunks", lambda text, *_a, **_k: text.split("|"))
+    compressor.ingest_file("alpha", "doc")
+    monkeypatch.setattr(compressor.model, "encode", lambda *_a, **_k: np.ones((returned, 5)))
+    with pytest.raises(ValueError, match="Embedding count"):
+        compressor.ingest_file("alpha|bravo", "doc")
+    assert [node.text for node in _nodes(compressor, "doc")] == ["alpha"]
 
 
 def test_failed_reingest_keeps_the_previous_version(compressor, encoder):

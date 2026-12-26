@@ -27,14 +27,7 @@ class TestThroughputPerformance:
 
     @pytest.mark.asyncio
     async def test_throughput_single_document_ingestion(self, compressor, large_document):
-        """Test single document ingestion throughput (should be > 2 docs/second).
-
-        Performance threshold rationale:
-        - Embedding generation: ~300ms per document (SBERT on CPU)
-        - Graph construction: ~100ms for large document
-        - Persistence overhead: ~50ms
-        - Target: 2 docs/sec = 500ms per document (reasonable for CPU-only)
-        """
+        """Ingest the same large text under distinct IDs, including embedding and graph setup."""
         start = time.perf_counter()
         num_docs = 10
 
@@ -50,13 +43,7 @@ class TestThroughputPerformance:
 
     @pytest.mark.asyncio
     async def test_throughput_batch_ingestion(self, compressor, performance_documents):
-        """Test batch ingestion throughput vs sequential (should be > 4× speedup).
-
-        Performance threshold rationale:
-        - Batch processing uses concurrent.futures with semaphore (default: 4 workers)
-        - Expected speedup: ~4× vs sequential (proven in v0.6.0: 4× improvement)
-        - Batch should process > 10 docs/second (vs ~2.5 sequential)
-        """
+        """Compare the managed batch and sequential paths for the same 20 inputs."""
         # Sequential baseline
         sequential_start = time.perf_counter()
         for i, doc in enumerate(performance_documents[:20]):
@@ -88,14 +75,7 @@ class TestThroughputPerformance:
 
     @pytest.mark.asyncio
     async def test_throughput_compression_speed(self, compressor, large_document):
-        """Test compression speed in tokens/second (should be > 500 tokens/sec).
-
-        Performance threshold rationale:
-        - Large document: ~500 tokens input
-        - Target compression time: < 1s
-        - Tokens/second: 500 / 1.0 = 500 tokens/sec minimum
-        - Embedding generation dominates (300ms), graph ops ~100ms
-        """
+        """Measure skeleton reads on an already ingested document."""
         doc_id = "compression_speed_test"
         await compressor.ingest_file_async(large_document, doc_id)
 
@@ -104,8 +84,7 @@ class TestThroughputPerformance:
         skeleton = compressor.read_skeleton(doc_id)
         elapsed = time.perf_counter() - start
 
-        # Estimate input tokens (rough: 4 chars per token)
-        input_tokens = len(large_document) / 4
+        input_tokens = compressor._count_tokens(large_document)
         tokens_per_second = input_tokens / elapsed
 
         assert (
@@ -119,13 +98,7 @@ class TestLatencyPerformance:
 
     @pytest.mark.asyncio
     async def test_latency_p50_ingestion(self, compressor):
-        """Test median ingestion latency (p50 should be < 1 second).
-
-        Performance threshold rationale:
-        - Median case: Small-to-medium documents (~200 tokens)
-        - Expected p50: ~500ms (embedding + graph construction)
-        - Threshold: < 1s for median to ensure responsive user experience
-        """
+        """Measure the median time to ingest small documents with different text."""
         latencies = []
 
         for i in range(50):
@@ -142,15 +115,7 @@ class TestLatencyPerformance:
 
     @pytest.mark.asyncio
     async def test_latency_p95_compression(self, compressor, large_document):
-        """Test 95th percentile compression latency (p95 should be < 5 seconds).
-
-        Performance threshold rationale:
-        - 95th percentile: Large documents with complex graphs
-        - Worst-case embedding time: ~1s (large doc, cold cache)
-        - Graph construction: ~1s (complex relationships)
-        - Compression algorithm: ~2s (semantic analysis)
-        - Threshold: < 5s to handle tail latency without timeouts
-        """
+        """Measure skeleton reads across 50 previously ingested graphs."""
         latencies = []
 
         for i in range(50):
@@ -158,8 +123,9 @@ class TestLatencyPerformance:
             await compressor.ingest_file_async(large_document, doc_id)
 
             start = time.perf_counter()
-            _skeleton = compressor.read_skeleton(doc_id)  # noqa: F841
+            skeleton = compressor.read_skeleton(doc_id)
             elapsed = time.perf_counter() - start
+            assert skeleton
             latencies.append(elapsed)
 
         latencies.sort()
@@ -169,38 +135,24 @@ class TestLatencyPerformance:
 
     @pytest.mark.asyncio
     async def test_latency_p99_expansion(self, compressor, large_document):
-        """Test 99th percentile expansion latency (p99 should be < 2 seconds).
-
-        Performance threshold rationale:
-        - Expansion is faster than compression (no embedding generation)
-        - Main overhead: Graph traversal + text reconstruction
-        - Expected p99: ~1.5s (complex skeleton with many nodes)
-        - Threshold: < 2s for worst-case expansion responsiveness
-        """
+        """Measure real raw expansion of one node per document."""
         latencies = []
 
-        # Prepare documents and generate skeletons
+        node_ids = []
         for i in range(50):
             doc_id = f"latency_p99_{i}"
-            await compressor.ingest_file_async(large_document, doc_id)
+            result = await compressor.ingest_file_async(large_document, doc_id)
+            node_ids.append(next(iter(result.node_map)))
 
-        # Measure expansion latency (modulate_region is the expansion operation)
-        for i in range(50):
-            doc_id = f"latency_p99_{i}"
-            # Get skeleton first
-            skeleton = compressor.read_skeleton(doc_id)
-            # Find first node_id for expansion
-            import re
+        for node_id in node_ids:
+            start = time.perf_counter()
+            expanded = compressor.modulate_region([node_id])
+            latencies.append(time.perf_counter() - start)
+            assert compressor.chunks[node_id].text in expanded
 
-            node_ids = re.findall(r"ID: ([^\s\]]+)", skeleton)
-            if node_ids:
-                start = time.perf_counter()
-                _result = compressor.modulate_region(doc_id, [node_ids[0]], "FULL")  # noqa: F841
-                elapsed = time.perf_counter() - start
-                latencies.append(elapsed)
-
+        assert len(latencies) == 50
         latencies.sort()
-        p99 = latencies[int(len(latencies) * 0.99)] if latencies else 0
+        p99 = latencies[int(len(latencies) * 0.99)]
 
         assert p99 < 0.5, f"99th percentile expansion latency {p99:.3f}s exceeds 0.5s threshold"
 
