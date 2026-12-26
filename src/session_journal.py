@@ -20,9 +20,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .data_dir import data_path
 from .safe_identifier import validate_safe_storage_id
 
-_DEFAULT_STORAGE_DIR = Path(".semantic_modulator_data") / "sessions"
+
+def default_journal_dir() -> Path:
+    """Return the directory that holds one journal database per session."""
+    return data_path("sessions")
 
 
 @dataclass
@@ -96,7 +100,7 @@ class SessionJournal:
             raise ValueError(f"Unsafe session_id: {id_error}")
 
         self._session_id = session_id
-        self._storage_dir = Path(storage_dir) if storage_dir is not None else _DEFAULT_STORAGE_DIR
+        self._storage_dir = Path(storage_dir) if storage_dir is not None else default_journal_dir()
         self._storage_dir.mkdir(parents=True, exist_ok=True)
         db_path = self._storage_dir / f"{session_id}.db"
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)

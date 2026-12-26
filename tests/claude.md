@@ -1308,6 +1308,20 @@ Tests for Critical User Journey (CUJ) baselines.
 | `def` | `test_pytest_fixture_has_failures` |
 | `def` | `test_npm_fixture_has_warning` |
 
+#### `test_data_dir.py`
+
+Every store must follow GOTCONTEXT_DATA_DIR, or containers lose data outside their volume.
+
+| Kind | Name |
+|------|------|
+| `def` | `workdir` |
+| `def` | `_default_store_paths` |
+| `def` | `test_every_store_uses_the_configured_directory` |
+| `def` | `test_the_default_location_is_unchanged` |
+| `def` | `test_disk_space_is_measured_where_the_data_is` |
+| `def` | `test_home_shorthand_is_expanded` |
+| `def` | `test_no_module_hard_codes_the_data_directory` |
+
 #### `test_dataset_registry.py`
 
 Tests for named experiment datasets.

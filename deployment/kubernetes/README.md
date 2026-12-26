@@ -1,6 +1,11 @@
 # Kubernetes Deployment for Token Saver 5000
 
-This directory contains production-ready Kubernetes manifests for deploying Token Saver 5000 MCP server with high availability, monitoring, and autoscaling.
+This directory contains Kubernetes manifests for deploying Token Saver 5000 MCP server with high availability, monitoring, and autoscaling.
+
+> **Not usable yet.** The server talks MCP over stdin and stdout only, and exits when stdin is
+> closed, as it is in these pods, so they restart forever. The HTTP port serves health checks and
+> metrics, not MCP. `secret.yaml` also needs real base64 values before it can be applied. To run
+> the server in a container today, see [the Docker guide](../../docs/deployment/DOCKER.md).
 
 ## Overview
 
@@ -163,7 +168,7 @@ Key configuration options in `configmap.yaml`:
 | `LOG_LEVEL` | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR) |
 | `LOG_FORMAT` | `json` | Log format (json, text) |
 | `STORAGE_BACKEND` | `json` | Storage backend (json, chromadb) |
-| `DATA_DIR` | `/data` | Persistent storage directory |
+| `GOTCONTEXT_DATA_DIR` | `/data` | Persistent storage directory |
 | `METRICS_ENABLED` | `true` | Enable Prometheus metrics |
 
 See `configmap.yaml` for full list of configuration options.

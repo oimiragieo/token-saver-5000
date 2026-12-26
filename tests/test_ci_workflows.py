@@ -214,6 +214,8 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
     assert test_at < smoke_at < push_at
     assert test_build["load"] is True and "push" not in test_build
     assert test_build["tags"] in smoke["run"]
+    for option in ("--read-only", "--network none", ":/data"):
+        assert option in smoke["run"], "test the image the way it is documented to run"
     assert not {"if", "continue-on-error"} & set(smoke), "the test must be able to stop the push"
     # Same inputs, so the push reuses the tested layers instead of resolving dependencies again.
     for key in ("context", "file", "labels", "build-args"):

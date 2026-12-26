@@ -11,7 +11,7 @@ All notable changes to Token Saver 5000.
   used at ingest; a document ingested without them is found only without them.
 - **Graph exports** (`visualize_graph_html`, `export_graph_graphml`) write only new files, with
   the matching extension, inside the export directory. Set it with `GOTCONTEXT_EXPORT_DIR`
-  (default `.semantic_modulator_data/exports`).
+  (default `exports` in the data directory).
 - **`create_dataset(source_path)`** and **`detect_dead_code(directory)`** accept only paths
   inside the allowed directories.
 - GitHub Actions are pinned to commit SHAs and the kustomize download is checksum-verified.
@@ -36,9 +36,17 @@ All notable changes to Token Saver 5000.
   killed process leaves the previous copy intact.
 - **The Docker image can ingest documents again.** It installed `tokenizers` 1.x, which the ONNX
   embedding code does not support; the image now stays on 0.x.
+- **The Docker image keeps its data in the `/data` volume.** It ignored `DATA_DIR` and wrote below
+  `/app`, so documents were lost with the container and a read-only root filesystem stopped it from
+  starting. It also no longer needs internet access for the first ingest. If you mounted a volume at
+  `/app/.semantic_modulator_data` to keep data, mount it at `/data` instead.
+- Free disk space is measured on the disk that holds the data.
 
 ### Changed
 
+- **`GOTCONTEXT_DATA_DIR`** sets the directory for everything the server stores. The default is still
+  `.semantic_modulator_data` in the directory the server is started from. `DATA_DIR`, which was
+  documented but never read, is no longer mentioned.
 - Docker images and PyPI releases are built only after the full CI workflow passes. CI also
   installs the built wheel into a clean environment and runs a document lifecycle against it. The
   Docker image must complete the same lifecycle before it is pushed.

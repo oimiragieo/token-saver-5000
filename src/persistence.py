@@ -30,6 +30,7 @@ import numpy as np
 
 from .account_registry import account_digest, registry_account
 from .atomic_io import replacing, write_json
+from .data_dir import data_path
 from .identity_scope import (
     SCOPE_PREFIX,
     compose_scoped_file_id,
@@ -66,15 +67,15 @@ class PersistenceManager:
     2. JSON/Pickle fallback - File-based storage if ChromaDB unavailable
     """
 
-    def __init__(self, storage_dir: str = ".semantic_modulator_data"):
+    def __init__(self, storage_dir: str | Path | None = None):
         """
         Initialize persistence manager.
 
         Args:
-            storage_dir: Directory for persistent storage
+            storage_dir: Directory for persistent storage (default: the data directory)
         """
-        self.storage_dir = Path(storage_dir)
-        self.storage_dir.mkdir(exist_ok=True)
+        self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path()
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
 
         # Initialize ChromaDB if available
         self.use_chromadb = CHROMADB_AVAILABLE

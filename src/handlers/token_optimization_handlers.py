@@ -47,14 +47,13 @@ _savings_trackers: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVIN
 
 def _get_journal(session_id: str) -> Any:
     """Return the SessionJournal for *session_id*, creating it on first access."""
-    from pathlib import Path
-    from ..session_journal import _DEFAULT_STORAGE_DIR, SessionJournal
+    from ..session_journal import SessionJournal, default_journal_dir
 
     if session_id not in _session_journals:
         owner = registry_account.get()
         storage_dir = None
         if owner is not None:
-            storage_dir = Path(_DEFAULT_STORAGE_DIR) / "accounts" / account_digest(owner)
+            storage_dir = default_journal_dir() / "accounts" / account_digest(owner)
         _session_journals[session_id] = SessionJournal(session_id, storage_dir=storage_dir)
     return _session_journals[session_id]
 

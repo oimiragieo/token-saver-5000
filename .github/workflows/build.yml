@@ -125,11 +125,11 @@ jobs:
       run: |
         python3 -m venv "$RUNNER_TEMP/smoke"
         "$RUNNER_TEMP/smoke/bin/pip" install "mcp>=1.0.0,<2"
-        # The server stores documents below its working directory, not in DATA_DIR.
+        # As documented for production: data only in /data, read-only root, no internet access.
         mkdir -m 777 "$RUNNER_TEMP/state"
         "$RUNNER_TEMP/smoke/bin/python" scripts/smoke_mcp_server.py --command \
-          docker run --rm -i -v "$RUNNER_TEMP/state:/app/.semantic_modulator_data" \
-          token-saver-5000:test
+          docker run --rm -i --read-only --tmpfs /tmp --network none \
+          -v "$RUNNER_TEMP/state:/data" token-saver-5000:test
 
     # ========================================================================
     # Build and Push Docker Image

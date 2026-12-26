@@ -16,10 +16,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
+from .data_dir import data_path
 from .memory_api import MemoryAPI
 
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
-_DEFAULT_OUTPUT_DIR = Path(".semantic_modulator_data") / "compiled"
 _SIMILARITY_THRESHOLD = 0.65  # Above this, two memories are considered duplicates
 
 
@@ -96,7 +96,7 @@ class KnowledgeCompiler:
         output_dir: Path | str | None = None,
     ):
         self._threshold = similarity_threshold
-        self._output_dir = Path(output_dir) if output_dir else _DEFAULT_OUTPUT_DIR
+        self._output_dir = Path(output_dir) if output_dir else data_path("compiled")
 
     # -- public API ----------------------------------------------------------
 

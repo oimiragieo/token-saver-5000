@@ -20,6 +20,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 from ..account_registry import registry_account
+from ..data_dir import data_disk_path
 from ..identity_scope import display_file_id, scope_matches
 from ..node_identity import extract_file_id_from_node
 from ..types import HandlerContext  # TypedDict for handler context
@@ -573,7 +574,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     try:
         import shutil
 
-        total, used, free = shutil.disk_usage(".")
+        total, used, free = shutil.disk_usage(data_disk_path())
         disk_space_mb = free // (1024 * 1024)
         if disk_space_mb < 100:
             status = "degraded"

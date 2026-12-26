@@ -513,6 +513,15 @@ ONNX cross-encoder relevance scorer for the recall-gated rerank stage (#187).
 | `class` | `_LoadedState` |
 | `class` | `CrossEncoderScorer` |
 
+#### `data_dir.py`
+
+Where the engine keeps its state: one directory shared by every store.
+
+| Kind | Name |
+|------|------|
+| `def` | `data_path` |
+| `def` | `data_disk_path` |
+
 #### `dataset_registry.py`
 
 Named dataset registry for experiment runs.
@@ -1343,6 +1352,7 @@ Session Journal (v0.13.0)
 
 | Kind | Name |
 |------|------|
+| `def` | `default_journal_dir` |
 | `class` | `JournalEvent` |
 | `class` | `SessionSummary` |
 | `class` | `SessionJournal` |

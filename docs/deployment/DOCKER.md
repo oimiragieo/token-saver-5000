@@ -10,20 +10,22 @@ Run Token Saver 5000 as a Docker container for easy deployment and isolation.
 # Build the multi-stage Docker image
 docker build -t token-saver-5000:latest .
 
-# Run in stdio mode (default, for local Claude Desktop/Code integration)
-docker run -d \
-  --name token-saver-mcp \
+# Run in stdio mode (this is what an MCP client starts for you, see below)
+docker run -i --rm \
   -v token-saver-data:/data \
   token-saver-5000:latest
 
-# Run with HTTP server enabled (for Kubernetes health checks and metrics)
-docker run -d \
+# Run in the background with the HTTP server for health checks and metrics
+docker run -d -i \
   --name token-saver-mcp \
   -e HTTP_ENABLED=true \
   -p 8080:8080 \
   -v token-saver-data:/data \
   token-saver-5000:latest
 ```
+
+The server talks MCP over stdin and stdout, and exits when stdin closes. Always pass `-i`, also
+together with `-d`. The HTTP server offers health checks and metrics only, not MCP.
 
 ## Claude Desktop Integration
 
@@ -38,7 +40,7 @@ docker run -d \
   "mcpServers": {
     "token-saver": {
       "command": "docker",
-      "args": ["exec", "-i", "token-saver-mcp", "python", "-m", "src.server"]
+      "args": ["run", "-i", "--rm", "-v", "token-saver-data:/data", "token-saver-5000:latest"]
     }
   }
 }
@@ -61,7 +63,7 @@ The multi-stage Dockerfile provides:
 - `HTTP_ENABLED` (default: false) - Enable HTTP server for health checks and metrics
 - `HTTP_HOST` (default: 0.0.0.0) - HTTP server bind address
 - `HTTP_PORT` (default: 8080) - HTTP server port
-- `DATA_DIR` (default: /data) - Persistent data directory
+- `GOTCONTEXT_DATA_DIR` (default: /data) - Directory for all stored data
 
 ### Build Options
 
@@ -86,6 +88,8 @@ Data persists in the `token-saver-data` volume:
 
 To reset: `docker volume rm token-saver-data`
 
+A mounted host directory must be writable for user id 1000, which the server runs as.
+
 ## Troubleshooting
 
 **Container won't start:**
@@ -94,9 +98,8 @@ docker logs token-saver-mcp
 ```
 
 **Model download fails:**
-- First run downloads ~80MB embedding model
-- Check internet connectivity
-- Allow 2-3 minutes for initial setup
+- Only the build needs internet access. The image contains the embedding model and the
+  tokenizer vocabulary.
 
 **Memory issues:**
 - Default: 2GB limit in docker-compose.yml
@@ -117,7 +120,7 @@ For standalone Docker production deployments:
 
 ```bash
 # Run with HTTP server for monitoring
-docker run -d \
+docker run -d -i \
   --name token-saver-mcp \
   --restart unless-stopped \
   -e HTTP_ENABLED=true \
@@ -126,6 +129,7 @@ docker run -d \
   --memory="2g" \
   --cpus="1.0" \
   --read-only \
+  --tmpfs /tmp \
   --security-opt=no-new-privileges \
   token-saver-5000:latest
 ```

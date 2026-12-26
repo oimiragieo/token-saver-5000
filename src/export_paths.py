@@ -11,12 +11,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-DEFAULT_EXPORT_DIR = os.path.join(".semantic_modulator_data", "exports")
+from .data_dir import data_path
 
 
 def export_dir() -> Path:
     """Return the only directory exports may be written to (``GOTCONTEXT_EXPORT_DIR``)."""
-    return Path(os.getenv("GOTCONTEXT_EXPORT_DIR") or DEFAULT_EXPORT_DIR).resolve()
+    return Path(os.getenv("GOTCONTEXT_EXPORT_DIR") or data_path("exports")).resolve()
 
 
 @contextmanager

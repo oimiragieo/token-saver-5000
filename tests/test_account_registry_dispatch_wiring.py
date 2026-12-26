@@ -126,7 +126,7 @@ async def test_route_tool_call_isolates_savings_trackers_and_dataset_registry(
 ):
     import src.session_journal as sj
 
-    monkeypatch.setattr(sj, "_DEFAULT_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(sj, "default_journal_dir", lambda: tmp_path)
     dataset_registry = DatasetRegistry(seed_defaults=False, max_datasets=2)
     session_id = "shared-dispatch-session"
 

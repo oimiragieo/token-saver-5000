@@ -556,8 +556,9 @@ class TeeStore:
 def get_default_tee_dir() -> str:
     """Return the default tee storage directory (scoped per registry_account when active)."""
     from .account_registry import account_digest, registry_account
+    from .data_dir import data_path
 
-    base = os.path.join(".semantic_modulator_data", "tee")
+    base = str(data_path("tee"))
     owner = registry_account.get()
     if owner is None:
         return base

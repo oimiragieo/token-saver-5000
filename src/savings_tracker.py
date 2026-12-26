@@ -94,7 +94,7 @@ class SavingsTracker:
     def _init_journal(self) -> None:
         """Initialize the SessionJournal, failing gracefully on error."""
         try:
-            from .session_journal import _DEFAULT_STORAGE_DIR, SessionJournal
+            from .session_journal import SessionJournal, default_journal_dir
 
             owner = registry_account.get()
             storage_dir = self._storage_dir
@@ -102,7 +102,7 @@ class SavingsTracker:
                 account_digest = hashlib.sha256(
                     f"{type(owner).__qualname__}:{owner!r}".encode("utf-8")
                 ).hexdigest()
-                base_dir = Path(storage_dir) if storage_dir is not None else _DEFAULT_STORAGE_DIR
+                base_dir = Path(storage_dir) if storage_dir is not None else default_journal_dir()
                 storage_dir = base_dir / "accounts" / account_digest
             self._journal = SessionJournal(self._session_id, storage_dir=storage_dir)
         except Exception as exc:

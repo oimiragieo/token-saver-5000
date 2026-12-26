@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .data_dir import data_path
+
 
 @dataclass
 class TeamMemberStats:
@@ -82,7 +84,7 @@ class TeamExporter:
     """Aggregates and exports team savings data."""
 
     def __init__(self, data_dir: Optional[str] = None):
-        self._data_dir = Path(data_dir) if data_dir else Path(".semantic_modulator_data")
+        self._data_dir = Path(data_dir) if data_dir else data_path()
         self._members: Dict[str, TeamMemberStats] = {}
 
     def add_member_stats(

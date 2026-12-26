@@ -56,6 +56,8 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from .data_dir import data_disk_path, data_path
+
 logger = logging.getLogger(__name__)
 
 # Optional dependency for detailed resource metrics
@@ -345,7 +347,7 @@ class HealthChecker:
         """Check persistence layer health."""
         try:
             # Try to write a small test file
-            test_file = ".semantic_modulator_data/health_check.tmp"
+            test_file = str(data_path("health_check.tmp"))
             os.makedirs(os.path.dirname(test_file), exist_ok=True)
 
             # Write test data
@@ -434,7 +436,7 @@ class HealthChecker:
     def _check_disk_space(self) -> ComponentHealth:
         """Check disk space availability."""
         try:
-            usage = shutil.disk_usage(".")
+            usage = shutil.disk_usage(data_disk_path())
             free_gb = usage.free / (1024**3)
             total_gb = usage.total / (1024**3)
             used_gb = usage.used / (1024**3)
@@ -534,7 +536,7 @@ class HealthChecker:
     def _get_disk_usage(self) -> Dict[str, Any]:
         """Get disk usage metrics."""
         try:
-            usage = shutil.disk_usage(".")
+            usage = shutil.disk_usage(data_disk_path())
             return {
                 "free_gb": round(usage.free / (1024**3), 2),
                 "used_gb": round(usage.used / (1024**3), 2),

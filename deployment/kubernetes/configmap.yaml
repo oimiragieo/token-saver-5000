@@ -20,7 +20,7 @@ data:
 
   # Storage backend configuration
   STORAGE_BACKEND: "json"  # Options: json, chromadb (chromadb requires additional dependencies)
-  DATA_DIR: "/data"        # Persistent storage directory (mounted volume)
+  GOTCONTEXT_DATA_DIR: "/data"  # Persistent storage directory (mounted volume)
 
   # Compression configuration
   # DEFAULT_COMPRESSION_RATIO: "0.3"  # Target 70% compression (0.3 = 30% of original)

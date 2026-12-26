@@ -78,6 +78,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
     find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} + 2>/dev/null || true && \
     rm -rf /tmp/requirements-docker-runtime.txt /root/.cache/pip /tmp/*
 
+# Token counting downloads this vocabulary on first use. Include it, so that the server also
+# works without internet access and on a read-only filesystem.
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
+RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+
 COPY --chown=mcp:mcp src/ /app/src/
 COPY --chown=mcp:mcp pyproject.toml /app/
 COPY --chown=mcp:mcp --from=builder /opt/onnx-export/BAAI_bge-small-en-v1.5 \
@@ -91,7 +96,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     HTTP_ENABLED=false \
     HTTP_HOST=0.0.0.0 \
     HTTP_PORT=8080 \
-    DATA_DIR=/data \
+    GOTCONTEXT_DATA_DIR=/data \
     PYTHONPATH=/app
 
 USER mcp

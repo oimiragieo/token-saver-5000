@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from .cli_benchmark.pricing import get_model_rates
+from .session_journal import default_journal_dir
 
-_DEFAULT_STORAGE_DIR = Path(".semantic_modulator_data") / "sessions"
 _SECONDS_PER_DAY = 86_400
 
 
@@ -52,7 +52,7 @@ class SavingsDashboard:
         storage_dir: Path | str | None = None,
         model: str = "claude-sonnet-4-6",
     ) -> None:
-        self._storage_dir = Path(storage_dir) if storage_dir else _DEFAULT_STORAGE_DIR
+        self._storage_dir = Path(storage_dir) if storage_dir else default_journal_dir()
         self._model = model
 
     def _iter_session_dbs(self) -> list[Path]:

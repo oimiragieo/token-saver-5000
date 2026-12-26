@@ -37,6 +37,7 @@ from typing import Dict, List, Optional
 
 from .atomic_io import write_json
 from .constants import DEFAULT_VERSION_RETENTION
+from .data_dir import data_path
 from .identity_scope import SCOPE_PREFIX, parse_scoped_file_id_strict, storage_key_for_canonical_id
 from .safe_identifier import validate_safe_storage_id
 
@@ -78,17 +79,18 @@ class VersionManager:
 
     def __init__(
         self,
-        storage_dir: str = ".semantic_modulator_data/versions",
+        storage_dir: str | Path | None = None,
         max_versions: int = DEFAULT_VERSION_RETENTION,
     ):
         """
         Initialize version manager.
 
         Args:
-            storage_dir: Directory to store version history
+            storage_dir: Directory to store version history (default: "versions" in the data
+                directory)
             max_versions: Maximum versions to retain per document (0 = unlimited)
         """
-        self.storage_dir = Path(storage_dir)
+        self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path("versions")
         self._assert_safe_storage_dir()
         self.storage_dir.mkdir(parents=True, exist_ok=True)
 

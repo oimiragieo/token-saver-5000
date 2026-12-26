@@ -30,9 +30,7 @@ services:
 
     # Environment variables
     environment:
-      - STORAGE_BACKEND=chromadb  # or 'json' for simpler setup
-      - DATA_DIR=/data
-      - LOG_LEVEL=INFO
+      - GOTCONTEXT_DATA_DIR=/data
       # HTTP server for health checks and metrics (disabled by default)
       # Uncomment for production monitoring:
       # - HTTP_ENABLED=true
