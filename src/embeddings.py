@@ -142,7 +142,7 @@ class _EmbeddingManagerAdapter:
 
     def __init__(self, manager: "EmbeddingManager"):
         self._manager = manager
-        self._cached_dim = None
+        self._cached_dim: Optional[int] = None
 
     def get_sentence_embedding_dimension(self) -> int:
         """SentenceTransformer-compatible embedding-dimension accessor.
@@ -238,6 +238,13 @@ class EmbeddingManager:
 
     _instance: Optional["EmbeddingManager"] = None
     _lock: threading.Lock = threading.Lock()
+    _model_cache: Dict[str, SentenceTransformer]
+    _cache_lock: threading.Lock
+    _tier: EmbeddingTier
+    _enable_cache: bool
+    _onnx_manager: Optional[ONNXEmbeddingManager]
+    _tfidf_manager: Optional[TFIDFEmbeddingManager]
+    _lru_cache: Optional[LRUEmbeddingCache]
 
     def __new__(cls, tier: EmbeddingTier | None = None, enable_cache: bool = True):
         """
@@ -269,7 +276,7 @@ class EmbeddingManager:
                         f"Initializing EmbeddingManager (tier={tier.value}, cache={enable_cache})"
                     )
                     instance = super().__new__(cls)
-                    instance._model_cache: Dict[str, SentenceTransformer] = {}
+                    instance._model_cache = {}
                     instance._cache_lock = threading.Lock()
                     instance._tier = tier
                     instance._enable_cache = enable_cache
@@ -664,7 +671,7 @@ class EmbeddingManager:
         """Get current embedding tier."""
         return self._tier
 
-    def get_cache_stats(self) -> Dict[str, any]:
+    def get_cache_stats(self) -> Dict[str, Any]:
         """
         Get statistics about the embedding cache and tier usage (v0.6.0).
 
@@ -678,7 +685,7 @@ class EmbeddingManager:
             - onnx_manager: ONNX manager stats (if initialized)
             - tfidf_manager: TF-IDF manager stats (if initialized)
         """
-        stats = {
+        stats: Dict[str, Any] = {
             "tier": self._tier.value,
             "cache_enabled": self._enable_cache,
         }
