@@ -79,6 +79,15 @@ Regenerate per-folder claude.md guides and fail if git working tree differs.
 | `def` | `iter_guide_paths` |
 | `def` | `main` |
 
+#### `check_distribution.py`
+
+Verify version, license and legal files in the exact pair of archives sent to PyPI.
+
+| Kind | Name |
+|------|------|
+| `def` | `_check_metadata` |
+| `def` | `check_distribution` |
+
 #### `check_setup.py`
 
 Setup Verification Script for Token Saver 5000

@@ -250,6 +250,39 @@ def test_images_and_packages_are_published_only_after_ci_passes():
         assert "if" not in jobs[publishing_job], "a condition such as always() would skip the gate"
 
 
+def test_pypi_uploads_the_license_checked_distributions_from_ci():
+    ci = _workflow("ci.yml")["jobs"]["package-validation"]["steps"]
+    check = next(i for i, step in enumerate(ci) if "check_distribution.py" in step.get("run", ""))
+    upload = next(i for i, step in enumerate(ci) if "upload-artifact@" in step.get("uses", ""))
+    assert check < upload
+    assert not {"if", "continue-on-error"} & set(ci[check])
+    assert ci[check]["env"]["RELEASE_TAG"] == "${{ inputs.release_tag }}"
+
+    jobs = _workflow("publish.yml")["jobs"]
+    assert jobs["ci"]["with"]["release_tag"]
+    steps = jobs["build-and-publish"]["steps"]
+    download, publish = steps
+    assert "actions/download-artifact@" in download["uses"]
+    assert download["with"]["name"] == ci[upload]["with"]["name"]
+    assert "dist/*" in ci[upload]["with"]["path"]
+    assert "pypa/gh-action-pypi-publish@" in publish["uses"]
+    assert publish["with"]["packages-dir"] == "dist/"
+
+
+def test_image_licenses_are_checked_before_push():
+    build = _workflow("build.yml")
+    paths = set(build[True]["pull_request"]["paths"])
+    assert {"LICENSE", "NOTICE", "COMMERCIAL.md", ".dockerignore", "pyproject.toml"} <= paths
+    steps = build["jobs"]["build"]["steps"]
+    labels = next(s["with"]["labels"] for s in steps if s.get("id") == "meta")
+    assert "org.opencontainers.image.licenses=BUSL-1.1" in labels
+    check = next(i for i, s in enumerate(steps) if "COMMERCIAL.md" in s.get("run", ""))
+    builds = [i for i, s in enumerate(steps) if "docker/build-push-action@" in s.get("uses", "")]
+    assert builds[0] < check < builds[1]
+    assert not {"if", "continue-on-error"} & set(steps[check])
+    assert all(name in steps[check]["run"] for name in ("LICENSE", "NOTICE", "docker run", "cmp"))
+
+
 def test_image_completes_a_real_mcp_session_before_it_is_pushed():
     """An image that could not ingest anything was once published as ``latest``."""
     steps = _workflow("build.yml")["jobs"]["build"]["steps"]
@@ -276,7 +309,7 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
     assert "MCP_TRANSPORT=http" in http[1]["run"]
     assert "docker run --rm --read-only" in http[1]["run"], "Kubernetes gives pods no stdin"
     # Same inputs, so the push reuses the tested layers instead of resolving dependencies again.
-    for key in ("context", "file", "labels", "build-args"):
+    for key in ("context", "file", "labels", "builder", "build-args"):
         assert test_build[key] == push_build[key]
 
 

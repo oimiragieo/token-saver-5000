@@ -3,3 +3,8 @@
 
 # Keep Bash entry points executable from Windows checkouts and Linux archives.
 *.sh text eol=lf
+
+# Keep the legal files identical in Git archives, wheels and container builds.
+/LICENSE text eol=lf
+/NOTICE text eol=lf
+/COMMERCIAL.md text eol=lf

@@ -21,9 +21,13 @@ The three focused checks use path filters. The legacy [lint](workflows/lint.yml)
 | --- | --- |
 | [Build](workflows/build.yml) | Build and test the container. The event and workflow inputs determine whether the image is pushed. |
 | [Deploy](workflows/deploy.yml) | Deploy to Kubernetes from a version tag or a manual dispatch. |
-| [Publish](workflows/publish.yml) | Build and publish the `gotcontext-server` Python distribution using the PyPI environment. |
+| [Publish](workflows/publish.yml) | Publish the exact wheel and source archive validated by CI through the PyPI environment. |
 
 A `v*` tag can start all three workflows. Check the target revision and environment approvals before tagging a release.
+
+For a Python-only release, create a `pypi-X.Y.Z` tag on the approved commit and select that existing tag in the Publish workflow's input. Run the workflow from `main`. This tag does not trigger Build or Deploy. CI resolves the tag once, checks the package version and compares the license documents in both archives with the tagged files. It installs the wheel in a clean environment before the publish job can upload either file.
+
+Use a new version for each publication. Preserve existing tags, copyright notices and prior grants. For release review, compare the package and source-only versions, the production grant, the version's change date and the public [licensing examples](../COMMERCIAL.md).
 
 ## Maintainer guides
 

@@ -45,6 +45,7 @@ skills/*/references/skill-creator-reference/
 docs/
 *.md
 !README.md
+!COMMERCIAL.md
 
 # Examples (not needed in runtime)
 examples/

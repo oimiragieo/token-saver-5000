@@ -19,6 +19,8 @@ docker run -i --rm \
 
 The server talks MCP over stdin and stdout, and exits when stdin closes, so always pass `-i`.
 
+The runtime image carries the [license](../../LICENSE), [attribution notices](../../NOTICE) and [production use guide](../../COMMERCIAL.md) in `/app`. Inspect them offline with `docker run --rm --network none token-saver-5000:latest cat /app/LICENSE /app/NOTICE /app/COMMERCIAL.md`.
+
 ## MCP over HTTP
 
 For clients that cannot start the container themselves, run it as a service. Clients need a token:

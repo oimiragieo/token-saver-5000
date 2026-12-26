@@ -60,6 +60,7 @@ RUN mkdir -p /opt/onnx-export && \
 # Runtime Stage: slim ONNX-only image
 # ==============================================================================
 FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS runtime
+LABEL org.opencontainers.image.licenses="BUSL-1.1"
 
 RUN useradd -m -u 1000 -s /bin/bash mcp \
     && mkdir -p /app /data /home/mcp/.cache/huggingface /home/mcp/.cache/token-saver-5000 \
@@ -85,7 +86,7 @@ ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
 RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
 
 COPY --chown=mcp:mcp src/ /app/src/
-COPY --chown=mcp:mcp pyproject.toml /app/
+COPY --chown=mcp:mcp pyproject.toml LICENSE NOTICE COMMERCIAL.md /app/
 COPY --chown=mcp:mcp --from=builder /opt/onnx-export/BAAI_bge-small-en-v1.5 \
     /home/mcp/.cache/token-saver-5000/BAAI_bge-small-en-v1.5
 

@@ -15,6 +15,11 @@ on:
   pull_request:
     paths:
       - Dockerfile
+      - .dockerignore
+      - LICENSE
+      - NOTICE
+      - COMMERCIAL.md
+      - pyproject.toml
       - requirements-docker-runtime.txt
       - .github/workflows/build.yml
   workflow_dispatch:
@@ -68,6 +73,7 @@ jobs:
     # - Multi-platform builds
     # - Advanced layer caching
     - name: Set up Docker Buildx
+      id: buildx
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       with:
         buildkitd-flags: --debug  # Enable debug logging for troubleshooting
@@ -94,6 +100,8 @@ jobs:
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
       with:
         images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        labels: |
+          org.opencontainers.image.licenses=BUSL-1.1
         tags: |
           type=raw,value=latest,enable={{is_default_branch}}
           type=ref,event=branch
@@ -113,6 +121,7 @@ jobs:
       with:
         context: .
         file: ./Dockerfile
+        builder: ${{ steps.buildx.outputs.name }}
         load: true
         tags: token-saver-5000:test
         labels: ${{ steps.meta.outputs.labels }}
@@ -120,6 +129,15 @@ jobs:
         cache-to: type=gha,mode=max
         build-args: |
           BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
+
+    - name: Verify the runtime license and attribution
+      run: |
+        set -eo pipefail
+        image=token-saver-5000:test
+        test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.licenses" }}' "$image")" = BUSL-1.1
+        for file in LICENSE NOTICE COMMERCIAL.md; do
+          docker run --rm --network none --read-only "$image" cat "/app/$file" | cmp "$file" -
+        done
 
     - name: Image completes a real MCP session
       run: |
@@ -198,20 +216,19 @@ jobs:
     # Image Size Report
     # ========================================================================
     # Reports final image size to help track bloat
-    - name: Report image size
+    - name: Report image and license
+      env:
+        TAGS: ${{ steps.meta.outputs.tags }}
+        DIGEST: ${{ steps.docker_build.outputs.digest }}
       run: |
-        echo "## Docker Image Build Report" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "### Image Information" >> $GITHUB_STEP_SUMMARY
-        echo "- Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}" >> $GITHUB_STEP_SUMMARY
-        echo "- Tags: ${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-        echo "- Digest: ${{ steps.docker_build.outputs.digest }}" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "### Build Configuration" >> $GITHUB_STEP_SUMMARY
-        echo "- Dockerfile: Multi-stage (Builder + Runtime)" >> $GITHUB_STEP_SUMMARY
-        echo "- Base Image: python:3.12-slim" >> $GITHUB_STEP_SUMMARY
-        echo "- Cache: GitHub Actions (GHA)" >> $GITHUB_STEP_SUMMARY
-        echo "- Target Size: < 500MB" >> $GITHUB_STEP_SUMMARY
+        {
+          echo '## Docker image'
+          echo "- Image: $REGISTRY/$IMAGE_NAME"
+          echo "- Digest: $DIGEST"
+          echo '- License: BUSL-1.1. Verified LICENSE, NOTICE and COMMERCIAL.md in /app.'
+          echo '### Tags'
+          printf '%s\n' "$TAGS"
+        } >> "$GITHUB_STEP_SUMMARY"
 
     # ========================================================================
     # Generate SBOM (Software Bill of Materials)

@@ -794,6 +794,8 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_workflows_never_pipe_downloads_into_a_shell` |
 | `def` | `test_doc_sync_failures_cannot_skip_the_test_suite` |
 | `def` | `test_images_and_packages_are_published_only_after_ci_passes` |
+| `def` | `test_pypi_uploads_the_license_checked_distributions_from_ci` |
+| `def` | `test_image_licenses_are_checked_before_push` |
 | `def` | `test_image_completes_a_real_mcp_session_before_it_is_pushed` |
 | `def` | `test_image_tags_are_valid_on_version_tags_and_pull_requests` |
 | `def` | `test_deploy_uses_the_image_tag_that_the_build_publishes` |
@@ -1386,6 +1388,16 @@ Comprehensive tests for detection_handlers.py
 | `class` | `TestHandleCheckBlindSpots` |
 | `class` | `TestHandleDetectHallucination` |
 | `class` | `TestDetectionHandlersIntegration` |
+
+#### `test_distribution.py`
+
+The files accepted here are the files published to PyPI.
+
+| Kind | Name |
+|------|------|
+| `def` | `_archives` |
+| `def` | `test_check_accepts_both_tags_and_rejects_surplus_files` |
+| `def` | `test_check_rejects_changed_license_metadata_or_notice` |
 
 #### `test_docs_contracts.py`
 

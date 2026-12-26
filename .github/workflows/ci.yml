@@ -13,6 +13,10 @@ on:
         description: "Git ref to validate. Empty = the ref that triggered the caller."
         type: string
         default: ""
+      release_tag:
+        description: "When publishing, require the artifact version to match this tag."
+        type: string
+        default: ""
 
 concurrency:
   # github.workflow is the CALLER's name when reused, so runs do not cancel each other.
@@ -162,8 +166,11 @@ jobs:
           python -m build
 
       - name: Check built metadata
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           python -m twine check dist/*
+          python scripts/check_distribution.py
 
       - name: Install built wheel
         run: |
@@ -311,8 +318,8 @@ jobs:
 
           # THE FP32 ARTIFACT IS A THIRD, SEPARATE FILE -- not a duplicate to
           # optimise away. Warming only the quantized default recovered 3 of the
-          # 4 skips here (measured: `.ssss...` -> `....s...`, run 32541578052);
-          # the fifth test needs `onnx/model.onnx` specifically. Its docstring
+          # 4 skips here (measured .ssss... -> ....s... in run 32541578052).
+          # The fifth test needs onnx/model.onnx specifically. Its docstring
           # gives the reason: the shipped INT8 graphs are genuinely
           # batch-padding sensitive (batched vs singleton differing by up to
           # ~0.3 on the SAME correct feed), so asserting batched==singleton
