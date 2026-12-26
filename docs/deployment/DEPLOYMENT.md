@@ -549,52 +549,40 @@ Attempted path: /etc/passwd
 
 ### Upgrade Process
 
-```bash
-# 1. Backup data (optional)
-cp -r .semantic_modulator_data .semantic_modulator_data.backup
-
-# 2. Pull latest code
-cd /path/to/token-saver-5000
-git pull origin main
-
-# 3. Update dependencies
-pip install -r requirements.txt --upgrade
-
-# 4. Run tests
-pytest tests/
-
-# 5. Restart Claude Desktop/Claude Code
-```
+1. Stop every server writing to the store. Record the current commit or image
+   digest, the backend, and the value of `GOTCONTEXT_DATA_DIR`. The default
+   directory is `.semantic_modulator_data` under the working directory. The
+   container uses `/data`.
+2. Snapshot the entire directory or volume, including SQLite journals, document
+   files, and the ChromaDB directory when present. Keep the snapshot separate
+   from the live store and check that it can be restored into an empty directory.
+3. Update the code and dependencies or the container image. Use the same
+   storage backend and a single server writer. If the old container stored
+   data under `/app/.semantic_modulator_data`, mount that volume at `/data`.
+4. Start with a copy of the backup. Verify that `list_documents`, `read_skeleton`,
+   and `search_semantic` return a known document in its original scope. Ingest
+   a disposable document, restart, read it back, and delete it. Check the
+   original document again before switching the live server.
 
 ### Version Compatibility
 
-The server maintains backward compatibility for:
-- ✅ Persisted documents (`.semantic_modulator_data/persistent_storage/`)
-- ✅ File sync metadata (`.semantic_modulator_data/file_sync/`)
-- ✅ Version history (`.semantic_modulator_data/versions/`)
+The JSON backend reads older split JSON and NumPy documents. New writes use
+format 3, which puts the graph, text, and vectors in one JSON snapshot. A
+replacement can temporarily require enough space for both revisions.
 
-**Breaking Changes** (if any) are documented in:
-- `CHANGELOG.md`
-- `SECURITY.md` (for security-related changes)
-- Release notes on GitHub
+The optional ChromaDB backend reads older collections. New writes publish
+a `.chroma` manifest in `documents/` after writing a new collection and its
+graph. Keep the manifest, graph files, and database together. An interrupted
+process can leave an unpublished revision that is invisible to readers.
 
 ### Rollback
 
-If issues occur after upgrade:
-
-```bash
-# 1. Checkout previous version
-git checkout <previous-tag>  # e.g., v0.6.1
-
-# 2. Reinstall dependencies
-pip install -r requirements.txt
-
-# 3. Restore backup (if needed)
-rm -rf .semantic_modulator_data
-mv .semantic_modulator_data.backup .semantic_modulator_data
-
-# 4. Restart Claude Desktop/Claude Code
-```
+Stop the server. Retain the post-upgrade store separately so that new writes
+can be recovered. Restore the pre-upgrade backup into a fresh directory or
+volume and point the prior version at that copy. Older versions may miss
+inline vectors or ChromaDB revisions written by this version. Verify the
+known document and its search results before resuming traffic. Reconcile
+any writes made since the backup before retiring the newer store.
 
 ---
 

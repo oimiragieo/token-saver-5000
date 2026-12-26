@@ -18,6 +18,20 @@ All notable changes to Token Saver 5000.
 
 ### Fixed
 
+- Document replacement stages new content before publication. JSON stores text,
+  graphs, and embeddings together. ChromaDB selects a complete revision with a
+  manifest. **Back up the data directory before upgrading.** See the
+  [upgrade and rollback guide](docs/deployment/DEPLOYMENT.md#upgrading).
+- Re-ingestion reuses unchanged embeddings, preserves metadata, and accounts for
+  duplicate passages. Search and deletion distinguish IDs such as `notes` and
+  `notes_old`. Concurrent or cancelled ingests release capacity.
+- MCP callers receive the tool error flag. The proxy follows every discovery
+  page, retains tool schemas and annotations, and counts each response once.
+- Session recovery preserves operation order, expansion charges, and files from
+  ingestion. Concurrent journal writes return distinct IDs.
+- Project and user filter rules match custom commands. Budget monitoring honors
+  environment settings and rolls daily and monthly counters over in UTC.
+- Text containing literal tokenizer markers can be counted and compressed.
 - `ingest_context`, `modulate_region` and `delete_document` failed on a real server because it
   never supplied `retrieval_history` to the handlers.
 - **Ingest keeps every word.** Near-duplicate sentences and passages were deleted, which could
@@ -407,29 +421,29 @@ All notable changes to Token Saver 5000.
 - Updated factory composition wiring so ServerFactoryService.build(...) now constructs and returns runtime_service plus service_adapter, removing duplicate constructor wiring from src/server.py.
 - Added constructor wiring contract test tests/test_server_wiring_contract.py to lock factory ownership of runtime + adapter dependencies.
 
-- Added ServerFactoryService.build_default(...) to centralize production class wiring while preserving the existing explicit uild(...) factory contract.
-- src/server.py now uses uild_default(...) with class_overrides from module-level aliases to preserve unit-test patch compatibility while reducing constructor wiring verbosity.
-- Added a default-factory delegation contract test in 	ests/test_server_factory_service.py.
+- Added ServerFactoryService.build_default(...) to centralize production class wiring while preserving the existing explicit build(...) factory contract.
+- src/server.py now uses build_default(...) with class_overrides from module-level aliases to preserve unit-test patch compatibility while reducing constructor wiring verbosity.
+- Added a default-factory delegation contract test in tests/test_server_factory_service.py.
 
 - Added app helper module src/semantic_modulator/app/server_aliases.py to centralize the server class-alias override contract.
-- src/server.py now builds factory override maps via uild_server_class_overrides(globals()), preserving patch-compatible module aliases while reducing constructor wiring logic in the server module.
-- Added alias contract tests in 	ests/test_server_aliases.py for required-key mapping and helpful missing-key failures.
+- src/server.py now builds factory override maps via build_server_class_overrides(globals()), preserving patch-compatible module aliases while reducing constructor wiring logic in the server module.
+- Added alias contract tests in tests/test_server_aliases.py for required-key mapping and helpful missing-key failures.
 
 - Hardened ServerFactoryService.build_default(...) override handling with fail-fast validation for unknown class_overrides keys to prevent silent wiring typos.
-- Added factory contract coverage in 	ests/test_server_factory_service.py for unknown override-key rejection.
+- Added factory contract coverage in tests/test_server_factory_service.py for unknown override-key rejection.
 
-- Refactored class override handling in ServerFactoryService through esolve_class_overrides(...) to centralize merge + unknown-key validation logic and reduce drift in build-default wiring.
-- Added merge-contract test coverage in 	ests/test_server_factory_service.py to ensure known overrides replace defaults while untouched defaults remain stable.
+- Refactored class override handling in ServerFactoryService through resolve_class_overrides(...) to centralize merge + unknown-key validation logic and reduce drift in build-default wiring.
+- Added merge-contract test coverage in tests/test_server_factory_service.py to ensure known overrides replace defaults while untouched defaults remain stable.
 
-- Added ServerFactoryService.default_class_map() as a dedicated source of production wiring defaults, and updated uild_default() to consume it through esolve_class_overrides(...) for cleaner composition semantics.
-- Added factory contracts in 	ests/test_server_factory_service.py to lock default-map coverage and enforce that uild_default() uses resolved override output for downstream build wiring.
+- Added ServerFactoryService.default_class_map() as a dedicated source of production wiring defaults, and updated build_default() to consume it through resolve_class_overrides(...) for cleaner composition semantics.
+- Added factory contracts in tests/test_server_factory_service.py to lock default-map coverage and enforce that build_default() uses resolved override output for downstream build wiring.
 
-- Added uild_kwargs_from_resolved_classes(...) in ServerFactoryService to centralize alias-to-build-argument translation and reduce mapping drift risk in uild_default().
-- Added factory contracts in 	ests/test_server_factory_service.py for build-kwargs mapping correctness and uild_default() delegation through the new helper path.
+- Added build_kwargs_from_resolved_classes(...) in ServerFactoryService to centralize alias-to-build-argument translation and reduce mapping drift risk in build_default().
+- Added factory contracts in tests/test_server_factory_service.py for build-kwargs mapping correctness and build_default() delegation through the new helper path.
 
-- Centralized factory override-key policy in src/semantic_modulator/app/server_aliases.py via APP_FACTORY_ONLY_KEYS, ALLOWED_FACTORY_OVERRIDE_KEYS, and alidate_override_keys(...).
+- Centralized factory override-key policy in src/semantic_modulator/app/server_aliases.py via APP_FACTORY_ONLY_KEYS, ALLOWED_FACTORY_OVERRIDE_KEYS, and validate_override_keys(...).
 - Updated ServerFactoryService.resolve_class_overrides(...) to delegate override-key validation to shared alias-policy helper, reducing duplicated validation logic.
-- Added alias-policy contract tests in 	ests/test_server_aliases.py for allowed-key coverage and unknown-key rejection behavior.
+- Added alias-policy contract tests in tests/test_server_aliases.py for allowed-key coverage and unknown-key rejection behavior.
 
 - Refactored `ServerFactoryService.build(...)` to consume centralized helper configs for code adapter, AFM, resource limits, ACE defaults, and context-window monitor shape.
 - Added factory contract tests in `tests/test_server_factory_service.py` to lock helper default values and constructor-kwargs wiring behavior.
