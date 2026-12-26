@@ -330,3 +330,112 @@ def test_symlinked_target_file_confinement_protects_external_sentinel(tmp_path: 
     assert pm.delete_document("link_doc") is False
     assert pm.list_documents() == []
     assert sentinel.read_text(encoding="utf-8") == '{"secret": "untouched"}'
+
+
+@pytest.mark.skipif(not CHROMADB_AVAILABLE, reason="ChromaDB not available")
+@pytest.mark.parametrize("failure", ["collection", "graph", "publish"])
+def test_chroma_interrupted_replacement_keeps_entire_previous_revision(
+    tmp_path, monkeypatch, failure
+):
+    pm = PersistenceManager(tmp_path)
+    assert pm.use_chromadb
+
+    def save(text):
+        return pm.save_document(
+            "doc",
+            _make_chunks("doc", text),
+            {"nodes": [{"id": "doc_0", "text": text}]},
+            {"revision": text},
+        )
+
+    def assert_current(text):
+        loaded = pm.load_document("doc")
+        assert loaded["chunks"]["doc_0"].text == text
+        assert loaded["graph_data"]["nodes"][0]["text"] == text
+        assert loaded["metadata"]["revision"] == text
+        assert pm.list_documents() == ["doc"]
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    assert save("old")
+    files = {p.name for p in pm.documents_dir.iterdir()}
+    names = {c.name for c in pm.chroma_client.list_collections()}
+    with monkeypatch.context() as patch:
+        if failure == "collection":
+            patch.setattr(pm.chroma_client, "create_collection", fail)
+        elif failure == "graph":
+            patch.setattr(pm, "_save_graph_data_safe", lambda *a: False)
+        else:
+            write = pm._atomic_write_json
+
+            def interrupt_manifest(path, *args, **kwargs):
+                if path.suffix == ".chroma":
+                    fail()
+                return write(path, *args, **kwargs)
+
+            patch.setattr(pm, "_atomic_write_json", interrupt_manifest)
+        assert not save("new")
+
+    assert_current("old")
+    assert {p.name for p in pm.documents_dir.iterdir()} == files
+    assert {c.name for c in pm.chroma_client.list_collections()} == names
+    assert save("new")
+    pm = PersistenceManager(tmp_path)
+    assert_current("new")
+    assert len(pm.chroma_client.list_collections()) == 1
+    assert pm.delete_document("doc")
+    assert not pm.list_documents()
+    assert not pm.chroma_client.list_collections()
+    assert not list(pm.documents_dir.iterdir())
+
+
+@pytest.mark.skipif(not CHROMADB_AVAILABLE, reason="ChromaDB not available")
+@pytest.mark.parametrize("hashed", [False, True])
+def test_chroma_old_collection_upgrade_and_delete(tmp_path, hashed):
+    pm = PersistenceManager(tmp_path)
+    name = pm._collection_name_for_key("draft") if hashed else "doc_draft"
+    legacy = pm.chroma_client.create_collection(name=name, metadata={"file_id": "draft"})
+    legacy.add(
+        ids=["n1"],
+        documents=["before"],
+        embeddings=[[1.0, 2.0, 3.0]],
+        metadatas=[{"importance": 0.5, "position": 0, "tokens": 1, "entities": "[]"}],
+    )
+    assert pm._save_graph_data_safe("draft", {"nodes": [{"id": "n1", "text": "before"}]})
+    assert pm.load_document("draft")["chunks"]["n1"].text == "before"
+    assert pm.save_document(
+        "draft", _make_chunks("draft", "after"), {"nodes": [{"id": "draft_0", "text": "after"}]}, {}
+    )
+    reopened = PersistenceManager(tmp_path)
+    assert reopened.load_document("draft")["chunks"]["draft_0"].text == "after"
+    assert reopened.list_documents() == ["draft"]
+    assert reopened.delete_document("draft")
+    assert not reopened.chroma_client.list_collections()
+    assert not list(reopened.documents_dir.iterdir())
+    assert PersistenceManager(tmp_path).load_document("draft") is None
+
+
+@pytest.mark.skipif(not CHROMADB_AVAILABLE, reason="ChromaDB not available")
+def test_chroma_retirement_retry_preserves_json_names_and_prevents_resurrection(
+    tmp_path, monkeypatch
+):
+    pm = PersistenceManager(tmp_path)
+    pm.use_chromadb = False
+    assert pm.save_document("draft_graph", _make_chunks("draft_graph", "separate"), {}, {})
+    pm.use_chromadb = True
+    name = pm._collection_name_for_key("draft")
+    pm.chroma_client.create_collection(name=name, metadata={"file_id": "draft"})
+    with monkeypatch.context() as patch:
+
+        def unavailable(*args, **kwargs):
+            raise OSError("temporary I/O error")
+
+        patch.setattr(pm.chroma_client, "delete_collection", unavailable)
+        assert pm.save_document("draft", _make_chunks("draft", "current"), {}, {})
+    assert pm.list_documents() == ["draft"]
+    assert pm.delete_document("draft")
+    assert pm.load_document("draft") is None
+    assert not pm.list_documents()
+    pm.use_chromadb = False
+    assert pm.load_document("draft_graph")["chunks"]["draft_graph_0"].text == "separate"

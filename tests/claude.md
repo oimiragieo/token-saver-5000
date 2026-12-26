@@ -3659,6 +3659,9 @@ Security and functional tests for scoped document persistence and CWE-22 confine
 | `def` | `test_external_validation_hooks_reject_reserved_scope_prefix` |
 | `def` | `test_symlink_or_junction_confinement_protects_external_sentinel` |
 | `def` | `test_symlinked_target_file_confinement_protects_external_sentinel` |
+| `def` | `test_chroma_interrupted_replacement_keeps_entire_previous_revision` |
+| `def` | `test_chroma_old_collection_upgrade_and_delete` |
+| `def` | `test_chroma_retirement_retry_preserves_json_names_and_prevents_resurrection` |
 
 #### `test_search_compress_pipeline.py`
 

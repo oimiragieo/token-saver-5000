@@ -25,8 +25,10 @@ import io
 import json
 import logging
 import stat
+import threading
+from uuid import uuid4
 from pathlib import Path, PureWindowsPath
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Iterator
 
 import numpy as np
 
@@ -47,6 +49,7 @@ from .safe_identifier import validate_safe_storage_id
 # File format version for migration tracking
 PERSISTENCE_FORMAT_VERSION = 2  # v1 = pickle, v2 = JSON + numpy
 DOCUMENT_FORMAT_VERSION = 3  # Single atomic JSON snapshot with inline vectors
+_CHROMA_LOCK = threading.Lock()
 _SIDECAR_SUFFIXES = ("_graph", "_chunks", "_chunks.ids", "_embeddings.ids")
 
 try:
@@ -373,6 +376,12 @@ class PersistenceManager:
             # Try new safe format first
             if graph_file.exists():
                 graph_data = read_json(graph_file)
+                if (
+                    isinstance(graph_data, dict)
+                    and "chunks" in graph_data
+                    and "file_id" in graph_data
+                ):
+                    return None
 
                 # Load embeddings if available
                 if embeddings_file.exists():
@@ -539,12 +548,70 @@ class PersistenceManager:
 
         try:
             if self.use_chromadb:
-                return self._save_document_chromadb(canonical_id, chunks, graph_data, metadata)
+                with _CHROMA_LOCK:
+                    return self._save_document_chromadb(canonical_id, chunks, graph_data, metadata)
             else:
                 return self._save_document_json(canonical_id, chunks, graph_data, metadata)
         except Exception as e:
             logger.error(f"Failed to save document {storage_key_or_err}: {e}", exc_info=True)
             return False
+
+    def _chroma_manifest(self, file_id: str) -> Path:
+        return self._confine_path(
+            self.documents_dir, Path(f"{self._collection_name_for_key(file_id)}.chroma")
+        )
+
+    @staticmethod
+    def _revision_name(file_id: str, revision: str) -> str:
+        # Derive the collection and graph key locally, never from a stored path.
+        return "rev_" + hashlib.sha256(f"{file_id}\0{revision}".encode()).hexdigest()[:48]
+
+    def _active_revision(self, file_id: str) -> str | None:
+        manifest = self._chroma_manifest(file_id)
+        if not manifest.exists():
+            return None
+        data = read_json(manifest)
+        if data["file_id"] != file_id or not isinstance(data["revision"], str):
+            raise ValueError("Inconsistent ChromaDB revision manifest")
+        return self._revision_name(file_id, data["revision"])
+
+    def _chroma_sidecars(self, key: str) -> list[Path]:
+        return [
+            self._confine_path(self.documents_dir, Path(f"{key}{suffix}"))
+            for suffix in ("_graph.json", "_graph.pkl", "_embeddings.npz", "_embeddings.ids.json")
+        ]
+
+    def _chroma_target(self, file_id: str) -> tuple[str, str]:
+        """Resolve an active revision or an older hashed or unscoped collection."""
+        name = self._active_revision(file_id)
+        if name:
+            return name, name
+        key = storage_key_for_canonical_id(file_id)
+        name = self._collection_name_for_key(file_id)
+        try:
+            self.chroma_client.get_collection(name=name)
+        except Exception:
+            if file_id.startswith(SCOPE_PREFIX):
+                raise
+            legacy = f"doc_{file_id}".replace("-", "_").replace(".", "_")
+            if legacy == name:
+                raise
+            coll = self.chroma_client.get_collection(name=legacy)
+            if (coll.metadata or {}).get("file_id") != file_id:
+                raise ValueError("Legacy ChromaDB collection file_id mismatch")
+            return legacy, key
+        return name, key
+
+    def _remove_chroma_target(self, name: str, key: str) -> None:
+        paths = self._chroma_sidecars(key)
+        self.chroma_client.delete_collection(name=name)
+        for path in paths:
+            if path.suffix == ".json" and path.exists() and name.startswith("doc_"):
+                # A legacy graph filename can also be a complete JSON document.
+                payload = read_json(path)
+                if isinstance(payload, dict) and "chunks" in payload and "file_id" in payload:
+                    continue
+            path.unlink(missing_ok=True)
 
     def _save_document_chromadb(
         self,
@@ -553,24 +620,24 @@ class PersistenceManager:
         graph_data: Dict[str, Any],
         metadata: Dict[str, Any],
     ) -> bool:
-        """Save document using ChromaDB."""
-        # Create or get collection for this document
+        """Publish only complete, immutable collection and graph pairs."""
         storage_key = storage_key_for_canonical_id(file_id)
-        collection_name = self._collection_name_for_key(file_id)
-
+        revision = uuid4().hex
+        name = self._revision_name(file_id, revision)
+        cleanup = None
         try:
-            for suffix in ("_graph.json", "_graph.pkl", "_embeddings.npz", "_embeddings.ids.json"):
-                self._confine_path(self.documents_dir, Path(f"{storage_key}{suffix}"))
-
-            # Delete existing collection if present
+            self._chroma_sidecars(storage_key)
+            manifest = self._chroma_manifest(file_id)
             try:
-                self.chroma_client.delete_collection(name=collection_name)
+                previous = self._chroma_target(file_id)
             except Exception:
-                pass
-
+                if manifest.exists():
+                    raise
+                previous = None
             collection = self.chroma_client.create_collection(
-                name=collection_name, metadata={**metadata, "file_id": file_id}
+                name=name, metadata={**metadata, "file_id": file_id}
             )
+            cleanup = (name, name)
 
             # Prepare data for ChromaDB
             node_ids = []
@@ -597,17 +664,26 @@ class PersistenceManager:
                     ids=node_ids, embeddings=embeddings, documents=documents, metadatas=metadatas
                 )
 
-            # Save graph structure using safe format (v0.8.0 - CWE-502 fix)
-            # Uses JSON + numpy instead of pickle
-            if not self._save_graph_data_safe(storage_key, graph_data):
+            if not self._save_graph_data_safe(name, graph_data):
                 return False
-
+            self._atomic_write_json(
+                manifest, {"file_id": file_id, "revision": revision}, base_dir=self.documents_dir
+            )
+            cleanup = previous
             logger.info(f"[OK] Saved document {storage_key} to ChromaDB ({len(chunks)} nodes)")
             return True
 
         except Exception as e:
             logger.error(f"ChromaDB save failed for {storage_key}: {e}")
             return False
+        finally:
+            if cleanup is not None:
+                try:
+                    self._remove_chroma_target(*cleanup)
+                except Exception as exc:
+                    logger.warning(
+                        f"Could not remove inactive ChromaDB revision for {storage_key}: {exc}"
+                    )
 
     def _json_document_path(self, storage_key: str) -> Path:
         path = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
@@ -678,7 +754,8 @@ class PersistenceManager:
 
         try:
             if self.use_chromadb:
-                return self._load_document_chromadb(canonical_id)
+                with _CHROMA_LOCK:
+                    return self._load_document_chromadb(canonical_id)
             else:
                 return self._load_document_json(canonical_id)
         except Exception as e:
@@ -688,22 +765,12 @@ class PersistenceManager:
     def _load_document_chromadb(self, file_id: str) -> Optional[Dict[str, Any]]:
         """Load document from ChromaDB."""
         storage_key = storage_key_for_canonical_id(file_id)
-        collection_name = self._collection_name_for_key(file_id)
-
         try:
-            try:
-                collection = self.chroma_client.get_collection(name=collection_name)
-            except Exception:
-                if file_id.startswith(SCOPE_PREFIX):
-                    raise
-                legacy_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
-                if legacy_name == collection_name:
-                    raise
-                collection = self.chroma_client.get_collection(name=legacy_name)
-                if (getattr(collection, "metadata", None) or {}).get("file_id") != file_id:
-                    raise ValueError("Legacy ChromaDB collection file_id mismatch")
+            collection_name, graph_key = self._chroma_target(file_id)
+            collection = self.chroma_client.get_collection(name=collection_name)
+            if (collection.metadata or {}).get("file_id") != file_id:
+                raise ValueError("ChromaDB collection file_id mismatch")
 
-            # Get all items
             results = collection.get(include=["embeddings", "documents", "metadatas"])
 
             # Reconstruct chunks
@@ -724,9 +791,9 @@ class PersistenceManager:
                     },
                 )
 
-            # Load graph structure using safe method (v0.8.0 - CWE-502 fix)
-            # Falls back to legacy pickle with warning if safe format not found
-            graph_data = self._load_graph_data_safe(storage_key)
+            graph_data = self._load_graph_data_safe(graph_key)
+            if graph_data is None and collection_name.startswith("rev_"):
+                raise ValueError("Missing graph for the current ChromaDB revision")
             if graph_data is None:
                 logger.warning(f"No graph data found for {storage_key}")
                 graph_data = {}
@@ -828,7 +895,8 @@ class PersistenceManager:
     def _list_all_internal_document_ids(self) -> List[str]:
         """Return all canonical document IDs (scoped and unscoped) for internal use."""
         if self.use_chromadb:
-            return self._list_documents_chromadb()
+            with _CHROMA_LOCK:
+                return self._list_documents_chromadb()
         return self._list_documents_json()
 
     def list_documents(
@@ -861,17 +929,26 @@ class PersistenceManager:
             )
         ]
 
+    def _chroma_documents(self) -> Iterator[tuple[str, str]]:
+        for collection in self.chroma_client.list_collections():
+            if isinstance(collection, str):
+                collection = self.chroma_client.get_collection(name=collection)
+            if collection.name.startswith(("doc_", "rev_")):
+                file_id = (collection.metadata or {}).get("file_id")
+                if file_id:
+                    yield collection.name, file_id
+
     def _list_documents_chromadb(self) -> List[str]:
-        """List documents from ChromaDB."""
+        """Only the published revision of each document is visible."""
         try:
-            collections = self.chroma_client.list_collections()
             file_ids = []
-            for collection in collections:
-                if collection.name.startswith("doc_"):
-                    # Extract file_id from collection metadata
-                    file_id = collection.metadata.get("file_id")
-                    if file_id:
-                        file_ids.append(file_id)
+            for name, file_id in self._chroma_documents():
+                try:
+                    current = self._active_revision(file_id)
+                except (ValueError, KeyError, TypeError, OSError):
+                    continue
+                if name == current or (not current and name.startswith("doc_")):
+                    file_ids.append(file_id)
             return file_ids
         except Exception as e:
             logger.error(f"Failed to list ChromaDB documents: {e}")
@@ -978,7 +1055,8 @@ class PersistenceManager:
 
         try:
             if self.use_chromadb:
-                return self._delete_document_chromadb(canonical_id)
+                with _CHROMA_LOCK:
+                    return self._delete_document_chromadb(canonical_id)
             else:
                 return self._delete_document_json(canonical_id)
         except Exception as e:
@@ -988,35 +1066,17 @@ class PersistenceManager:
     def _delete_document_chromadb(self, file_id: str) -> bool:
         """Delete document from ChromaDB (v0.8.0 - cleans up all file formats)."""
         storage_key = storage_key_for_canonical_id(file_id)
-        collection_name = self._collection_name_for_key(file_id)
-
         try:
-            # Confine all sidecar graph/embedding files before deleting ChromaDB collection
-            files_to_delete = [
-                self._confine_path(self.documents_dir, Path(f"{storage_key}{suffix}"))
-                for suffix in (
-                    "_graph.json",
-                    "_graph.pkl",
-                    "_embeddings.npz",
-                    "_embeddings.ids.json",
-                )
-            ]
-            try:
-                self.chroma_client.delete_collection(name=collection_name)
-            except Exception as primary_exc:
-                if file_id.startswith(SCOPE_PREFIX):
-                    raise
-                legacy_name = f"doc_{file_id}".replace("-", "_").replace(".", "_")
-                if legacy_name == collection_name:
-                    raise
-                legacy_coll = self.chroma_client.get_collection(name=legacy_name)
-                if (getattr(legacy_coll, "metadata", None) or {}).get("file_id") != file_id:
-                    raise primary_exc
-                self.chroma_client.delete_collection(name=legacy_name)
-
-            for f in files_to_delete:
-                if f.exists():
-                    f.unlink()
+            name, key = self._chroma_target(file_id)
+            if name.startswith("rev_"):
+                # Retire leftovers before removing the manifest that hides them.
+                for other, owner in self._chroma_documents():
+                    if owner == file_id and other != name:
+                        self._remove_chroma_target(
+                            other, other if other.startswith("rev_") else storage_key
+                        )
+            self._remove_chroma_target(name, key)
+            self._chroma_manifest(file_id).unlink(missing_ok=True)
 
             logger.info(f"[OK] Deleted document {storage_key} from ChromaDB")
             return True
@@ -1461,7 +1521,7 @@ class PersistenceManager:
                 self.chroma_client.reset()
 
             # Clear all document files (new and legacy formats)
-            for pattern in ["*.pkl", "*.json", "*.npz"]:
+            for pattern in ["*.pkl", "*.json", "*.npz", "*.chroma"]:
                 for f in self.documents_dir.glob(pattern):
                     f.unlink()
                 for f in self.afm_dir.glob(pattern):
