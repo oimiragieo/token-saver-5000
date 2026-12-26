@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Drive a real MCP server through its core document lifecycle, over stdio or HTTP.
 
-Runs ingest -> read -> expand -> delete -> restart against an actual server process, using the
-same MCP client library that hosts use. Handler unit tests build their own context, so only a
-real session proves that the server supplies everything the handlers need.
+Runs ingest -> read -> expand -> search -> restart -> delete -> restart against an actual server
+process, using the same MCP client library that hosts use. Handler unit tests build their own
+context, so only a real session proves that the server supplies everything the handlers need.
 
 Usage:
   python scripts/smoke_mcp_server.py                      # python -m src.server
@@ -144,6 +144,11 @@ async def run_lifecycle(connect: Connect) -> None:
         if "nine percent" not in expanded:
             raise SmokeFailure("modulate_region(RAW) did not return the original text")
 
+        query = {"query": "tariff on imported steel", "file_id": SMOKE_FILE_ID}
+        if f"{SMOKE_FILE_ID}_n" not in await _call(session, "search_semantic", query):
+            raise SmokeFailure("search_semantic found nothing in the ingested document")
+        await _call(session, "create_handoff_bundle", query)
+
         batch = {"documents": [{"file_id": BATCH_FILE_ID, "text": SMOKE_TEXT}]}
         await _call(session, "batch_ingest_documents", batch)
 
@@ -185,7 +190,7 @@ def main() -> int:
         except SmokeFailure as exc:
             print(f"MCP smoke test FAILED: {exc}", file=sys.stderr)
             return 1
-    print("MCP smoke test passed: ingest, read, expand, restart, delete, restart")
+    print("MCP smoke test passed: ingest, read, expand, search, restart, delete, restart")
     return 0
 
 

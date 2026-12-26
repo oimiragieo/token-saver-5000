@@ -3654,6 +3654,18 @@ Tests for the search-then-compress pipeline.
 | `def` | `test_files_scanned_matches_directory` |
 | `def` | `test_run_benchmark_function` |
 
+#### `test_search_without_sklearn.py`
+
+Searching must work in the Docker image, which leaves out scikit-learn to stay small.
+
+| Kind | Name |
+|------|------|
+| `def` | `call` |
+| `async def` | `test_documents_can_be_searched_and_bundled` |
+| `async def` | `test_code_can_be_searched` |
+| `async def` | `test_mixed_content_can_be_ingested_and_searched` |
+| `def` | `test_only_the_replacement_uses_the_scikit_learn_function` |
+
 #### `test_segment_compression_cache.py`
 
 (no module docstring — see symbols below)

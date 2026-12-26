@@ -28,6 +28,7 @@ from .constants import DEFAULT_TEXT_MODEL
 from .semantic_compressor import SemanticCompressor, SemanticNode, FidelityLevel
 from .code_compressor import CodeSemanticCompressor, CodeChunk
 from .node_identity import drop_document_chunks, extract_file_id_from_node
+from .similarity import cosine_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -706,8 +707,6 @@ class CodeCompressionAdapter:
             P1-2 fix: Uses appropriate embedding model per domain.
             Text chunks use text model embedding, code chunks use code model embedding.
         """
-        from sklearn.metrics.pairwise import cosine_similarity
-
         candidates = []
 
         # Search text compressor chunks with text model embedding

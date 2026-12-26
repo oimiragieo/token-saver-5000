@@ -37,6 +37,7 @@ import networkx as nx
 
 from .embeddings import EmbeddingManager
 from .pagerank_numpy import compute_pagerank
+from .similarity import cosine_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -235,8 +236,6 @@ class MultiModalCompressor:
         # Build cross-modal semantic graph
         graph = nx.Graph()
 
-        from sklearn.metrics.pairwise import cosine_similarity
-
         embeddings_array = np.array(embeddings)
         similarity_matrix = cosine_similarity(embeddings_array)
 
@@ -343,8 +342,6 @@ class MultiModalCompressor:
 
             if filter_modality and node.modality.value != filter_modality:
                 continue
-
-            from sklearn.metrics.pairwise import cosine_similarity
 
             similarity = cosine_similarity([query_embedding], [node.embedding])[0][0]
 

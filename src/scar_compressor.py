@@ -20,6 +20,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .node_identity import extract_file_id_from_node
+from .similarity import cosine_similarity
 
 _UNTRAINED_WARNING_EMITTED = False
 logger = logging.getLogger(__name__)
@@ -399,8 +400,6 @@ class SCAREnhancedCompressor:
                 continue
 
             # Standard cosine similarity
-            from sklearn.metrics.pairwise import cosine_similarity
-
             cosine_sim = cosine_similarity([query_embedding], [node.embedding])[0][0]
 
             # SCAR alignment score

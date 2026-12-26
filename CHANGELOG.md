@@ -40,6 +40,8 @@ All notable changes to Token Saver 5000.
   `/app`, so documents were lost with the container and a read-only root filesystem stopped it from
   starting. It also no longer needs internet access for the first ingest. If you mounted a volume at
   `/app/.semantic_modulator_data` to keep data, mount it at `/data` instead.
+- **Search works in the Docker image.** `search_semantic`, `create_handoff_bundle` and the multimodal
+  tools failed there, because they needed scikit-learn, which the image leaves out to stay small.
 - Free disk space is measured on the disk that holds the data.
 - **The Kubernetes manifests run a usable server.** They now use MCP over HTTP, exactly one replica, a
   persistent volume and a token from a Secret that you create once. The network policy no longer

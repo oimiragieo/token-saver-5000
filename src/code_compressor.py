@@ -25,6 +25,7 @@ import networkx as nx
 from .embeddings import EmbeddingManager
 from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .pagerank_numpy import compute_pagerank
+from .similarity import cosine_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -866,8 +867,6 @@ class CodeSemanticCompressor:
             # search scoped to "doc").
             if file_id and extract_file_id_from_node(chunk_id) != file_id:
                 continue
-
-            from sklearn.metrics.pairwise import cosine_similarity
 
             similarity = cosine_similarity([query_embedding], [chunk.embedding])[0][0]
 

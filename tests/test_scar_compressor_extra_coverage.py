@@ -202,7 +202,7 @@ class TestSCAREnhancedCompressor:
             use_alignment_guidance=False,
         )
 
-        with patch("sklearn.metrics.pairwise.cosine_similarity", return_value=[[0.9]]):
+        with patch("src.scar_compressor.cosine_similarity", return_value=[[0.9]]):
             results = comp.search_with_alignment("test", file_id="doc1", top_k=5)
             assert len(results) == 0
 
