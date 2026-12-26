@@ -25,7 +25,7 @@ import networkx as nx
 from .embeddings import EmbeddingManager
 from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .pagerank_numpy import compute_pagerank
-from .similarity import cosine_similarity
+from .similarity import build_similarity_edges, cosine_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -529,50 +529,10 @@ class CodeSemanticCompressor:
         block_size: int = _SIMILARITY_BLOCK_SIZE,
         max_chunks: int = _MAX_GRAPH_CHUNKS,
     ) -> List[Tuple[str, str, float]]:
-        """Build the upper-triangle cosine-similarity edge list for code chunks
-        without materialising the full N x N similarity matrix.
-
-        Mirrors SemanticCompressor._build_similarity_edges (task #30 OOM fix),
-        but explicitly L2-normalises each row before taking block-wise dot
-        products. Code embedding models (e.g. the default
-        "microsoft/codebert-base") are NOT guaranteed to ship a built-in
-        Normalize pooling layer the way many sentence-transformers text models
-        do, so a bare dot product would silently diverge from sklearn's
-        cosine_similarity() on non-unit-norm vectors. Normalising here keeps
-        output IDENTICAL to the pre-fix ``cosine_similarity(embeddings)`` +
-        nested-loop approach (up to float precision) while bounding peak memory
-        to O(block_size x min(N, max_chunks)) instead of O(N^2).
-
-        Only the first ``max_chunks`` rows participate in edge building; chunks
-        beyond that index still exist but remain unconnected via dense
-        similarity edges (uniform PageRank fallback). Returns (i_id, j_id,
-        weight) triples for i < j only.
-        """
-        n = len(chunk_ids)
-        edge_count = min(n, max_chunks)
-        edges: List[Tuple[str, str, float]] = []
-        if edge_count < 2:
-            return edges
-
-        # L2-normalise once -- O(edge_count x dim), not O(N^2) -- so a plain
-        # dot product reproduces cosine similarity exactly regardless of
-        # whether the source embeddings were already unit-norm.
-        edge_embeddings = np.asarray(embeddings[:edge_count])
-        norms = np.linalg.norm(edge_embeddings, axis=1, keepdims=True)
-        norms = np.where(norms == 0, 1.0, norms)  # guard zero vectors
-        normalised = edge_embeddings / norms
-
-        for block_start in range(0, edge_count, block_size):
-            block_end = min(block_start + block_size, edge_count)
-            block = normalised[block_start:block_end]  # (bs, dim)
-            sim_block = block @ normalised.T  # (bs, edge_count)
-            for r in range(block_end - block_start):
-                i = block_start + r
-                for j in range(i + 1, edge_count):
-                    sim = float(sim_block[r, j])
-                    if sim > similarity_threshold:
-                        edges.append((chunk_ids[i], chunk_ids[j], sim))
-        return edges
+        """Normalize code embeddings before scoring because CodeBERT can emit non-unit vectors."""
+        return build_similarity_edges(
+            embeddings, chunk_ids, similarity_threshold, block_size, max_chunks, normalize=True
+        )
 
     def ingest_code_file(
         self,

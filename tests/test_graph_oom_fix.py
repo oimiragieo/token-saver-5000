@@ -23,6 +23,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from src.code_compressor import CodeSemanticCompressor
 from src.semantic_compressor import SemanticCompressor, _SIMILARITY_BLOCK_SIZE, _MAX_GRAPH_CHUNKS
 
 # ---------------------------------------------------------------------------
@@ -94,6 +95,34 @@ class TestBlockWiseEdgeEquivalence:
     helper must produce the identical edge set as the full cosine_similarity
     reference computation.
     """
+
+    @pytest.mark.parametrize("compressor", [SemanticCompressor, CodeSemanticCompressor])
+    def test_order_and_strict_float32_cutoff_across_blocks(self, compressor):
+        # float32(0.6) is just above the Python float 0.6. Rounding the cutoff loses edges.
+        vectors = np.array(
+            [[1, 0], [0, 1], [0.6, 0.8], [1, 0], [0, 0], [1, 0], [1, 0]], dtype=np.float32
+        )
+        ids = list("abcdefg")
+        x, y = vectors[2].tolist()
+        build = compressor._build_similarity_edges
+        edges = build(vectors, ids, 0.6, block_size=2, max_chunks=6)
+        assert edges == [
+            ("a", "c", x),
+            ("a", "d", 1.0),
+            ("a", "f", 1.0),
+            ("b", "c", y),
+            ("c", "d", x),
+            ("c", "f", x),
+            ("d", "f", 1.0),
+        ]
+        assert all(type(weight) is float for _, _, weight in edges)
+        assert build(vectors, ids, 1.0, block_size=3) == []
+
+    @pytest.mark.parametrize("compressor", [SemanticCompressor, CodeSemanticCompressor])
+    def test_missing_embedding_cannot_silently_truncate_graph(self, compressor):
+        vectors = np.ones((2, 1))
+        with pytest.raises(ValueError, match="embedding"):
+            compressor._build_similarity_edges(vectors, ["a", "b", "c"], 0.5)
 
     def test_edges_match_reference_small_doc(self):
         """

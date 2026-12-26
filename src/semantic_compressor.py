@@ -7,7 +7,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 import networkx as nx
-from .similarity import cosine_similarity
+from .similarity import build_similarity_edges, cosine_similarity
 import tiktoken
 
 from .constants import (
@@ -803,39 +803,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         block_size: int = _SIMILARITY_BLOCK_SIZE,
         max_chunks: int = _MAX_GRAPH_CHUNKS,
     ) -> List[Tuple[str, str, float]]:
-        """
-        Build the upper-triangle similarity edge list without materialising
-        the full N×N cosine-similarity matrix.
-
-        Embeddings are assumed L2-normalised (cosine sim == dot product).
-        Processes embeddings in row-blocks of ``block_size`` so peak
-        similarity buffer is O(block_size × min(N, max_chunks)), not O(N²).
-
-        Only the first ``max_chunks`` rows participate in edge building;
-        nodes beyond that index still exist but remain unconnected (uniform
-        PageRank fallback).
-
-        Returns:
-            List of (node_id_i, node_id_j, weight) triples where weight is
-            the cosine similarity value (float).
-        """
-        n = len(node_ids)
-        edge_count = min(n, max_chunks)
-        edges: List[Tuple[str, str, float]] = []
-
-        edge_embeddings = embeddings[:edge_count]  # rows that *receive* edges
-
-        for block_start in range(0, edge_count, block_size):
-            block_end = min(block_start + block_size, edge_count)
-            block = embeddings[block_start:block_end]  # shape: (bs, dim)
-            # sim_block[r, c] = cosine_similarity(block_start+r, c)
-            sim_block = block @ edge_embeddings.T  # shape: (bs, edge_count)
-
-            for r in range(block_end - block_start):
-                i = block_start + r
-                for j in range(i + 1, edge_count):
-                    sim = float(sim_block[r, j])
-                    if sim > similarity_threshold:
-                        edges.append((node_ids[i], node_ids[j], sim))
-
-        return edges
+        """Text embeddings are already L2-normalized."""
+        return build_similarity_edges(
+            embeddings, node_ids, similarity_threshold, block_size, max_chunks, normalize=False
+        )

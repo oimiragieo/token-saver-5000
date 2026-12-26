@@ -1417,6 +1417,7 @@ Pairwise cosine similarity without a hard sklearn dependency.
 |------|------|
 | `def` | `_unit_normalize_rows` |
 | `def` | `cosine_similarity` |
+| `def` | `build_similarity_edges` |
 
 #### `structural_summary.py`
 

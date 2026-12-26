@@ -8,6 +8,7 @@ at module load time; scipy sparse matrices lazily delegate to sklearn.
 
 from __future__ import annotations
 
+from itertools import repeat
 from typing import Any
 
 import numpy as np
@@ -53,3 +54,37 @@ def cosine_similarity(X: Any, Y: Any = None) -> np.ndarray:
         )
     res = x_unit @ y_unit.T
     return res.astype(np.float32, copy=False) if (x_f32 and y_f32) else res
+
+
+def build_similarity_edges(
+    embeddings: np.ndarray,
+    node_ids: list[str],
+    threshold: float,
+    block_size: int,
+    max_chunks: int,
+    *,
+    normalize: bool,
+) -> list[tuple[str, str, float]]:
+    """Return strict upper-triangle edges in row order, with one score block in memory."""
+    count = min(len(node_ids), max_chunks)
+    if count < 2:
+        return []
+
+    vectors = np.asarray(embeddings[:count])
+    if len(vectors) != count:
+        raise ValueError("Expected an embedding for each graph node")
+    if normalize:
+        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        vectors = vectors / np.where(norms == 0, 1.0, norms)
+
+    ids = np.asarray(node_ids[:count], dtype=object)
+    edges = []
+    for start in range(0, count, block_size):
+        scores = vectors[start : start + block_size] @ vectors.T
+        for i, row in enumerate(scores, start):
+            # Match float(score) > threshold even between adjacent float32 values.
+            tail = row[i + 1 :].astype(np.float64, copy=False)
+            keep = tail > threshold
+            if keep.any():
+                edges.extend(zip(repeat(node_ids[i]), ids[i + 1 :][keep], tail[keep].tolist()))
+    return edges
