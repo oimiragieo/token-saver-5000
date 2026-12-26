@@ -1871,6 +1871,8 @@ Tests for the custom filter rules DSL engine.
 | `class` | `TestFilterRuleEngineApply` |
 | `class` | `TestFilterRuleEngineVerify` |
 | `class` | `TestConfigPaths` |
+| `def` | `test_cli_applies_project_rules_before_global_rules` |
+| `def` | `test_cli_custom_rules_take_precedence_over_optional_binary` |
 
 #### `test_functional.py`
 

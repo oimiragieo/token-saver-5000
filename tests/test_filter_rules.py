@@ -348,3 +348,49 @@ class TestConfigPaths:
         path = FilterRuleEngine.get_user_config_path()
         assert "gotcontext" in path
         assert path.endswith("filters.toml")
+
+
+def test_cli_applies_project_rules_before_global_rules(tmp_path, monkeypatch):
+    from src.cli_output_optimizer import CLIOutputOptimizer
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    user = tmp_path / ".config" / "gotcontext" / "filters.toml"
+    user.parent.mkdir(parents=True)
+    user.write_text(
+        '[filters.user]\nmatch_command = "build"\nkeep_lines_matching = ["^WARNING"]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / ".gotcontext.toml").write_text(
+        '[filters.local]\nmatch_command = "my-build-tool"\nkeep_lines_matching = ["^ERROR"]\n',
+        encoding="utf-8",
+    )
+    optimizer = CLIOutputOptimizer()
+    text = "start\nWARNING incomplete\nERROR bad build\nend"
+    result = optimizer.filter(text, command_hint="my-build-tool --verbose")
+    assert result.filtered_text == "ERROR bad build"
+    assert "user_rules" in result.strategy_applied
+    assert optimizer.filter(text, command_hint="other-build").filtered_text == "WARNING incomplete"
+    assert optimizer.filter(text, command_hint="other").filtered_text == text
+    assert (
+        optimizer.filter("\x1b[31m" + text + "\x1b[0m", command_hint="my-build-tool").filtered_text
+        == "ERROR bad build"
+    )
+
+
+def test_cli_custom_rules_take_precedence_over_optional_binary(tmp_path, monkeypatch):
+    from src.cli_output_optimizer import CLIOutputOptimizer
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    (tmp_path / ".gotcontext.toml").write_text(
+        '[filters.invalid]\nmatch_command = 3\n[filters.local]\nmatch_command = "my-command"\nhead_lines = 1\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(CLIOutputOptimizer, "_try_rtk", lambda self, text: "external result")
+    optimizer = CLIOutputOptimizer()
+    assert (
+        optimizer.filter("first\n" + "rest" * 300, command_hint="my-command").filtered_text
+        == "first"
+    )
+    assert optimizer.filter("rest" * 300, command_hint="other").filtered_text == "external result"

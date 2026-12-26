@@ -236,6 +236,8 @@ class FilterRuleEngine:
 
         # Parse [filters.*] sections
         filters = data.get("filters", {})
+        if not isinstance(filters, dict):
+            return rule_set
         for name, cfg in filters.items():
             if not isinstance(cfg, dict):
                 continue
@@ -252,10 +254,30 @@ class FilterRuleEngine:
                 max_lines=cfg.get("max_lines", 0),
                 on_empty=cfg.get("on_empty", ""),
             )
-            rule_set.rules[name] = rule
+            if (
+                isinstance(rule.match_command, str)
+                and isinstance(rule.on_empty, str)
+                and isinstance(rule.strip_ansi, bool)
+                and all(
+                    type(n) is int and n >= 0
+                    for n in (
+                        rule.truncate_lines_at,
+                        rule.head_lines,
+                        rule.tail_lines,
+                        rule.max_lines,
+                    )
+                )
+                and all(
+                    isinstance(patterns, list) and all(isinstance(p, str) for p in patterns)
+                    for patterns in (rule.strip_lines_matching, rule.keep_lines_matching)
+                )
+            ):
+                rule_set.rules[name] = rule
 
         # Parse [[tests.*]] sections
         tests_section = data.get("tests", {})
+        if not isinstance(tests_section, dict):
+            return rule_set
         for rule_name, test_list in tests_section.items():
             if not isinstance(test_list, list):
                 continue

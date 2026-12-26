@@ -42,6 +42,8 @@ from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
 from typing import Optional
 
+from .filter_rules import FilterRuleEngine
+
 # ---------------------------------------------------------------------------
 # Public data structures
 # ---------------------------------------------------------------------------
@@ -680,20 +682,12 @@ class CLIOutputOptimizer:
         self._rule_engine = self._load_rule_engine()
 
     @staticmethod
-    def _load_rule_engine() -> Optional[object]:
-        """Load user-defined filter rules from .gotcontext.toml (if present)."""
-        try:
-            from .filter_rules import FilterRuleEngine
-
-            engine = FilterRuleEngine()
-            engine.load_rules()
-            return engine if engine.rules else None
-        except Exception:
-            return None
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
+    def _load_rule_engine() -> Optional[FilterRuleEngine]:
+        """Resolve project rules first and fall back to the user's global rules."""
+        engine = FilterRuleEngine()
+        project = engine.load_project_rules(".")
+        user = engine.load_user_rules()
+        return engine if project.rules or user.rules else None
 
     def filter(
         self,
@@ -706,7 +700,7 @@ class CLIOutputOptimizer:
         Args:
             text:         Raw CLI output to filter.
             command_hint: Optional override for the detected command type.
-                          Must be a key in :data:`STRATEGY_MAP` (or ``"unknown"``).
+                          May be a built-in strategy key or a command matched by a TOML rule.
             fallback_strategy: Optional :data:`STRATEGY_MAP` key. Applied when
                           the resolved command type is ``"unknown"`` (whether
                           from auto-detection or an unrecognized hint), in
@@ -755,8 +749,15 @@ class CLIOutputOptimizer:
                 strategy_applied="passthrough",
             )
 
-        # --- RTK fallback (optional external binary) ---
-        rtk_result = self._try_rtk(text)
+        command_type = command_hint if command_hint in STRATEGY_MAP else self.detect_command(text)
+        rule = None
+        if self._rule_engine:
+            rule = self._rule_engine.find_rule(command_hint or command_type)
+            if rule is None and command_hint and command_hint != command_type:
+                rule = self._rule_engine.find_rule(command_type)
+
+        # A matched custom rule needs the original output, before any external filtering.
+        rtk_result = self._try_rtk(text) if rule is None else None
         if rtk_result is not None:
             filtered_lines = len(rtk_result.splitlines())
             return FilterResult(
@@ -768,18 +769,12 @@ class CLIOutputOptimizer:
                 strategy_applied="rtk",
             )
 
-        # --- Detect or accept hint ---
-        if command_hint and command_hint in STRATEGY_MAP:
-            command_type = command_hint
-        else:
-            command_type = self.detect_command(text)
-
         # --- Always strip ANSI first when codes are present ---
         working_text = text
         if _ANSI_RE.search(working_text):
             working_text = self._strip_ansi(working_text)
             # If ANSI was the *only* concern, we're done
-            if command_type == "ansi_output":
+            if command_type == "ansi_output" and rule is None:
                 filtered_lines = len(working_text.splitlines())
                 return FilterResult(
                     original_text=text,
@@ -852,9 +847,9 @@ class CLIOutputOptimizer:
             applied = "passthrough"
 
         # --- Apply user-defined TOML filter rules (post-filter) ---
-        if self._rule_engine and command_type:
-            rule_result = self._rule_engine.apply(filtered_text, command_type)
-            if rule_result is not None and rule_result != filtered_text:
+        if rule is not None:
+            rule_result = rule.apply(filtered_text)
+            if rule_result != filtered_text:
                 filtered_text = rule_result
                 applied = f"{applied}+user_rules"
 
