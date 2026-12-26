@@ -19,6 +19,20 @@ def _has_pillow() -> bool:
 
 
 class TestMultimodalCompressor:
+    @pytest.mark.parametrize(
+        "method", ["get_embedding_dimension", "get_sentence_embedding_dimension"]
+    )
+    def test_text_encoder_dimension(self, method):
+        from types import SimpleNamespace
+
+        from src.multimodal_compressor import MultiModalCompressor
+
+        with patch("src.multimodal_compressor.EmbeddingManager") as factory:
+            factory.return_value.get_text_embedder.return_value = SimpleNamespace(
+                **{method: lambda: 384}
+            )
+            assert MultiModalCompressor(use_clip_for_images=False).embedding_dim == 384
+
     def test_encode_image_no_encoder(self):
         from src.multimodal_compressor import MultiModalCompressor
 

@@ -566,6 +566,15 @@ Session-scoped diff-on-reread tracker for avoiding redundant full-file reloads.
 | `def` | `_format_unified_diff` |
 | `class` | `SessionDiffTracker` |
 
+#### `document_codec.py`
+
+Document chunk conversion for JSON persistence.
+
+| Kind | Name |
+|------|------|
+| `def` | `serialize_chunks` |
+| `def` | `deserialize_chunks` |
+
 #### `embedding_cache.py`
 
 LRU Embedding Cache for Token Saver 5000 (v0.6.0)

@@ -116,7 +116,10 @@ class MultiModalCompressor:
         self.graphs: Dict[str, nx.Graph] = {}
 
         # Embedding dimension (should be same across modalities for cross-modal search)
-        self.embedding_dim = self.text_encoder.get_sentence_embedding_dimension()
+        get_dimension = getattr(self.text_encoder, "get_embedding_dimension", None)
+        if get_dimension is None:
+            get_dimension = self.text_encoder.get_sentence_embedding_dimension
+        self.embedding_dim = get_dimension()
 
     def _encode_text(self, text: str) -> np.ndarray:
         """Encode text to embedding"""

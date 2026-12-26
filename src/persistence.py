@@ -19,9 +19,7 @@ Security Notes (v0.8.0):
 - File format version tracking for backward compatibility
 """
 
-import base64
 import hashlib
-import io
 import json
 import logging
 import stat
@@ -35,6 +33,7 @@ import numpy as np
 from .account_registry import account_digest, registry_account
 from .atomic_io import read_json, replacing, write_json
 from .data_dir import data_path
+from .document_codec import deserialize_chunks, serialize_chunks
 from .identity_scope import (
     SCOPE_PREFIX,
     compose_scoped_file_id,
@@ -432,74 +431,8 @@ class PersistenceManager:
             logger.error(f"Failed to load graph data for {file_id}: {e}")
             return None
 
-    def _serialize_chunks_safe(self, chunks: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Serialize SemanticNode chunks to JSON-safe format.
-
-        Preserve vector dtype and shape without converting thousands of floats to strings.
-
-        Args:
-            chunks: Dictionary of node_id -> SemanticNode
-
-        Returns:
-            JSON-serializable dictionary
-        """
-        safe_chunks = {}
-
-        for node_id, node in chunks.items():
-            safe_node = {
-                "node_id": node.node_id,
-                "text": node.text,
-                "importance": float(node.importance),
-                "metadata": node.metadata,
-            }
-            if hasattr(node, "embedding") and node.embedding is not None:
-                if isinstance(node.embedding, np.ndarray):
-                    vector = io.BytesIO()
-                    np.save(vector, node.embedding, allow_pickle=False)
-                    safe_node["embedding_npy"] = base64.b64encode(vector.getbuffer()).decode(
-                        "ascii"
-                    )
-                else:
-                    safe_node["embedding"] = list(node.embedding)
-
-            safe_chunks[node_id] = safe_node
-
-        return safe_chunks
-
-    def _deserialize_chunks_safe(self, safe_chunks: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Deserialize JSON chunks back to SemanticNode format.
-
-        Converts embedding lists back to numpy arrays.
-
-        Args:
-            safe_chunks: JSON-loaded chunk dictionary
-
-        Returns:
-            Dictionary of node_id -> SemanticNode-like dict (or actual SemanticNode)
-        """
-        from .semantic_compressor import SemanticNode
-
-        chunks = {}
-
-        for node_id, node_data in safe_chunks.items():
-            embedding = None
-            if "embedding_npy" in node_data:
-                vector = io.BytesIO(base64.b64decode(node_data["embedding_npy"], validate=True))
-                embedding = np.lib.format.read_array(vector, allow_pickle=False)
-            elif "embedding" in node_data:
-                embedding = np.array(node_data["embedding"])
-
-            chunks[node_id] = SemanticNode(
-                node_id=node_data["node_id"],
-                text=node_data["text"],
-                embedding=embedding,
-                importance=node_data["importance"],
-                metadata=node_data.get("metadata", {}),
-            )
-
-        return chunks
+    _serialize_chunks_safe = staticmethod(serialize_chunks)
+    _deserialize_chunks_safe = staticmethod(deserialize_chunks)
 
     # =========================================================================
     # Document Persistence

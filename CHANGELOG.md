@@ -32,6 +32,12 @@ All notable changes to Token Saver 5000.
 - Project and user filter rules match custom commands. Budget monitoring honors
   environment settings and rolls daily and monthly counters over in UTC.
 - Text containing literal tokenizer markers can be counted and compressed.
+- Older JSON documents with missing vectors remain readable. Search and pruning
+  skip missing vectors, and the skeleton retains the original passages.
+- Token scoring reuses similarity calculations and handles punctuation-only
+  tokens. JavaScript summaries use the documentation attached to each function.
+- Multimodal compression supports both encoder dimension APIs. CLI filtering
+  preserves mixed diagnostic records and plain text.
 - `ingest_context`, `modulate_region` and `delete_document` failed on a real server because it
   never supplied `retrieval_history` to the handlers.
 - **Ingest keeps every word.** Near-duplicate sentences and passages were deleted, which could

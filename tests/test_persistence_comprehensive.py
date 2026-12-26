@@ -151,6 +151,31 @@ class TestDocumentPersistence:
         assert not manager.save_document("doc_chunks.ids", **sample_document_data)
         assert json.loads(ids.read_text(encoding="utf-8")) == ["doc_n0"]
 
+    def test_legacy_null_embedding_survives_load_and_upgrade(
+        self, persistence_manager, sample_document_data
+    ):
+        manager = persistence_manager
+        manager.use_chromadb = False
+        assert manager.save_document("test_doc", **sample_document_data)
+        path = manager.documents_dir / "test_doc.json"
+        legacy = json.loads(path.read_text(encoding="utf-8"))
+        legacy["_format_version"] = 2
+        for chunk in legacy["chunks"].values():
+            chunk.pop("embedding_npy", None)
+            chunk["embedding"] = None
+        path.write_text(json.dumps(legacy), encoding="utf-8")
+        loaded = manager.load_document("test_doc")
+        assert all(node.embedding is None for node in loaded["chunks"].values())
+        assert manager.save_document(
+            "test_doc", loaded["chunks"], loaded["graph_data"], loaded["metadata"]
+        )
+        reloaded = manager.load_document("test_doc")
+        assert (
+            reloaded["chunks"]["test_doc_n1"].text
+            == sample_document_data["chunks"]["test_doc_n1"].text
+        )
+        assert reloaded["chunks"]["test_doc_n1"].embedding is None
+
     def test_resave_without_vectors_ignores_old_split_files(
         self, persistence_manager, sample_document_data
     ):
