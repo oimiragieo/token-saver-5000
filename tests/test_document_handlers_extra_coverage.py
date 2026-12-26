@@ -51,15 +51,6 @@ def _make_handler_context():
     return context
 
 
-def _has_pillow() -> bool:
-    try:
-        import PIL  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
 def _make_mock_context(**overrides):
     """Build a mock HandlerContext dict."""
     compressor = MagicMock()

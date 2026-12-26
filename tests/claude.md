@@ -209,10 +209,7 @@ ace handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestACEHandlersRateLimit` |
 
 #### `test_adapter_restart_durability.py`
@@ -256,11 +253,7 @@ adaptive rate allocator — consolidated from coverage_boost1-4/4b (backlog N10 
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
 | `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestAdaptiveRateAllocator` |
 | `class` | `TestAdaptiveRateAllocator_boost4b` |
 
@@ -284,8 +277,6 @@ afm components — consolidated from coverage_boost1-4/4b (backlog N10 re-filing
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestAFMComponents` |
 
 #### `test_afm_handlers.py`
@@ -310,10 +301,7 @@ afm handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestAFMHandlersRateLimit` |
 
 #### `test_all_tools_have_handlers.py`
@@ -445,8 +433,6 @@ batch manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestBatchManager` |
 
 #### `test_batch_processing.py`
@@ -486,8 +472,6 @@ benchmark guard — consolidated from coverage_boost1-4/4b (backlog N10 re-filin
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestBenchmarkGuard` |
 
 #### `test_benchmark_harness.py`
@@ -523,10 +507,7 @@ blind spot detector — consolidated from coverage_boost1-4/4b (backlog N10 re-f
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestBlindSpotDetector` |
 
 #### `test_bootstrap.py`
@@ -916,10 +897,6 @@ code compression adapter — consolidated from coverage_boost1-4/4b (backlog N10
 
 | Kind | Name |
 |------|------|
-| `def` | `_make_handler_context` |
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
 | `def` | `_make_code_chunk` |
 | `class` | `TestCodeCompressionAdapter` |
 | `class` | `TestCodeCompressionAdapterProperties` |
@@ -1049,12 +1026,7 @@ compression handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-
 
 | Kind | Name |
 |------|------|
-| `def` | `_make_mock_compressor` |
-| `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestHandleExplainCompressionDecision` |
 | `class` | `TestHandleVerifyCompression` |
 | `class` | `TestHandleCalculateReward` |
@@ -1152,8 +1124,6 @@ compression rewards — consolidated from coverage_boost1-4/4b (backlog N10 re-f
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestCompressionRewards` |
 
 #### `test_compression_verifier.py`
@@ -1455,7 +1425,6 @@ document handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-fil
 | Kind | Name |
 |------|------|
 | `def` | `_make_handler_context` |
-| `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
 | `class` | `TestHandleDeleteDocument` |
 | `class` | `TestHandleMultilevelEncode` |
@@ -1530,12 +1499,6 @@ embedding manager — consolidated from coverage_boost1-4/4b (backlog N10 re-fil
 
 | Kind | Name |
 |------|------|
-| `def` | `_make_handler_context` |
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestEmbeddingManager` |
 | `class` | `TestONNXEmbeddingManager` |
 | `class` | `TestEmbeddingManager_boost3` |
@@ -1585,8 +1548,6 @@ error helpers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestErrorTypes` |
 | `class` | `TestErrorHelpers` |
 
@@ -1631,11 +1592,6 @@ evidence bundle — consolidated from coverage_boost1-4/4b (backlog N10 re-filin
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestEvidenceBundle` |
 | `class` | `TestEvidenceBundle_boost4b` |
 
@@ -1711,8 +1667,6 @@ experimental handlers — consolidated from coverage_boost1-4/4b (backlog N10 re
 |------|------|
 | `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestExperimentalHandlers` |
 
 #### `test_export_path_confinement.py`
@@ -1855,8 +1809,6 @@ file sync manager — consolidated from coverage_boost1-4/4b (backlog N10 re-fil
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestFileSyncManager` |
 
 #### `test_filter_rules.py`
@@ -2005,11 +1957,7 @@ graph visualizer — consolidated from coverage_boost1-4/4b (backlog N10 re-fili
 |------|------|
 | `def` | `_isolated_export_dir` |
 | `def` | `_make_mock_compressor` |
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
 | `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestHandleVisualizeGraphHtml` |
 | `class` | `TestHandleExportGraphGraphml` |
 | `class` | `TestGraphVisualizerExplainDecision` |
@@ -2652,10 +2600,6 @@ multimodal compressor — consolidated from coverage_boost1-4/4b (backlog N10 re
 | Kind | Name |
 |------|------|
 | `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestMultimodalCompressor` |
 | `class` | `TestMultimodalCompressor_boost4` |
 
@@ -2777,11 +2721,6 @@ observability — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestObservability` |
 | `class` | `TestMetrics` |
 | `class` | `TestHealth` |
@@ -2935,12 +2874,6 @@ persistence — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
 
 | Kind | Name |
 |------|------|
-| `def` | `_make_handler_context` |
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestSaveGraphDataSafe` |
 | `class` | `TestLoadGraphDataSafe` |
 | `class` | `TestChromaDBPaths` |
@@ -3298,8 +3231,6 @@ rate limiter — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestRateLimiter` |
 
 #### `test_read_path_confinement.py`
@@ -3434,11 +3365,7 @@ resource manager — consolidated from coverage_boost1-4/4b (backlog N10 re-fili
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestResourceManager` |
 | `class` | `TestResourceHandlers` |
 | `class` | `TestResourceHandlersDiagnostics` |
@@ -3618,11 +3545,6 @@ scar compressor — consolidated from coverage_boost1-4/4b (backlog N10 re-filin
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_mock_context` |
-| `def` | `_make_semantic_node` |
-| `def` | `_make_code_chunk` |
 | `class` | `TestScarCompressor` |
 | `class` | `TestSCAREnhancedCompressor` |
 
@@ -4431,8 +4353,6 @@ version manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filin
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
-| `def` | `_make_mock_context` |
 | `class` | `TestVersionManager` |
 
 #### `test_visualization.py`

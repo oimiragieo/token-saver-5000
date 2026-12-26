@@ -45,28 +45,6 @@ def _make_mock_context(**overrides):
     return ctx
 
 
-def _make_semantic_node(text="test", importance=0.5, embedding=None):
-    node = MagicMock()
-    node.text = text
-    node.importance = importance
-    node.embedding = embedding if embedding is not None else np.random.rand(384).astype(np.float32)
-    node.metadata = {"tokens": 10, "position": 0, "entities": []}
-    return node
-
-
-def _make_code_chunk(
-    name="func", chunk_type="function", code="def f(): pass", docstring="", start_line=1, end_line=5
-):
-    chunk = MagicMock()
-    chunk.name = name
-    chunk.chunk_type = chunk_type
-    chunk.code = code
-    chunk.docstring = docstring
-    chunk.start_line = start_line
-    chunk.end_line = end_line
-    return chunk
-
-
 class TestExperimentalHandlers:
     """Cover experimental handler error/edge paths."""
 

@@ -7,91 +7,7 @@ import json
 from unittest.mock import MagicMock, Mock, patch
 import pytest
 from unittest.mock import AsyncMock
-import numpy as np
 from pathlib import PurePath
-
-
-def _make_mock_compressor(nodes=None, edges=None):
-    """Helper to build a mock compressor with graph and chunks."""
-    import networkx as nx
-
-    compressor = Mock()
-    graph = nx.Graph()
-    chunks = {}
-
-    if nodes is None:
-        nodes = [
-            (
-                "doc_n0",
-                0.9,
-                "Quantum computing is the future",
-                {"tokens": 10, "position": 0, "entities": ["quantum"]},
-            ),
-            (
-                "doc_n1",
-                0.5,
-                "Classical bits use binary",
-                {"tokens": 8, "position": 1, "entities": []},
-            ),
-            (
-                "doc_n2",
-                0.1,
-                "Extra filler text here.",
-                {"tokens": 5, "position": 2, "entities": []},
-            ),
-        ]
-    if edges is None:
-        edges = [("doc_n0", "doc_n1", 0.82), ("doc_n0", "doc_n2", 0.3)]
-
-    for nid, imp, text, meta in nodes:
-        graph.add_node(nid)
-        chunk = Mock()
-        chunk.importance = imp
-        chunk.text = text
-        chunk.metadata = meta
-        chunks[nid] = chunk
-
-    for u, v, w in edges:
-        graph.add_edge(u, v, weight=w)
-
-    compressor.graphs = {"doc": graph}
-    compressor.chunks = chunks
-    compressor.skeleton_ratio = 0.5
-    compressor.similarity_threshold = 0.5
-    return compressor
-
-
-def _has_pillow() -> bool:
-    try:
-        import PIL  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
-def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
-    compressor = MagicMock()
-    compressor.chunks = {}
-    compressor.graphs = {}
-    compressor.file_metadata = {}
-
-    ctx = {
-        "compressor": compressor,
-        "persistence": MagicMock(),
-        "resource_manager": MagicMock(),
-        "sync_manager": MagicMock(),
-        "version_manager": MagicMock(),
-        "path_validator": MagicMock(),
-        "retrieval_history": {},
-        "context_window_adapter": MagicMock(),
-        "multilevel_encoder": MagicMock(),
-    }
-    ctx["resource_manager"].unregister_document_async = AsyncMock()
-    ctx["version_manager"].delete_versions_async = AsyncMock()
-    ctx.update(overrides)
-    return ctx
 
 
 def _make_mock_context(**overrides):
@@ -118,28 +34,6 @@ def _make_mock_context(**overrides):
     ctx["version_manager"].delete_versions_async = AsyncMock()
     ctx.update(overrides)
     return ctx
-
-
-def _make_semantic_node(text="test", importance=0.5, embedding=None):
-    node = MagicMock()
-    node.text = text
-    node.importance = importance
-    node.embedding = embedding if embedding is not None else np.random.rand(384).astype(np.float32)
-    node.metadata = {"tokens": 10, "position": 0, "entities": []}
-    return node
-
-
-def _make_code_chunk(
-    name="func", chunk_type="function", code="def f(): pass", docstring="", start_line=1, end_line=5
-):
-    chunk = MagicMock()
-    chunk.name = name
-    chunk.chunk_type = chunk_type
-    chunk.code = code
-    chunk.docstring = docstring
-    chunk.start_line = start_line
-    chunk.end_line = end_line
-    return chunk
 
 
 class TestHandleExplainCompressionDecision:
