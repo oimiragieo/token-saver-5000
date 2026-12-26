@@ -13,6 +13,7 @@ from ..connector_registry import ConnectorRegistry
 from ..identity_scope import compose_scoped_file_id
 from ..observability import get_observability
 from .compression_handlers import chunks_for_file
+from .ingest_state import commit_capacity, release_capacity, reserve_capacity
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -119,48 +120,22 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
         for document in documents:
             visible_file_id = f"{feed_name}/{document.file_id}"
             scoped_file_id = compose_scoped_file_id(visible_file_id, **_scope_args(args))
-            text_size = len(document.text.encode("utf-8"))
-
-            res_mgr = context.get("resource_manager")
-            reservation_token = None
-            if res_mgr is not None and hasattr(res_mgr, "reserve_document_async"):
-                reservation_token, error = await res_mgr.reserve_document_async(
-                    scoped_file_id, text_size
-                )
-                if error:
-                    results.append({"file_id": visible_file_id, "success": False, "error": error})
-                    continue
-            elif res_mgr is not None and hasattr(res_mgr, "check_document_size_async"):
-                allowed_doc, error = await res_mgr.check_document_size_async(
-                    scoped_file_id, text_size
-                )
-                if not allowed_doc:
-                    results.append({"file_id": visible_file_id, "success": False, "error": error})
-                    continue
-
             metadata = dict(document.metadata)
             metadata.update({"connector_feed": feed_name, "source_id": document.source_id})
+            try:
+                reservation_token = await reserve_capacity(context, scoped_file_id, document.text)
+            except ValueError as exc:
+                results.append({"file_id": visible_file_id, "success": False, "error": str(exc)})
+                continue
+
             try:
                 skeleton = await context["compressor"].ingest_file_async(
                     document.text, scoped_file_id, metadata
                 )
-            except Exception:
-                if (
-                    reservation_token is not None
-                    and res_mgr is not None
-                    and hasattr(res_mgr, "release_document_async")
-                ):
-                    await res_mgr.release_document_async(reservation_token)
+                await commit_capacity(context, reservation_token, scoped_file_id, document.text)
+            except BaseException:
+                await release_capacity(context, reservation_token)
                 raise
-
-            if (
-                reservation_token is not None
-                and res_mgr is not None
-                and hasattr(res_mgr, "commit_document_async")
-            ):
-                await res_mgr.commit_document_async(reservation_token)
-            elif res_mgr is not None and hasattr(res_mgr, "register_document_async"):
-                await res_mgr.register_document_async(scoped_file_id, text_size)
 
             doc_persisted = False
             graph_missing = False

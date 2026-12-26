@@ -182,24 +182,27 @@ class ResourceManager:
                     f"Tip: Split document into smaller sections or increase max_document_size_mb"
                 )
 
-            # Check effective document count including pending non-reingest reservations
-            is_reingest = file_id in self.document_sizes or file_id in self.pending_reservations
-            unique_docs = set(self.document_sizes.keys()) | set(self.pending_reservations.keys())
-            if not is_reingest and len(unique_docs) >= self.limits.max_documents:
+            if file_id in self.pending_reservations:
+                return (
+                    None,
+                    f"An ingest for '{file_id}' is already in progress. Retry when it finishes.",
+                )
+
+            unique_docs = self.document_sizes.keys() | self.pending_reservations.keys()
+            if file_id not in unique_docs and len(unique_docs) >= self.limits.max_documents:
                 return None, (
                     f"Too many documents: {len(unique_docs)} >= {self.limits.max_documents}\n"
                     f"Tip: Delete old documents or increase max_documents"
                 )
 
-            # Check storage limit
-            # If this file_id is currently stored or pending, subtract its old size
-            old_size_mb = self.document_sizes.get(file_id, 0.0)
-            if file_id in self.pending_reservations:
-                old_size_mb = max(old_size_mb, self.pending_reservations[file_id].size_mb)
-
+            # Keep the old size until a replacement succeeds. Only its growth needs a hold.
             committed_total_mb = sum(self.document_sizes.values())
-            pending_total_mb = sum(token.size_mb for token in self.reservations_by_token.values())
-            candidate_total_mb = (committed_total_mb + pending_total_mb) - old_size_mb + size_mb
+            pending_total_mb = sum(
+                max(0.0, token.size_mb - self.document_sizes.get(doc, 0.0))
+                for doc, token in self.pending_reservations.items()
+            )
+            old_size_mb = self.document_sizes.get(file_id, 0.0)
+            candidate_total_mb = committed_total_mb + pending_total_mb - old_size_mb + size_mb
 
             if candidate_total_mb > self.limits.max_total_storage_mb:
                 return None, (
@@ -263,21 +266,15 @@ class ResourceManager:
     async def reserve_document_async(
         self, file_id: str, size_bytes: int
     ) -> tuple[Optional[ReservationToken], Optional[str]]:
-        """Async wrapper for reserve_document."""
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            self._executor, lambda: self.reserve_document(file_id, size_bytes)
-        )
+        # No suspension point between taking the in-memory lock and handing back
+        # the token. A cancelled executor await would lose a successful reservation.
+        return self.reserve_document(file_id, size_bytes)
 
     async def commit_document_async(self, token: ReservationToken) -> bool:
-        """Async wrapper for commit_document."""
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._executor, lambda: self.commit_document(token))
+        return self.commit_document(token)
 
     async def release_document_async(self, token: ReservationToken) -> bool:
-        """Async wrapper for release_document."""
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._executor, lambda: self.release_document(token))
+        return self.release_document(token)
 
     def register_document(self, file_id: str, size_bytes: int):
         """

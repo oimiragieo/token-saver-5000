@@ -214,6 +214,33 @@ async def test_concurrent_single_ingests_cannot_exceed_the_document_limit(start_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["reserve", "commit"])
+async def test_batch_cancelled_during_admission_or_commit_releases_all_tokens(
+    start_server, monkeypatch, phase
+):
+    context = start_server()
+    manager = context["resource_manager"]
+    reserve = manager.reserve_document_async
+
+    async def cancel_second(file_id, size):
+        if file_id == "two":
+            raise asyncio.CancelledError()
+        return await reserve(file_id, size)
+
+    async def cancel_commit(token):
+        raise asyncio.CancelledError()
+
+    if phase == "reserve":
+        monkeypatch.setattr(manager, "reserve_document_async", cancel_second)
+    else:
+        monkeypatch.setattr(manager, "commit_document_async", cancel_commit)
+    with pytest.raises(asyncio.CancelledError):
+        await handle_batch_ingest(context, {"documents": _docs("one", "two")})
+    assert manager.pending_reservations == {}
+    assert manager.reservations_by_token == {}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("ingest", ["single", "batch"])
 async def test_cancelled_ingest_gives_its_capacity_back(start_server, monkeypatch, ingest):
     context = start_server()

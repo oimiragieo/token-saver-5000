@@ -1,5 +1,6 @@
 """Tests for managed connector feed handlers."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -78,7 +79,8 @@ async def test_create_list_get_and_sync_connector_feed(connector_context):
 
 
 @pytest.mark.asyncio
-async def test_sync_connector_feed_reservation_lifecycle(connector_context):
+@pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
+async def test_sync_connector_feed_reservation_lifecycle(connector_context, failure):
     from src.handlers.connector_handlers import (
         handle_create_connector_feed,
         handle_sync_connector_feed,
@@ -110,9 +112,9 @@ async def test_sync_connector_feed_reservation_lifecycle(connector_context):
     connector_context["resource_manager"].reserve_document_async.reset_mock()
     connector_context["resource_manager"].commit_document_async.reset_mock()
     connector_context["resource_manager"].release_document_async.reset_mock()
-    connector_context["compressor"].ingest_file_async.side_effect = RuntimeError("Ingest error")
+    connector_context["compressor"].ingest_file_async.side_effect = failure("Ingest error")
 
-    with pytest.raises(RuntimeError, match="Ingest error"):
+    with pytest.raises(failure, match="Ingest error"):
         await handle_sync_connector_feed(
             connector_context, {"name": "res-feed", "workspace_id": "acme"}
         )

@@ -181,6 +181,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         skeleton = await context["compressor"].ingest_file_async(
             text, scoped_file_id, metadata, chunking_strategy=chunking_strategy
         )
+        await commit_capacity(context, reservation_token, scoped_file_id, text)
     except BaseException as e:
         await release_capacity(context, reservation_token)
         if not isinstance(e, Exception):  # a cancelled request is not a failed ingest
@@ -190,7 +191,6 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
             "Tip: Check that text is valid and file_id contains only alphanumeric and underscores"
         ) from e
 
-    await commit_capacity(context, reservation_token, scoped_file_id, text)
     doc_persisted = await save_document(context, scoped_file_id)
     await record_source(
         context, scoped_file_id, text, skeleton, file_path=file_path, metadata=metadata

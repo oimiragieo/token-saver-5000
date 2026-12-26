@@ -159,14 +159,14 @@ async def ingest_batch(
     """
     results: List[Optional[BatchResult]] = [None] * len(documents)
     tokens: Dict[int, Any] = {}
-    for i, document in enumerate(documents):
-        try:
-            tokens[i] = await reserve_capacity(context, document.file_id, document.text)
-        except ValueError as e:
-            results[i] = BatchResult(file_id=document.file_id, success=False, error=str(e))
-
     persisted: Set[str] = set()
     try:
+        for i, document in enumerate(documents):
+            try:
+                tokens[i] = await reserve_capacity(context, document.file_id, document.text)
+            except ValueError as e:
+                results[i] = BatchResult(file_id=document.file_id, success=False, error=str(e))
+
         accepted = list(tokens)
         manager = BatchCompressionManager(
             compressor=context["compressor"], max_concurrent=max_concurrent
@@ -177,7 +177,8 @@ async def ingest_batch(
             if not result.success:
                 continue
             document = documents[i]
-            await commit_capacity(context, tokens.pop(i), document.file_id, document.text)
+            await commit_capacity(context, tokens[i], document.file_id, document.text)
+            del tokens[i]
             if await save_document(context, document.file_id):
                 persisted.add(document.file_id)
             await record_source(

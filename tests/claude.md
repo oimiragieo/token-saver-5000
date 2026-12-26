@@ -432,6 +432,7 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `async def` | `test_batch_respects_the_document_limit` |
 | `async def` | `test_failed_batch_document_gives_its_capacity_back` |
 | `async def` | `test_concurrent_single_ingests_cannot_exceed_the_document_limit` |
+| `async def` | `test_batch_cancelled_during_admission_or_commit_releases_all_tokens` |
 | `async def` | `test_cancelled_ingest_gives_its_capacity_back` |
 | `async def` | `test_batch_works_with_a_minimal_context` |
 
@@ -3435,6 +3436,8 @@ Tests for atomic resource reservation in token-saver-5000 (ARCH-AUDIT-07).
 | `def` | `test_reserve_commit_release_lifecycle` |
 | `def` | `test_reserve_release_lifecycle` |
 | `def` | `test_concurrent_reservations_cannot_exceed_capacity` |
+| `def` | `test_same_document_cannot_displace_a_live_reservation` |
+| `def` | `test_pending_replacement_only_reserves_growth_and_never_credits_a_shrink` |
 
 #### `test_response_formatter.py`
 
