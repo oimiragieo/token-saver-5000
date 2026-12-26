@@ -2,6 +2,8 @@
 
 Use this guide when Token Saver 5000 is running as shared infrastructure for multiple teams, customers, or internal agents.
 
+Internal production use is free under the [license](../../LICENSE). Before offering customers hosted or embedded compression or selective retrieval, check the [production use examples](../../COMMERCIAL.md).
+
 ## Scope Model
 
 The [HTTP server](SECURITY.md#mcp-over-http) uses one shared bearer token. Anyone with that token can access all documents stored by that server. Use a separate server, data directory and token for each group that needs isolation.

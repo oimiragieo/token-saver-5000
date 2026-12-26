@@ -1,6 +1,8 @@
 # Claude Skill Packaging
 
-This project now includes a starter skill package for context compression:
+The [standalone skill](../../skills/token-saver-context-compression/SKILL.md) runs without the server. To redistribute it, copy its directory and include [LICENSE](../../LICENSE), [NOTICE](../../NOTICE) and the [commercial guide](../../COMMERCIAL.md) next to `SKILL.md` from the same revision. Keep the full license visible in your distribution.
+
+The repository also provides these entry points:
 
 - Skill file: `skills/token-saver-context-compression/SKILL.md`
 - Scripts:

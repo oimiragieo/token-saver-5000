@@ -59,7 +59,9 @@ For [multi-tenant deployments][tenants], isolate each trust group with its own s
 
 Read the [contribution guide][contributing] and [CI workflows][actions] before submitting a change. Use [GitHub Issues][issues] for bugs and follow the [security policy][security] for private reports.
 
-Token Saver 5000 is source-available under the [Business Source License 1.1][license]. See [commercial licensing][commercial] for use terms.
+Token Saver 5000 is source-available under the [Business Source License 1.1][license]. Personal use, internal production use, and apps that use compression behind the scenes are free. You can connect an independent MCP client to your own server.
+
+If you plan to offer the engine’s compression or selective retrieval features to customers, read the [licensing examples][commercial] before deployment. Keep the license and [notices][notices] with redistributed copies.
 
 [ci-badge]: https://github.com/oimiragieo/token-saver-5000/actions/workflows/ci.yml/badge.svg?branch=main
 [ci]: https://github.com/oimiragieo/token-saver-5000/actions/workflows/ci.yml
@@ -98,4 +100,5 @@ Token Saver 5000 is source-available under the [Business Source License 1.1][lic
 [security]: https://github.com/oimiragieo/token-saver-5000/blob/main/docs/deployment/SECURITY.md#reporting-a-vulnerability
 [changes]: https://github.com/oimiragieo/token-saver-5000/blob/main/CHANGELOG.md
 [license]: https://github.com/oimiragieo/token-saver-5000/blob/main/LICENSE
+[notices]: https://github.com/oimiragieo/token-saver-5000/blob/main/NOTICE
 [commercial]: https://github.com/oimiragieo/token-saver-5000/blob/main/COMMERCIAL.md

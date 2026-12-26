@@ -2328,6 +2328,7 @@ MCP over HTTP: who may connect, what they can reach, and that the server keeps a
 | Kind | Name |
 |------|------|
 | `def` | `test_distribution_keeps_the_mit_notice_and_current_terms` |
+| `def` | `test_version_specific_grant_preserves_standard_busl_terms` |
 | `def` | `test_source_only_version_matches_project_and_follows_last_mit_release` |
 | `def` | `test_package_and_log_version_follow_the_installed_distribution` |
 | `def` | `test_module_installer_updates_the_requested_config` |

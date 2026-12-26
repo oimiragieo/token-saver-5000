@@ -10,6 +10,8 @@ Use this skill when the problem is mostly "too much context" rather than "not en
 
 This skill is a self-contained local package. It does not require the MCP server. Prefer it when you need quick token profiling, local compression, evidence checks, or a reproducible compression workflow inside the repository.
 
+When distributing this skill, include the full license and notices from the same revision. See [packaging instructions](../../docs/guides/CLAUDE_SKILL_PACKAGING.md).
+
 ## Ground-truth policy
 
 Treat the bundled script commands in this skill as the source of truth.

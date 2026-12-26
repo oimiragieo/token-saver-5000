@@ -7,18 +7,35 @@ License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
 Parameters
 
 Licensor:             gotcontext.ai
-Licensed Work:        token-saver-5000 (the "semantic-modulator" compression engine)
+Licensed Work:        Token Saver 5000 (gotcontext-server), including the
+                      engine, server, proxy, command-line tools and bundled
+                      skill in this version. Separately licensed components
+                      retain their own terms. See NOTICE.
                       The Licensed Work is (c) 2026 gotcontext.ai.
-Additional Use Grant: You may use, copy, modify, and self-host the Licensed Work
-                      free of charge for any purpose, including internal and
-                      commercial use within your own organization. You may not
-                      provide the Licensed Work, or a substantially similar
-                      token-compression capability derived from it, to third
-                      parties as a hosted, managed, or embedded service that
-                      competes with gotcontext.ai. Offering such a competing
-                      service requires a separate commercial license from the
-                      Licensor (see COMMERCIAL.md).
-Change Date:          2030-06-18
+Additional Use Grant: You may make production use of the Licensed Work,
+                      including for personal use and internal commercial
+                      use, except to provide a Covered Offering to others.
+
+                      A Covered Offering is a product or service that uses
+                      the Licensed Work or a modified version of it to give
+                      third parties access to all or a substantial part of
+                      its context compression or selective retrieval
+                      functionality as a feature. This includes hosted,
+                      managed, embedded and white-label offerings, whether
+                      free, paid, standalone or bundled.
+
+                      You may use the Licensed Work to produce results for
+                      customers when they do not have access to those
+                      functions as a feature. Employees and contractors
+                      using the Licensed Work solely on your behalf for
+                      your internal operations are not third parties for
+                      this purpose.
+
+                      This grant concerns production use only. It leaves
+                      the rights granted below, including redistribution
+                      and non-production use, unchanged.
+Change Date:          The fourth anniversary of the first public distribution
+                      of this version of the Licensed Work under this License.
 Change License:       Apache License, Version 2.0
 
 -----------------------------------------------------------------------------

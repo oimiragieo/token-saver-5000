@@ -4,6 +4,12 @@ All notable changes to Token Saver 5000.
 
 ## [Unreleased]
 
+### Licensing and distribution
+
+- The source and package version advances to `0.12.0`. The [published 0.11.0 wheel](https://pypi.org/project/gotcontext-server/0.11.0/) remains MIT. For earlier source checkouts, consult the license included with that revision.
+- The [production grant](LICENSE) covers internal use and applications that use the engine behind the scenes. [Examples](COMMERCIAL.md) explain when providing functionality to customers needs a separate agreement. Each new version carrying these terms converts to Apache 2.0 four years after its first public distribution under BUSL.
+- Python packages and the runtime image include the license, [attribution notices](NOTICE) and commercial guide.
+
 ### Security
 
 - **Handoff bundles** resolve a document only within the caller's own scope. Pass the same

@@ -48,6 +48,20 @@ def test_distribution_keeps_the_mit_notice_and_current_terms():
     assert "cl100k_base" in notice
 
 
+def test_version_specific_grant_preserves_standard_busl_terms():
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    parameters, terms = license_text.split("\nTerms\n", 1)
+    assert " ".join(parameters.rstrip("-\n").split()).endswith(
+        "Change Date: The fourth anniversary of the first public distribution of "
+        "this version of the Licensed Work under this License. "
+        "Change License: Apache License, Version 2.0"
+    )
+    # Only the parameters can be customized under the BUSL licensor covenants.
+    assert hashlib.sha256(terms.encode()).hexdigest() == (
+        "2666e6a82f8a9617b1bd66ca9505ada7efbef617e7cdb6f3b53834ed1a3ac8e9"
+    )
+
+
 def test_source_only_version_matches_project_and_follows_last_mit_release(tmp_path):
     # A source checkout and the Docker image may have no installed distribution metadata.
     probe = "import runpy,sys; print(runpy.run_path(sys.argv[1])['__version__'])"

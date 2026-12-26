@@ -426,7 +426,9 @@ We welcome contributions in these areas:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the Business Source License 1.1 (see the [license](../../LICENSE)).
+Submit work you have the right to contribute. By contributing, you agree to license your contributions under the [Business Source License 1.1](../../LICENSE), including its change to Apache 2.0. You retain your copyright.
+
+Identify any third-party code, models or data in your pull request. Include the upstream link, revision, license and required notices. Update [NOTICE](../../NOTICE) when necessary. Maintainers must confirm permission separately before offering a contribution under different commercial terms.
 
 ---
 
