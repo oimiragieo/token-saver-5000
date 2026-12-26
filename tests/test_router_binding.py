@@ -168,11 +168,57 @@ async def test_router_binding_call_handler_wraps_result_and_errors():
     assert ok_data["ok"] is True
     assert ok_data["name"] == "ingest_context"
     assert "_truncated" in ok_data  # ResponseFormatter adds metadata
-    assert '"error"' in err[0]["text"]
-    assert "kaboom" in err[0]["text"]
+    assert err.isError is True
+    assert _json.loads(err.content[0].text) == {
+        "error": "RuntimeError",
+        "message": "kaboom",
+        "tool": "boom",
+    }
     assert prompt["name"] == "document_compression_workflow"
     assert resource[0]["uri"] == "token-saver://catalog/tools"
     assert events["error_logged"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload,failed",
+    [
+        (ValueError("broken"), True),
+        ('{"error":"Input validation failed","validation_errors":["missing"]}', True),
+        ({"status": "error", "message": "failed"}, True),
+        ("[ERROR] Cannot refresh document", True),
+        ('{"status":"ok","error":null}', False),
+        ([{"error": "one batch item failed"}], False),
+        ("plain text", False),
+    ],
+)
+async def test_sdk_receives_tool_error_flag(payload, failed):
+    from types import SimpleNamespace
+    from mcp import types
+    from mcp.server import Server
+    from src.semantic_modulator.app.router_binding import bind_mcp_handlers
+
+    async def route(*args, **kwargs):
+        if isinstance(payload, Exception):
+            raise payload
+        return payload
+
+    server = Server("binding-test")
+    tool = types.Tool(name="probe", inputSchema={"type": "object"})
+    bind_mcp_handlers(
+        server=server,
+        tooling=SimpleNamespace(route_tool_call=route, list_tools=lambda **kwargs: [tool]),
+        tool_profile="full",
+        build_context=dict,
+        logger=None,
+        text_content_cls=types.TextContent,
+    )
+    request = types.CallToolRequest(
+        method="tools/call", params=types.CallToolRequestParams(name="probe", arguments={})
+    )
+    response = await server.request_handlers[types.CallToolRequest](request)
+    assert response.root.isError is failed
+    assert response.root.content[0].text
 
 
 def test_router_binding_request_contract_declared():

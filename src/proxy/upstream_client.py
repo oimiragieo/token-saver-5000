@@ -12,6 +12,25 @@ from typing import Any, AsyncGenerator
 # All client components are available in mcp>=0.9.0 which is a project dependency.
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.types import PaginatedRequestParams, Tool
+
+from .schema_compressor import tool_to_dict
+
+
+async def iter_upstream_tools(session: ClientSession) -> AsyncGenerator[Tool, None]:
+    """Read every tools/list page without allowing a repeated cursor to loop."""
+    page = await session.list_tools()
+    seen = set()
+    while True:
+        for tool in page.tools:
+            yield tool
+        cursor = getattr(page, "nextCursor", None)
+        if not isinstance(cursor, str):
+            return
+        if cursor in seen:
+            raise RuntimeError("Upstream repeated a tools/list cursor")
+        seen.add(cursor)
+        page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
 
 
 class UpstreamClient:
@@ -79,22 +98,14 @@ class UpstreamClient:
     async def list_tools(self) -> list[dict[str, Any]]:
         """Return the upstream server's tool list as plain dicts.
 
-        Each dict has the keys ``name``, ``description``, and ``inputSchema``.
+        Preserves annotations, schemas and protocol extensions on every page.
 
         Raises:
             RuntimeError: If called outside an active :meth:`connect` context.
         """
         if self._session is None:
             raise RuntimeError("UpstreamClient.list_tools() called outside connect() context")
-        result = await self._session.list_tools()
-        return [
-            {
-                "name": t.name,
-                "description": t.description or "",
-                "inputSchema": t.inputSchema or {},
-            }
-            for t in result.tools
-        ]
+        return [tool_to_dict(tool) async for tool in iter_upstream_tools(self._session)]
 
     async def call_tool(
         self,

@@ -109,6 +109,32 @@ def _clean_schema_node(node: Any, prop_name: str | None = None) -> Any:
     return cleaned
 
 
+def tool_to_dict(tool) -> dict:
+    """Convert an MCP ``Tool`` object or dict, preserving precondition/effect metadata."""
+    if hasattr(tool, "model_dump"):
+        tool = tool.model_dump(by_alias=True, exclude_unset=True)
+    if isinstance(tool, dict):
+        tool_dict = dict(tool)
+        input_schema = tool_dict.get("inputSchema") or {}
+    else:
+        input_schema = getattr(tool, "inputSchema", None) or {}
+        tool_dict = {
+            "name": getattr(tool, "name", ""),
+            "description": getattr(tool, "description", None) or "",
+            "inputSchema": input_schema,
+        }
+        model_extra = getattr(tool, "model_extra", None)
+        if isinstance(model_extra, dict):
+            for ext_key in ("x-preconditions", "x-effects"):
+                if ext_key in model_extra and ext_key not in tool_dict:
+                    tool_dict[ext_key] = model_extra[ext_key]
+    if isinstance(input_schema, dict):
+        for ext_key in ("x-preconditions", "x-effects"):
+            if ext_key in input_schema and ext_key not in tool_dict:
+                tool_dict[ext_key] = input_schema[ext_key]
+    return tool_dict
+
+
 def compact_schema_l0(tool: dict[str, Any]) -> dict[str, Any]:
     """Apply L0 lossless compaction to a single tool dict."""
     compacted: dict[str, Any] = {"name": tool.get("name", "")}

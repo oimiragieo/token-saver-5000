@@ -21,42 +21,22 @@ def _get_formatter() -> ResponseFormatter:
     return _formatter
 
 
-def _format_result(result: Any, tool_name: str) -> str:
-    """Normalize a handler result through ResponseFormatter.
-
-    Handles three shapes:
-    - dict/list → format directly
-    - JSON string that parses to dict/list → format the parsed payload
-    - anything else → return as plain text (no formatting)
-    """
-    formatter = _get_formatter()
-
-    # Already a dict — format it.
-    if isinstance(result, dict):
-        formatted = formatter.format_response(result, tool_name=tool_name)
-        return json.dumps(formatted)
-
-    # Already a list — wrap for formatting then serialize.
-    if isinstance(result, list):
-        formatted = formatter.format_response({"items": result}, tool_name=tool_name)
-        return json.dumps(formatted)
-
-    # String — try to parse as JSON dict/list.
+def _format_result(result: Any, tool_name: str) -> tuple[str, bool]:
+    """Format structured payloads once and retain the handler's error signal."""
+    payload = result
     if isinstance(result, str):
         try:
-            parsed = json.loads(result)
-        except (json.JSONDecodeError, TypeError):
-            return result  # plain text passthrough
-        if isinstance(parsed, dict):
-            formatted = formatter.format_response(parsed, tool_name=tool_name)
-            return json.dumps(formatted)
-        if isinstance(parsed, list):
-            formatted = formatter.format_response({"items": parsed}, tool_name=tool_name)
-            return json.dumps(formatted)
-        return result  # scalar JSON — leave as-is
+            payload = json.loads(result)
+        except json.JSONDecodeError:
+            return result, result.lstrip().startswith("[ERROR]")
+    if isinstance(payload, list):
+        payload = {"items": payload}
+    if not isinstance(payload, dict):
+        return str(result), False
 
-    # Fallback: stringify.
-    return str(result)
+    failed = payload.get("status") == "error" or bool(payload.get("error"))
+    formatted = _get_formatter().format_response(payload, tool_name=tool_name)
+    return json.dumps(formatted), failed
 
 
 class BindRequest(TypedDict):
@@ -141,10 +121,15 @@ def bind_mcp_handlers(
             result = await tooling.route_tool_call(
                 name, arguments, context, tool_profile=tool_profile
             )
-            text = _format_result(result, tool_name=name)
-            return [text_content_cls(type="text", text=text)]
+            text, failed = _format_result(result, tool_name=name)
         except Exception as e:
             if logger is not None:
                 logger.error("tool_handler_error", tool_name=name, error=str(e), exc_info=True)
-            error_body = json.dumps({"error": type(e).__name__, "message": str(e), "tool": name})
-            return [text_content_cls(type="text", text=error_body)]
+            text = json.dumps({"error": type(e).__name__, "message": str(e), "tool": name})
+            failed = True
+        content = [text_content_cls(type="text", text=text)]
+        if failed:
+            from mcp.types import CallToolResult
+
+            return CallToolResult(content=content, isError=True)
+        return content

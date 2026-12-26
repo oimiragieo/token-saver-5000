@@ -3484,6 +3484,7 @@ Contract tests for app-layer MCP router binding helper.
 | `class` | `FakeServer` |
 | `def` | `test_router_binding_registers_list_and_call_handlers` |
 | `async def` | `test_router_binding_call_handler_wraps_result_and_errors` |
+| `async def` | `test_sdk_receives_tool_error_flag` |
 | `def` | `test_router_binding_request_contract_declared` |
 | `def` | `test_router_binding_validate_bind_request_map_rejects_extra_key` |
 

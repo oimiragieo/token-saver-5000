@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .cache_router import INTERNAL_ROUTER_TOOL_NAME, CacheRouter
-from .response_interceptor import ResponseInterceptor
+from .response_interceptor import InterceptionStats, ResponseInterceptor
 from .schema_compressor import SchemaCompressor, validate_tool_arguments
 from .schema_levels import (
     DEFAULT_BYTE_EXACT_READ_TOOLS,
@@ -263,6 +263,19 @@ class ProxyServer:
             structured_content=structured_content,
             force_compress=force_compress,
         )
+        return compressed, self._record_result(tool_name, stats, is_error)
+
+    def process_mcp_result(
+        self, tool_name: str, result: dict[str, Any]
+    ) -> tuple[dict[str, Any], InterceptionStats]:
+        """Process and account for one complete response, including zero or many blocks."""
+        compressed, stats = self._interceptor.intercept_mcp_result(result, tool_name=tool_name)
+        self._record_result(tool_name, stats, bool(result.get("isError")))
+        return compressed, stats
+
+    def _record_result(
+        self, tool_name: str, stats: InterceptionStats, is_error: bool
+    ) -> dict[str, Any]:
         stats_dict = {
             "original_chars": stats.original_chars,
             "compressed_chars": stats.compressed_chars,
@@ -274,7 +287,7 @@ class ProxyServer:
         if self._schema_compressor is not None:
             self._schema_compressor.record_tool_call(tool_name)
         self.commit_tool_effects(tool_name, succeeded=not is_error)
-        return compressed, stats_dict
+        return stats_dict
 
     def commit_tool_effects(self, tool_name: str, succeeded: bool) -> None:
         """Commit deferred state effects in CacheRouter when execution succeeds."""

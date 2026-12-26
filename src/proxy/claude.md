@@ -50,6 +50,7 @@ Schema compression (L0-L3) and <0.5ms pre-binding argument validation.
 | `def` | `_normalize_ws` |
 | `def` | `_is_redundant_title` |
 | `def` | `_clean_schema_node` |
+| `def` | `tool_to_dict` |
 | `def` | `compact_schema_l0` |
 | `def` | `summarize_description_l1` |
 | `def` | `compact_schema_l1` |
@@ -80,6 +81,7 @@ Upstream MCP server client: connects to any MCP server as a child process.
 
 | Kind | Name |
 |------|------|
+| `async def` | `iter_upstream_tools` |
 | `class` | `UpstreamClient` |
 
 ---

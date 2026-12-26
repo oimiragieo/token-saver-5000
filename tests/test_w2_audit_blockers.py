@@ -217,6 +217,51 @@ class TestLosslessL0LiteralPreservation:
 
 class TestCallToolResultAndPreconditionTransport:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("texts", [[], ["first", "second"]])
+    async def test_metrics_count_calls_per_result(self, texts):
+        from unittest.mock import AsyncMock, patch
+
+        proxy = ProxyServer(ProxyConfig(upstream_command="echo"))
+        proxy.setup_schema_compression(_sample_tools())
+        result = CallToolResult(content=[TextContent(type="text", text=t) for t in texts])
+        session = SimpleNamespace(call_tool=AsyncMock(return_value=result))
+        with patch.object(proxy, "commit_tool_effects", wraps=proxy.commit_tool_effects) as effects:
+            assert await _dispatch_tool_call(proxy, session, "safe", {"x": 1}) == result
+            effects.assert_called_once_with("safe", succeeded=True)
+        assert proxy.metrics.total_calls == 1
+        assert proxy.metrics.total_original_chars == sum(map(len, texts))
+
+    @pytest.mark.asyncio
+    async def test_paginated_tools_keep_sdk_fields_and_reject_cycles(self):
+        from unittest.mock import AsyncMock
+        from mcp.types import ListToolsResult, ToolAnnotations
+        from src.proxy.upstream_client import UpstreamClient
+        from src.proxy_cli import _dict_to_tool
+
+        tool = Tool(
+            name="lookup",
+            title="Lookup",
+            inputSchema={"type": "object"},
+            outputSchema={"type": "object"},
+            annotations=ToolAnnotations(readOnlyHint=True),
+            _meta={"key": "value"},
+            **{"x-effects": ["looked_up"]},
+        )
+        first = ListToolsResult(tools=[Tool(name="first", inputSchema={})], nextCursor="next")
+        last = ListToolsResult(tools=[tool])
+        client = UpstreamClient("echo")
+        session = SimpleNamespace(list_tools=AsyncMock(side_effect=[first, last]))
+        client._session = session
+        tools = await client.list_tools()
+        assert [t["name"] for t in tools] == ["first", "lookup"]
+        assert session.list_tools.call_args.kwargs["params"].cursor == "next"
+        assert _dict_to_tool(tools[1], Tool) == tool
+        assert _dict_to_tool(_tool_to_dict(tool), Tool) == tool
+        session.list_tools.side_effect = [first, first]
+        with pytest.raises(RuntimeError, match="cursor"):
+            await client.list_tools()
+
+    @pytest.mark.asyncio
     async def test_dispatch_preserves_call_tool_result_model_extra(self) -> None:
         proxy = ProxyServer(ProxyConfig(upstream_command="echo"))
         proxy.setup_schema_compression(_sample_tools())

@@ -202,13 +202,6 @@ class ResponseInterceptor:
         Never compresses ``isError=True``, ``structuredContent``, non-text items,
         or byte-exact read tools unless ``force_compress=True``.
         """
-        if result.get("isError") is True:
-            return dict(result), InterceptionStats(0, 0, 0, ["passthrough:error_guard"])
-        if result.get("structuredContent") is not None:
-            return dict(result), InterceptionStats(0, 0, 0, ["passthrough:structured_guard"])
-        if not force_compress and self.is_byte_exact_read_tool(tool_name):
-            return dict(result), InterceptionStats(0, 0, 0, ["passthrough:read_guard"])
-
         items = result.get("content")
         if not isinstance(items, list):
             return dict(result), InterceptionStats(0, 0, 0, [])
@@ -224,7 +217,11 @@ class ResponseInterceptor:
                 and isinstance(item.get("text"), str)
             ):
                 comp_text, item_stats = self.intercept_text(
-                    item["text"], tool_name=tool_name, force_compress=force_compress
+                    item["text"],
+                    tool_name=tool_name,
+                    force_compress=force_compress,
+                    is_error=bool(result.get("isError")),
+                    structured_content=result.get("structuredContent"),
                 )
                 total_orig += item_stats.original_chars
                 total_comp += item_stats.compressed_chars

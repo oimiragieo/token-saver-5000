@@ -386,45 +386,21 @@ class TestRouteToolCall:
 
     @pytest.mark.asyncio
     async def test_all_registered_tools_have_handlers(self):
-        """Test that every tool in setup_mcp_tools has a corresponding handler"""
-        tools = mcp_core.setup_mcp_tools()
-        tool_names = {tool.name for tool in tools}
+        """Every published name must dispatch to its registered handler."""
+        from src.handlers.mcp_core.registry import get_registered_tool
 
-        # Try routing each tool (will raise ValueError if handler missing)
-        for tool_name in tool_names:
-            # Use empty args and mock context
-            # We're not testing handler logic, just routing presence
-            try:
-                # This will call the actual handler, but that's OK for this test
-                # We just want to verify the routing doesn't raise "Unknown tool"
+        with patch("src.validation_hooks.validate_tool_input", return_value=[]):
+            for tool in mcp_core.setup_mcp_tools():
+                handler = get_registered_tool(tool.name).handler
                 with patch(
-                    "src.handlers.compression_handlers.handle_ingest", new_callable=AsyncMock
-                ) as mock:
-                    with patch(
-                        "src.handlers.afm_handlers.handle_afm_add_message", new_callable=AsyncMock
-                    ) as mock2:
-                        with patch(
-                            "src.handlers.ace_handlers.handle_ace_generate", new_callable=AsyncMock
-                        ) as mock3:
-                            mock.return_value = "test"
-                            mock2.return_value = "test"
-                            mock3.return_value = "test"
-
-                            # Try to route - should not raise "Unknown tool" error
-                            try:
-                                await mcp_core.route_tool_call(tool_name, {}, self.mock_context)
-                            except ValueError as e:
-                                # OK if it's a validation error from the handler
-                                # NOT OK if it's "Unknown tool"
-                                assert "Unknown tool" not in str(
-                                    e
-                                ), f"Tool '{tool_name}' is registered but has no handler"
-                            except Exception:
-                                # Other exceptions are fine (handler logic errors)
-                                pass
-            except Exception:
-                # Setup exceptions are fine, we just care about routing
-                pass
+                    f"{handler.__module__}.{handler.__name__}", new_callable=AsyncMock
+                ) as target:
+                    target.return_value = tool.name
+                    assert (
+                        await mcp_core.route_tool_call(tool.name, {}, self.mock_context)
+                        == tool.name
+                    )
+                    target.assert_awaited_once_with(self.mock_context, {})
 
     @pytest.mark.asyncio
     @patch("src.handlers.compression_handlers.handle_ingest", new_callable=AsyncMock)

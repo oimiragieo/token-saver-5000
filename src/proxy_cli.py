@@ -3,43 +3,12 @@
 from __future__ import annotations
 
 
-def _tool_to_dict(tool) -> dict:
-    """Convert an MCP ``Tool`` object or dict, preserving precondition/effect metadata."""
-    if isinstance(tool, dict):
-        tool_dict = dict(tool)
-        input_schema = tool_dict.get("inputSchema") or {}
-    else:
-        input_schema = getattr(tool, "inputSchema", None) or {}
-        tool_dict = {
-            "name": getattr(tool, "name", ""),
-            "description": getattr(tool, "description", None) or "",
-            "inputSchema": input_schema,
-        }
-        model_extra = getattr(tool, "model_extra", None)
-        if isinstance(model_extra, dict):
-            for ext_key in ("x-preconditions", "x-effects"):
-                if ext_key in model_extra and ext_key not in tool_dict:
-                    tool_dict[ext_key] = model_extra[ext_key]
-    if isinstance(input_schema, dict):
-        for ext_key in ("x-preconditions", "x-effects"):
-            if ext_key in input_schema and ext_key not in tool_dict:
-                tool_dict[ext_key] = input_schema[ext_key]
-    return tool_dict
+from src.proxy.schema_compressor import tool_to_dict as _tool_to_dict
 
 
 def _dict_to_tool(tool_dict: dict, tool_cls):
-    """Build an MCP ``Tool`` instance preserving top-level precondition/effect extensions."""
-    extras = {
-        ext_key: tool_dict[ext_key]
-        for ext_key in ("x-preconditions", "x-effects")
-        if ext_key in tool_dict
-    }
-    return tool_cls(
-        name=tool_dict["name"],
-        description=tool_dict.get("description", ""),
-        inputSchema=tool_dict.get("inputSchema", {}),
-        **extras,
-    )
+    """Preserve annotations, output schemas, and protocol extensions."""
+    return tool_cls(**tool_dict)
 
 
 async def _dispatch_tool_call(
@@ -79,67 +48,23 @@ async def _dispatch_tool_call(
         )
 
     result = await session.call_tool(name, arguments)
-    is_error = bool(getattr(result, "isError", False))
-    structured = getattr(result, "structuredContent", None)
-    result_meta = getattr(result, "meta", None)
-    compressed_content = []
-    text_processed = False
-
-    for item in result.content:
-        if hasattr(item, "text") and item.text:
-            text_processed = True
-            compressed_text, stats = proxy.process_tool_result(
-                name,
-                item.text,
-                is_error=is_error,
-                structured_content=structured,
-            )
-            orig_tokens = stats.get("original_tokens_estimate") or (
-                stats.get("tokens_saved_estimate", 0) + len(compressed_text) // 4
-            )
-            comp_tokens = len(compressed_text) // 4
-            if tracker is not None and orig_tokens > comp_tokens:
-                tracker.record(
-                    tool_name=name,
-                    original_tokens=orig_tokens,
-                    compressed_tokens=comp_tokens,
-                )
-            if verbose:
-                pct = stats.get("savings_pct", 0)
-                saved = stats.get("tokens_saved_estimate", 0)
-                stages = ",".join(stats.get("pipeline_stages", []))
-                print(
-                    f"[proxy] {name}: {saved} tokens saved "
-                    f"({pct:.0f}%) [{stages or 'passthrough'}]",
-                    file=sys.stderr,
-                )
-            if compressed_text == item.text:
-                compressed_content.append(item)
-            elif hasattr(item, "model_copy"):
-                compressed_content.append(item.model_copy(update={"text": compressed_text}))
-            else:
-                compressed_content.append(
-                    TextContent(
-                        type="text",
-                        text=compressed_text,
-                        annotations=getattr(item, "annotations", None),
-                        _meta=getattr(item, "meta", None),
-                    )
-                )
-        else:
-            compressed_content.append(item)
-
-    if not text_processed:
-        proxy.commit_tool_effects(name, succeeded=not is_error)
-
-    if hasattr(result, "model_copy"):
-        return result.model_copy(update={"content": compressed_content})
-    return CallToolResult(
-        content=compressed_content,
-        structuredContent=structured,
-        isError=is_error,
-        _meta=result_meta,
-    )
+    if not isinstance(result, CallToolResult):
+        result = CallToolResult.model_validate(result, from_attributes=True)
+    payload, stats = proxy.process_mcp_result(name, result.model_dump(by_alias=True))
+    if tracker is not None and stats.tokens_saved_estimate:
+        tracker.record(
+            tool_name=name,
+            original_tokens=stats.original_tokens_estimate,
+            compressed_tokens=stats.compressed_tokens_estimate,
+        )
+    if verbose:
+        stages = ",".join(stats.pipeline_stages)
+        print(
+            f"[proxy] {name}: {stats.tokens_saved_estimate} tokens saved "
+            f"({stats.savings_pct:.0f}%) [{stages or 'passthrough'}]",
+            file=sys.stderr,
+        )
+    return CallToolResult.model_validate(payload)
 
 
 def main() -> int:
@@ -258,6 +183,7 @@ def main() -> int:
         from mcp.server.stdio import stdio_server
         from mcp.types import Tool
 
+        from src.proxy.upstream_client import iter_upstream_tools
         from src.savings_tracker import SavingsTracker
 
         tracker = SavingsTracker(session_id="proxy", model=args.provider or "default")
@@ -273,8 +199,7 @@ def main() -> int:
             async with stdio_client(server_params) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    tools_result = await session.list_tools()
-                    upstream_tools = [_tool_to_dict(t) for t in tools_result.tools]
+                    upstream_tools = [_tool_to_dict(t) async for t in iter_upstream_tools(session)]
                     proxy.setup_schema_compression(upstream_tools)
                     mcp_server = Server("token-saver-proxy")
 
