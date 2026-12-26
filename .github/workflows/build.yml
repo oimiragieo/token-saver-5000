@@ -137,7 +137,10 @@ jobs:
           BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
 
     - name: Load the runtime from the release image
-      run: skopeo copy "oci:$RUNNER_TEMP/image" docker-daemon:token-saver-5000:test
+      # Use the runner's Docker client to negotiate the daemon API version.
+      run: |
+        skopeo copy "oci:$RUNNER_TEMP/image" "docker-archive:$RUNNER_TEMP/runtime.tar:token-saver-5000:test"
+        docker load --input "$RUNNER_TEMP/runtime.tar"
 
     - name: Verify the runtime license and attribution
       run: |

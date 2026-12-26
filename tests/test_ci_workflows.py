@@ -277,7 +277,7 @@ def test_image_licenses_are_checked_before_push():
     labels = next(s["with"]["labels"] for s in steps if s.get("id") == "meta")
     assert "org.opencontainers.image.licenses=BUSL-1.1" in labels
     check = next(i for i, s in enumerate(steps) if "COMMERCIAL.md" in s.get("run", ""))
-    load = next(i for i, s in enumerate(steps) if "docker-daemon:" in s.get("run", ""))
+    load = next(i for i, s in enumerate(steps) if "docker load" in s.get("run", ""))
     push = next(i for i, s in enumerate(steps) if s.get("id") == "publish_image")
     assert load < check < push
     assert not {"if", "continue-on-error"} & set(steps[check])
@@ -293,9 +293,7 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
         if "docker/build-push-action@" in step.get("uses", "")
     ]
     [(build_at, build)] = builds
-    test_at, load = next(
-        (i, s) for i, s in enumerate(steps) if "docker-daemon:" in s.get("run", "")
-    )
+    test_at, load = next((i, s) for i, s in enumerate(steps) if "docker load" in s.get("run", ""))
     push_at, publish = next((i, s) for i, s in enumerate(steps) if s.get("id") == "publish_image")
     stdio, http = (
         (number, step)
@@ -306,7 +304,8 @@ def test_image_completes_a_real_mcp_session_before_it_is_pushed():
     assert build_at < test_at and "push" not in build
     assert build["provenance"] == "mode=max"
     assert build["outputs"] == "type=oci,tar=false,dest=${{ runner.temp }}/image"
-    assert "docker-daemon:token-saver-5000:test" in load["run"]
+    assert "docker-archive:$RUNNER_TEMP/runtime.tar:token-saver-5000:test" in load["run"]
+    assert 'docker load --input "$RUNNER_TEMP/runtime.tar"' in load["run"]
     for step in load, publish:
         assert "oci:$RUNNER_TEMP/image" in step["run"]
     assert "skopeo copy --all --preserve-digests" in publish["run"]
