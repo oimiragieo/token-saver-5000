@@ -25,9 +25,12 @@ import json
 import re
 import shutil
 import subprocess
+import threading
+import time
+from concurrent import futures
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 _TG_ARG_MAX_LEN = 512
 _MAX_STREAM_BYTES = 10 * 1024 * 1024  # 10MB limit on subprocess output stream
@@ -184,6 +187,29 @@ def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
         return RepoMapResult(path=str(directory), available=True)
 
 
+def _read_search_matches(
+    stream: TextIO, max_bytes: int, max_matches: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read NDJSON up to either limit, even if the last line is a batch."""
+    matches: list[dict[str, Any]] = []
+    remaining = max_bytes
+    while line := stream.readline(max(1, remaining + 1)):
+        remaining -= len(line.encode("utf-8"))
+        if remaining < 0:
+            return matches, True
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        for match in obj if isinstance(obj, list) else [obj]:
+            if not isinstance(match, dict):
+                continue
+            if len(matches) >= max_matches:
+                return matches, True
+            matches.append(match)
+    return matches, False
+
+
 def code_search(
     pattern: str,
     directory: str | Path,
@@ -216,55 +242,47 @@ def code_search(
         if use_index:
             cmd.append("--index")
 
-        matches: list[dict[str, Any]] = []
-        total_bytes_read = 0
-        overflow = False
-
-        # Stream NDJSON line-by-line so the pipe never fills.
+        deadline = time.monotonic() + timeout
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",
         )
+        result: futures.Future[tuple[list[dict[str, Any]], bool]] = futures.Future()
+
+        def read_matches() -> None:
+            # The reader owns the pipe: closing a blocked TextIOWrapper on the caller
+            # thread would itself block past the deadline.
+            try:
+                assert proc.stdout is not None
+                with proc.stdout as stream:
+                    parsed = _read_search_matches(stream, max_bytes, max_matches)
+                result.set_result(parsed)
+            except Exception as exc:
+                result.set_exception(exc)
+
+        reader = threading.Thread(target=read_matches, daemon=True)
         try:
-            assert proc.stdout is not None  # always true when stdout=PIPE
-            for line in proc.stdout:
-                line_bytes = len(line.encode("utf-8", errors="replace"))
-                total_bytes_read += line_bytes
-                if total_bytes_read > max_bytes or len(matches) >= max_matches:
-                    overflow = True
-                    proc.kill()
-                    break
-
-                line_str = line.strip()
-                if not line_str:
-                    continue
-                try:
-                    obj = json.loads(line_str)
-                except json.JSONDecodeError:
-                    continue
-
-                if isinstance(obj, dict):
-                    matches.append(obj)
-                elif isinstance(obj, list):
-                    matches.extend(obj)
-
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
+            reader.start()
+            matches, overflow = result.result(timeout=max(0, deadline - time.monotonic()))
+            if overflow:
+                proc.kill()
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+        except (futures.TimeoutError, subprocess.TimeoutExpired):
             proc.kill()
             proc.wait()
             return CodeSearchResult(pattern=pattern, available=True)
         finally:
-            if proc.stdout:
-                proc.stdout.close()
-            if proc.stderr:
-                proc.stderr.close()
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+            if reader.ident is None and proc.stdout:
+                proc.stdout.close()
+            elif reader.is_alive():
+                reader.join(timeout=0.2)
 
         if proc.returncode != 0 and not overflow:
             return CodeSearchResult(pattern=pattern, available=True)

@@ -249,6 +249,40 @@ class TestCodeSearch:
         assert result.matches == []
         proc.kill.assert_called_once()
 
+    def test_code_search_bounds_a_stalled_stdout_read(self) -> None:
+        """The deadline must also cover waiting for the first line of output."""
+        import threading
+
+        killed = threading.Event()
+
+        class StalledPipe(io.StringIO):
+            def readline(self, size=-1):
+                if not killed.wait(2):
+                    raise AssertionError("stdout stalled past the search deadline")
+                return ""
+
+        proc = _make_popen([])
+        proc.stdout = StalledPipe()
+        proc.kill.side_effect = killed.set
+        with (
+            patch("src.tensor_grep_integration.shutil.which", return_value="/usr/bin/tg"),
+            patch("src.tensor_grep_integration.subprocess.Popen", return_value=proc),
+        ):
+            result = code_search("pattern", "/repo", timeout=0.1)
+        assert result.available and result.matches == []
+        proc.kill.assert_called_once()
+        assert proc.stdout.closed
+
+    def test_code_search_caps_a_single_array_of_matches(self) -> None:
+        proc = _make_popen([json.dumps([{"file": "a.py"}, {"file": "b.py"}])])
+        with (
+            patch("src.tensor_grep_integration.shutil.which", return_value="/usr/bin/tg"),
+            patch("src.tensor_grep_integration.subprocess.Popen", return_value=proc),
+        ):
+            result = code_search("pattern", "/repo", max_matches=1)
+        assert result.overflow and result.total_matches == 1
+        assert result.matches == [{"file": "a.py"}]
+
     def test_code_search_rejects_argument_injection(self) -> None:
         """Patterns or directories starting with '-' or containing controls are rejected gracefully."""
         with patch("src.tensor_grep_integration.shutil.which", return_value="/usr/bin/tg"):

@@ -1511,6 +1511,7 @@ Optional tensor-grep integration for AST-aware code compression and search.
 | `class` | `ScanResult` |
 | `def` | `is_available` |
 | `def` | `get_repo_map` |
+| `def` | `_read_search_matches` |
 | `def` | `code_search` |
 | `def` | `ast_search` |
 | `def` | `get_context_render` |

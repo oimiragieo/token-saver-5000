@@ -139,10 +139,8 @@ class TestHandleIngest:
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
         """Test that exceeding resource limits raises error"""
-        # v0.8.0: Handler now calls async wrapper
-        self.mock_resource_manager.check_document_size_async.return_value = (
-            False,
-            "Document exceeds limit",
+        self.mock_resource_manager.reserve_document_async = AsyncMock(
+            return_value=(None, "Document exceeds limit")
         )
 
         args = {

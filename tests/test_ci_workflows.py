@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -109,7 +110,7 @@ def test_mcp_profile_guard_workflow_exists_and_checks_core_contract():
 
     assert "name: MCP Profile Guard" in content
     assert "pull_request:" in content
-    assert "src/handlers/mcp_core" in content
+    assert "src/handlers/mcp_core/**" in content
     assert "src/server.py" in content
     assert "tests/test_tool_profiles.py" in content
     assert "tests/test_server_unit.py" in content
@@ -247,6 +248,13 @@ def test_deploy_uses_the_image_tag_that_the_build_publishes(job, tmp_path):
     script = next(step for step in steps if step.get("id") == "image")["run"]
     assert "${{" not in script, "inputs belong in env, where they cannot become shell code"
 
+    bash = shutil.which("bash")
+    if os.name == "nt" and (git := shutil.which("git")):
+        # System32's WSL launcher does not inherit the Windows file paths in env.
+        git_bash = Path(git).parents[1] / "bin" / "bash.exe"
+        if git_bash.is_file():
+            bash = str(git_bash)
+    assert bash, "Install Bash to exercise the deploy workflow"
     for ref, expected in (("refs/tags/v1.2.3", "1.2.3"), ("refs/heads/main", "chosen")):
         output = tmp_path / "output"
         output.write_text("")
@@ -256,7 +264,7 @@ def test_deploy_uses_the_image_tag_that_the_build_publishes(job, tmp_path):
             "GITHUB_OUTPUT": str(output),
             "INPUT_TAG": "chosen",
         }
-        subprocess.run(["bash", "-ec", script], env=environment, check=True)
+        subprocess.run([bash, "-ec", script], env=environment, check=True)
         assert output.read_text() == f"tag={expected}\n"
 
 
