@@ -789,25 +789,31 @@ async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> 
     Returns token budget status across all configured limits
     (session, daily, monthly) with projections and alert levels.
     """
-    from ..budget_monitor import TokenBudgetMonitor
+    from ..budget_monitor import create_budget_monitor
+
+    for key in ("record_tokens", "session_limit", "daily_limit", "monthly_limit"):
+        if key in args and (type(args[key]) is not int or args[key] < 0):
+            return json.dumps({"error": f"{key} must be a non-negative integer"})
 
     scope = args.get("workspace_id", "default")
+    if "user_id" in args or "agent_id" in args:
+        scope = (scope, args.get("user_id"), args.get("agent_id"))
+    session_id = args.get("session_id", "default")
     with account_scope(context):
         if scope not in _budget_monitors:
-            _budget_monitors[scope] = TokenBudgetMonitor(
-                session_limit=args.get("session_limit", 0),
-                daily_limit=args.get("daily_limit", 0),
-                monthly_limit=args.get("monthly_limit", 0),
-            )
-
+            _budget_monitors[scope] = create_budget_monitor()
         monitor = _budget_monitors[scope]
-
-        # Record new usage if provided
+        monitor.configure(
+            session_id,
+            session_limit=args.get("session_limit"),
+            daily_limit=args.get("daily_limit"),
+            monthly_limit=args.get("monthly_limit"),
+        )
         new_tokens = args.get("record_tokens", 0)
-        if new_tokens > 0:
-            monitor.record_usage(new_tokens, args.get("tool_name", ""))
+        if new_tokens:
+            monitor.record_usage(new_tokens, args.get("tool_name", ""), session_id=session_id)
 
-        result = monitor.check_budget()
+        result = monitor.check_budget(session_id=session_id)
     return json.dumps({"status": "success", **result.to_dict()})
 
 

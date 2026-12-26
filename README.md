@@ -509,7 +509,12 @@ Set per-session, daily, or monthly token budgets via `check_budget` MCP tool or 
 TOKEN_BUDGET_SESSION=500000 TOKEN_BUDGET_DAILY=2000000 token-saver-mcp
 ```
 
-Returns usage status, alert levels (ok/info/warning/critical), and projected usage.
+Pass `record_tokens` to record usage. The server reports usage, alert levels
+(ok/info/warning/critical), and projected usage. It keeps counters in memory.
+Each session has its own session limit. Sessions in the same account, workspace,
+user, and agent scope share daily and monthly counters, which reset at midnight
+UTC on the next day or the first of the month. A supplied limit overrides the
+environment default without clearing usage. Set it to zero to disable alerts.
 
 ## Team Dashboard Export (NEW)
 

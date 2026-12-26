@@ -396,3 +396,49 @@ async def test_export_team_data_empty():
     result = json.loads(await handle_export_team_data({}, {"members": [], "format": "json"}))
     assert result["status"] == "success"
     assert result["summary"]["total_tokens_saved"] == 0
+
+
+def test_daily_and_monthly_rollover_use_utc_on_reads_and_writes(monkeypatch):
+    from datetime import datetime, timezone
+
+    def at(day):
+        instant = datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp()
+        monkeypatch.setattr("time.time", lambda: instant)
+
+    at("2026-12-30T23:59:59")
+    monitor = TokenBudgetMonitor(session_limit=100, daily_limit=100, monthly_limit=300)
+    monitor.record_usage(99)
+    at("2026-12-31T00:00:00")
+    assert [lim.current_tokens for lim in monitor.check_budget().limits] == [99, 0, 99]
+    monitor.record_usage(1)
+    at("2027-01-01T00:01:00")
+    monitor.record_usage(3)
+    assert [lim.current_tokens for lim in monitor.check_budget().limits] == [103, 3, 3]
+    assert monitor.get_limit("daily").usage_pct == 3
+
+
+@pytest.mark.asyncio
+async def test_budget_handler_defaults_reconfiguration_and_scopes(monkeypatch):
+    from src.handlers.token_optimization_handlers import handle_check_budget
+
+    monkeypatch.setenv("TOKEN_BUDGET_SESSION", "10")
+    monkeypatch.setenv("TOKEN_BUDGET_DAILY", "100")
+    monkeypatch.setenv("TOKEN_BUDGET_MONTHLY", "0")
+
+    async def check(session_id, **kwargs):
+        args = {"workspace_id": "budget-scenarios", "session_id": session_id, **kwargs}
+        response = json.loads(await handle_check_budget({}, args))
+        return {
+            lim["name"]: (lim["max_tokens"], lim["current_tokens"]) for lim in response["limits"]
+        }
+
+    assert await check("one", record_tokens=9) == {"session": (10, 9), "daily": (100, 9)}
+    assert await check("two", record_tokens=4) == {"session": (10, 4), "daily": (100, 13)}
+    assert await check("one", session_limit=20, monthly_limit=500) == {
+        "session": (20, 9),
+        "daily": (100, 13),
+        "monthly": (500, 13),
+    }
+    assert await check("one", session_limit=0) == {"daily": (100, 13), "monthly": (500, 13)}
+    assert await check("two") == {"session": (10, 4), "daily": (100, 13), "monthly": (500, 13)}
+    assert await check("two", user_id="other") == {"session": (10, 0), "daily": (100, 0)}

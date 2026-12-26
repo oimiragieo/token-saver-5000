@@ -445,18 +445,22 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
             "properties": {
                 "session_limit": {
                     "type": "integer",
+                    "minimum": 0,
                     "description": "Session token budget limit (0 = unlimited)",
                 },
                 "daily_limit": {
                     "type": "integer",
-                    "description": "Daily token budget limit (0 = unlimited)",
+                    "minimum": 0,
+                    "description": "Daily token budget limit (UTC, 0 = unlimited)",
                 },
                 "monthly_limit": {
                     "type": "integer",
-                    "description": "Monthly token budget limit (0 = unlimited)",
+                    "minimum": 0,
+                    "description": "Monthly token budget limit (UTC, 0 = unlimited)",
                 },
                 "record_tokens": {
                     "type": "integer",
+                    "minimum": 0,
                     "description": "Record new token usage before checking budget",
                 },
                 "tool_name": {

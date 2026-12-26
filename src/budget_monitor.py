@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional
+
+from .bounded_registry import BoundedDict
+from .constants import MAX_SAVINGS_TRACKERS
 
 
 @dataclass
@@ -83,28 +86,56 @@ class TokenBudgetMonitor:
         monthly_limit: int = 0,
         alert_thresholds: Optional[List[float]] = None,
     ):
-        thresholds = alert_thresholds or [0.5, 0.75, 0.9]
-        self._limits: Dict[str, BudgetLimit] = {}
-
-        if session_limit > 0:
-            self._limits["session"] = BudgetLimit("session", session_limit, 0, thresholds)
-        if daily_limit > 0:
-            self._limits["daily"] = BudgetLimit("daily", daily_limit, 0, thresholds)
-        if monthly_limit > 0:
-            self._limits["monthly"] = BudgetLimit("monthly", monthly_limit, 0, thresholds)
-
+        self._thresholds = alert_thresholds or [0.5, 0.75, 0.9]
+        self._session_default = session_limit
+        self._sessions = BoundedDict(MAX_SAVINGS_TRACKERS)
+        self._daily = BudgetLimit("daily", daily_limit, 0, self._thresholds)
+        self._monthly = BudgetLimit("monthly", monthly_limit, 0, self._thresholds)
         self._start_time = time.time()
-        self._usage_history: List[Dict[str, Any]] = []
+        self._date = time.gmtime(self._start_time)[:3]
+        self._total_tokens = 0
 
-    def record_usage(self, tokens: int, tool_name: str = "") -> None:
-        """Record token usage across all active limits."""
-        for limit in self._limits.values():
+    def _limits_for(self, session_id: str) -> tuple[BudgetLimit, BudgetLimit, BudgetLimit]:
+        today = time.gmtime(time.time())[:3]
+        if today != self._date:
+            self._daily.current_tokens = 0
+            if today[:2] != self._date[:2]:
+                self._monthly.current_tokens = 0
+            self._date = today
+        if session_id not in self._sessions:
+            self._sessions[session_id] = BudgetLimit(
+                "session", self._session_default, 0, self._thresholds
+            )
+        return self._sessions[session_id], self._daily, self._monthly
+
+    def configure(
+        self,
+        session_id: str,
+        *,
+        session_limit: int | None = None,
+        daily_limit: int | None = None,
+        monthly_limit: int | None = None,
+    ) -> None:
+        """Change only supplied limits without discarding usage for a period."""
+        for limit, maximum in zip(
+            self._limits_for(session_id), (session_limit, daily_limit, monthly_limit)
+        ):
+            if maximum is not None:
+                limit.max_tokens = maximum
+
+    def record_usage(
+        self, tokens: int, tool_name: str = "", *, session_id: str = "default"
+    ) -> None:
+        """Record usage even when a limit is configured later in the period."""
+        if tokens < 0:
+            raise ValueError("Token usage cannot be negative")
+        for limit in self._limits_for(session_id):
             limit.current_tokens += tokens
-        self._usage_history.append({"tokens": tokens, "tool": tool_name, "timestamp": time.time()})
+        self._total_tokens += tokens
 
-    def check_budget(self) -> BudgetCheckResult:
-        """Check all budget limits and return status."""
-        limits = list(self._limits.values())
+    def check_budget(self, *, session_id: str = "default") -> BudgetCheckResult:
+        """Return a snapshot of active limits for one session and its shared periods."""
+        limits = [replace(limit) for limit in self._limits_for(session_id) if limit.max_tokens > 0]
         statuses = [lim.alert_level for lim in limits]
 
         if "critical" in statuses:
@@ -118,9 +149,8 @@ class TokenBudgetMonitor:
 
         # Project usage
         elapsed = time.time() - self._start_time
-        total_tokens = sum(lim.current_tokens for lim in limits[:1])  # use first limit
         if elapsed > 60:
-            rate = total_tokens / (elapsed / 3600)  # tokens per hour
+            rate = self._total_tokens / (elapsed / 3600)  # tokens per hour
             projected_daily = int(rate * 8)  # 8 working hours
             projected_monthly = projected_daily * 22
         else:
@@ -134,22 +164,31 @@ class TokenBudgetMonitor:
             projected_monthly_tokens=projected_monthly,
         )
 
-    def get_limit(self, name: str) -> Optional[BudgetLimit]:
-        """Get a specific budget limit by name."""
-        return self._limits.get(name)
+    def get_limit(self, name: str, *, session_id: str = "default") -> Optional[BudgetLimit]:
+        return next(
+            (
+                limit
+                for limit in self._limits_for(session_id)
+                if limit.name == name and limit.max_tokens > 0
+            ),
+            None,
+        )
 
     @property
     def active_limits(self) -> List[str]:
-        return list(self._limits.keys())
+        return [limit.name for limit in self._limits_for("default") if limit.max_tokens > 0]
 
     def reset(self, name: Optional[str] = None) -> None:
-        """Reset token counters. If name given, reset only that limit."""
-        if name and name in self._limits:
-            self._limits[name].current_tokens = 0
-        elif name is None:
-            for limit in self._limits.values():
+        """Reset all tracked sessions or a named limit."""
+        if name is None or name == "session":
+            for limit in self._sessions.values():
                 limit.current_tokens = 0
-            self._usage_history.clear()
+        for limit in (self._daily, self._monthly):
+            if name is None or name == limit.name:
+                limit.current_tokens = 0
+        if name is None:
+            self._start_time = time.time()
+            self._total_tokens = 0
 
 
 def create_budget_monitor() -> TokenBudgetMonitor:

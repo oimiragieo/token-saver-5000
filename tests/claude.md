@@ -2992,6 +2992,8 @@ Tests for ROI calculator, budget monitor, and team export (Phase 3B-3D).
 | `async def` | `test_export_team_data_csv` |
 | `async def` | `test_export_team_data_prometheus` |
 | `async def` | `test_export_team_data_empty` |
+| `def` | `test_daily_and_monthly_rollover_use_utc_on_reads_and_writes` |
+| `async def` | `test_budget_handler_defaults_reconfiguration_and_scopes` |
 
 #### `test_phase4_features.py`
 
