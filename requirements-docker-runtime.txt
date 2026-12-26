@@ -10,7 +10,7 @@ tiktoken>=0.5.0
 
 # Torch-free ONNX path (embeddings_onnx.py fast path)
 onnxruntime>=1.16.0
-tokenizers>=0.15.0
+tokenizers>=0.15.0,<1  # 1.0 removed enable_truncation() and enable_padding()
 msgpack>=1.0.7
 
 # Server / handlers

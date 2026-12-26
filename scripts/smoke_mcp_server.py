@@ -102,8 +102,13 @@ async def run_lifecycle(command: Sequence[str], workdir: Path, env: dict[str, st
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--command", nargs="+", default=[sys.executable, "-m", "src.server"])
     parser.add_argument("--timeout", type=float, default=600.0)
+    parser.add_argument(
+        "--command",
+        nargs=argparse.REMAINDER,
+        default=[sys.executable, "-m", "src.server"],
+        help="server command and its arguments; must come last",
+    )
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="mcp-smoke-") as tmp:

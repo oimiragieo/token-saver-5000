@@ -196,6 +196,41 @@ def test_images_and_packages_are_published_only_after_ci_passes():
         assert "if" not in jobs[publishing_job], "a condition such as always() would skip the gate"
 
 
+def test_image_completes_a_real_mcp_session_before_it_is_pushed():
+    """An image that could not ingest anything was once published as ``latest``."""
+    steps = _workflow("build.yml")["jobs"]["build"]["steps"]
+    builds = [
+        (number, step["with"])
+        for number, step in enumerate(steps)
+        if "docker/build-push-action@" in step.get("uses", "")
+    ]
+    (test_at, test_build), (push_at, push_build) = builds
+    smoke_at, smoke = next(
+        (number, step)
+        for number, step in enumerate(steps)
+        if "scripts/smoke_mcp_server.py" in step.get("run", "")
+    )
+
+    assert test_at < smoke_at < push_at
+    assert test_build["load"] is True and "push" not in test_build
+    assert test_build["tags"] in smoke["run"]
+    assert not {"if", "continue-on-error"} & set(smoke), "the test must be able to stop the push"
+    # Same inputs, so the push reuses the tested layers instead of resolving dependencies again.
+    for key in ("context", "file", "labels", "build-args"):
+        assert test_build[key] == push_build[key]
+
+
+def test_image_tags_are_valid_on_version_tags_and_pull_requests():
+    """``{{branch}}`` is empty there, so ``{{branch}}-<sha>`` became the invalid tag ``-<sha>``."""
+    steps = _workflow("build.yml")["jobs"]["build"]["steps"]
+    rules = next(step for step in steps if step.get("id") == "meta")["with"]["tags"].splitlines()
+    uses_branch = [rule for rule in rules if "{{branch}}" in rule]
+
+    assert uses_branch
+    for rule in uses_branch:
+        assert "enable=${{ startsWith(github.ref, 'refs/heads/') }}" in rule
+
+
 def test_ci_concurrency_group_is_unique_per_calling_workflow():
     """CI also runs inside Build and Publish; a shared group would cancel the other run."""
     assert "${{ github.workflow }}" in _workflow("ci.yml")["concurrency"]["group"]

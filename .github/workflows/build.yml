@@ -3,7 +3,8 @@ name: Build
 # Trigger on:
 # 1. Push to main branch (automatic builds)
 # 2. Tags starting with v* (semantic versioning)
-# 3. Manual workflow dispatch for testing
+# 3. Pull requests that change how the image is built (built and tested, never pushed)
+# 4. Manual workflow dispatch for testing
 on:
   push:
     branches:
@@ -11,6 +12,11 @@ on:
       - develop
     tags:
       - v*  # Semantic versioning tags (v1.0.0, v0.6.1, etc.)
+  pull_request:
+    paths:
+      - Dockerfile
+      - requirements-docker-runtime.txt
+      - .github/workflows/build.yml
   workflow_dispatch:
     inputs:
       push_to_registry:
@@ -80,9 +86,9 @@ jobs:
     # Determine Docker Image Tags
     # ========================================================================
     # Tags are set based on trigger type:
-    # - Push to main: latest, short-sha, date
-    # - Tags (v*): latest, version-tag, short-sha
-    # - PR: short-sha only (not pushed)
+    # - Push to main: latest, main, main-<short sha>, date
+    # - Tags (v*): latest, version tags, date
+    # - PR: date only (not pushed)
     - name: Extract metadata
       id: meta
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
@@ -94,8 +100,36 @@ jobs:
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
           type=semver,pattern={{major}}
-          type=sha,prefix={{branch}}-
+          type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
           type=raw,value={{date 'YYYY-MM-DD'}}
+
+    # ========================================================================
+    # Test the Image Before Publishing It
+    # ========================================================================
+    # The image installs its own dependency list, so passing CI does not prove that it works.
+    # The push below reuses these layers from the builder's cache.
+    - name: Build image for testing
+      uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25  # v5.4.0
+      with:
+        context: .
+        file: ./Dockerfile
+        load: true
+        tags: token-saver-5000:test
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+        build-args: |
+          BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
+
+    - name: Image completes a real MCP session
+      run: |
+        python3 -m venv "$RUNNER_TEMP/smoke"
+        "$RUNNER_TEMP/smoke/bin/pip" install "mcp>=1.0.0,<2"
+        # The server stores documents below its working directory, not in DATA_DIR.
+        mkdir -m 777 "$RUNNER_TEMP/state"
+        "$RUNNER_TEMP/smoke/bin/python" scripts/smoke_mcp_server.py --command \
+          docker run --rm -i -v "$RUNNER_TEMP/state:/app/.semantic_modulator_data" \
+          token-saver-5000:test
 
     # ========================================================================
     # Build and Push Docker Image
@@ -131,6 +165,7 @@ jobs:
     # - Misconfigurations
     # - Secret exposure
     - name: Scan image for vulnerabilities
+      if: github.event_name != 'pull_request'
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
       with:
         image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
@@ -140,26 +175,12 @@ jobs:
 
     # Upload Trivy scan results to GitHub Security tab
     - name: Upload Trivy scan results
-      if: always()
+      if: always() && github.event_name != 'pull_request'
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       with:
         sarif_file: 'trivy-results.sarif'
         category: 'trivy-scan'
       continue-on-error: true
-
-    # ========================================================================
-    # Test Image Locally (Quick Smoke Test)
-    # ========================================================================
-    # Ensures the image is buildable and runs without errors
-    - name: Test Docker image (smoke test)
-      if: github.event_name == 'pull_request'
-      run: |
-        # Build image locally for PR testing
-        docker build -t token-saver-5000:test -f Dockerfile .
-        echo "Image built successfully"
-        # Verify image has required files
-        docker run --rm token-saver-5000:test test -d /app/src || exit 1
-        echo "Image structure verified"
 
     # ========================================================================
     # Image Size Report
@@ -186,6 +207,7 @@ jobs:
     # Creates a detailed list of all dependencies in the image
     # Useful for compliance, vulnerability scanning, and auditing
     - name: Generate SBOM
+      if: github.event_name != 'pull_request'
       uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
       with:
         image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
@@ -195,7 +217,7 @@ jobs:
 
     # Upload SBOM as artifact
     - name: Upload SBOM
-      if: always()
+      if: always() && github.event_name != 'pull_request'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
       with:
         name: sbom
@@ -206,7 +228,7 @@ jobs:
     # Notify on Build Success
     # ========================================================================
     - name: Build success notification
-      if: success()
+      if: success() && github.event_name != 'pull_request'
       run: |
         echo "✓ Docker image built and pushed successfully"
         echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
