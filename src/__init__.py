@@ -10,4 +10,4 @@ from importlib.metadata import version, PackageNotFoundError
 try:
     __version__ = version("gotcontext-server")
 except PackageNotFoundError:
-    __version__ = "0.11.0"  # source-only and container installs
+    __version__ = "0.12.0"  # source-only and container installs

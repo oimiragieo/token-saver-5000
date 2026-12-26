@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from packaging.version import Version
+
 from src.mcp_install import (
     SERVER_KEY,
     WORKSPACE_FOLDER_VAR,
@@ -23,6 +25,28 @@ from src.mcp_install import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+
+def test_source_only_version_matches_project_and_follows_last_mit_release(tmp_path):
+    # A source checkout and the Docker image may have no installed distribution metadata.
+    probe = "import runpy,sys; print(runpy.run_path(sys.argv[1])['__version__'])"
+    result = subprocess.run(
+        [sys.executable, "-IS", "-c", probe, str(ROOT / "src" / "__init__.py")],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == PROJECT["version"]
+    assert Version(PROJECT["version"]) > Version("0.11.0")
 
 
 def test_package_and_log_version_follow_the_installed_distribution(tmp_path):
@@ -58,13 +82,7 @@ def test_module_installer_updates_the_requested_config(tmp_path):
 
 
 def test_onnx_installs_include_the_export_backend():
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    extras = project["optional-dependencies"]
+    extras = PROJECT["optional-dependencies"]
     exporters = [d for d in extras["onnx"] if d.startswith("optimum-onnx[onnxruntime]")]
     assert len(exporters) == 1
     assert exporters[0] in extras["all"]

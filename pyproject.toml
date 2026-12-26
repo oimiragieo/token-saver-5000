@@ -1,6 +1,6 @@
 [project]
 name = "gotcontext-server"
-version = "0.11.0"
+version = "0.12.0"
 description = "Self-hosted MCP server for gotcontext.ai — semantic compression, AST-aware code understanding, and context engineering for LLM agents."
 authors = [{name = "gotcontext.ai"}]
 license = "BUSL-1.1"
