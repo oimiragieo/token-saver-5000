@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -32,6 +33,19 @@ else:
     import tomli as tomllib
 
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+
+def test_distribution_keeps_the_mit_notice_and_current_terms():
+    assert PROJECT["license"] == "BUSL-1.1"
+    assert set(PROJECT["license-files"]) == {"LICENSE", "NOTICE", "COMMERCIAL.md"}
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    # Exact license distributed in v0.11.0 and mit-final. CI has only a shallow clone.
+    legacy = notice[notice.index("MIT License\n\nCopyright (c) 2025 Semantic Modulator") :]
+    assert hashlib.sha256(legacy.encode()).hexdigest() == (
+        "f1d79dbcc12666198616eee66734f42a7b27cb941a9896b02bfa080ee937100d"
+    )
+    assert "BAAI/bge-small-en-v1.5" in notice
+    assert "cl100k_base" in notice
 
 
 def test_source_only_version_matches_project_and_follows_last_mit_release(tmp_path):

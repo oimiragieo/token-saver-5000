@@ -1,0 +1,54 @@
+Token Saver 5000 (gotcontext-server)
+===================================
+
+See LICENSE for the terms of this distribution and COMMERCIAL.md for examples.
+Earlier releases keep the terms supplied with them. This notice does not offer
+later changes under the MIT license.
+
+Container components
+--------------------
+
+The Docker image includes an ONNX export of BAAI/bge-small-en-v1.5 with
+quantized weights. The model card identifies the model as MIT and links to
+the FlagEmbedding license.
+https://huggingface.co/BAAI/bge-small-en-v1.5
+https://github.com/FlagOpen/FlagEmbedding/blob/master/LICENSE
+Copyright (c) 2022 staoxiao
+
+The image also includes tiktoken and caches its cl100k_base vocabulary for
+offline operation. The tiktoken project distributes its code under MIT.
+https://github.com/openai/tiktoken/blob/main/LICENSE
+Copyright (c) 2022 OpenAI, Shantanu Jain
+
+The MIT permission and warranty terms below also accompany these MIT
+components with their respective copyright notices above. Other dependencies
+retain their own licenses.
+
+Earlier MIT distributions
+-------------------------
+
+This distribution includes material previously made available under MIT.
+The v0.11.0 and mit-final tags both carry the following notice.
+https://github.com/oimiragieo/token-saver-5000/blob/mit-final/LICENSE
+
+MIT License
+
+Copyright (c) 2025 Semantic Modulator Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
