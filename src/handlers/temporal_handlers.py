@@ -7,7 +7,7 @@ from typing import Any
 
 from ..context_blocks import build_context_block
 from ..identity_scope import compose_scoped_file_id, display_file_id, scope_matches
-from ..temporal_graph import TemporalGraph
+from ..temporal_graph import TemporalGraph, coerce_timestamp
 
 
 def _scope_kwargs(args: dict[str, Any]) -> dict[str, Any]:
@@ -96,9 +96,13 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
     temporal_graph = _temporal_graph(context)
     file_id = args.get("file_id")
     doc_id = _scoped_file_id(file_id, args) if file_id else None
-    since = args.get("since")
-    until = args.get("until")
+    since = coerce_timestamp(args["since"]) if args.get("since") is not None else None
+    until = coerce_timestamp(args["until"]) if args.get("until") is not None else None
     limit = args.get("limit", 25)
+    event_types = set(args.get("event_types") or [])
+    scoped = doc_id is None and any(_scope_kwargs(args).values())
+    # Apply the result limit after the filters shared by the three event sources.
+    source_limit = None if scoped or args.get("query") or event_types else limit
     events = temporal_graph.search_timeline(
         query=args.get("query"),
         doc_id=doc_id,
@@ -107,11 +111,15 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
         since=since,
         until=until,
         include_invalidated=args.get("include_invalidated", True),
-        limit=limit,
+        limit=None if scoped else limit,
     )
     tracker = getattr(context["compressor"], "_access_tracker", None)
-    if tracker is not None:
-        for event in tracker.get_access_timeline(doc_id=doc_id, limit=limit):
+    if tracker is not None and args.get("fact_id") is None:
+        for event in tracker.get_access_timeline(
+            doc_id=doc_id, since=since, until=until, limit=source_limit
+        ):
+            if event_types and event["event_type"] not in event_types:
+                continue
             events.append(
                 {
                     "event_id": None,
@@ -125,8 +133,12 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
                 }
             )
     replay = getattr(context["compressor"], "_compression_replay", None)
-    if replay is not None:
-        for entry in replay.get_timeline(doc_id=doc_id, limit=limit):
+    if replay is not None and args.get("fact_id") is None:
+        for entry in replay.get_timeline(
+            doc_id=doc_id, since=since, until=until, limit=source_limit
+        ):
+            if event_types and entry["event_type"] not in event_types:
+                continue
             events.append(
                 {
                     "event_id": None,
@@ -140,7 +152,7 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
                 }
             )
 
-    if doc_id is None and any(_scope_kwargs(args).values()):
+    if scoped:
         events = [
             event
             for event in events
@@ -155,6 +167,7 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
                 [
                     str(event.get("event_type") or ""),
                     str(event.get("doc_id") or ""),
+                    str(event.get("fact_id") or ""),
                     str(event.get("summary") or ""),
                     json.dumps(event.get("metadata") or {}, sort_keys=True),
                 ]

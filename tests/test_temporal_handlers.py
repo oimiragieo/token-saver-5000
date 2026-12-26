@@ -85,3 +85,32 @@ async def test_temporal_handlers_include_invalidated_when_requested(
     )
 
     assert fact_id in skeleton["node_map"]
+
+
+@pytest.mark.asyncio
+async def test_timeline_filters_apply_to_access_and_replay_events():
+    from types import SimpleNamespace
+    from src.compression_replay import CompressionReplayLog
+    from src.context_decay import AccessTracker
+    from src.handlers.temporal_handlers import handle_search_timeline
+    from src.temporal_graph import TemporalGraph
+
+    tracker = AccessTracker()
+    replay = CompressionReplayLog()
+    tracker.record_access("notes", timestamp=100)
+    replay.record("notes", "text", 20, 10, 2, 0.8, timestamp=200)
+    context = {
+        "compressor": SimpleNamespace(
+            _temporal_graph=TemporalGraph(), _access_tracker=tracker, _compression_replay=replay
+        )
+    }
+
+    async def types(**kwargs):
+        response = json.loads(await handle_search_timeline(context, kwargs))
+        return [e["event_type"] for e in response["events"]]
+
+    assert await types(until="1970-01-01T00:02:30Z") == ["access"]
+    assert await types(since="150") == ["compression_record"]
+    assert await types(event_types=["compression_record"]) == ["compression_record"]
+    assert await types(fact_id="notes_n0") == []
+    assert await types(query="notes_n0") == []

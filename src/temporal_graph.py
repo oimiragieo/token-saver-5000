@@ -27,7 +27,15 @@ def coerce_timestamp(value: float | int | str | None = None) -> float:
     normalized = value.strip()
     if normalized.endswith("Z"):
         normalized = normalized[:-1] + "+00:00"
-    return datetime.fromisoformat(normalized).timestamp()
+    if len(normalized) == 8 and normalized.isdigit():
+        normalized = f"{normalized[:4]}-{normalized[4:6]}-{normalized[6:]}"
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return float(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
 
 
 def format_timestamp(value: float) -> str:
@@ -106,6 +114,15 @@ class TemporalGraph:
         self._doc_fact_ids: dict[str, set[str]] = {}
         self._timeline: list[TemporalEvent] = []
         self._next_event_id = 1
+
+    def forget_document(self, doc_id: str) -> None:
+        """Drop both current facts and earlier versions no longer in the live document."""
+        with self._lock:
+            self._doc_fact_ids.pop(doc_id, None)
+            for fact_id, history in list(self._fact_history.items()):
+                if history and history[0].doc_id == doc_id:
+                    del self._fact_history[fact_id]
+            self._timeline = [event for event in self._timeline if event.doc_id != doc_id]
 
     def record_event(
         self,
@@ -337,7 +354,7 @@ class TemporalGraph:
         since: float | int | str | None = None,
         until: float | int | str | None = None,
         include_invalidated: bool = True,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[dict[str, Any]]:
         query_text = (query or "").strip().lower()
         since_ts = None if since is None else coerce_timestamp(since)
@@ -375,7 +392,7 @@ class TemporalGraph:
                     continue
 
                 events.append(payload)
-                if len(events) >= limit:
+                if limit is not None and len(events) >= limit:
                     break
             return events
 

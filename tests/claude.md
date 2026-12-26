@@ -424,6 +424,7 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `def` | `start_server` |
 | `def` | `_docs` |
 | `def` | `_by_id` |
+| `async def` | `test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_delete` |
 | `async def` | `test_restart_preserves_the_utf8_storage_charge` |
 | `async def` | `test_batch_documents_survive_a_restart` |
 | `async def` | `test_directory_documents_survive_a_restart_and_track_their_source` |
@@ -4100,6 +4101,7 @@ Tests for temporal fact lifecycle tracking.
 | `def` | `test_record_document_state_and_invalidation` |
 | `def` | `test_reingest_invalidates_removed_facts` |
 | `def` | `test_search_timeline_filters_by_query` |
+| `def` | `test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings` |
 
 #### `test_temporal_handlers.py`
 
@@ -4109,6 +4111,7 @@ Tests for temporal MCP handlers and retrieval filtering.
 |------|------|
 | `async def` | `test_temporal_handlers_round_trip` |
 | `async def` | `test_temporal_handlers_include_invalidated_when_requested` |
+| `async def` | `test_timeline_filters_apply_to_access_and_replay_events` |
 
 #### `test_temporal_hypothesis.py`
 

@@ -84,6 +84,39 @@ def _by_id(response):
 
 
 @pytest.mark.asyncio
+async def test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_delete(start_server):
+    from src.handlers.compression_handlers_ingest import (
+        handle_delete_document,
+        handle_read_skeleton,
+        handle_search_semantic,
+    )
+
+    context = start_server()
+    adapter = context["compressor"]
+    await handle_ingest(context, {"file_id": "notes", "text": TEXT})
+    graph = adapter._temporal_graph
+    assert [fact["fact_id"] for fact in graph.get_active_facts("notes")] == ["notes_n0"]
+    assert adapter._access_tracker.get_access_info("notes") is not None
+    assert len(adapter._compression_replay.get_history("notes")) == 1
+    graph.invalidate_fact("notes_n0", reason="outdated")
+    skeleton = json.loads(await handle_read_skeleton(context, {"file_id": "notes"}))
+    assert "notes_n0" not in skeleton["node_map"]
+    args = {"file_id": "notes", "query": "cooling"}
+    assert json.loads(await handle_search_semantic(context, args))["results"] == []
+    args["include_invalidated"] = True
+    assert (
+        json.loads(await handle_search_semantic(context, args))["results"][0]["node_id"]
+        == "notes_n0"
+    )
+
+    await handle_delete_document(context, {"file_id": "notes", "confirm": True})
+    assert not graph.list_fact_history(doc_id="notes")
+    assert not graph.search_timeline(doc_id="notes")
+    assert adapter._access_tracker.get_access_info("notes") is None
+    assert adapter._compression_replay.get_history("notes") == []
+
+
+@pytest.mark.asyncio
 async def test_restart_preserves_the_utf8_storage_charge(start_server):
     server = start_server()
     text = "Café avec 東京. " * 30 + "\n\n☕  "

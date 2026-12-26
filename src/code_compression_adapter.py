@@ -193,14 +193,22 @@ class CodeCompressionAdapter:
     async def diff_reingest_async(self, *args, **kwargs):
         return await self._text_compressor.diff_reingest_async(*args, **kwargs)
 
-    def __getattr__(self, name):
-        """Proxy any missing attribute to the underlying text compressor.
+    # Handler capability checks use inspect.getattr_static to avoid fabricating
+    # optional hooks on mocks. Expose the three live stores explicitly.
+    @property
+    def _temporal_graph(self):
+        return self._text_compressor._temporal_graph
 
-        This catches ALL attribute access that isn't explicitly defined
-        on CodeCompressionAdapter and delegates to SemanticCompressor.
-        Handles _temporal_graph, _access_tracker, _compression_replay,
-        and any future internal attributes handlers may access.
-        """
+    @property
+    def _access_tracker(self):
+        return self._text_compressor._access_tracker
+
+    @property
+    def _compression_replay(self):
+        return self._text_compressor._compression_replay
+
+    def __getattr__(self, name):
+        """Delegate other text-only operations to the underlying compressor."""
         # Avoid recursion during init (before _text_compressor is set)
         if name == "_text_compressor":
             raise AttributeError(name)
@@ -470,7 +478,7 @@ class CodeCompressionAdapter:
         self._forget_code_document(file_id)
         return skeleton
 
-    def _convert_code_stats_to_skeleton(self, stats: Dict, file_id: str):
+    def _convert_code_stats_to_skeleton(self, stats: Dict, file_id: str, *, exclude_node_ids=None):
         """
         Convert CodeSemanticCompressor stats to SkeletonResponse format.
 
@@ -495,6 +503,8 @@ class CodeCompressionAdapter:
             blocks = []
 
             for node_id in graph.nodes():
+                if exclude_node_ids and node_id in exclude_node_ids:
+                    continue
                 if node_id in self._code_compressor.chunks:
                     chunk = self._code_compressor.chunks[node_id]
                     # Build node_map entry
@@ -553,30 +563,29 @@ class CodeCompressionAdapter:
             node_map=node_map,
         )
 
-    def _generate_skeleton(self, file_id: str, **kwargs):
+    def _generate_skeleton(self, file_id: str, *, exclude_node_ids=None, **kwargs):
         """Generate skeleton for a document (routes to appropriate compressor)."""
         if file_id in self._code_file_ids and self._code_compressor:
-            return self._generate_code_skeleton(file_id)
+            return self._generate_code_skeleton(file_id, exclude_node_ids=exclude_node_ids)
+        if exclude_node_ids:
+            kwargs["exclude_node_ids"] = exclude_node_ids
         return self._text_compressor._generate_skeleton(file_id, **kwargs)
 
-    def _generate_code_skeleton(self, file_id: str):
+    def _generate_code_skeleton(self, file_id: str, *, exclude_node_ids=None):
         """Generate skeleton from code compressor."""
 
         if not self._code_compressor or file_id not in self._code_compressor.graphs:
             raise ValueError(f"Code file {file_id} not found")
 
-        stats = {"total_chunks": 0, "total_tokens": 0}
-        if file_id in self._code_compressor.graphs:
-            # Use delimiter-aware check: code nodes use :: separator
-            stats["total_chunks"] = len(
-                [
-                    n
-                    for n in self._code_compressor.graphs[file_id].nodes()
-                    if n.startswith(f"{file_id}::")
-                ]
-            )
-
-        return self._convert_code_stats_to_skeleton(stats, file_id)
+        nodes = self._code_compressor.graphs[file_id].nodes()
+        count = sum(
+            1
+            for n in nodes
+            if n.startswith(f"{file_id}::") and not (exclude_node_ids and n in exclude_node_ids)
+        )
+        return self._convert_code_stats_to_skeleton(
+            {"total_chunks": count, "total_tokens": 0}, file_id, exclude_node_ids=exclude_node_ids
+        )
 
     def modulate_region(
         self,

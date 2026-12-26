@@ -45,6 +45,10 @@ class AccessTracker:
             }
         )
 
+    def forget_document(self, doc_id: str) -> None:
+        self._access_log.pop(doc_id, None)
+        self._events = [event for event in self._events if event["doc_id"] != doc_id]
+
     def get_access_info(self, doc_id: str) -> Optional[dict]:
         """Get access info for a document, or None if not tracked."""
         return self._access_log.get(doc_id)
@@ -77,7 +81,7 @@ class AccessTracker:
         since: float | None = None,
         until: float | None = None,
         access_type: str | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> List[dict[str, Any]]:
         """Return individual access events in reverse chronological order."""
         events: List[dict[str, Any]] = []
@@ -91,7 +95,7 @@ class AccessTracker:
             if until is not None and event["timestamp"] > until:
                 continue
             events.append(dict(event))
-            if len(events) >= limit:
+            if limit is not None and len(events) >= limit:
                 break
         return events
 

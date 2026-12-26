@@ -1,6 +1,7 @@
 """Compression handlers: ingest, read, search, manage documents."""
 
 from .. import constants
+from ..account_registry import account_scope
 from .compression_handlers_common import (
     chunks_for_file,
     classify_estimate_accuracy,
@@ -323,13 +324,14 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                 original_text = text  # use resolved text (may have come from file_url)
                 if original_text and skeleton.skeleton_text:
                     emb_mgr = compressor.model
-                    fidelity = compute_fidelity_score(
-                        original_text, skeleton.skeleton_text, lambda texts: emb_mgr.encode(texts)
+                    fidelity = await asyncio.to_thread(
+                        compute_fidelity_score,
+                        original_text,
+                        skeleton.skeleton_text,
+                        emb_mgr.encode,
                     )
             except Exception as exc:
                 logger.warning(f"Fidelity scoring failed for '{file_id}': {exc}")
-            from ..account_registry import account_scope
-
             with account_scope(context):
                 await _call_explicit_optional_method(
                     compressor,
@@ -348,9 +350,10 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
             graph = compressor.graphs.get(scoped_file_id)
             facts = []
             if graph is not None:
+                chunks = compressor.chunks
                 for node_id in graph.nodes():
-                    node = compressor.chunks.get(node_id)
-                    if node is None or not node_id.startswith(scoped_file_id):
+                    node = chunks.get(node_id)
+                    if node is None or extract_file_id_from_node(node_id) != scoped_file_id:
                         continue
                     facts.append(
                         {
@@ -1187,6 +1190,11 @@ Tip: Use list_documents() to see all available documents first
 
         # Remove retrieval history (plain dict on context — safe to mutate directly)
         context["retrieval_history"].pop(scoped_file_id, None)
+        with account_scope(context):
+            for store in ("_temporal_graph", "_access_tracker", "_compression_replay"):
+                await _call_explicit_optional_method(
+                    compressor, store, "forget_document", scoped_file_id
+                )
 
         logger.info(f"[OK] Removed {file_id} from memory ({node_count} nodes)")
 

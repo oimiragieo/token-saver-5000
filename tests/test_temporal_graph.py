@@ -57,3 +57,11 @@ def test_search_timeline_filters_by_query():
 
     assert len(events) == 1
     assert events[0]["event_type"] == "document_ingested"
+
+
+def test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings():
+    from src.temporal_graph import coerce_timestamp
+
+    assert coerce_timestamp("1970-01-01T00:00:00") == 0
+    assert coerce_timestamp("1700000000.25") == 1700000000.25
+    assert coerce_timestamp("20261024") == coerce_timestamp("2026-10-24T00:00:00Z")

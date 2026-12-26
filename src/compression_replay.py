@@ -93,6 +93,15 @@ class CompressionReplayLog:
         with self._lock:
             self._get_or_create_log().append(entry)
 
+    def forget_document(self, doc_id: str) -> None:
+        with self._lock:
+            owner = registry_account.get()
+            records = self._logs.get(owner)
+            if records:
+                self._logs[owner] = deque(
+                    (r for r in records if r["doc_id"] != doc_id), maxlen=records.maxlen
+                )
+
     def get_history(self, doc_id: str) -> List[dict]:
         """Get compression history for a specific document."""
         return [e for e in self._entries() if e["doc_id"] == doc_id]
@@ -165,7 +174,7 @@ class CompressionReplayLog:
         since: float | None = None,
         until: float | None = None,
         content_type: str | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
         scope_kw: Optional[Dict[str, Any]] = None,
     ) -> List[dict[str, Any]]:
         """Return replay records as timeline events."""
@@ -180,6 +189,6 @@ class CompressionReplayLog:
             if until is not None and entry["timestamp"] > until:
                 continue
             events.append(dict(entry))
-            if len(events) >= limit:
+            if limit is not None and len(events) >= limit:
                 break
         return events
