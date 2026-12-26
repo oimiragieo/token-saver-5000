@@ -248,6 +248,14 @@ class TestMMRSelectionEquivalence:
             prod_order == ref_order
         ), f"[{name}] selected ORDER differs.\n  ref:  {ref_order}\n  prod: {prod_order}"
 
+    def test_lambda_redundancy_changes_selection_under_redundant_nodes(self):
+        compressor = _build_compressor([1, 0])
+        nodes = _make_nodes([[1, 0], [1, 0], [0.6, 0.8], [0, 1]], [0.4, 0.3, 0.2, 0.1])
+        low = compressor._select_skeleton_nodes(nodes, 2, query="topic", redundancy_penalty=0.0)
+        high = compressor._select_skeleton_nodes(nodes, 2, query="topic", redundancy_penalty=0.9)
+        assert low == {"n0", "n1"}
+        assert high == {"n0", "n3"}
+
     def test_empty_and_degenerate_inputs(self):
         compressor = _build_compressor(_random_unit(1, 8, 1)[0])
         assert compressor._select_skeleton_nodes([], 5, query="x") == set()

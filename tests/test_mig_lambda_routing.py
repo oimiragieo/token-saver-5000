@@ -153,29 +153,3 @@ class TestA2VectorizedPathPreserved:
             skel = compressor._generate_skeleton("mig_doc", query=_QUERY, selection_strategy="auto")
         assert skel.skeleton_tokens > 0
         assert skel.total_nodes > 0
-
-    def test_lambda_redundancy_changes_selection_under_redundant_nodes(self):
-        """A higher lambda_redundancy must be able to change which nodes are
-        selected when redundant near-duplicates exist — proving the weight is
-        actually applied by the vectorized term, not ignored."""
-        compressor = _build_compressor_with_doc()
-
-        file_nodes = [(nid, compressor.chunks[nid]) for nid in compressor.graphs["mig_doc"].nodes()]
-        # Need enough nodes for redundancy to matter.
-        if len(file_nodes) < 4:
-            import pytest
-
-            pytest.skip("document compressed to too few nodes for redundancy to differ")
-
-        num = max(2, len(file_nodes) // 2)
-        low = compressor._select_skeleton_nodes(
-            file_nodes, num, query=_QUERY, redundancy_penalty=0.0
-        )
-        high = compressor._select_skeleton_nodes(
-            file_nodes, num, query=_QUERY, redundancy_penalty=0.9
-        )
-        # Both are valid selections of the same size.
-        assert len(low) == len(high)
-        # Selections may legitimately coincide on some corpora, but the call
-        # paths must both succeed and return the requested count.
-        assert low and high
