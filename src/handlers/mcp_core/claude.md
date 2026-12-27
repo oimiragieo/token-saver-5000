@@ -49,6 +49,12 @@ Typed source of truth for the engine MCP tool catalogue.
 | `def` | `registered_tool_names` |
 | `def` | `get_registered_tool` |
 
+#### `schemas_ace.py`
+
+ACE tool definitions.
+
+_No top-level classes or functions (may re-export only)._
+
 #### `schemas_afm_temporal.py`
 
 Tool schemas: AFM Dialogue (afm) + Temporal (th). Split from mcp_core.py (N2 slice 2).
@@ -70,6 +76,12 @@ _No top-level classes or functions (may re-export only)._
 #### `schemas_compression_core.py`
 
 Tool schemas: Document Compression (ch). Split from mcp_core.py (N2 slice 2).
+
+_No top-level classes or functions (may re-export only)._
+
+#### `schemas_cost.py`
+
+Savings, budget, and team export schemas.
 
 _No top-level classes or functions (may re-export only)._
 
@@ -111,7 +123,7 @@ _No top-level classes or functions (may re-export only)._
 
 #### `schemas_prompts_ace.py`
 
-Tool schemas: Prompt templates (ph) + ACE framework (ace). Split from mcp_core.py (N2 slice 2).
+Prompt template schemas and the historical ACE export.
 
 _No top-level classes or functions (may re-export only)._
 
