@@ -648,14 +648,21 @@ Evidence Bundle System for Audited Compression Operations
 
 | Kind | Name |
 |------|------|
-| `class` | `ContractStatus` |
-| `class` | `ContractCheck` |
-| `class` | `ContractResult` |
-| `class` | `QualityMetrics` |
 | `class` | `EvidenceBundle` |
 | `class` | `EvidenceStore` |
 | `def` | `get_evidence_store` |
 | `def` | `reset_evidence_store` |
+
+#### `evidence_types.py`
+
+Shared contract checks and quality metrics for evidence bundles.
+
+| Kind | Name |
+|------|------|
+| `class` | `ContractStatus` |
+| `class` | `ContractCheck` |
+| `class` | `ContractResult` |
+| `class` | `QualityMetrics` |
 
 #### `experience_synthesis.py`
 
@@ -1067,6 +1074,15 @@ Persistent Storage Layer for Semantic Modulator
 | Kind | Name |
 |------|------|
 | `class` | `PersistenceManager` |
+
+#### `persistence_messages.py`
+
+Serialization of the message records used by AFM history.
+
+| Kind | Name |
+|------|------|
+| `def` | `serialize_message` |
+| `def` | `deserialize_message` |
 
 #### `personalization.py`
 
