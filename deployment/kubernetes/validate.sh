@@ -104,12 +104,16 @@ if ! $SKIP_MONITORING; then
   fi
 fi
 
+DEPLOYMENT="$(mktemp)"
+trap 'rm -f "$DEPLOYMENT"' EXIT
+kubectl kustomize "$SCRIPT_DIR" | python3 "$SCRIPT_DIR/../../scripts/render_release.py" > "$DEPLOYMENT"
+
 # Validate manifests
 print_section "Validating Manifests"
 
 MONITORING=(-f "$SCRIPT_DIR/servicemonitor.yaml" -f "$SCRIPT_DIR/prometheusrule.yaml")
 
-kubectl apply --dry-run=client -k "$SCRIPT_DIR"
+kubectl apply --dry-run=client -f "$DEPLOYMENT"
 if ! $SKIP_MONITORING; then
   kubectl apply --dry-run=client "${MONITORING[@]}"
 fi
@@ -142,7 +146,7 @@ print_section "Deployment Action"
 if $DRY_RUN; then
   if kubectl get namespace "$NAMESPACE" &> /dev/null; then
     print_info "Asking the cluster whether it accepts the manifests (--dry-run=server)..."
-    kubectl apply --dry-run=server -k "$SCRIPT_DIR"
+    kubectl apply --dry-run=server -f "$DEPLOYMENT"
     $SKIP_MONITORING || kubectl apply --dry-run=server "${MONITORING[@]}"
     print_success "The cluster accepts all manifests"
   else
@@ -151,7 +155,7 @@ if $DRY_RUN; then
   print_info "To apply manifests, run: ./validate.sh --apply"
 
 else
-  kubectl apply -k "$SCRIPT_DIR"
+  kubectl apply -f "$DEPLOYMENT"
   $SKIP_MONITORING || kubectl apply "${MONITORING[@]}"
   print_success "All manifests applied successfully!"
 

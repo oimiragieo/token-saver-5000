@@ -799,7 +799,7 @@ Tests for CI workflow definitions related to skill scripts.
 | `def` | `test_image_completes_a_real_mcp_session_before_it_is_pushed` |
 | `def` | `test_docker_validation_checks_tags_and_manual_builds_default_to_local` |
 | `def` | `test_image_tags_are_valid_on_version_tags_and_pull_requests` |
-| `def` | `test_deploy_uses_the_image_tag_that_the_build_publishes` |
+| `def` | `test_deploy_uses_the_same_published_digest_for_manual_and_tag_releases` |
 | `def` | `test_deploy_checks_can_fail` |
 | `def` | `test_ci_concurrency_group_is_unique_per_calling_workflow` |
 | `def` | `test_built_wheel_is_exercised_through_a_real_mcp_session` |
@@ -3298,6 +3298,16 @@ Regression locks for the read_skeleton production-default fidelity fix.
 | `class` | `TestExplicitAggressiveModePreserved` |
 | `class` | `TestHiddenLineCarriesSummary` |
 | `class` | `TestAdaptiveCurveHasNoCliff` |
+
+#### `test_release_contract.py`
+
+Check the deployment contract without pushing images or contacting a cluster.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_manual_scripts_render_the_digest_before_any_apply` |
+| `def` | `test_render_rejects_mutable_or_malformed_refs` |
+| `def` | `test_render_requires_one_placeholder_and_a_digest` |
 
 #### `test_reliability.py`
 

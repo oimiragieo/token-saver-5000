@@ -1,12 +1,19 @@
 name: Deploy
 
-# Trigger on:
-# 1. Tags starting with v* (production releases)
-# 2. Manual workflow dispatch for flexibility
 on:
-  push:
-    tags:
-      - v*  # Semantic versioning tags
+  workflow_call:
+    inputs:
+      image_digest:
+        type: string
+        required: true
+      environment:
+        type: string
+        default: staging
+    secrets:
+      KUBECONFIG_STAGING:
+        required: false
+      KUBECONFIG_PRODUCTION:
+        required: false
   workflow_dispatch:
     inputs:
       environment:
@@ -17,42 +24,31 @@ on:
         options:
           - staging
           - production
-      namespace:
-        description: 'Kubernetes namespace'
+      image_digest:
+        description: 'Published image digest from Build (sha256 and 64 hex digits)'
+        type: string
         required: true
-        default: 'token-saver-5000'
-      image_tag:
-        description: 'Docker image tag to deploy'
-        required: true
-        default: 'latest'
 
-# Environment variables for deployment
 env:
+  IMAGE_DIGEST: ${{ inputs.image_digest }}
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   KUSTOMIZE_VERSION: '5.1.0'  # Pinned version for reproducibility
   # From checksums.txt of the kustomize/v5.1.0 release; update together with the version.
   KUSTOMIZE_SHA256: '52f4cf1ba34d38fd55a9bef819e329c9a4561f5f57f8f539346038ab5026dda8'
 
-# Concurrency: Only allow one deployment at a time per environment
+# Both manual and tag releases touch the same staging deployment.
 concurrency:
-  group: deploy-${{ github.event_name }}-${{ github.event.inputs.environment || 'staging' }}
-  cancel-in-progress: false  # Don't cancel deployments (too risky)
+  group: deploy-token-saver-5000
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  # =========================================================================
-  # Job 1: Deploy to Staging (Automatic on tags)
-  # =========================================================================
   deploy-staging:
     name: Deploy to Staging
     runs-on: ubuntu-latest
-    if: github.ref_type == 'tag' || github.event.inputs.environment == 'staging'
-
-    # Permissions needed for Kubernetes API
-    permissions:
-      contents: read
-      packages: read
-      id-token: write  # For OpenID Connect to Kubernetes
 
     environment:
       name: staging
@@ -63,33 +59,18 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-    # Determine image tag from event
-    - name: Extract image tag
-      id: image
-      env:
-        INPUT_TAG: ${{ github.event.inputs.image_tag }}
+    - name: Install Kustomize
       run: |
-        # The build publishes the git tag v1.2.3 as the image tag 1.2.3
-        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-          TAG="${GITHUB_REF#refs/tags/}"
-          TAG="${TAG#v}"
-        else
-          TAG="$INPUT_TAG"
-        fi
-        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-        echo "Image tag: ${TAG}"
+        ARCHIVE="kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+        curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${ARCHIVE}"
+        echo "${KUSTOMIZE_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
+        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin kustomize
 
-    # A version tag starts this workflow and the image build at the same time
-    - name: Wait for the image
-      if: github.event_name == 'push'
-      timeout-minutes: 90
-      env:
-        IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}
+    - name: Render the published image
+      id: image
       run: |
-        until docker manifest inspect "$IMAGE" > /dev/null 2>&1; do
-          echo "Waiting for $IMAGE"
-          sleep 30
-        done
+        set -euo pipefail
+        kustomize build deployment/kubernetes | python scripts/render_release.py > /tmp/manifests-staging.yaml
 
     # =====================================================================
     # Kubernetes Authentication
@@ -119,36 +100,6 @@ jobs:
           echo "::error::Create this Secret first, see deployment/kubernetes/README.md"
           exit 1
         fi
-
-    # =====================================================================
-    # Kustomize Build & Apply
-    # =====================================================================
-    # Kustomize enables:
-    # - Environment-specific overlays (staging vs production)
-    # - Image tag patching
-    # - ConfigMap/Secret injection
-    # - Resource organization
-    - name: Install Kustomize
-      run: |
-        ARCHIVE="kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
-        curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${ARCHIVE}"
-        echo "${KUSTOMIZE_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
-        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin kustomize
-
-    # Build manifests with kustomize (validates syntax)
-    - name: Build Kubernetes manifests
-      run: |
-        cd deployment/kubernetes
-        kustomize build . > /tmp/manifests-staging.yaml
-        echo "Generated manifests:"
-        cat /tmp/manifests-staging.yaml | head -50
-
-    # Patch image tag in manifests
-    - name: Patch image tag
-      run: |
-        cd deployment/kubernetes
-        kustomize edit set image "token-saver-5000=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}"
-        kustomize build . > /tmp/manifests-staging.yaml
 
     # Apply manifests to cluster
     - name: Apply Kubernetes manifests
@@ -215,7 +166,7 @@ jobs:
         echo "### Deployment Information" >> $GITHUB_STEP_SUMMARY
         echo "- Environment: Staging" >> $GITHUB_STEP_SUMMARY
         echo "- Namespace: token-saver-5000" >> $GITHUB_STEP_SUMMARY
-        echo "- Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
+        echo "- Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@$IMAGE_DIGEST" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "### Status" >> $GITHUB_STEP_SUMMARY
         kubectl get deployment -n token-saver-5000 token-saver-5000 -o jsonpath='{.status}' 2>/dev/null | jq . >> $GITHUB_STEP_SUMMARY || echo "Deployment status unavailable" >> $GITHUB_STEP_SUMMARY
@@ -227,13 +178,7 @@ jobs:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: deploy-staging
-    if: github.event.inputs.environment == 'production' || (github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v'))
-
-    # Permissions needed for Kubernetes API
-    permissions:
-      contents: read
-      packages: read
-      id-token: write
+    if: inputs.environment == 'production'
 
     # Require manual approval for production deployments
     environment:
@@ -245,21 +190,18 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-    # Determine image tag from event
-    - name: Extract image tag
-      id: image
-      env:
-        INPUT_TAG: ${{ github.event.inputs.image_tag }}
+    - name: Install Kustomize
       run: |
-        # The build publishes the git tag v1.2.3 as the image tag 1.2.3
-        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-          TAG="${GITHUB_REF#refs/tags/}"
-          TAG="${TAG#v}"
-        else
-          TAG="$INPUT_TAG"
-        fi
-        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-        echo "Deploying production image: ${TAG}"
+        ARCHIVE="kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+        curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${ARCHIVE}"
+        echo "${KUSTOMIZE_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
+        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin kustomize
+
+    - name: Render the published image
+      id: image
+      run: |
+        set -euo pipefail
+        kustomize build deployment/kubernetes | python scripts/render_release.py > /tmp/manifests-production.yaml
 
     # =====================================================================
     # Kubernetes Authentication (Production)
@@ -302,27 +244,6 @@ jobs:
         kubectl get pvc -n token-saver-5000 || echo "⚠ No persistent volumes found"
 
     # Install Kustomize for manifest building
-    - name: Install Kustomize
-      run: |
-        ARCHIVE="kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
-        curl -fsSLO "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${ARCHIVE}"
-        echo "${KUSTOMIZE_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
-        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin kustomize
-
-    # Build manifests
-    - name: Build Kubernetes manifests
-      run: |
-        cd deployment/kubernetes
-        kustomize build . > /tmp/manifests-production.yaml
-        echo "Generated manifests for production"
-
-    # Patch image tag
-    - name: Patch image tag
-      run: |
-        cd deployment/kubernetes
-        kustomize edit set image "token-saver-5000=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}"
-        kustomize build . > /tmp/manifests-production.yaml
-
     # Replaces the only pod, so the service is interrupted until the new one is ready
     - name: Apply Kubernetes manifests
       run: |
@@ -417,7 +338,7 @@ jobs:
         echo "### Deployment Information" >> $GITHUB_STEP_SUMMARY
         echo "- Environment: Production" >> $GITHUB_STEP_SUMMARY
         echo "- Namespace: token-saver-5000" >> $GITHUB_STEP_SUMMARY
-        echo "- Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
+        echo "- Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@$IMAGE_DIGEST" >> $GITHUB_STEP_SUMMARY
         echo "- Deployer: ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
         echo "- Timestamp: $(date -u)" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY

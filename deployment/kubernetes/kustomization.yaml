@@ -1,4 +1,4 @@
-# Deploy with: kubectl apply -k deployment/kubernetes/
+# Run quickstart.sh with IMAGE_DIGEST to render the release before applying.
 #
 # Create the Secret first; it is not listed here so that applying never overwrites it (secret.yaml).
 
@@ -28,9 +28,3 @@ resources:
 
 # Monitoring needs the Prometheus Operator. Without it, applying these fails, so they are separate:
 #   kubectl apply -f servicemonitor.yaml -f prometheusrule.yaml
-
-# The image to run. Release tags have no leading "v".
-images:
-- name: token-saver-5000
-  newName: ghcr.io/oimiragieo/token-saver-5000
-  newTag: latest

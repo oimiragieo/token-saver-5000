@@ -352,24 +352,34 @@ def test_image_tags_are_valid_on_version_tags_and_pull_requests():
 
 
 @pytest.mark.parametrize("job", ["deploy-staging", "deploy-production"])
-def test_deploy_uses_the_image_tag_that_the_build_publishes(job, tmp_path):
-    """The build turns the git tag ``v1.2.3`` into the image tag ``1.2.3``."""
-    steps = _workflow("deploy.yml")["jobs"][job]["steps"]
-    script = next(step for step in steps if step.get("id") == "image")["run"]
-    assert "${{" not in script, "inputs belong in env, where they cannot become shell code"
+def test_deploy_uses_the_same_published_digest_for_manual_and_tag_releases(job):
+    build = _workflow("build.yml")["jobs"]
+    assert build["build"]["outputs"]["digest"] == "${{ steps.docker_build.outputs.digest }}"
+    release = build["deploy"]
+    assert release["needs"] == "build"
+    assert release["uses"] == "./.github/workflows/deploy.yml"
+    assert release["with"]["image_digest"] == "${{ needs.build.outputs.digest }}"
+    assert release["with"]["environment"] == "production"
+    assert "github.event_name == 'push'" in release["if"] and "refs/tags/v" in release["if"]
 
-    bash = _bash()
-    for ref, expected in (("refs/tags/v1.2.3", "1.2.3"), ("refs/heads/main", "chosen")):
-        output = tmp_path / "output"
-        output.write_text("")
-        environment = {
-            **os.environ,
-            "GITHUB_REF": ref,
-            "GITHUB_OUTPUT": str(output),
-            "INPUT_TAG": "chosen",
-        }
-        subprocess.run([bash, "-ec", script], env=environment, check=True)
-        assert output.read_text() == f"tag={expected}\n"
+    deploy = _workflow("deploy.yml")
+    assert set(deploy[True]) == {"workflow_call", "workflow_dispatch"}
+    for trigger in deploy[True].values():
+        assert trigger["inputs"]["image_digest"]["required"] is True
+    assert deploy["env"]["IMAGE_DIGEST"] == "${{ inputs.image_digest }}"
+    assert "if" not in deploy["jobs"]["deploy-staging"]
+    assert deploy["jobs"]["deploy-production"]["needs"] == "deploy-staging"
+    assert deploy["jobs"]["deploy-production"]["if"] == "inputs.environment == 'production'"
+    steps = deploy["jobs"][job]["steps"]
+    render = next(step for step in steps if step.get("id") == "image")["run"]
+    assert "${{" not in render, "workflow inputs must be passed via the environment"
+    assert "pipefail" in render and "kustomize build deployment/kubernetes" in render
+    assert "| python scripts/render_release.py" in render
+    output = render.split(">")[-1].strip()
+    assert output.endswith(".yaml")
+    apply = next(step["run"] for step in steps if "kubectl apply" in step.get("run", ""))
+    assert "kubectl apply -f " + output in apply
+    assert not any("kustomize edit set image" in step.get("run", "") for step in steps)
 
 
 @pytest.mark.parametrize("job", ["deploy-staging", "deploy-production"])

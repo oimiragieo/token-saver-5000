@@ -118,6 +118,10 @@ deploy() {
     print_success "Prometheus Operator detected"
   fi
 
+  DEPLOYMENT="$(mktemp)"
+  trap 'rm -f "$DEPLOYMENT"' EXIT
+  kubectl kustomize "$SCRIPT_DIR" | python3 "$SCRIPT_DIR/../../scripts/render_release.py" > "$DEPLOYMENT"
+
   # Create namespace
   print_section "Creating Namespace: $NAMESPACE"
   kubectl apply -f "$SCRIPT_DIR/namespace.yaml"
@@ -134,7 +138,7 @@ deploy() {
 
   # Apply everything else
   print_section "Deploying Application"
-  kubectl apply -k "$SCRIPT_DIR"
+  kubectl apply -f "$DEPLOYMENT"
 
   # Apply monitoring (if not skipped)
   if ! $SKIP_MONITORING; then

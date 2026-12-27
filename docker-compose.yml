@@ -1,7 +1,6 @@
 services:
   token-saver-mcp:
     build: .
-    image: token-saver-5000:latest
     container_name: token-saver-mcp
 
     # Persist data across restarts

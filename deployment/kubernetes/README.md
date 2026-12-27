@@ -26,7 +26,9 @@ These manifests run the Token Saver 5000 MCP server in Kubernetes. MCP clients c
 
 ## Quick Start
 
-`./quickstart.sh` runs these steps. By hand:
+Install Python 3 and export `IMAGE_DIGEST` from a successful Build. Use the full
+SHA-256 digest including the `sha256:` prefix. Run `deployment/kubernetes/quickstart.sh`
+or follow these steps from the repository root.
 
 ```bash
 kubectl apply -f deployment/kubernetes/namespace.yaml
@@ -38,7 +40,8 @@ kubectl create secret generic token-saver-5000-secrets \
 ```
 
 ```bash
-kubectl apply -k deployment/kubernetes/
+set -o pipefail
+kubectl kustomize deployment/kubernetes | python3 scripts/render_release.py | kubectl apply -f -
 ```
 
 ```bash
@@ -158,12 +161,13 @@ files from a mounted volume, set `MCP_HTTP_FILES_DIR` to its path.
 
 **More capacity.** Raise the limits in `deployment.yaml`; do not add replicas.
 
-**Image version.** `kustomization.yaml` uses `latest`. For production, set `newTag` to a release,
-without the leading `v`.
+**Image version.** Use the digest printed in the successful Build summary. The renderer
+uses the GitHub repository `GITHUB_REPOSITORY` when set and otherwise uses
+`oimiragieo/token-saver-5000`. The raw manifest contains a placeholder.
 
 ## Production Checklist
 
-- [ ] Set a release version in `kustomization.yaml`
+- [ ] Verify the selected build digest
 - [ ] Create the token with a secret manager, and give it only to people who may see all documents
 - [ ] Publish `/mcp` through TLS only, and nothing on port 8080
 - [ ] Check that your network plugin enforces the network policy

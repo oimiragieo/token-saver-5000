@@ -38,7 +38,7 @@ env:
 # Concurrency: Cancel previous builds if new commits are pushed
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   ci:
@@ -52,6 +52,8 @@ jobs:
   build:
     name: Build Docker Image
     needs: ci
+    outputs:
+      digest: ${{ steps.docker_build.outputs.digest }}
     runs-on: ubuntu-latest
 
     permissions:
@@ -271,3 +273,16 @@ jobs:
       run: |
         echo "✗ Docker image build failed"
         exit 1
+
+  deploy:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+    with:
+      environment: production
+      image_digest: ${{ needs.build.outputs.digest }}
+    secrets:
+      KUBECONFIG_STAGING: ${{ secrets.KUBECONFIG_STAGING }}
+      KUBECONFIG_PRODUCTION: ${{ secrets.KUBECONFIG_PRODUCTION }}

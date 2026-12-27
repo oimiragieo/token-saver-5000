@@ -178,6 +178,14 @@ Token Saver 5000 - Quickstart Script
 | `def` | `print_next_steps` |
 | `def` | `main` |
 
+#### `render_release.py`
+
+Fill the single deployment image slot after kubectl kustomize renders it.
+
+| Kind | Name |
+|------|------|
+| `def` | `render` |
+
 #### `run_public_benchmark.py`
 
 Public, reproducible-by-anyone compression benchmark for token-saver-5000.

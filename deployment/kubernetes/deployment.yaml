@@ -51,7 +51,7 @@ spec:
 
       containers:
       - name: token-saver
-        image: token-saver-5000:latest
+        image: TOKEN_SAVER_IMAGE
         imagePullPolicy: IfNotPresent
 
         # Environment variables from ConfigMap
