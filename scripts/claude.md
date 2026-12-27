@@ -31,6 +31,12 @@ Performance Benchmarking Script for Token Saver 5000
 | `def` | `benchmark_scar_features` |
 | `def` | `main` |
 
+#### `benchmark_cuj_fixtures.py`
+
+Deterministic CLI transcripts for the output filtering benchmark.
+
+_No top-level classes or functions (may re-export only)._
+
 #### `benchmark_cujs.py`
 
 Critical User Journey Baselines for gotcontext.ai
