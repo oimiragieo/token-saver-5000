@@ -147,6 +147,14 @@ Compression handlers: batch, directory, codebase, and extended ops.
 | `async def` | `handle_generate_rewrite_prompt` |
 | `async def` | `handle_search_code` |
 
+#### `compression_handlers_fidelity.py`
+
+Recommendation endpoint for a requested use case and token budget.
+
+| Kind | Name |
+|------|------|
+| `async def` | `handle_recommend_fidelity` |
+
 #### `compression_handlers_ingest.py`
 
 Compression handlers: ingest, read, search, manage documents.
@@ -163,7 +171,6 @@ Compression handlers: ingest, read, search, manage documents.
 | `async def` | `handle_delete_document` |
 | `async def` | `handle_adapt_to_context_window` |
 | `async def` | `handle_multilevel_encode` |
-| `async def` | `handle_recommend_fidelity` |
 
 #### `connector_handlers.py`
 
