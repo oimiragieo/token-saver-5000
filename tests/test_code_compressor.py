@@ -697,6 +697,33 @@ class TestCodeSkeleton:
         assert "Doc: Preprocess input data for model training." in skeleton
         assert "Doc: Simple neural network implementation." in skeleton
 
+    @pytest.mark.parametrize("kind, heading", [("def", "FUNCTION"), ("class", "CLASS")])
+    def test_generate_code_skeleton_uses_the_first_docstring_sentence(
+        self, mock_embedding_manager_class, kind, heading
+    ):
+        mock_embedding_manager_class.return_value = self.mock_embedding_manager
+        compressor = CodeSemanticCompressor()
+        declaration = "def example():" if kind == "def" else "class example:"
+        code = f'{declaration}\n    """First sentence.\n    More details."""\n    pass\n'
+        compressor.ingest_code_file(code=code, file_id="doc_test", filepath="test.py")
+
+        [chunk] = compressor.chunks.values()
+        assert chunk.docstring == "First sentence.\nMore details."
+        skeleton = compressor.generate_code_skeleton("doc_test", show_top_n=1)
+        assert f"[{heading}] example " in skeleton
+        assert "Doc: First sentence." in skeleton
+        assert "More details." not in skeleton
+
+    def test_generate_code_skeleton_without_docstrings(self, mock_embedding_manager_class):
+        mock_embedding_manager_class.return_value = self.mock_embedding_manager
+        compressor = CodeSemanticCompressor()
+        compressor.ingest_code_file(
+            code="def plain():\n    pass\n", file_id="plain", filepath="test.py"
+        )
+        skeleton = compressor.generate_code_skeleton("plain", show_top_n=1)
+        assert "[FUNCTION] plain " in skeleton
+        assert "Doc:" not in skeleton
+
     def test_generate_code_skeleton_for_nonexistent_file(self, mock_embedding_manager_class):
         """Test that skeleton generation fails gracefully for missing files"""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager

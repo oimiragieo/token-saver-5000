@@ -309,12 +309,6 @@ def _validate_expected_changes(
             raise ValueError(f"expected_changes entries must be non-empty strings, got {item!r}")
 
 
-def _line_text_at(lines: List[str], line_no: int) -> str:
-    if 1 <= line_no <= len(lines):
-        return lines[line_no - 1].strip()
-    return ""
-
-
 def verify_code_flow_delta(
     before_code: str,
     after_code: str,

@@ -371,7 +371,6 @@ FlowPlan per-function CFG/DFG summary and delta verifier.
 | `def` | `_validate_non_negative_int` |
 | `def` | `_validate_str_collection` |
 | `def` | `_validate_expected_changes` |
-| `def` | `_line_text_at` |
 | `def` | `verify_code_flow_delta` |
 
 #### `compression_advisor.py`
@@ -909,7 +908,6 @@ Install or render Token Saver 5000 MCP configuration.
 | `def` | `install_portable_project_mcp` |
 | `def` | `detect_agent_config_path` |
 | `def` | `_build_agents_md_section` |
-| `def` | `_build_gemini_config` |
 | `def` | `install_agent_config` |
 | `def` | `uninstall_agent_config` |
 | `def` | `inspect_all_agents` |
@@ -1243,7 +1241,6 @@ Response formatter for MCP tool results.
 | `def` | `__getattr__` |
 | `def` | `_serialized_size` |
 | `def` | `_make_continuation_token` |
-| `def` | `_is_more_compact_fidelity` |
 | `class` | `ResponseFormatter` |
 
 #### `safe_identifier.py`

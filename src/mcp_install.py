@@ -335,12 +335,6 @@ def _build_agents_md_section(root: Path | None = None) -> str:
     )
 
 
-def _build_gemini_config(root: Path | None = None) -> dict[str, Any]:
-    """Generate Gemini CLI settings.json mcpServers block."""
-    server_config = build_server_config(root)
-    return {"mcpServers": {SERVER_KEY: server_config}}
-
-
 def install_agent_config(
     agent: str,
     root: Path | None = None,

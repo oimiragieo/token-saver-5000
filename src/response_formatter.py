@@ -130,26 +130,6 @@ def _make_continuation_token(data: dict) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
-_FIDELITY_ORDER = ["RAW", "DETAILED", "STRUCTURE", "OUTLINE", "ABSTRACT"]
-"""Fidelity levels ordered from least to most compact (index 0 = least compressed)."""
-
-
-def _is_more_compact_fidelity(a: str, b: str) -> bool:
-    """Return True if fidelity *a* is more compact (higher compression) than *b*.
-
-    Args:
-        a: Fidelity level string to compare.
-        b: Reference fidelity level string.
-
-    Returns:
-        True if *a* appears later in the fidelity order (more compressed) than *b*.
-    """
-    try:
-        return _FIDELITY_ORDER.index(a) > _FIDELITY_ORDER.index(b)
-    except ValueError:
-        return False
-
-
 class ResponseFormatter:
     """Formats MCP tool responses to stay within size limits.
 
