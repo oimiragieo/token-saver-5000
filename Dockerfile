@@ -6,7 +6,7 @@
 # ==============================================================================
 # Builder Stage: export + quantize ONNX (needs torch + optimum)
 # ==============================================================================
-FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS builder
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder
 
 WORKDIR /app
 
@@ -57,34 +57,37 @@ RUN mkdir -p /opt/onnx-export && \
     cp -a /root/.cache/token-saver-5000/BAAI_bge-small-en-v1.5 /opt/onnx-export/
 
 # ==============================================================================
-# Runtime Stage: slim ONNX-only image
+# Install wheels on the same Python and libc that will run the server.
+# Keep the model exporter and its Debian toolchain out of the shipped image.
 # ==============================================================================
-FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS runtime
-LABEL org.opencontainers.image.licenses="BUSL-1.1"
+FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS python-base
+RUN apk upgrade --no-cache && \
+    apk add --no-cache python-3.12-base libstdc++ libgomp
 
-RUN useradd -m -u 1000 -s /bin/bash mcp \
-    && mkdir -p /app /data /home/mcp/.cache/huggingface /home/mcp/.cache/token-saver-5000 \
-    && chown -R mcp:mcp /app /data /home/mcp
-
-WORKDIR /app
-
-RUN python -m venv /opt/venv
+FROM python-base AS dependencies
+RUN python3.12 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-
 COPY requirements-docker-runtime.txt /tmp/requirements-docker-runtime.txt
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r /tmp/requirements-docker-runtime.txt && \
+RUN pip install --no-cache-dir --only-binary=:all: -r /tmp/requirements-docker-runtime.txt && \
     pip check && \
-    pip uninstall -y pip setuptools wheel && \
+    pip uninstall -y pip && \
     find /opt/venv -type d -name '__pycache__' -exec rm -rf {} + && \
-    find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} + && \
-    rm -rf /tmp/requirements-docker-runtime.txt /root/.cache/pip /tmp/*
+    find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} +
 
-# Token counting downloads this vocabulary on first use. Include it, so that the server also
-# works without internet access and on a read-only filesystem.
+# Cache the vocabulary for offline, read-only deployments.
 ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
 RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
 
+FROM python-base AS runtime
+LABEL org.opencontainers.image.licenses="BUSL-1.1"
+RUN addgroup -g 1000 mcp && adduser -D -u 1000 -G mcp mcp && \
+    mkdir -p /data /home/mcp/.cache/huggingface /home/mcp/.cache/token-saver-5000 && \
+    chown -R mcp:mcp /data /home/mcp
+
+WORKDIR /app
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
+COPY --from=dependencies /opt/venv /opt/venv
+COPY --from=dependencies /opt/tiktoken-cache /opt/tiktoken-cache
 COPY --chown=mcp:mcp src/ /app/src/
 COPY --chown=mcp:mcp pyproject.toml LICENSE NOTICE COMMERCIAL.md /app/
 COPY --chown=mcp:mcp --from=builder /opt/onnx-export/BAAI_bge-small-en-v1.5 \
@@ -103,6 +106,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH=/app
 
 USER mcp
+
+# Check both interpreters. A clean venv alone can hide a system pip installation.
+RUN for interpreter in /usr/bin/python3.12 /opt/venv/bin/python; do \
+        "$interpreter" -c "from importlib.util import find_spec; assert not any(map(find_spec, ('pip', 'orjson')))" || exit 1; \
+    done
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD if [ "$HTTP_ENABLED" = "true" ]; then python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:'+__import__('os').environ.get('HTTP_PORT','8080')+'/health/liveness')" || exit 1; else exit 0; fi

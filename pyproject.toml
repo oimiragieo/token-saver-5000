@@ -38,7 +38,6 @@ dependencies = [
     "prometheus-client>=0.20.0",  # Required for metrics.py
     "aiohttp>=3.9.0",  # Required for http_server.py
     "structlog>=24.1.0",  # Required for structured_logging.py (FINDING-007)
-    "orjson>=3.9.0",  # Required for structured_logging.py (FINDING-007)
     "msgpack>=1.0.0",  # Required for embedding_cache.py disk persistence
 ]
 

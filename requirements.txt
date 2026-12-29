@@ -42,7 +42,6 @@ transformers>=4.35.0  # Tokenization for ONNX models
 
 # Structured Logging and Performance (v0.6.2)
 structlog>=24.1.0  # Structured logging with context binding
-orjson>=3.9.0  # Fast JSON serialization for logs (returns bytes)
 
 # Observability & Monitoring (v0.7.0)
 prometheus-client>=0.20.0  # Prometheus metrics collection and export
