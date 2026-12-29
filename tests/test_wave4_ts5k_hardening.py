@@ -539,17 +539,14 @@ async def test_http_metrics_bearer_auth_matrix(monkeypatch):
 
 
 def test_dockerfile_pins_python_digest_and_sets_http_host():
-    """Dockerfile pins both stages to verified python:3.12-slim digest and sets HTTP_HOST=0.0.0.0."""
+    """Pin external images and keep the exporter out of the runtime."""
     dockerfile_text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    expected_image = (
-        "python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9"
-    )
-    from_lines = [
-        line.strip() for line in dockerfile_text.splitlines() if line.strip().startswith("FROM ")
+    assert [line for line in dockerfile_text.splitlines() if line.startswith("FROM ")] == [
+        "FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder",
+        "FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS python-base",
+        "FROM python-base AS dependencies",
+        "FROM python-base AS runtime",
     ]
-    assert len(from_lines) == 2
-    for line in from_lines:
-        assert expected_image in line, f"Unpinned FROM line: {line}"
 
     runtime_section = dockerfile_text.split("AS runtime", maxsplit=1)[1]
     assert re.search(r"\bHTTP_HOST=0\.0\.0\.0\b", runtime_section) is not None
