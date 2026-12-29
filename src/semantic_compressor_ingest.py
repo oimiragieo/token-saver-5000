@@ -632,6 +632,16 @@ class SemanticCompressorIngestMixin(CompressorState):
         """Return this document's skeleton_ratio override, or the instance default."""
         return self._file_skeleton_ratio_overrides.get(file_id, self.skeleton_ratio)
 
+    def _skeleton_budget(
+        self, file_id: str, file_nodes: List[Tuple[str, SemanticNode]]
+    ) -> Tuple[float, int]:
+        """Resolve the document's ratio and anchor count for the same set of nodes."""
+        ratio = self._resolve_skeleton_ratio(file_id)
+        if ratio == "auto":
+            ratio = compute_adaptive_ratio(sum(len(node.text.split()) for _, node in file_nodes))
+        ratio = float(ratio)
+        return ratio, max(1, int(len(file_nodes) * ratio))
+
     def _generate_skeleton(
         self,
         file_id: str,
@@ -704,16 +714,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         file_nodes.sort(key=lambda x: x[1].importance, reverse=True)
 
         # Determine skeleton nodes (top N%)
-        # Use adaptive ratio if skeleton_ratio is "auto". Per-document override
-        # (2026-07-06 knob-honesty fix) takes precedence over the shared
-        # instance default — see _resolve_skeleton_ratio.
-        effective_ratio = self._resolve_skeleton_ratio(file_id)
-        if effective_ratio == "auto":
-            total_tokens_estimate = sum(len(node.text.split()) for _, node in file_nodes)
-            effective_ratio = compute_adaptive_ratio(total_tokens_estimate)
-
-        effective_ratio = float(effective_ratio)
-        num_skeleton = max(1, int(len(file_nodes) * effective_ratio))
+        effective_ratio, num_skeleton = self._skeleton_budget(file_id, file_nodes)
 
         # COMI coarse-to-fine pass (arXiv 2602.01719, ICLR 2026):
         # When a query is provided AND strategy is not "pagerank", first do a

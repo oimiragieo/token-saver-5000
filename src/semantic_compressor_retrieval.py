@@ -17,7 +17,6 @@ from .semantic_compressor_types import (
     EvidenceResult,
     FidelityLevel,
     SemanticNode,
-    compute_adaptive_ratio,
     _SIMILARITY_BLOCK_SIZE,
     _gate_should_fuse_g,
     _node_belongs_to_file,
@@ -700,12 +699,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         if not file_nodes:
             return 0
 
-        effective_ratio = self._resolve_skeleton_ratio(file_id)
-        if effective_ratio == "auto":
-            total_tokens_estimate = sum(len(node.text.split()) for _, node in file_nodes)
-            effective_ratio = compute_adaptive_ratio(total_tokens_estimate)
-
-        num_skeleton = max(1, int(len(file_nodes) * effective_ratio))
+        _, num_skeleton = self._skeleton_budget(file_id, file_nodes)
         # Baseline selection = top-N by importance (mirrors _select_skeleton_nodes
         # with no query). Anchor nodes carry their full raw token count in the
         # skeleton; the rest collapse to short reference lines, so summing the

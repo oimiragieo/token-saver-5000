@@ -99,6 +99,29 @@ class TestSkeletonRatioTakesEffect:
     """LOAD-BEARING: proves skeleton_ratio is no longer a silent no-op."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("default, override", [("auto", None), (0.1, "auto"), ("auto", 0.1)])
+    async def test_explanation_matches_rendered_nodes(self, handler_context, default, override):
+        from src.handlers.visualization_handlers import handle_explain_compression_decision
+
+        compressor = handler_context["compressor"]
+        compressor.skeleton_ratio = default
+        args = {"file_id": "decisions", "text": _multi_section_doc()}
+        if override is not None:
+            args["skeleton_ratio"] = override
+        await handle_ingest(handler_context, args)
+
+        skeleton = compressor._generate_skeleton("decisions")
+        decisions = set()
+        for node_id, label in skeleton.node_map.items():
+            expected = "[KEPT]" if label.startswith("ANCHOR:") else "[DROPPED]"
+            decisions.add(expected)
+            explanation = await handle_explain_compression_decision(
+                handler_context, {"file_id": "decisions", "node_id": node_id}
+            )
+            assert f"Status: {expected}" in explanation
+        assert decisions == {"[KEPT]", "[DROPPED]"}
+
+    @pytest.mark.asyncio
     async def test_higher_ratio_yields_more_anchors_than_lower_ratio(self, handler_context):
         doc = _multi_section_doc(10)
 

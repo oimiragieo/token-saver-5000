@@ -8,6 +8,7 @@ Provides 4 MCP tools for visualizing and analyzing semantic compression graphs:
 - explain_compression_decision: Explain why nodes were kept/dropped
 """
 
+import asyncio
 import logging
 import json
 from typing import Any, Dict
@@ -158,8 +159,9 @@ async def handle_explain_compression_decision(context: Dict[str, Any], args: Dic
 
     # Generate explanation
     try:
-        explanation = visualizer.explain_compression_decision(scoped_file_id, node_id)
-        return explanation
+        return await asyncio.to_thread(
+            visualizer.explain_compression_decision, scoped_file_id, node_id
+        )
     except ValueError as e:
         error_msg = str(e)
         if "No graph found" in error_msg:
