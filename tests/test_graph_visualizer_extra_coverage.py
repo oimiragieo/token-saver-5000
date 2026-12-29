@@ -19,7 +19,10 @@ def _make_mock_compressor(nodes=None, edges=None):
     """Helper to build a mock compressor with graph and chunks."""
     import networkx as nx
 
-    compressor = Mock()
+    from src.semantic_compressor_ingest import SemanticCompressorIngestMixin
+
+    compressor = SemanticCompressorIngestMixin()
+    compressor._file_skeleton_ratio_overrides = {}
     graph = nx.Graph()
     chunks = {}
 
@@ -51,6 +54,7 @@ def _make_mock_compressor(nodes=None, edges=None):
         graph.add_node(nid)
         chunk = Mock()
         chunk.importance = imp
+        chunk.embedding = None
         chunk.text = text
         chunk.metadata = meta
         chunks[nid] = chunk
@@ -212,6 +216,7 @@ class TestGraphVisualizerExplainDecision:
         viz = GraphVisualizer(comp)
         result = viz.explain_compression_decision("doc", "doc_n0")
         assert "[KEPT]" in result
+        assert "rank 1/3, top 33%" in result
         assert "Importance score" in result
 
     def test_dropped_node(self):
@@ -221,6 +226,7 @@ class TestGraphVisualizerExplainDecision:
         viz = GraphVisualizer(comp)
         result = viz.explain_compression_decision("doc", "doc_n2")
         assert "[DROPPED]" in result
+        assert "rank 3/3, top 100%" in result
 
     def test_no_graph(self):
         from src.graph_visualizer import GraphVisualizer

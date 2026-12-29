@@ -407,36 +407,29 @@ class GraphVisualizer:
         graph = self.compressor.graphs[file_id]
         chunks = self.compressor.chunks
 
-        if node_id not in chunks:
+        if node_id not in chunks or node_id not in graph:
             raise ValueError(f"Node {node_id} not found in chunks")
 
         chunk = chunks[node_id]
 
-        # Determine if in skeleton
-        all_importance = sorted(
-            [chunks[nid].importance for nid in graph.nodes if nid in chunks],
-            reverse=True,
-        )
-        skeleton_count = max(1, int(len(all_importance) * self.compressor.skeleton_ratio))
-        skeleton_threshold = (
-            all_importance[skeleton_count - 1] if skeleton_count <= len(all_importance) else 0.0
-        )
-
-        in_skeleton = chunk.importance >= skeleton_threshold
+        # Reuse baseline selection so tied scores and repeated passages match the rendered view.
+        file_nodes = [(nid, chunks[nid]) for nid in graph if nid in chunks]
+        _, count = self.compressor._skeleton_budget(file_id, file_nodes)
+        in_skeleton = node_id in self.compressor._select_skeleton_nodes(file_nodes, count)
 
         # Build explanation
         lines = []
         lines.append(f"Node: {node_id}")
-        status_marker = "[KEPT] (in skeleton)" if in_skeleton else "[DROPPED] (below threshold)"
+        status_marker = "[KEPT] (in skeleton)" if in_skeleton else "[DROPPED] (hidden in skeleton)"
         lines.append(f"Status: {status_marker}\n")
 
         lines.append("Reasons:")
 
         # Importance ranking
-        rank = sum(1 for imp in all_importance if imp > chunk.importance) + 1
-        percentile = (1 - (rank / len(all_importance))) * 100
+        rank = sum(1 for _, node in file_nodes if node.importance > chunk.importance) + 1
+        top_percent = max(1, round(100 * rank / len(file_nodes)))
         lines.append(
-            f"- Importance score: {chunk.importance:.3f} (rank {rank}/{len(all_importance)}, top {percentile:.0f}%)"
+            f"- Importance score: {chunk.importance:.3f} (rank {rank}/{len(file_nodes)}, top {top_percent}%)"
         )
 
         # Connectivity
