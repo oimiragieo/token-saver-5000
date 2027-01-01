@@ -566,6 +566,19 @@ Attempted path: /etc/passwd
 
 ### Version Compatibility
 
+#### From 0.11.0
+
+The default embedding model changed from `all-MiniLM-L6-v2` to
+`BAAI/bge-small-en-v1.5`. Vectors from the two models cannot be compared, and
+both have 384 dimensions, so no error shows the mismatch: `search_semantic`
+ranks documents stored by 0.11.0 below unrelated new ones. Do one of these:
+
+- Ingest those documents again under the same `file_id` and scope.
+- Set `DEFAULT_TEXT_MODEL=all-MiniLM-L6-v2` for the server, and keep it set. This
+  works for a local install. The container contains only the new model.
+
+#### Storage formats
+
 The JSON backend reads older split JSON and NumPy documents. New writes use
 format 3, which puts the graph, text, and vectors in one JSON snapshot. A
 replacement can temporarily require enough space for both revisions.

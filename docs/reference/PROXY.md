@@ -5,7 +5,7 @@ Transparent MCP proxy that compresses upstream tool results before they reach th
 | Field | Value |
 |-------|-------|
 | **Package** | [`gotcontext-server`](../../pyproject.toml) |
-| **Version** | 0.11.0 |
+| **Version** | 0.12.0 |
 
 ## Layout
 

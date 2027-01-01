@@ -5,7 +5,7 @@ User-defined CLI output filtering applied after built-in command strategies.
 | Field | Value |
 |-------|-------|
 | **Module** | `src/filter_rules.py` |
-| **Version** | 0.11.0 |
+| **Version** | 0.12.0 |
 
 ## Config locations
 

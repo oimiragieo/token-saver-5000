@@ -4,8 +4,8 @@ How Token Saver 5000 tracks compression savings, enforces budgets, and exports t
 
 | Field | Value |
 |-------|-------|
-| **Package** | `semantic-modulator` |
-| **Version** | 0.11.0 |
+| **Package** | [`gotcontext-server`](../../pyproject.toml) |
+| **Version** | 0.12.0 |
 
 ## Components
 

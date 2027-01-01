@@ -4,6 +4,26 @@ All notable changes to Token Saver 5000.
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-01
+
+### Upgrading from 0.11.0
+
+- **Back up the data directory first.** The [upgrade guide](docs/deployment/DEPLOYMENT.md#upgrading)
+  covers backup, a trial run and rollback.
+- **Ingest your documents again.** The default embedding model is now `BAAI/bge-small-en-v1.5`, and
+  documents stored by 0.11.0 keep vectors from `all-MiniLM-L6-v2`. They can still be listed and read,
+  but `search_semantic` ranks them below unrelated new documents and reports no error. To keep the
+  old documents as they are, set `DEFAULT_TEXT_MODEL=all-MiniLM-L6-v2` instead. The Docker image
+  contains only the new model. A local install downloads it (about 130 MB) on first use.
+- **The license changed** from MIT to BUSL 1.1. Running the server for yourself or your company stays
+  free. See the next section.
+- The health and metrics server listens on `127.0.0.1` by default, no longer on all interfaces. Set
+  `HTTP_HOST=0.0.0.0` to restore that. The Docker image already does.
+- Skeletons start with a `Skeleton-Version: 2` line, and the hint about `modulate_region` appears once
+  in the header, no longer on every hidden node. Adapt any code that parses skeletons.
+- Tool errors set the MCP error flag, so clients can treat them as failures.
+- The `onnx` extra installs `optimum-onnx`, which replaces `optimum[exporters]`.
+
 ### Licensing and distribution
 
 - The source and package version advances to `0.12.0`. The [published 0.11.0 wheel](https://pypi.org/project/gotcontext-server/0.11.0/) remains MIT. For earlier source checkouts, consult the license included with that revision.
@@ -20,6 +40,12 @@ All notable changes to Token Saver 5000.
   (default `exports` in the data directory).
 - **`create_dataset(source_path)`** and **`detect_dead_code(directory)`** accept only paths
   inside the allowed directories.
+- **Prompts, datasets, experiments, connectors and ACE contexts are kept separately per scope.** 29
+  more tools accept `workspace_id`, `user_id`, `agent_id` and `session_id`. These arguments separate
+  data. They are not access control.
+- `compress_codebase`, `search_code` and document refreshes accept only paths inside the allowed
+  directories. Downloads refuse private network addresses.
+- `HTTP_METRICS_TOKEN` protects `/metrics` with a bearer token.
 - GitHub Actions are pinned to commit SHAs and the kustomize download is checksum-verified.
 
 ### Fixed
@@ -46,6 +72,13 @@ All notable changes to Token Saver 5000.
   preserves mixed diagnostic records and plain text.
 - `ingest_context`, `modulate_region` and `delete_document` failed on a real server because it
   never supplied `retrieval_history` to the handlers.
+- **Documents are available again after a restart**, including those stored by 0.11.0.
+- Logs go to stderr. They went to stdout, where they corrupted the MCP messages over stdio.
+- Memories, prompts, datasets, experiments and connector feeds no longer grow without limit. The
+  oldest entries are removed first. The `MAX_*` settings in `.env.example` set the limits.
+- Savings of the TOON format are measured against compact JSON. They were overstated before.
+- `explain_compression_decision` explains the same selection that the skeleton shows.
+- Readiness no longer reports `degraded` because of a faulty cache check.
 - **Ingest keeps every word.** Near-duplicate sentences and passages were deleted, which could
   remove most of a document whose records differ only by a number. They are now kept and
   expandable; similarity only decides which nodes become skeleton anchors. Highly repetitive
@@ -72,12 +105,16 @@ All notable changes to Token Saver 5000.
 - **The Kubernetes manifests run a usable server.** They now use MCP over HTTP, exactly one replica, a
   persistent volume and a token from a Secret that you create once. The network policy no longer
   admits everyone, and no longer blocks name resolution when it is applied with kustomize. The
-  deploy workflow uses the image tag that the build publishes, and its health checks can fail.
+  deploy workflow deploys exactly the image that the build tested, and its health checks can fail.
 - The server answers other requests while it splits a document into chunks. With a 300 KB document
   it did not respond for about 8 seconds.
 
 ### Changed
 
+- The server starts faster, because it loads scikit-learn, PyTorch and the embedding libraries only
+  when they are needed.
+- The Docker image is based on Wolfi and no longer contains PyTorch, scikit-learn or pip.
+- The server reports its own version to MCP clients, not the version of the `mcp` library.
 - The minimum version of `mcp` is 1.30.0, which limits the size of HTTP requests.
 - **`GOTCONTEXT_DATA_DIR`** sets the directory for everything the server stores. The default is still
   `.semantic_modulator_data` in the directory the server is started from. `DATA_DIR`, which was
@@ -91,6 +128,23 @@ All notable changes to Token Saver 5000.
 - **MCP over HTTP.** `MCP_TRANSPORT=http` serves MCP at `/mcp` on port 8000, for clients that cannot
   start the server themselves. Clients need the token in `MCP_HTTP_TOKEN`, and tools read no local
   files unless `MCP_HTTP_FILES_DIR` names a directory. See `docs/deployment/SECURITY.md`.
+- **Four new tools** (130 in total): `manage_context` hides long tool outputs behind short handles and
+  restores the originals. `verify_code_flow_delta` finds branches, returns and calls that an edit
+  removed. `gc_search_docs` and `gc_read_doc` search and read the documentation on gotcontext.ai,
+  and contact that site only when they are called.
+- `ingest_context` can fetch a document from an HTTPS address (`file_url`), and can return a skeleton
+  for a question in the same call (`query`).
+- `check_file_sync` can return only what changed since the last read (`diff_on_reread`), and
+  `compress_codebase` accepts a token budget (`budget_tokens`).
+- `modulate_region` accepts a single `node_id`, and `advise_context` takes the model and the expected
+  cache hit rate into account.
+- Optional and off by default: hybrid keyword and vector ranking (`F11_RANKER_PATH=b`), reranking
+  (`GOTCONTEXT_RERANK_ENABLED=1`) and structure-aware chunking (`GOTCONTEXT_STRUCTURED_CHUNKING=1`).
+- The proxy can start the upstream server in another directory (`--upstream-cwd`).
+
+## [0.11.0] - 2026-04-23
+
+### Added
 
 #### Knowledge Management Pipeline (claude-memory-compiler inspired)
 - **Transcript extraction** (`src/transcript_extractor.py`): splits conversation transcripts
@@ -130,7 +184,7 @@ All notable changes to Token Saver 5000.
 - **Updated revenue projections** to $682.5K MRR at month 24 across all 5 product lines ($8.2M Year 2 ARR)
 - **Reddit sentiment analysis** documenting community demand for self-hosted NotebookLM alternatives and compressed doc retrieval
 
-### Added (v0.12.0 - Enterprise Launch & gotcontext.ai)
+### Added (Enterprise Launch & gotcontext.ai)
 
 #### Phase 1: Launch Blockers
 - **Multi-agent MCP setup** (`src/mcp_install.py`): one-command install for 8 AI agents
@@ -232,7 +286,7 @@ All notable changes to Token Saver 5000.
   AAA section comments from `test_resource_handlers.py` (−42 lines), parametrized 11
   import-existence tests in `test_gtm_benchmarks.py` into a single test.
 
-### Added (v0.11.0 - Cross-Platform Token Optimization)
+### Added (Cross-Platform Token Optimization)
 - **Token estimation module** (`src/token_estimation.py`): dual-mode estimation with tiktoken
   (accurate), `len//4` fast, `len//2` JSON-density, Gemini-compatible (0.25/ASCII, 1.3/non-ASCII),
   and raw byte count. Exposed as `estimate_tokens` MCP tool.
