@@ -5,11 +5,12 @@ import pytest
 
 class TestRateLimiter:
     @pytest.mark.asyncio
-    async def test_acquire_basic(self):
+    async def test_acquire_takes_one_token(self):
         from src.rate_limiter import RateLimiter
 
-        rl = RateLimiter(rate=100.0, capacity=10, name="test")
-        await rl.acquire()
+        limiter = RateLimiter(rate=0.001, capacity=10, name="test")
+        await limiter.acquire()
+        assert limiter.tokens == pytest.approx(9, abs=0.01)
 
     @pytest.mark.asyncio
     async def test_acquire_non_blocking_insufficient(self):

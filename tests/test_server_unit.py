@@ -570,29 +570,25 @@ class TestLoadPersistedDocuments:
 
 
 class TestLoadFileSyncMetadata:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stored", [{}, OSError("IO error")], ids=["empty", "unreadable"])
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     @patch("src.server.FileSyncManager")
-    def test_load_sync_metadata_empty(
-        self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
+    async def test_server_starts_without_sync_metadata(
+        self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls, stored
     ):
-        mock_persistence = Mock()
-        mock_persistence.load_file_sync_metadata.return_value = {}
-        mock_persistence_cls.return_value = mock_persistence
-
-        mock_sync = Mock()
-        mock_sync_cls.return_value = mock_sync
+        mock_persistence_cls.return_value.load_file_sync_metadata.side_effect = [stored]
 
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_setup_handlers"),
         ):
-            SemanticModulatorServer()
+            server = SemanticModulatorServer()
+            await server.__aenter__()
 
-            assert (
-                not mock_sync.import_metadata.called
-                or mock_sync.import_metadata.call_args[0][0] == {}
-            )
+        mock_persistence_cls.return_value.load_file_sync_metadata.assert_called_once()
+        mock_sync_cls.return_value.import_metadata.assert_not_called()
 
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
@@ -627,24 +623,6 @@ class TestLoadFileSyncMetadata:
             await server.__aenter__()
 
             mock_sync.import_metadata.assert_called_once_with(metadata)
-
-    @patch("src.server.CodeCompressionAdapter")
-    @patch("src.server.PersistenceManager")
-    @patch("src.server.FileSyncManager")
-    def test_load_sync_metadata_exception_handling(
-        self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
-    ):
-        mock_persistence = Mock()
-        mock_persistence.load_file_sync_metadata.side_effect = Exception("IO error")
-        mock_persistence_cls.return_value = mock_persistence
-
-        with (
-            patch.object(SemanticModulatorServer, "_load_persisted_documents"),
-            patch.object(SemanticModulatorServer, "_setup_handlers"),
-        ):
-            server = SemanticModulatorServer()
-
-            assert server.sync_manager is not None
 
 
 class TestSaveFileSyncMetadata:

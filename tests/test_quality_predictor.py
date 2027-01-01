@@ -179,10 +179,6 @@ class TestAutoSelectProfile:
         profile = auto_select_profile(SAMPLE_TEXT, quality_floor=0.1)
         assert profile == "minimal"
 
-    def test_auto_select_medium_floor(self):
-        profile = auto_select_profile(SAMPLE_TEXT, quality_floor=0.5)
-        assert profile in ("minimal", "summary", "balanced", "detailed", "full")
-
     def test_auto_select_returns_string(self):
         profile = auto_select_profile(SAMPLE_TEXT, quality_floor=0.7)
         assert isinstance(profile, str)

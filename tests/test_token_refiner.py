@@ -108,11 +108,10 @@ class TestScoreTokens:
 
 class TestRefineRemoval:
     def test_refine_removes_articles(self):
-        refiner = make_refiner()
-        text = "the cat sat on a mat here today now"
-        result = refiner.refine(text, target_ratio=0.6)
-        assert "the" not in result.refined_text.split() or "a" not in result.refined_text.split()
-        assert result.removed_count > 0
+        """Articles are removed, except at the start of a sentence."""
+        result = make_refiner().refine("the cat sat on a mat near the door today", target_ratio=0.6)
+        assert result.refined_text == "the cat sat on mat near door today"
+        assert result.removed_count == 2
 
     def test_refine_removes_fillers(self):
         refiner = make_refiner()

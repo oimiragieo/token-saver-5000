@@ -261,34 +261,19 @@ Qubits are the basic units of quantum information."""
         assert graph.number_of_nodes() > 0
         assert graph.number_of_nodes() <= 3
 
-    def test_graph_edges_based_on_similarity(self):
-        similar_text = """Quantum error correction is important.
+    @pytest.mark.parametrize("threshold", [0.3, 0.99])
+    def test_graph_connects_nodes_above_the_similarity_threshold(self, threshold):
+        topics = ("Quantum computers correct errors with stabilizer codes. ", "Bread needs flour. ")
+        text = "\n\n".join(f"## {topic}\n\n" + topic * 60 for topic in topics)
+        compressor = SemanticCompressor(similarity_threshold=threshold)
 
-Error correction in quantum systems is crucial.
+        compressor.ingest_file(text, "doc")
 
-Quantum systems need error correction."""
-
-        self.compressor.ingest_file(similar_text, "similar_test")
-        graph = self.compressor.graphs["similar_test"]
-
-        # The short paragraphs are combined to one node, so the graph can be without edges.
-        assert graph.number_of_edges() >= 0
-
-    def test_graph_high_similarity_threshold(self):
-        compressor = SemanticCompressor(similarity_threshold=0.95)
-
-        text = """Topic A is about one thing.
-
-Topic B is about something else.
-
-Topic C is completely different."""
-
-        compressor.ingest_file(text, "high_threshold_test")
-        graph = compressor.graphs["high_threshold_test"]
-
-        assert graph.number_of_nodes() > 0
-        # The graph can be without edges.
-        assert graph.number_of_edges() >= 0
+        nodes = list(compressor.graphs["doc"])
+        first, last = (compressor.chunks[node].embedding for node in (nodes[0], nodes[-1]))
+        connected = compressor.graphs["doc"].has_edge(nodes[0], nodes[-1])
+        assert len(nodes) > 1
+        assert connected is bool(first @ last >= threshold) is (threshold == 0.3)
 
     def test_graph_node_metadata(self):
         text = "Test paragraph for metadata."
@@ -381,16 +366,16 @@ Related paragraph two."""
         assert "[ANCHOR]" in result.skeleton_text or "[HIDDEN]" in result.skeleton_text
 
     def test_skeleton_hidden_nodes_marked(self):
-        text = "\n\n".join([f"Paragraph {i} content." for i in range(10)])
+        text = "\n\n".join(
+            f"## Part {i}\n\n" + f"Topic {i} has its own text. " * 60 for i in range(6)
+        )
 
         self.compressor.skeleton_ratio = 0.2  # 20% of the nodes become anchors.
         result = self.compressor.ingest_file(text, "skeleton_hidden_test")
 
-        # The short paragraphs can be combined to one node, which is always an anchor.
-        if result.total_nodes > 1:
-            assert "[HIDDEN]" in result.skeleton_text
-        else:
-            assert "[ANCHOR]" in result.skeleton_text
+        assert result.total_nodes > 2
+        assert result.skeleton_text.count("[ANCHOR]") == 1
+        assert result.skeleton_text.count("[HIDDEN]") == result.total_nodes - 1
 
     def test_skeleton_nonexistent_file(self):
         with pytest.raises(ValueError, match="not found"):
@@ -457,10 +442,12 @@ class TestFidelityModulation:
         text = "The United Nations and European Union work with NATO on global issues."
         self.compressor.ingest_file(text, "outline_entities_test")
 
-        nodes = list(self.compressor.chunks.keys())
-        result = self.compressor.modulate_region(nodes[:1], FidelityLevel.OUTLINE)
+        result = self.compressor.modulate_region(
+            list(self.compressor.chunks), FidelityLevel.OUTLINE
+        )
 
         assert "Outline:" in result
+        assert "United Nations" in result
         # The key terms depend on the extracted entities, so they are not checked.
 
     def test_modulate_structure_level(self):
@@ -486,14 +473,16 @@ class TestFidelityModulation:
         assert "Key excerpt:" in result
 
     def test_modulate_detailed_long_excerpt_truncation(self):
-        sentences = [f"This is sentence number {i} with substantial content. " for i in range(20)]
-        long_text = "".join(sentences)
-        self.compressor.ingest_file(long_text, "long_excerpt_test")
+        text = "".join(f"This is sentence number {i} with substantial content. " for i in range(20))
+        self.compressor.ingest_file(text, "long_excerpt_test")
 
-        nodes = list(self.compressor.chunks.keys())
-        result = self.compressor.modulate_region(nodes[:1], FidelityLevel.DETAILED)
+        result = self.compressor.modulate_region(
+            list(self.compressor.chunks), FidelityLevel.DETAILED
+        )
 
         assert "Key excerpt:" in result
+        assert "sentence number 0 " in result
+        assert "sentence number 19 " not in result
         # The excerpt is shortened only if it is long, so "..." is not checked.
 
     def test_modulate_raw_level(self):
@@ -754,22 +743,19 @@ Lattice surgery enables logical gate operations between code blocks."""
 
 
 class TestPageRankCaching:
-    def test_pagerank_cache_hit(self):
-        """Ingestion stores the PageRank scores in the cache, and reading does not add an entry."""
+    def test_pagerank_is_computed_once_for_each_graph(self):
         compressor = SemanticCompressor()
+        compressor.ingest_file("Quantum mechanics studies the behavior of particles. " * 10, "doc1")
+        graph = compressor.graphs["doc1"]
+        compressor._pagerank_cache.clear()
 
-        text = "Quantum mechanics studies the behavior of particles. " * 10
-        _result1 = compressor.ingest_file(text, "doc1")
+        with patch(
+            "src.semantic_compressor.nx.pagerank", return_value={"doc1_n0": 1.0}
+        ) as pagerank:
+            scores = [compressor._get_cached_pagerank(graph, "doc1") for _ in range(2)]
 
-        # Ingestion stored the scores of this document.
-        initial_cache_size = len(compressor._pagerank_cache)
-        assert initial_cache_size == 1, "Cache should have 1 entry after ingestion"
-
-        nodes = [nid for nid in compressor.chunks.keys() if nid.startswith("doc1")]
-        assert len(nodes) > 0, "Should have nodes after ingestion"
-
-        final_cache_size = len(compressor._pagerank_cache)
-        assert final_cache_size == initial_cache_size, "Cache should remain stable after ingestion"
+        assert scores[0] == scores[1]
+        assert pagerank.call_count == 1
 
     def test_pagerank_cache_invalidation(self):
         """The scores of every document are stored under a separate key."""
@@ -786,42 +772,3 @@ class TestPageRankCaching:
         cache_keys = list(compressor._pagerank_cache.keys())
         assert "doc1" in cache_keys[0], "First cache key should reference doc1"
         assert "doc2" in cache_keys[1], "Second cache key should reference doc2"
-
-    def test_pagerank_cache_performance(self):
-        """A repeated call returns the same scores, and the cache stays small."""
-        import time
-
-        compressor = SemanticCompressor()
-
-        # About 500 tokens
-        text = "This is a test sentence that will be repeated. " * 50
-        _result = compressor.ingest_file(text, "doc1")
-
-        graph = compressor.graphs["doc1"]
-        num_nodes = len(graph.nodes)
-
-        # Ingestion has already stored the scores, so both calls can read them from the cache.
-        start_time = time.time()
-        pagerank_1 = compressor._get_cached_pagerank(graph, "doc1")
-        time_miss = time.time() - start_time
-
-        start_time = time.time()
-        pagerank_2 = compressor._get_cached_pagerank(graph, "doc1")
-        time_hit = time.time() - start_time
-
-        assert pagerank_1 == pagerank_2, "Cache should return identical results"
-
-        # Shorter times are too inaccurate for a comparison.
-        if time_miss > 0.001:
-            assert (
-                time_hit < time_miss
-            ), f"Cache hit ({time_hit:.6f}s) should be faster than miss ({time_miss:.6f}s)"
-
-        cache_entries = len(compressor._pagerank_cache)
-        assert cache_entries > 0, "Cache should have entries after computation"
-
-        # 8 bytes per score
-        estimated_memory_per_entry = num_nodes * 8
-        assert (
-            estimated_memory_per_entry < 10000
-        ), "Memory overhead should be reasonable (<10KB for typical doc)"

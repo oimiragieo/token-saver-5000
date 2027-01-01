@@ -243,13 +243,11 @@ class TestTokenThresholdMonitor:
         assert hasattr(result, "usage_percent")
         assert abs(result.usage_percent - 50.0) < 0.1
 
-    def test_custom_thresholds(self):
-        """The thresholds are percentages of `context_limit`."""
+    def test_status_depends_on_the_share_of_the_limit(self):
         from src.token_threshold import check_context_budget
 
-        # 50,000 tokens are 83% of this limit.
-        result = check_context_budget(50_000, context_limit=60_000)
-        assert result.status == "critical"
+        statuses = [check_context_budget(n, context_limit=60_000).status for n in (6_000, 50_000)]
+        assert statuses[0] != statuses[1] == "critical"
 
     def test_to_dict(self):
         from src.token_threshold import check_context_budget

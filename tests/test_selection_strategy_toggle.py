@@ -113,45 +113,30 @@ class TestSelectionStrategyToggle:
         assert skeleton
         assert "SEMANTIC SKELETON" in skeleton
 
-    def test_mig_and_pagerank_produce_distinguishable_skeletons(self):
-        """The two skeletons are not compared because they can be equal."""
-        compressor = _build_compressor_with_doc()
-        mig_skeleton = compressor.read_skeleton(
-            "ml_overview", query=QUERY, selection_strategy="mig"
+    def test_only_pagerank_keeps_the_less_relevant_nodes(self):
+        topics = (
+            "Gradient descent updates the parameters of a model. ",
+            "Adam is an optimizer with an adaptive learning rate. ",
+            "Decision trees split the data by features. ",
+            "Clustering groups similar points. ",
+            "A learning rate schedule reduces the step size. ",
+            "Bread needs flour and water. ",
         )
-        pagerank_skeleton = compressor.read_skeleton(
-            "ml_overview", query=QUERY, selection_strategy="pagerank"
-        )
-        assert "SEMANTIC SKELETON" in mig_skeleton
-        assert "SEMANTIC SKELETON" in pagerank_skeleton
-        assert "ml_overview" in mig_skeleton
-        assert "ml_overview" in pagerank_skeleton
-
-    def test_mig_and_pagerank_use_different_importance_scores(self):
-        """The strategy does not change the number of nodes."""
         compressor = SemanticCompressor()
-        doc = (
-            "Gradient descent optimizes the loss function by following negative gradient. "
-            "Neural networks learn hierarchical representations from raw data inputs. "
-            "Backpropagation computes gradients efficiently via the chain rule of calculus. "
-            "Regularization prevents overfitting by penalizing model complexity in training. "
-            "Momentum methods accelerate gradient descent by accumulating velocity vectors."
+        compressor.ingest_file(
+            "\n\n".join(f"## Part {i}\n\n" + text * 40 for i, text in enumerate(topics)), "doc"
         )
-        compressor.ingest_file(doc, file_id="small_ml")
-        stats = compressor.get_stats("small_ml")
-        n_nodes = stats.get("total_nodes", 0)
+        total = len(compressor.graphs["doc"])
 
-        mig_skel = compressor._generate_skeleton(
-            "small_ml", query="gradient descent optimization", selection_strategy="mig"
-        )
-        assert mig_skel.total_nodes == n_nodes
-        assert mig_skel.skeleton_tokens > 0
+        listed = {
+            strategy: compressor.read_skeleton(
+                "doc", query="Which optimizer updates the parameters?", selection_strategy=strategy
+            ).count("[doc_n")
+            for strategy in ("mig", "pagerank")
+        }
 
-        pagerank_skel = compressor._generate_skeleton(
-            "small_ml", query="gradient descent optimization", selection_strategy="pagerank"
-        )
-        assert pagerank_skel.total_nodes == n_nodes
-        assert pagerank_skel.skeleton_tokens > 0
+        assert listed["pagerank"] == total
+        assert 0 < listed["mig"] < total
 
     def test_auto_and_pagerank_both_produce_valid_skeletons(self):
         """Documents of up to three nodes keep all nodes, so both skeletons can be equal."""

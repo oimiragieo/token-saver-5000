@@ -215,20 +215,9 @@ class TestHumanFormatter:
         assert "tokens=500" in output
 
     def test_human_formatter_colorization(self):
-        formatter = HumanFormatter()
-        record = logging.LogRecord(
-            name="test",
-            level=logging.ERROR,
-            pathname="test.py",
-            lineno=1,
-            msg="Error",
-            args=(),
-            exc_info=None,
-        )
+        record = logging.LogRecord("test", logging.ERROR, "test.py", 1, "Error", (), None)
 
-        output = formatter.format(record)
-
-        assert "\033[31m" in output or "ERROR" in output  # Red
+        assert "\033[31m" in HumanFormatter().format(record)  # Red
 
     def test_human_formatter_exception(self):
         formatter = HumanFormatter()

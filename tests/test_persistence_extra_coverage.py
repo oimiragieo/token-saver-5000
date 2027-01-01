@@ -610,30 +610,10 @@ class TestPersistence:
         result = mgr._serialize_chunks_safe(chunks)
         assert result["n0"]["embedding"] == [0.1, 0.2, 0.3]
 
-    def test_load_document_json_with_data(self, tmp_path):
-        """A document without a file gives None."""
+    def test_load_document_json_without_a_file(self, tmp_path):
         from src.persistence import PersistenceManager
 
-        mgr = PersistenceManager(storage_dir=str(tmp_path))
-        result = mgr._load_document_json("nonexistent")
-        assert result is None
-
-    def test_load_document_json_legacy_ids(self, tmp_path):
-        """Ids that are stored as a numpy array of strings are read without an error."""
-        from src.persistence import PersistenceManager
-
-        mgr = PersistenceManager(storage_dir=str(tmp_path))
-
-        json_file = mgr.documents_dir / "doc1.json"
-        json_file.parent.mkdir(parents=True, exist_ok=True)
-        json_file.write_text(
-            json.dumps({"chunks": {"n0": {"text": "hello", "importance": 0.5, "metadata": {}}}})
-        )
-
-        emb_file = mgr.documents_dir / "doc1_chunks.npz"
-        np.savez(emb_file, embeddings=np.random.rand(1, 384), ids=np.array(["n0"]))
-
-        mgr._load_document_json("doc1")
+        assert PersistenceManager(storage_dir=str(tmp_path))._load_document_json("unknown") is None
 
     def test_delete_document_error(self, tmp_path):
         from src.persistence import PersistenceManager

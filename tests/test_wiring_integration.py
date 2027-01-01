@@ -192,17 +192,17 @@ class TestSearchWiring:
 class TestToolsReturnResults:
     @pytest.mark.asyncio
     async def test_evict_stale_returns_data(self, handler_context, sample_text):
-        """The document was last read two hours ago."""
+        """Only the document that was not read for two hours is older than the limit."""
         from src.handlers.compression_handlers import handle_ingest, handle_evict_stale
 
-        await handle_ingest(handler_context, {"text": sample_text, "file_id": "old_doc"})
-
+        for file_id in ("old_doc", "new_doc"):
+            await handle_ingest(handler_context, {"text": sample_text, "file_id": file_id})
         tracker = handler_context["compressor"]._access_tracker
         tracker._access_log["old_doc"]["last_accessed"] = time.time() - 7200
 
-        result = await handle_evict_stale(handler_context, {"max_age_seconds": 3600})
-        response = json.loads(result)
-        assert "old_doc" in response.get("stale_documents", [])
+        for hours, expected in ((1.5, ["old_doc"]), (3, [])):
+            result = await handle_evict_stale(handler_context, {"max_age_hours": hours})
+            assert json.loads(result)["stale_documents"] == expected
 
     @pytest.mark.asyncio
     async def test_get_compression_insights_returns_data(self, handler_context, sample_text):
