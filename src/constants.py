@@ -64,6 +64,24 @@ def get_semantic_chunk_boundary_threshold(model_name: str | None = None) -> floa
     return _DEFAULT_SEMANTIC_CHUNK_BOUNDARY_THRESHOLD
 
 
+# Measured with the documents and questions in tests/fixtures: the best similarity
+# of a question to the document that answers it, and to documents on other subjects.
+#   all-MiniLM-L6-v2:  answered 0.34-0.69, unrelated -0.02-0.12  -> 0.35
+#   bge-small-en-v1.5: answered 0.64-0.84, unrelated  0.37-0.50  -> 0.60
+_EVIDENCE_SIMILARITY_THRESHOLDS = {
+    "all-MiniLM-L6-v2": 0.35,
+    "sentence-transformers/all-MiniLM-L6-v2": 0.35,
+}
+_DEFAULT_EVIDENCE_SIMILARITY_THRESHOLD = 0.60
+
+
+def get_evidence_similarity_threshold(model_name: str | None = None) -> float:
+    """Return the cosine similarity from which a passage counts as evidence for a text."""
+    return _EVIDENCE_SIMILARITY_THRESHOLDS.get(
+        model_name or "", _DEFAULT_EVIDENCE_SIMILARITY_THRESHOLD
+    )
+
+
 # --- Semantic compression parameters ---
 
 SIMILARITY_THRESHOLD = 0.75
@@ -428,7 +446,7 @@ COMPRESSION_PROFILES = {
     },
 }
 """
-Named presets that set the skeleton ratio, the fidelity level and the chunk size together.
+Named presets of the skeleton ratio and the fidelity level. ``chunk_size`` is not used.
 
 Explicit arguments take precedence over the values of a profile.
 """
@@ -441,13 +459,6 @@ Weight (0.0 to 1.0) of the redundancy penalty in Marginal Information Gain scori
 
 0.5 gives relevance and redundancy the same weight, as in the COMI paper (arXiv 2602.01719). The
 MIG_DEFAULT_LAMBDA environment variable changes the weight.
-"""
-
-MIG_MIN_CORPUS_TOKENS = int(os.getenv("MIG_MIN_CORPUS_TOKENS", "10"))
-"""
-Minimum number of tokens for TF-IDF scoring. Shorter texts have too few terms for useful weights.
-
-The MIG_MIN_CORPUS_TOKENS environment variable changes the minimum.
 """
 
 # --- Quality predictor weights ---
@@ -510,19 +521,4 @@ Ranking method for semantic search, read from the F11_RANKER_PATH environment va
   in unrelated passages, so "a" can suit paraphrased questions better.
 - "g" (experimental): like "c" when the query contains a number, an identifier or a quoted phrase,
   otherwise like "a".
-"""
-
-F11_GATE_IDF_TAU = float(os.getenv("F11_GATE_IDF_TAU", "0.8"))
-"""
-Minimum BM25 IDF (see ``bm25_utils.bm25_idf``) for a matched query term to count as distinctive.
-
-At 0.8, terms that occur in most sections of a document do not count. The F11_GATE_IDF_TAU
-environment variable changes the minimum.
-"""
-
-F11_GATE_SCORE_FLOOR = float(os.getenv("F11_GATE_SCORE_FLOOR", "5.0"))
-"""
-BM25 score from which the best match counts as a lexical hit, whatever its IDF.
-
-The F11_GATE_SCORE_FLOOR environment variable changes the score.
 """

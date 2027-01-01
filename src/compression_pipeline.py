@@ -91,7 +91,7 @@ def run_read_skeleton_pipeline(
     selection_mode: str,
     query: str | None,
     top_k: int,
-    min_similarity: float,
+    min_similarity: float | None,
     anchor_node_ids: set[str] | None = None,
     excluded_node_ids: set[str] | None = None,
     raw_text: str | None = None,

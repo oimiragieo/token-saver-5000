@@ -16,7 +16,7 @@ The server uses the idea that the amount of transmitted content can depend on th
 
 | Paper | Server | Difference |
 | --- | --- | --- |
-| Rate allocator | [`adapt_to_context_window`](../guides/MCP_TOOLS_GUIDE.md#adapt_to_context_window) chooses a ratio of 10% to 30% | The network of the server is not trained |
+| Rate allocator | [`adapt_to_context_window`](../guides/MCP_TOOLS_GUIDE.md#adapt_to_context_window) chooses a ratio of 10% to 30% | A fixed formula takes the place of a trained network |
 | Two encoders | [`multilevel_encode`](../guides/MCP_TOOLS_GUIDE.md#multilevel_encode) divides the sections into three levels: the most important 15%, the next 25% and the others | The division uses the importance in the graph, without a trained encoder |
 | Modulation with several orders | Fidelity levels from `ABSTRACT` to `RAW` | The caller chooses the level |
 
@@ -24,4 +24,4 @@ The code is in [`adaptive_rate_allocator.py`](../../src/adaptive_rate_allocator.
 
 ## Limits
 
-`adapt_to_context_window` has no effect on the size of a skeleton in the standard configuration. See [context window adaptation](../guides/MCP_TOOLS_GUIDE.md#context-window-adaptation). The repository does not contain measurements that show an advantage of the two functions over a fixed ratio.
+The repository does not contain measurements that show an advantage of the two functions over a fixed ratio.

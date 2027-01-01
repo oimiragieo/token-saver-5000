@@ -185,7 +185,7 @@ Returns the skeleton: a summary and the key entities for each anchor node, and a
 | `selection_mode` | string | No | `auto` | `auto`, `baseline`, `query_guided` or `evidence_aware`. See [Selection modes](#selection-modes) |
 | `query` | string | No |  | Query for `query_guided` and `evidence_aware` |
 | `top_k` | integer | No | `5` | Number of evidence nodes for `evidence_aware` |
-| `min_similarity` | number | No | `0.35` | Evidence threshold for `evidence_aware` |
+| `min_similarity` | number | No | Depends on the model | Evidence threshold for `evidence_aware`. See [Similarity checks](#similarity-checks) |
 | `anchored_keywords` | array of strings | No |  | Nodes that contain these keywords are always shown |
 | `as_of` | string | No |  | Reference time, ISO 8601 or Unix |
 | `include_invalidated` | boolean | No | `false` | Includes invalidated facts |
@@ -200,7 +200,7 @@ Ranks nodes by similarity to the query and returns their identifiers, scores and
 | `file_id` | string | No |  | Searches one document only |
 | `top_k` | integer | No | `5` | Number of results, 1 to 100 |
 | `evidence_aware` | boolean | No | `false` | Reports whether the best result reaches `min_similarity` and widens the search if it does not |
-| `min_similarity` | number | No | `0.35` | Evidence threshold for `evidence_aware` |
+| `min_similarity` | number | No | Depends on the model | Evidence threshold for `evidence_aware`. See [Similarity checks](#similarity-checks) |
 | `as_of` | string | No |  | Reference time, ISO 8601 or Unix |
 | `include_invalidated` | boolean | No | `false` | Includes invalidated facts |
 
@@ -212,7 +212,7 @@ Returns the content of one or more nodes at the requested fidelity level. `RAW` 
 | --- | --- | --- | --- | --- |
 | `node_ids` | array of strings | No |  | Node identifiers from a skeleton or a search |
 | `node_id` | string | No |  | One node identifier, instead of `node_ids` |
-| `fidelity_level` | string | No | `RAW` | `ABSTRACT`, `OUTLINE`, `STRUCTURE`, `DETAILED` or `RAW`. See [Fidelity levels](#fidelity-levels) |
+| `fidelity_level` | string | No | `RAW` | `ABSTRACT`, `OUTLINE`, `STRUCTURE`, `DETAILED` or `RAW`. See [Fidelity levels](#fidelity-levels). A [compression profile](#compression-profiles) changes the default |
 
 ### `list_documents`
 
@@ -303,7 +303,7 @@ Returns the nodes of a document in three depths: `headline` (the top 10% by impo
 
 ### `adapt_to_context_window`
 
-Returns a skeleton with a ratio of 10% to 30% chosen from the document structure, the available tokens and the query priority. Read [the limits of this tool](#context-window-adaptation) first.
+Returns a skeleton in which 10% to 30% of the nodes are anchors. The share grows with the free part of the context window, the query priority and the density of the document graph. It is lowered until the skeleton fits into `available_tokens`. The result shows the share and the size. The setting applies to this call only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -758,7 +758,7 @@ Extracts decisions, lessons and patterns from a transcript with text rules and s
 
 ### `compile_knowledge`
 
-Groups the memories into one article per category, with links and an index. Files are written only when `write_files` is true.
+Groups the memories into one article per category, with links and an index. Memories that differ only in case, spacing or final punctuation are listed once. Files are written only when `write_files` is true.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -874,7 +874,15 @@ Records the context window of the client and returns a recommended skeleton rati
 
 ### `set_compression_profile`
 
-Sets the profile of the session: `minimal`, `summary`, `balanced`, `detailed` or `full`.
+Sets the profile of the session. A profile applies to calls with the same `session_id`, or to calls without one when it was set without one. It sets the ratio of documents that are ingested afterwards and the default fidelity of `modulate_region`. Parameters of a call take priority.
+
+| Profile | `skeleton_ratio` | Default fidelity |
+| --- | --- | --- |
+| `minimal` | 0.05 | `ABSTRACT` |
+| `summary` | 0.15 | `OUTLINE` |
+| `balanced` | 0.20 | `STRUCTURE` |
+| `detailed` | 0.50 | `DETAILED` |
+| `full` | 0.80 | `RAW` |
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -882,7 +890,7 @@ Sets the profile of the session: `minimal`, `summary`, `balanced`, `detailed` or
 
 ### `get_compression_profile`
 
-Returns the active profile and its values.
+Returns the profile of the session and its values, or `null` when no profile is set.
 
 No parameters other than the scope fields.
 
@@ -1038,6 +1046,8 @@ Fills in a template and returns its sections in a cache-friendly order, with a `
 | `few_shot_examples` | array of strings | No |  | Few-shot examples |
 | `chat_history` | array of strings | No |  | Earlier messages |
 | `metadata` | object | No |  | Changing data, placed near the end |
+| `enforce_stability` | boolean | No | `false` | Reject a prompt whose stable prefix contains changing values |
+| `max_stable_prefix_chars` | integer | No | `5000` | Number of characters of the stable prefix to check |
 
 ### `audit_prompt_cacheability`
 
@@ -1046,6 +1056,7 @@ Checks the order of prompt sections and finds changing values, such as timestamp
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `sections` | array of objects | Yes |  | Objects with `content` and `name`: `tool_definitions`, `system_instructions`, `rag_context`, `few_shot_examples`, `chat_history`, `metadata` or `user_query` |
+| `max_stable_prefix_chars` | integer | No | `5000` | Number of characters of the stable prefix to check |
 
 ### `list_prefix_collisions`
 
@@ -1156,12 +1167,12 @@ Stores a feed definition. The `config` object contains the exported content.
 
 | Type | Required content of `config` | Optional |
 | --- | --- | --- |
-| `web` | `pages`: objects with `url` | `title` and `content` for each page |
-| `github` | `repo` as `owner/repo`, and `files`: objects with `path` | `ref`, `content` for each file |
-| `s3` | `bucket`, and `objects`: objects with `key` | `prefix`, `content` for each object |
+| `web` | `pages`: objects with `url` and `content` | `title` for each page |
+| `github` | `repo` as `owner/repo`, and `files`: objects with `path` and `content` | `ref` |
+| `s3` | `bucket`, and `objects`: objects with `key` and `content` | `prefix` |
 | `slack_export` | `channels`: objects with `name` | `workspace`, and `messages` with `user`, `text` and `ts` for each channel |
 
-Always include `content`. If it is missing, the document contains only a placeholder with the address.
+The feed is refused when an item has no text in `content`.
 
 ### `list_connector_feeds`
 
@@ -1480,7 +1491,6 @@ Earlier version of `ingest_multimodal` for text and code. Use `ingest_multimodal
 | `text_content` | string | No |  | Text |
 | `code_content` | string | No |  | Source code |
 | `code_language` | string | No | `python` | Code language |
-| `image_paths` | array of strings | No |  | Not supported. Use `ingest_multimodal` with captions |
 
 ## Prompts and resources
 
@@ -1506,15 +1516,11 @@ Besides the tools, the server offers MCP prompts and resources. How they appear 
 
 ## Limitations
 
-### Context window adaptation
-
-`adapt_to_context_window` chooses a ratio between 10% and 30%. When PyTorch is installed, the choice is made by a small network that is not trained, with a random component. The same call can return different ratios. Without PyTorch, a fixed formula is used.
-
-The chosen ratio is applied only when the server has a fixed default ratio and the document has none of its own. In the standard configuration, the default ratio is adaptive and takes priority. The result then reports the chosen ratio, but the skeleton has the usual size. To control the size of a skeleton, set `skeleton_ratio` in `ingest_context`.
-
 ### Similarity checks
 
-`search_semantic` with `evidence_aware`, `check_blind_spots` and `detect_hallucination` compare embeddings with fixed thresholds. With the default model, `BAAI/bge-small-en-v1.5`, texts on unrelated subjects can also have a similarity of about 0.5. The defaults of 0.35 for evidence and 0.3 for `detect_hallucination` are therefore met by most texts. A positive result does not show that an answer is correct. For a stricter search, set `min_similarity` to a value that you have tested on your own documents, and read the source with `modulate_region`.
+`search_semantic` with `evidence_aware`, `check_blind_spots` and `detect_hallucination` compare embeddings. They recognize a text on another subject. They do not recognize a wrong number, a negation or a false statement on the same subject, so a positive result does not show that an answer is correct. Read the source with `modulate_region` to verify an answer.
+
+The evidence threshold depends on the embedding model: 0.60 for the default model and 0.35 for `all-MiniLM-L6-v2`. In the test documents of this project, 0.60 accepted all 60 answerable questions in sentences and none of 225 comparisons with questions on other subjects. About half of the questions on a related subject were also accepted. A query that consists only of a number or an identifier has a lower similarity and can be reported as insufficient although the search finds it. Set `min_similarity` to a value that you have tested on your own documents if you need a stricter check.
 
 ### Savings
 

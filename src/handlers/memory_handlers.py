@@ -77,17 +77,18 @@ def get_user_profile_output_fields() -> list[str]:
 
 async def handle_add_memory(context: dict[str, Any], args: dict[str, Any]) -> str:
     observe = get_observability()
+    metadata = args.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        raise ValueError("'metadata' must be an object when provided")
     with observe.trace("memory_api.add", **_scope_args(args)):
         memory = _memory_api(context).add_memory(
             text=_required_string(args, "text", "add_memory"),
             category=_optional_string(args, "category"),
             source=_optional_string(args, "source") or "manual",
             file_id=_optional_string(args, "file_id"),
-            metadata=args.get("metadata") or {},
+            metadata=metadata,
             **_scope_args(args),
         )
-    if not isinstance(memory["metadata"], dict):
-        raise ValueError("'metadata' must be an object when provided")
     return json.dumps(
         {
             "status": "success",

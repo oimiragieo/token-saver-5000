@@ -42,7 +42,6 @@ async def handle_export_graph_json(context: Dict[str, Any], args: Dict[str, Any]
         max_nodes=max_nodes,
         min_importance=min_importance,
         show_edge_weights=True,
-        highlight_skeleton=True,
     )
 
     try:
@@ -78,7 +77,6 @@ async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, A
         max_nodes=max_nodes,
         min_importance=0.0,
         show_edge_weights=True,
-        highlight_skeleton=True,
     )
 
     try:

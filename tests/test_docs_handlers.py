@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from src.bounded_registry import BoundedDict
 from src.handlers import docs_handlers as dh
 
 FIXTURE_LLMS = """
@@ -69,7 +70,7 @@ def docs_fixture():
         patch.object(dh, "_DOC_CHUNKS", chunks),
         patch.object(dh, "_DOC_BY_SLUG", by_slug),
         patch.object(dh, "_DOC_BY_URL", by_url),
-        patch.object(dh, "_SESSION_SEEN_URLS", {}),
+        patch.object(dh, "_SESSION_SEEN_URLS", BoundedDict(dh._MAX_SEEN_SESSIONS)),
     ):
         yield
 
@@ -325,3 +326,12 @@ async def test_read_doc_ssrf_url_returns_error_not_fetch():
     data = json.loads(response)
     assert "markdown" not in data or not data.get("markdown")
     assert "error" in data
+
+
+@pytest.mark.asyncio
+async def test_the_number_of_remembered_sessions_is_limited():
+    for index in range(dh._MAX_SEEN_SESSIONS + 5):
+        args = {"query": "mcp server", "session_id": f"session-{index}"}
+        await dh.handle_gc_search_docs({}, args)
+
+    assert len(dh._SESSION_SEEN_URLS) == dh._MAX_SEEN_SESSIONS

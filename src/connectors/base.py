@@ -23,6 +23,16 @@ def source_file_id(prefix: str, *identity: str) -> str:
     return f"{sanitize_segment(prefix)[:80]}-v2-{digest}"
 
 
+def require_content(item: dict[str, Any], connector_type: str, name: str) -> None:
+    """Reject an item without text, because connectors do not download anything."""
+    content = item.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError(
+            f"{connector_type} connector item '{name}' requires non-empty 'content'. "
+            "The server does not download the item, so supply its text."
+        )
+
+
 @dataclass(frozen=True)
 class ConnectorDocument:
     """Normalized document emitted by a connector."""

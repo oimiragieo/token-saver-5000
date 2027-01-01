@@ -135,19 +135,18 @@ class EmbeddingTier(Enum):
 
 
 def _tier_from_env(default: EmbeddingTier = EmbeddingTier.STANDARD) -> EmbeddingTier:
-    """Return the tier that ``EMBEDDING_TIER`` selects, or the default if it is empty or unknown."""
+    """Read ``EMBEDDING_TIER`` (standard|onnx). Anything else selects ``default``.
+
+    ``tfidf`` is refused: its vectors depend on the texts seen so far, so they cannot be
+    compared between documents. Python code can still request the tier explicitly.
+    """
     raw = os.environ.get("EMBEDDING_TIER", "").strip().lower()
-    if not raw:
-        return default
-    try:
-        return EmbeddingTier(raw)
-    except ValueError:
-        logger.warning(
-            "Invalid EMBEDDING_TIER=%r (expected standard|onnx|tfidf); using %s",
-            raw,
-            default.value,
-        )
-        return default
+    if raw in ("", EmbeddingTier.STANDARD.value, EmbeddingTier.ONNX.value):
+        return EmbeddingTier(raw) if raw else default
+    logger.warning(
+        "Invalid EMBEDDING_TIER=%r (expected standard or onnx); using %s", raw, default.value
+    )
+    return default
 
 
 class EmbeddingManager:
@@ -179,7 +178,7 @@ class EmbeddingManager:
 
         Args:
             tier: Embedding tier to use. When omitted, reads ``EMBEDDING_TIER``
-                (standard|onnx|tfidf) then defaults to STANDARD.
+                (standard|onnx) then defaults to STANDARD.
             enable_cache: Enable LRU caching (default: True)
 
         Returns:
@@ -332,7 +331,7 @@ class EmbeddingManager:
 
     def _encode_standard(self, texts: List[str], normalize: bool) -> np.ndarray:
         """Encode with the SentenceTransformer model."""
-        model = self.get_text_embedder()
+        model = self._get_or_create_model(DEFAULT_TEXT_MODEL, "text")
         return model.encode(texts, normalize_embeddings=normalize)
 
     def _encode_onnx(self, texts: List[str], normalize: bool) -> np.ndarray:
@@ -420,6 +419,9 @@ class EmbeddingManager:
         """
         Return the text embedding model and load it if necessary.
 
+        With the ONNX tier, or without sentence-transformers, returns an adapter that
+        encodes with ONNX Runtime and the default model.
+
         Args:
             model_name: Name of the SentenceTransformer model
 
@@ -427,6 +429,8 @@ class EmbeddingManager:
             SentenceTransformer model, or _EmbeddingManagerAdapter if sentence-transformers is
             not installed
         """
+        if self._tier == EmbeddingTier.ONNX and ONNX_AVAILABLE:
+            return _EmbeddingManagerAdapter(self)
         try:
             return self._get_or_create_model(model_name, "text")
         except (ImportError, TypeError):

@@ -33,6 +33,7 @@ class TestBasicHealthChecks:
         assert "timestamp" in result
         # Verify timestamp format
         assert result["timestamp"].endswith("Z")
+        assert "+" not in result["timestamp"]  # One time zone only
 
     def test_readiness_check(self):
         """Test readiness check validates components."""

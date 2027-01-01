@@ -11,7 +11,6 @@ import tempfile
 import threading
 import time
 
-import pytest
 
 from src.file_sync_manager import FileSyncManager
 from src.version_manager import VersionManager
@@ -1236,5 +1235,19 @@ class TestThreadSafety:
 
 
 # Run tests if called directly
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+
+
+def test_checksums_work_where_md5_is_blocked_for_security_purposes(monkeypatch):
+    """Systems in FIPS mode accept MD5 only with usedforsecurity=False."""
+    import hashlib
+
+    original = hashlib.md5
+
+    def restricted(data, *, usedforsecurity=True):
+        if usedforsecurity:
+            raise ValueError("disabled for FIPS")
+        return original(data, usedforsecurity=False)
+
+    monkeypatch.setattr(hashlib, "md5", restricted)
+
+    assert FileSyncManager().compute_checksum("text") == original(b"text").hexdigest()

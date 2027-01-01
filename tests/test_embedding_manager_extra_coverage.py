@@ -695,3 +695,11 @@ def test_incomplete_embedding_batch_does_not_populate_cache(monkeypatch):
     with pytest.raises(ValueError, match="Embedding count"):
         manager.encode(["a", "b"])
     assert manager.get_cache_stats()["lru_cache"]["entries"] == 0
+
+
+def test_tfidf_encodes_a_single_text():
+    from src.embeddings_tfidf import TFIDFEmbeddingManager
+
+    vectors = TFIDFEmbeddingManager().encode(["ships enter the harbour"])
+
+    assert vectors.shape[0] == 1 and vectors.any()

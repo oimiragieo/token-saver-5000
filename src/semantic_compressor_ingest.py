@@ -541,10 +541,15 @@ class SemanticCompressorIngestMixin(CompressorState):
         return self._file_skeleton_ratio_overrides.get(file_id, self.skeleton_ratio)
 
     def _skeleton_budget(
-        self, file_id: str, file_nodes: List[Tuple[str, SemanticNode]]
+        self,
+        file_id: str,
+        file_nodes: List[Tuple[str, SemanticNode]],
+        requested_ratio: Optional[float] = None,
     ) -> Tuple[float, int]:
-        """Return the skeleton ratio of a document and its number of anchors."""
-        ratio = self._resolve_skeleton_ratio(file_id)
+        """Return the ratio of this call or of the document, and the number of anchors."""
+        ratio = (
+            self._resolve_skeleton_ratio(file_id) if requested_ratio is None else requested_ratio
+        )
         if ratio == "auto":
             ratio = compute_adaptive_ratio(sum(len(node.text.split()) for _, node in file_nodes))
         ratio = float(ratio)
@@ -559,6 +564,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
         *,
         staged_chunks: Optional[Dict[str, SemanticNode]] = None,
+        skeleton_ratio: Optional[float] = None,
     ) -> SkeletonResponse:
         """
         Build the skeleton of a document.
@@ -578,6 +584,7 @@ class SemanticCompressorIngestMixin(CompressorState):
                   information gain) in place of the PageRank importance.
                 - ``"pagerank"``: like ``"auto"``, without removing nodes first.
             staged_chunks: Nodes of a document that is being ingested and is not stored yet.
+            skeleton_ratio: Share of the nodes shown as anchors in this call only.
         """
         if staged_chunks is None:
             graph = self.graphs.get(file_id)
@@ -616,12 +623,13 @@ class SemanticCompressorIngestMixin(CompressorState):
 
         file_nodes.sort(key=lambda x: x[1].importance, reverse=True)
 
-        effective_ratio, num_skeleton = self._skeleton_budget(file_id, file_nodes)
+        effective_ratio, num_skeleton = self._skeleton_budget(file_id, file_nodes, skeleton_ratio)
 
         # Keep the half of the nodes that is most relevant to the query, and select the anchors
         # among them (coarse-to-fine selection, COMI, arXiv 2602.01719).
         if query and len(file_nodes) > 3 and selection_strategy != "pagerank":
             try:
+                self.refresh_vectors(file_id)
                 query_emb = self.model.encode([query])[0]
                 node_scores = []
                 for nid, node in file_nodes:

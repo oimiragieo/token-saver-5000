@@ -173,7 +173,7 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
                 source_id=document.source_id,
             )
 
-            checksum = hashlib.md5(document.text.encode()).hexdigest()
+            checksum = hashlib.md5(document.text.encode(), usedforsecurity=False).hexdigest()
             await context["version_manager"].add_version_async(
                 doc_id=scoped_file_id,
                 content=document.text,

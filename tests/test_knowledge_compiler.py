@@ -96,9 +96,24 @@ class TestKnowledgeCompiler:
         api = MemoryAPI()
         api.add_memory(text="Always use black before commits", category="pattern")
         api.add_memory(text="Always use black before commits!", category="pattern")
-        compiler = KnowledgeCompiler(similarity_threshold=0.65)
+        compiler = KnowledgeCompiler()
         result = compiler.compile_from_api(memory_api=api)
-        assert result.deduplicated >= 1
+        assert result.deduplicated == 1
+
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            ("Always use tabs for indentation", "Never use tabs for indentation"),
+            ("The staging server uses port 8080", "The production server uses port 9090"),
+            ("Retry the call 3 times", "Retry the call 5 times"),
+            ("本番環境はポート8080を使う", "検証環境はポート9090を使う"),
+        ],
+    )
+    def test_compile_keeps_similar_statements(self, first, second):
+        memories = [{"text": text, "category": "decision"} for text in (first, second)]
+        result = KnowledgeCompiler().compile(memories)
+        assert result.deduplicated == 0
+        assert [m["text"] for m in result.articles[0].memories] == [first, second]
 
     def test_compile_empty_memories(self):
         api = MemoryAPI()

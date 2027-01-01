@@ -417,7 +417,7 @@ def test_proxy_cli_forwards_upstream_cwd_to_stdio_params(monkeypatch, tmp_path):
         yield (object(), object())
 
     class _FakeSession:
-        def __init__(self, read, write):
+        def __init__(self, read, write, **_options):
             pass
 
         async def __aenter__(self):

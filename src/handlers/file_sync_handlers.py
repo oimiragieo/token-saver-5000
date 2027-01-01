@@ -219,7 +219,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
             f"Tip: Check that the file contains valid content."
         )
 
-    checksum = hashlib.md5(content.encode()).hexdigest()
+    checksum = hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()
     sync_manager.update_metadata(scoped_file_id, metadata.file_path, content)
 
     doc_persisted = await save_document(context, scoped_file_id)

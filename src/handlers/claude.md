@@ -1,6 +1,6 @@
 # Folder guide: `src/handlers/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Contents
 
@@ -8,13 +8,13 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `__init__.py`
 
-Handler Modules for Semantic Modulator MCP Server
+Handlers of the MCP tools, grouped by subject.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `ace_handlers.py`
 
-ACE (Agentic Context Engineering) MCP Tool Handlers
+Handlers for the ACE playbook tools.
 
 | Kind | Name |
 |------|------|
@@ -36,7 +36,7 @@ ACE (Agentic Context Engineering) MCP Tool Handlers
 
 #### `afm_handlers.py`
 
-AFM (Adaptive Focus Memory) Handler Functions
+Handlers for the adaptive focus memory (AFM) tools.
 
 | Kind | Name |
 |------|------|
@@ -52,7 +52,7 @@ AFM (Adaptive Focus Memory) Handler Functions
 
 #### `bundle_handlers.py`
 
-Stable handlers for structured handoff bundles.
+Handlers for handoff bundles.
 
 | Kind | Name |
 |------|------|
@@ -67,7 +67,7 @@ Stable handlers for structured handoff bundles.
 
 #### `compress_manifest.py`
 
-MCP tool manifest compression handler (v1.8.0 A2b).
+Shortens the tool descriptions in an MCP ``tools/list`` response.
 
 | Kind | Name |
 |------|------|
@@ -79,7 +79,7 @@ MCP tool manifest compression handler (v1.8.0 A2b).
 
 Compression MCP handlers (re-export facade).
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `compression_handlers_code_flow.py`
 
@@ -93,7 +93,7 @@ Compression handlers for codebase search, budget knapsack, and code-flow delta v
 
 #### `compression_handlers_common.py`
 
-Compression-related MCP tool handlers.
+Helpers, response templates and argument checks shared by the compression tool handlers.
 
 | Kind | Name |
 |------|------|
@@ -106,6 +106,7 @@ Compression-related MCP tool handlers.
 | `def` | `_scoped_file_id` |
 | `def` | `_scope_filtered_results` |
 | `def` | `_scope_filtered_file_ids` |
+| `def` | `_scope_file_filter` |
 | `def` | `_has_scope_args` |
 | `def` | `_scope_filtered_duplicates` |
 | `def` | `_compressor_temporal_graph` |
@@ -128,10 +129,11 @@ Compression-related MCP tool handlers.
 
 #### `compression_handlers_extended.py`
 
-Compression handlers: batch, directory, codebase, and extended ops.
+Handlers for batches, directories and code search, and for optional analysis tools.
 
 | Kind | Name |
 |------|------|
+| `def` | `_profile_ratio` |
 | `def` | `_warn_if_not_persisted` |
 | `async def` | `handle_batch_ingest` |
 | `async def` | `handle_ingest_directory` |
@@ -149,7 +151,7 @@ Compression handlers: batch, directory, codebase, and extended ops.
 
 #### `compression_handlers_fidelity.py`
 
-Recommendation endpoint for a requested use case and token budget.
+Handler for the recommend_fidelity tool.
 
 | Kind | Name |
 |------|------|
@@ -157,7 +159,7 @@ Recommendation endpoint for a requested use case and token budget.
 
 #### `compression_handlers_ingest.py`
 
-Compression handlers: ingest, read, search, manage documents.
+Handlers that ingest, read, search and delete documents.
 
 | Kind | Name |
 |------|------|
@@ -174,7 +176,7 @@ Compression handlers: ingest, read, search, manage documents.
 
 #### `connector_handlers.py`
 
-Handlers for managed connector feeds.
+Handlers for the tools that manage and synchronize connector feeds.
 
 | Kind | Name |
 |------|------|
@@ -190,7 +192,7 @@ Handlers for managed connector feeds.
 
 #### `detection_handlers.py`
 
-Detection Handler Functions
+Handlers for the check_blind_spots and detect_hallucination tools.
 
 | Kind | Name |
 |------|------|
@@ -201,7 +203,7 @@ Detection Handler Functions
 
 #### `docs_handlers.py`
 
-GotContext documentation MCP handlers.
+MCP handlers that search and read the product documentation.
 
 | Kind | Name |
 |------|------|
@@ -222,6 +224,7 @@ GotContext documentation MCP handlers.
 | `def` | `_normalize_top_k` |
 | `def` | `_normalize_slug_or_url` |
 | `def` | `_excerpt_around_anchor` |
+| `def` | `_is_documentation_url` |
 | `async def` | `_fetch_url_markdown` |
 | `def` | `_get_docs_load_lock` |
 | `def` | `_reset_docs_cache` |
@@ -251,7 +254,7 @@ Handlers for datasets and tracked experiment runs.
 
 #### `experimental_handlers.py`
 
-Experimental handlers for MCP tools.
+Handlers for the experimental tools.
 
 | Kind | Name |
 |------|------|
@@ -275,7 +278,7 @@ Experimental handlers for MCP tools.
 
 #### `file_sync_handlers.py`
 
-File Sync Handler Functions
+Handlers for file synchronization and version history.
 
 | Kind | Name |
 |------|------|
@@ -287,7 +290,7 @@ File Sync Handler Functions
 
 #### `help_handlers.py`
 
-Help Handler Module
+Handler for the tool_help tool.
 
 | Kind | Name |
 |------|------|
@@ -301,9 +304,9 @@ Help Handler Module
 
 #### `help_tool_registry.py`
 
-Static tool help registry (examples, tips, output fields).
+Help texts that tool_help returns: parameters, output fields, examples and tips.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `ingest_state.py`
 
@@ -317,13 +320,14 @@ The state every ingest leaves behind, however the document arrived.
 | `async def` | `commit_capacity` |
 | `async def` | `replacement_capacity` |
 | `async def` | `save_document` |
+| `async def` | `save_refreshed_documents` |
 | `async def` | `record_source` |
 | `async def` | `save_sync_metadata` |
 | `async def` | `ingest_batch` |
 
 #### `memory_handlers.py`
 
-Handlers for explicit memory, personalization, and knowledge management APIs.
+Handlers for the tools that store, search, compile and check memories.
 
 | Kind | Name |
 |------|------|
@@ -347,7 +351,7 @@ Handlers for explicit memory, personalization, and knowledge management APIs.
 
 #### `model_handlers.py`
 
-Handlers for provider-aware model optimization surfaces.
+Handlers for model recommendations and cache telemetry.
 
 | Kind | Name |
 |------|------|
@@ -364,7 +368,7 @@ Handlers for provider-aware model optimization surfaces.
 
 #### `multimodal_handlers.py`
 
-Stable handlers for production multimodal ingestion.
+Handlers for documents with text, code, images and transcripts.
 
 | Kind | Name |
 |------|------|
@@ -376,7 +380,7 @@ Stable handlers for production multimodal ingestion.
 
 #### `prompt_handlers.py`
 
-Handlers for managed prompt template registry operations.
+Handlers for prompt templates.
 
 | Kind | Name |
 |------|------|
@@ -403,7 +407,7 @@ Handlers for managed prompt template registry operations.
 
 #### `resource_handlers.py`
 
-Resource Management Handler Functions
+Handlers for the tools check_resource_health, check_environment and should_compress.
 
 | Kind | Name |
 |------|------|
@@ -417,7 +421,7 @@ Resource Management Handler Functions
 
 #### `temporal_handlers.py`
 
-Handlers for temporal context, timelines, and fact lifecycle management.
+Handlers for facts with a period of validity and for the history of a document.
 
 | Kind | Name |
 |------|------|
@@ -432,13 +436,15 @@ Handlers for temporal context, timelines, and fact lifecycle management.
 
 #### `token_optimization_handlers.py`
 
-Token Optimization Handlers (v0.11.0)
+Handlers for the tools that estimate tokens, choose compression settings and report savings.
 
 | Kind | Name |
 |------|------|
 | `def` | `_get_journal` |
 | `def` | `get_session_config_store` |
 | `def` | `get_profile_manager` |
+| `def` | `selected_profile` |
+| `def` | `_describe_profile` |
 | `async def` | `handle_estimate_tokens` |
 | `async def` | `handle_configure_for_client` |
 | `async def` | `handle_set_compression_profile` |
@@ -458,6 +464,7 @@ Token Optimization Handlers (v0.11.0)
 | `async def` | `handle_list_tee_entries` |
 | `async def` | `handle_tee_store_stats` |
 | `async def` | `handle_discover_savings` |
+| `def` | `_number` |
 | `async def` | `handle_calculate_roi` |
 | `async def` | `handle_check_budget` |
 | `async def` | `handle_export_team_data` |
@@ -468,7 +475,7 @@ Token Optimization Handlers (v0.11.0)
 
 #### `visualization_handlers.py`
 
-Visualization Handlers for Graph Visualization MCP Tools (v0.6.0)
+Handlers for the tools that export and explain the graph of a document.
 
 | Kind | Name |
 |------|------|
@@ -480,4 +487,4 @@ Visualization Handlers for Graph Visualization MCP Tools (v0.6.0)
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

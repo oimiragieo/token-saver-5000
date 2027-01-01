@@ -9,8 +9,10 @@ selected.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
+
+from src import constants
 
 # Words that can be removed
 FILLER_WORDS = frozenset(
@@ -97,11 +99,9 @@ class MIGConfig:
 
     Attributes:
         lambda_redundancy: Weight of the similarity to selected words, 0.0 for no penalty.
-        min_corpus_tokens: Has no effect.
     """
 
-    lambda_redundancy: float = 0.5
-    min_corpus_tokens: int = 10
+    lambda_redundancy: float = field(default_factory=lambda: constants.MIG_DEFAULT_LAMBDA)
 
 
 class MIGScorer:
@@ -281,12 +281,12 @@ class TokenRefiner:
                 refined_sentences.append(sentence)
                 continue
 
-            if self.scoring_mode == "mig" and self._mig_scorer is not None and query:
+            if self._mig_scorer is not None and query:
                 scored = self._mig_scorer.score_tokens_mig(tokens, query)
+                threshold = 0.4
             else:
                 scored = [(t, self.score_token(t)) for t in tokens]
-
-            threshold = 0.4 if self.scoring_mode == "mig" else 0.1
+                threshold = 0.1
             removable_indices = [
                 i
                 for i, (_, score) in enumerate(scored)

@@ -113,7 +113,7 @@ See [Monitoring](../deployment/DEPLOYMENT.md#monitoring).
 ## Extending the server
 
 - **Add a tool.** Add the schema and the handler to the registry as described in [MCP routing](MCP_ROUTING.md), and add tests.
-- **Use another embedding model.** Set `DEFAULT_TEXT_MODEL`. Stored vectors are calculated again on first use. Test the search quality before you change it in production, because the similarity thresholds were chosen for the default model.
+- **Use another embedding model.** Set `DEFAULT_TEXT_MODEL`. Stored vectors are calculated again on first use. Test the search quality before you change it in production, because most similarity thresholds were chosen for the default model.
 - **Add a connector.** Subclass the base class in [`connectors/base.py`](../../src/connectors/base.py) and add it to the connector registry.
 
 The folder guides in [`CLAUDE.md`](../../CLAUDE.md) list the modules and symbols of each directory.

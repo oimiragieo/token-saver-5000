@@ -29,6 +29,7 @@ from .compression_handlers_common import (
 )
 from .compression_handlers_common import *  # noqa: F403, F401
 from .compression_handlers_fidelity import handle_recommend_fidelity as handle_recommend_fidelity
+from .token_optimization_handlers import selected_profile
 from .ingest_state import (
     _defines,
     commit_capacity,
@@ -111,6 +112,10 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                 f"Invalid skeleton_ratio: {skeleton_ratio_arg!r}\n"
                 "Tip: skeleton_ratio must be a number in (0.0, 1.0], or the string 'auto'."
             )
+
+    profile = selected_profile(context, args)
+    if skeleton_ratio_arg is None and profile is not None:
+        skeleton_ratio_arg = profile.skeleton_ratio
 
     text_bytes = len(text.encode("utf-8"))
     if text_bytes > MAX_TEXT_LENGTH_BYTES:
@@ -367,7 +372,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                 selection_mode="query_guided",
                 query=inline_query,
                 top_k=args.get("top_k", 5),
-                min_similarity=args.get("min_similarity", 0.35),
+                min_similarity=args.get("min_similarity"),
             )
             # SkeletonResponse is not JSON serializable, so copy its scalar fields.
             inline_skeleton = query_skeleton_payload["final_skeleton"]
@@ -413,7 +418,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
     selection_mode = args.get("selection_mode", "auto")
     query = args.get("query")
     top_k = args.get("top_k", 5)
-    min_similarity = args.get("min_similarity", 0.35)
+    min_similarity = args.get("min_similarity")
     excluded_node_ids = _temporal_excluded_node_ids(context, args, scoped_file_id)
 
     valid_modes = {"baseline", "query_guided", "evidence_aware", "auto"}
@@ -611,7 +616,8 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
             "modulate_region requires `node_ids` (list) or `node_id` (single string)\n"
             '[TIP] For one region: node_id="<id>". For many: node_ids=["<id1>", "<id2>"]'
         )
-    fidelity_str = args.get("fidelity_level", "RAW")
+    profile = selected_profile(context, args)
+    fidelity_str = args.get("fidelity_level") or (profile.fidelity if profile else "RAW")
 
     # Check the tenant scope before existence, so that the error does not reveal
     # identifiers of other tenants.
@@ -717,7 +723,7 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
     scoped_file_id = _scoped_file_id(file_id, args) if file_id else None
     top_k = args.get("top_k", 5)
     evidence_aware = args.get("evidence_aware", False)
-    min_similarity = args.get("min_similarity", 0.35)
+    min_similarity = args.get("min_similarity")
     file_filter = _scope_file_filter(args)
 
     logger.info(

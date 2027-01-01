@@ -200,7 +200,11 @@ CONNECTOR_TOOLS: list = [
     ),
     Tool(
         name="create_connector_feed",
-        description="Create a connector feed for exported web, GitHub, S3 or Slack data.",
+        description=(
+            "Create a connector feed for exported web, GitHub, S3 or Slack data. The "
+            "configuration contains the text of each item, because the server does not "
+            "download anything."
+        ),
         inputSchema={
             "type": "object",
             "properties": {

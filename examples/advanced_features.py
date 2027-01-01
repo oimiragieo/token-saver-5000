@@ -5,9 +5,8 @@ Budget-aware skeletons.
 The example ingests a technical specification and renders it in two ways that depend on the
 number of tokens still available in the model context:
 
-1. ``ContextWindowAdapter`` selects a skeleton ratio between 10% and 30%. When PyTorch is
-   installed, the ratio comes from an untrained network with random sampling, so it can differ
-   between runs. Without PyTorch a deterministic rule selects it.
+1. ``ContextWindowAdapter`` selects a skeleton ratio between 10% and 30% and lowers it until the
+   skeleton fits.
 2. ``MultiLevelSemanticEncoder`` ranks the nodes by importance and adds the auxiliary and
    detail levels only when the budget allows it.
 

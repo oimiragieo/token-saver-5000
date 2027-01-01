@@ -473,3 +473,18 @@ class TestDeepNestedStructure:
         assert "# " in content
         assert "## " in content
         assert "### " in content
+
+
+def test_stress_and_edge_case_tests_work_with_the_real_compressor():
+    from src.semantic_compressor import SemanticCompressor
+
+    compressor = SemanticCompressor()
+
+    synthesizer = ExperienceSynthesizer(seed=1)
+    synthesizer.generate_boundary_cases = lambda: [synthesizer._single_paragraph()]
+
+    stress = synthesizer.stress_test_compression(compressor, iterations=2)
+
+    assert stress.errors == []
+    assert stress.metrics["min_compression_ratio"] > 0
+    assert [error for _, _, error in synthesizer.run_boundary_tests(compressor)] == [None]

@@ -8,7 +8,7 @@ import numpy as np
 
 from .bm25_utils import bm25_scores as _bm25_score_texts
 from . import constants
-from .constants import _RRF_K
+from .constants import _RRF_K, get_evidence_similarity_threshold
 from .node_identity import extract_file_id_from_node
 from .reranker_gate import RerankConfig, rerank_candidates
 from .similarity import cosine_similarity
@@ -38,6 +38,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         file_id: str,
         query: Optional[str] = None,
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
+        skeleton_ratio: Optional[float] = None,
     ) -> str:
         """Return the skeleton of a document.
 
@@ -46,9 +47,14 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             query: Optional retrieval query for query-guided skeleton.
             selection_strategy: Node-selection algorithm: ``"auto"``, ``"mig"`` or
                 ``"pagerank"``.
+            skeleton_ratio: Share of nodes shown as anchors in this call only. Defaults to the
+                ratio of the document.
         """
         skeleton = self._generate_skeleton(
-            file_id, query=query, selection_strategy=selection_strategy
+            file_id,
+            query=query,
+            selection_strategy=selection_strategy,
+            skeleton_ratio=skeleton_ratio,
         )
         return skeleton.skeleton_text
 
@@ -57,7 +63,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         query: str,
         file_id: Optional[str] = None,
         top_k: int = 5,
-        min_similarity: float = 0.35,
+        min_similarity: Optional[float] = None,
         expansion_factor: int = 2,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> EvidenceResult:
@@ -72,7 +78,11 @@ class SemanticCompressorRetrievalMixin(CompressorState):
 
         # Sufficiency depends on the cosine similarity, whichever ranker is active. An RRF
         # score encodes only the rank, so its best value is high for irrelevant queries too.
-        effective_threshold = min_similarity
+        effective_threshold = (
+            get_evidence_similarity_threshold(self.embedding_model)
+            if min_similarity is None
+            else min_similarity
+        )
 
         initial_scores, initial_score_type = self.search_semantic_with_scores_typed(
             query, file_id=file_id, top_k=top_k, file_filter=file_filter
@@ -234,7 +244,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         file_id: str,
         query: str,
         top_k: int = 5,
-        min_similarity: float = 0.35,
+        min_similarity: Optional[float] = None,
     ) -> str:
         """Generate a skeleton anchored by query evidence, with the evidence status on top."""
         evidence = self.retrieve_evidence(
@@ -700,7 +710,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             file_a = extract_file_id_from_node(nid_a)
 
             for j in range(i + 1, len(all_nodes)):
-                if j % 1000 == 0 and time.monotonic() - start_time > timeout_seconds:
+                if (
+                    j == i + 1 or j % 1000 == 0
+                ) and time.monotonic() - start_time > timeout_seconds:
                     duplicates.append(
                         {
                             "node_a": "__timeout__",

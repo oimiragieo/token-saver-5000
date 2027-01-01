@@ -437,6 +437,24 @@ class TestMCPToolIntegration:
         assert "failed_file_ids" in response
         assert "doc2" in response["failed_file_ids"]
 
+    @pytest.mark.asyncio
+    async def test_directory_failures_are_reported_with_the_ids_of_the_client(
+        self, handler_context, tmp_path, monkeypatch
+    ):
+        import json
+
+        from src.path_validator import PathValidator
+
+        (tmp_path / "empty.py").write_text("")
+        handler_context["path_validator"] = PathValidator([str(tmp_path)])
+
+        args = {"directory": str(tmp_path), "patterns": ["*.py"], "workspace_id": "team"}
+        response = json.loads(
+            await compression_handlers.handle_ingest_directory(handler_context, args)
+        )
+
+        assert response["failed_file_ids"] == ["empty.py"]
+
 
 # ===========================
 # Performance Tests

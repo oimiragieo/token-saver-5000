@@ -1,6 +1,6 @@
 # Folder guide: `src/connectors/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Contents
 
@@ -14,6 +14,7 @@ Base types for managed connector feeds.
 |------|------|
 | `def` | `sanitize_segment` |
 | `def` | `source_file_id` |
+| `def` | `require_content` |
 | `class` | `ConnectorDocument` |
 | `class` | `BaseConnector` |
 
@@ -51,4 +52,4 @@ Web URL and sitemap style connector normalization.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

@@ -1,6 +1,6 @@
 # Folder guide: `scripts/skills/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Contents
 
@@ -48,4 +48,4 @@ Validate evidence sufficiency for a query against compressed context.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

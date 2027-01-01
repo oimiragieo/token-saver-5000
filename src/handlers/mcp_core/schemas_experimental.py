@@ -77,8 +77,8 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="multimodal_ingest",
         description=(
-            "[EXPERIMENTAL] Ingest text, code and images into one document. Images require Pillow. "
-            "Use ingest_multimodal in production."
+            "[EXPERIMENTAL] Ingest text and code into one document. "
+            "Use ingest_multimodal for images and for new work."
         ),
         inputSchema={
             "type": "object",
@@ -99,11 +99,6 @@ EXPERIMENTAL_TOOLS: list = [
                     "type": "string",
                     "description": "Programming language of the code (default: python)",
                     "default": "python",
-                },
-                "image_paths": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Paths of images inside an allowed directory",
                 },
                 **SCOPE_PROPERTIES,
             },

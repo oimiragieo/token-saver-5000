@@ -28,6 +28,11 @@ except ImportError:
     logger.debug("psutil is not installed. The diagnostics do not include memory usage.")
 
 
+def _format_time(moment: datetime) -> str:
+    """Return a UTC time in ISO 8601 format."""
+    return moment.isoformat().replace("+00:00", "Z")
+
+
 class HealthStatus(str, Enum):
     """Status of a component or of the server."""
 
@@ -85,7 +90,7 @@ class HealthChecker:
         """
         return {
             "status": HealthStatus.HEALTHY.value,
-            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
+            "timestamp": _format_time(datetime.now(timezone.utc)),
         }
 
     def check_readiness(self) -> Dict[str, Any]:
@@ -121,7 +126,7 @@ class HealthChecker:
 
         result = {
             "status": overall_status.value,
-            "timestamp": now.isoformat() + "Z",
+            "timestamp": _format_time(now),
             "components": {
                 name: {
                     "status": comp.status.value,

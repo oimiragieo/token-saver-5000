@@ -13,6 +13,7 @@ from src.code_compression_adapter import CodeCompressionAdapter
 from src.embeddings_onnx import _uses_cls_pooling
 from src.handlers.compression_handlers import handle_find_duplicates, handle_search_semantic
 from src.identity_scope import compose_scoped_file_id
+from src.semantic_compressor import SemanticCompressor
 from src.semantic_compressor_types import SemanticNode
 
 TEXTS = {
@@ -153,3 +154,26 @@ def test_unknown_ranking_is_reported_and_replaced_by_the_default(monkeypatch, ca
 )
 def test_onnx_pooling_matches_the_published_model_configuration(model, expected):
     assert _uses_cls_pooling(model) is expected
+
+
+def test_a_query_skeleton_compares_vectors_of_one_model():
+    text = "\n\n".join(
+        f"## {title}\n\n{body}"
+        for title, body in {
+            "Harbour": "Ships wait outside the harbour until a pilot is on board.",
+            "Bakery": "The bakery bakes bread before sunrise and sells it warm.",
+            "Library": "The library lends novels for three weeks and maps for one.",
+            "Garden": "The garden opens in April and closes after the first frost.",
+            "Museum": "The museum shows clocks, compasses and early telescopes.",
+            "Station": "Trains leave the station every ten minutes on weekdays.",
+        }.items()
+    )
+    compressor = SemanticCompressor(skeleton_ratio=0.2)
+    compressor.ingest_file(text, "town")
+    expected = compressor.read_skeleton("town", query="When does a pilot board a ship?")
+    nodes = list(compressor.chunks.values())
+    for node, vector in zip(nodes, [n.embedding for n in reversed(nodes)]):
+        node.embedding = vector
+    compressor.outdated_vectors.add("town")
+
+    assert compressor.read_skeleton("town", query="When does a pilot board a ship?") == expected

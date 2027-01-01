@@ -717,6 +717,7 @@ class ACEFramework:
             The playbook and the steps
         """
         logger.info(f"Executing ACE cycle for task: {task[:100]}...")
+        previous_version = context.version
 
         trajectory = self.generator.generate_trajectory(
             task=task, context=context, max_steps=max_trajectory_steps
@@ -730,7 +731,7 @@ class ACEFramework:
             context=context, insights=insights, max_bullets=self.max_bullets
         )
 
-        logger.info(f"ACE cycle complete: v{context.version} -> v{updated_context.version}")
+        logger.info(f"ACE cycle complete: v{previous_version} -> v{updated_context.version}")
         return updated_context, trajectory
 
     def create_initial_context(

@@ -126,8 +126,9 @@ def search_then_compress(
     if tg_available():
         search_result = code_search(query, directory, use_index=False)
         if search_result.available and search_result.matches:
+            # The best matches come first, and only max_files of them are used.
             matched_paths = list(
-                {m.get("file", "") for m in search_result.matches if m.get("file")}
+                dict.fromkeys(m["file"] for m in search_result.matches if m.get("file"))
             )
             # tensor-grep returns absolute paths or paths relative to the working directory or to
             # the searched directory.

@@ -72,6 +72,8 @@ class TFIDFEmbeddingManager:
         """
         logger.info(f"Fitting the TF-IDF vectorizer with {len(texts)} texts")
 
+        # With one text, every term occurs in all texts and max_df would leave no term.
+        self.vectorizer.set_params(max_df=self.max_df if len(texts) > 1 else 1.0)
         self.vectorizer.fit(texts)
         self._fitted = True
         self._embedding_dim = len(self.vectorizer.vocabulary_)

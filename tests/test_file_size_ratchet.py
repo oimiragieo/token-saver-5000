@@ -18,7 +18,7 @@ _CORE_CEILING = 1000
 _TEST_CEILING = 2000
 
 # Number of files above the limit. Reduce these values when files are split.
-_CORE_BASELINE = 5
+_CORE_BASELINE = 4
 _TEST_BASELINE = 0
 
 # Lower limit for the number of files found, in case the search finds nothing.

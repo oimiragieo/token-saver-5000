@@ -88,7 +88,7 @@ for result in engine.verify_tests():
 
 ## Limits
 
-- The server does not report errors in a configuration file. An invalid file is ignored, a rule with a value of the wrong type is ignored, and a stage with an invalid regular expression is skipped. Use the tests to confirm that a rule works.
+- An invalid file or a rule with a value of the wrong type is not used, and a stage with an invalid regular expression is skipped. The server writes a warning to its log in each case. Use the tests to confirm that a rule works.
 - Filtering removes information. The server keeps recent originals in memory, where `manage_context` can return them with the `tool_key` of the result. When filtering removes at least 80% of the text, the result also contains an `entry_id`, and `get_original_output` can return the original after a restart. See [limits](../deployment/DEPLOYMENT.md#limits).
 - Keep failure messages when you write rules for tests and linters. A pattern that is too general can hide the cause of a failure.
 - If a program with the name `rtk` is on the `PATH` of the server, the server passes output of more than 500 characters to it, unless a rule matches. Remove the program from the `PATH` to use only the built-in filters.

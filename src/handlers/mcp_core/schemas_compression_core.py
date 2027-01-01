@@ -122,8 +122,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "min_similarity": {
                     "type": "number",
-                    "description": "Similarity from which evidence is sufficient in the mode evidence_aware",
-                    "default": 0.35,
+                    "description": "Similarity from which evidence is sufficient in the mode evidence_aware (default: suited to the embedding model)",
                 },
                 "anchored_keywords": {
                     "type": "array",
@@ -174,8 +173,7 @@ COMPRESSION_CORE_TOOLS: list = [
                         "DETAILED",
                         "RAW",
                     ],
-                    "description": "Level of detail (default: RAW, the original text)",
-                    "default": "RAW",
+                    "description": "Level of detail (default: the level of the compression profile of the session, otherwise RAW, the original text)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -216,8 +214,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "min_similarity": {
                     "type": "number",
-                    "description": "Similarity that the best result must have to be sufficient",
-                    "default": 0.35,
+                    "description": "Similarity that the best result must have to be sufficient (default: suited to the embedding model)",
                 },
                 "as_of": {
                     "type": "string",
@@ -289,10 +286,9 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="adapt_to_context_window",
         description=(
-            "Return the skeleton of a document with a skeleton ratio between 10% and 30%. The "
-            "inputs for the choice are the free part of the context window, the priority of the "
-            "query and the structure of the document. The response shows the chosen ratio, which "
-            "has no effect on documents that use the default adaptive ratio."
+            "Return a skeleton that fits the free context window. "
+            "The share of nodes shown as anchors is 10% to 30%. It grows with the free share of "
+            "the window and the query priority, and is lowered until the skeleton fits."
         ),
         inputSchema={
             "type": "object",

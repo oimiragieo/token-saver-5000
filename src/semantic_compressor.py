@@ -144,7 +144,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
             (u, v, round(graph[u][v].get("weight", 1.0), 4)) for u, v in graph.edges()
         )
         content = f"{doc_id}:{edge_data}:{sorted(graph.nodes)}"
-        return hashlib.sha1(content.encode()).hexdigest()[:16]
+        return hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:16]
 
     def _clear_cache_for_doc(self, file_id: str) -> int:
         """Remove this document's entries, keeping siblings such as doc_old."""

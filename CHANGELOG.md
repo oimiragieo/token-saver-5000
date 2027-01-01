@@ -29,8 +29,14 @@ version.
 - **The proxy** no longer shortens results by default. Set a lower `--refiner-ratio` to allow it.
 - **The health and metrics server** listens on `127.0.0.1` by default. Set `HTTP_HOST=0.0.0.0` to
   listen on all interfaces, as the container image does.
-- **Settings that had no effect are gone** from the documentation: `DATA_DIR`,
-  `MAX_DOCUMENT_SIZE_MB` and `HEALTH_CHECK_CACHE_SECONDS`.
+- **Settings that had no effect are gone**: `DATA_DIR`, `MAX_DOCUMENT_SIZE_MB`,
+  `HEALTH_CHECK_CACHE_SECONDS`, `MIG_MIN_CORPUS_TOKENS`, `F11_GATE_IDF_TAU` and
+  `F11_GATE_SCORE_FLOOR`.
+- **Similarity limits depend on the model.** The checks for sufficient evidence and for blind spots
+  use 0.60 for the new embedding model and 0.35 for `all-MiniLM-L6-v2`. Pass `min_similarity` or
+  `confidence_threshold` to choose your own limit.
+- **Connector feeds need `content`** for each document. `multimodal_ingest` refuses `image_paths`,
+  which it accepted and ignored before. Use `ingest_multimodal` for images.
 - The `onnx` extra installs `optimum-onnx`, which replaces `optimum[exporters]`.
 
 ### Licensing and distribution
@@ -94,6 +100,15 @@ version.
 - **`filter_cli_output` saves the original output** in the data directory when a command failed or the
   output became much shorter, and returns an `entry_id` for `get_original_output`. Known credential
   formats are removed first. `TEE_MODE=never` turns this off.
+- **Compression profiles take effect.** `set_compression_profile` now sets the default ratio and level
+  of detail for the session. Explicit arguments take precedence.
+- **`adapt_to_context_window`** returns the same skeleton for the same input, and the skeleton fits the
+  available tokens whenever the smallest level does.
+- **`compile_knowledge` merges only identical memories.** It also merged memories that were merely
+  similar, for example two different port numbers.
+- **`EMBEDDING_TIER=onnx`** takes effect when PyTorch is installed. The value `tfidf` is refused with a
+  warning, because its vectors cannot be stored.
+- Model prices and context windows were compared with the price lists of the providers on 2027-01-01.
 - **Savings are reported as measured.** Results that became longer count as losses, TOON is compared
   with compact JSON, and projections need data from at least 24 hours. `calculate_roi` refuses
   impossible values and compares with the current plan price of $49.
@@ -132,7 +147,18 @@ version.
 - Ingesting and searching work in the container image, and need no internet access.
 - Scope filters apply before ranking, so other documents no longer displace results. Text that contains
   tokenizer markers can be ingested.
-- Dialogue memory spends its token budget on the latest and the critical messages first.
+- Dialogue memory spends its token budget on the latest and the critical messages first. Ordinary
+  words such as "topic", "server" and "every" no longer make a message critical.
+- **Code files keep every line.** Statements outside functions, classes and imports, decorators, and
+  one half of each getter and setter pair were missing from the ingested document.
+- `clear_all` of the storage also deletes scoped documents and file metadata.
+- Fetching a document reports the actual cause of a failure, such as an unknown host.
+- Directories in `GOTCONTEXT_ALLOWED_DIRS` can be symbolic links.
+- Invalid filter rules are reported in the log. They were ignored without a message.
+- `add_memory` refuses invalid metadata before it stores the memory.
+- File change detection works on systems that restrict MD5, such as systems in FIPS mode.
+- Multimodal searches no longer return nodes of projects whose ID starts with the same text.
+- `scripts/migrate_pickle.py` converts all storage files of versions before 0.8.0 to the current format.
 - `ingest_directory` applies `**` patterns at any depth and does not enter excluded directories.
 - Versions are found by their number after older ones were removed.
 - The output of `pytest -v`, Docker, ESLint and installers is recognized more reliably.

@@ -1,6 +1,6 @@
 # Folder guide: `src/handlers/mcp_core/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../../CLAUDE.md).
 
 ## Contents
 
@@ -8,19 +8,19 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../../CLAUDE.md).
 
 #### `__init__.py`
 
-MCP Core Routing Module
+Schemas, registry and dispatch of the MCP tools.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `_constants.py`
 
-Module-level constants for the MCP core routing package.
+Constants that the modules of this package share.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `_profile.py`
 
-Tool-profile filtering helpers. Moved verbatim from mcp_core.py.
+Select the tools of a profile.
 
 | Kind | Name |
 |------|------|
@@ -38,7 +38,7 @@ Dispatch MCP calls through the typed engine tool registry.
 
 #### `registry.py`
 
-Typed source of truth for the engine MCP tool catalogue.
+Registry of the MCP tools.
 
 | Kind | Name |
 |------|------|
@@ -51,87 +51,87 @@ Typed source of truth for the engine MCP tool catalogue.
 
 #### `schemas_ace.py`
 
-ACE tool definitions.
+Definitions of the tools for ACE playbooks.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_afm_temporal.py`
 
-Tool schemas: AFM Dialogue (afm) + Temporal (th). Split from mcp_core.py (N2 slice 2).
+Schemas of the dialogue memory (AFM) and fact history tools.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_compression.py`
 
 Compression MCP tool schemas (core + batch modules).
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_compression_batch.py`
 
-Compression tool schemas: batch, directory, and extended ops.
+Schemas of the tools for batches, directories, code and context budgets.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_compression_core.py`
 
-Tool schemas: Document Compression (ch). Split from mcp_core.py (N2 slice 2).
+Schemas of the tools that ingest, read, search and delete documents.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_cost.py`
 
-Savings, budget, and team export schemas.
+Schemas of the tools for savings, budgets and team reports.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_experimental.py`
 
-Tool schemas: Experimental / NOT production-ready (exp). Split from mcp_core.py (N2 slice 2).
+Schemas of the experimental tools, which are not intended for production.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_filesync_bundle.py`
 
-Tool schemas: File Sync (fs) + Handoff Bundles (bh). Split from mcp_core.py (N2 slice 2).
+Definitions of the tools for file changes, versions and handoff bundles.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_memory.py`
 
-Tool schemas: Memory handlers (mh). Split from mcp_core.py (N2 slice 2).
+Definitions of the tools for memories.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_misc.py`
 
-Tool schemas: Connector (coh) + Resource (rh) + Detection (dh) + Docs (doch) + Help (hh). Split from mcp_core.py (N2 slice 2).
+Schemas of the connector, resource, detection, documentation and help tools.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_model_experiment.py`
 
-Tool schemas: Model handlers (moh) + Experiment handlers (eh). Split from mcp_core.py (N2 slice 2).
+Schemas of the tools for models, prompt caches, datasets and experiments.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_multimodal_viz.py`
 
-Tool schemas: Multimodal (mmh) + Visualization (vh). Split from mcp_core.py (N2 slice 2).
+Schemas of the tools for graph export and multimodal documents.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_prompts_ace.py`
 
-Prompt template schemas and the historical ACE export.
+Definitions of the tools for prompt templates.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `schemas_token_optimization.py`
 
-Tool schemas: Token Optimization (toh). Split from mcp_core.py (N2 slice 2).
+Schemas of the tools that estimate tokens, choose settings and report savings.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `setup.py`
 
@@ -143,10 +143,10 @@ MCP schema setup generated from the typed engine tool registry.
 
 #### `tool_effects.py`
 
-Explicit effect classifications for registered tools.
+Whether a tool reads or changes data.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

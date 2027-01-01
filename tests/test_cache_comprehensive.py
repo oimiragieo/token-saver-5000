@@ -295,15 +295,13 @@ class TestEdgeCasesAndBoundaries:
         assert stats["misses"] == 0
 
     def test_cache_with_max_entries_zero(self, sample_embeddings):
-        """Test cache behavior with max_entries=0 (reveals division by zero bug)."""
+        """Test cache behavior with max_entries=0 (nothing is stored)."""
         cache = LRUEmbeddingCache(max_entries=0)
 
         # Add entry
         cache.put("test_text", sample_embeddings["text1"])
 
-        # With max_entries=0, get_stats() divides by zero when it computes the utilization.
-        with pytest.raises(ZeroDivisionError):
-            cache.get_stats()
+        assert cache.get_stats()["utilization"] == 0
 
         # Eviction should have occurred
         assert cache._evictions > 0

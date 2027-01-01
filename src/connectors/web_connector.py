@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlparse
 
-from .base import BaseConnector, ConnectorDocument, source_file_id
+from .base import BaseConnector, ConnectorDocument, require_content, source_file_id
 
 
 class WebConnector(BaseConnector):
@@ -25,6 +25,7 @@ class WebConnector(BaseConnector):
             parsed = urlparse(url)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 raise ValueError(f"Invalid web URL: {url}")
+            require_content(page, "web", page["url"])
 
     def collect_documents(self, config: dict[str, Any]) -> list[ConnectorDocument]:
         self.validate_config(config)
@@ -32,12 +33,12 @@ class WebConnector(BaseConnector):
         for page in config["pages"]:
             url = page["url"].strip()
             parsed = urlparse(url)
-            content = page.get("content") or f"Captured web page for {url}"
+            content = page["content"]
             documents.append(
                 ConnectorDocument(
                     source_id=url,
                     file_id=source_file_id(f"web-{parsed.netloc}{parsed.path}", url),
-                    text=str(content),
+                    text=content,
                     metadata={
                         "connector_type": self.connector_type,
                         "url": url,

@@ -271,14 +271,12 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
 
 
 async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """Ingest text, code and images into one document.
-
-    Images require Pillow, and their paths must be inside an allowed directory.
+    """Ingest text and code into one document.
 
     Args:
-        context: Handler context with the path validator
-        args: Tool arguments with doc_id and at least one of text_content, code_content and
-            image_paths. code_language defaults to "python".
+        context: Handler context
+        args: Tool arguments with doc_id and at least one of text_content and code_content.
+            code_language defaults to "python".
 
     Returns:
         JSON with the content types and the number of nodes
@@ -290,51 +288,24 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
 
     text_content = args.get("text_content")
     code_content = args.get("code_content")
-    image_paths = args.get("image_paths", [])
 
-    if not any([text_content, code_content, image_paths]):
+    if args.get("image_paths"):
         return json.dumps(
             {
-                "error": "At least one content type required: text_content, code_content or image_paths",
+                "error": "This tool does not support images. Use ingest_multimodal with captions.",
+                "experimental": True,
+            }
+        )
+
+    if not any([text_content, code_content]):
+        return json.dumps(
+            {
+                "error": "At least one content type required: text_content or code_content",
                 "experimental": True,
             }
         )
 
     try:
-        validated_image_paths = []
-        if image_paths:
-            path_validator = context.get("path_validator")
-            if path_validator is None:
-                return json.dumps(
-                    {
-                        "error": "PathValidator not configured, so image paths cannot be checked",
-                        "experimental": True,
-                    }
-                )
-
-            for path in image_paths:
-                try:
-                    validated_path = path_validator.validate(path)
-                    validated_image_paths.append(validated_path)
-                except ValueError as e:
-                    return json.dumps(
-                        {
-                            "error": f"Invalid image path '{path}': {str(e)}",
-                            "experimental": True,
-                        }
-                    )
-
-        if validated_image_paths:
-            try:
-                from PIL import Image  # noqa: F401
-            except ImportError:
-                return json.dumps(
-                    {
-                        "error": "Image support requires Pillow. Install with: pip install Pillow",
-                        "experimental": True,
-                    }
-                )
-
         compressor = _get_multimodal_compressor(use_clip=False, use_codebert=False)
 
         content_items = []
@@ -353,10 +324,6 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
                 }
             )
             content_types.append("code")
-
-        for img_path in validated_image_paths:
-            content_items.append({"type": "image", "path": img_path})
-            content_types.append("image")
 
         result = compressor.ingest_mixed_content(scoped_doc_id, content_items)
 

@@ -40,7 +40,7 @@ class TestHandleExplainCompressionDecision:
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.return_value = (
                 "Node: n0\nStatus: [KEPT]"
@@ -68,7 +68,7 @@ class TestHandleExplainCompressionDecision:
     async def test_no_graph_found(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.side_effect = ValueError(
                 "No graph found"
@@ -80,7 +80,7 @@ class TestHandleExplainCompressionDecision:
     async def test_node_not_found_in_chunks(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.side_effect = ValueError(
                 "Node xyz not found in chunks"
@@ -94,7 +94,7 @@ class TestHandleExplainCompressionDecision:
     async def test_generic_error_logged(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.side_effect = RuntimeError("oops")
             with pytest.raises(RuntimeError):

@@ -1,6 +1,6 @@
 # Folder guide: `src/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../CLAUDE.md).
 
 ## Contents
 
@@ -8,19 +8,19 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../CLAUDE.md).
 
 #### `__init__.py`
 
-Semantic Modulator - Adaptive Semantic Fidelity MCP Server
+Compression engine and MCP server of the gotcontext-server distribution.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `__main__.py`
 
 Allow running as `python -m src`.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `account_registry.py`
 
-Account namespaces for in-memory engine records; authentication owns the context.
+Separate in-memory registries for each account.
 
 | Kind | Name |
 |------|------|
@@ -30,7 +30,7 @@ Account namespaces for in-memory engine records; authentication owns the context
 
 #### `ace_framework.py`
 
-ACE Framework for Token Saver 5000
+Playbooks of short guidelines that change with reported results.
 
 | Kind | Name |
 |------|------|
@@ -44,7 +44,7 @@ ACE Framework for Token Saver 5000
 
 #### `acon_rule_optimizer.py`
 
-Acon failure-driven rule optimizer with omega-verified-rsi gate (Wave 3).
+Proposes compression rules from recorded failures and tests them.
 
 | Kind | Name |
 |------|------|
@@ -58,7 +58,7 @@ Acon failure-driven rule optimizer with omega-verified-rsi gate (Wave 3).
 
 #### `adaptive_rate_allocator.py`
 
-Adaptive Rate Allocator
+Choose how much of a document the skeleton shows, based on the free context window.
 
 | Kind | Name |
 |------|------|
@@ -71,7 +71,7 @@ Adaptive Rate Allocator
 
 #### `afm.py`
 
-Adaptive Focus Memory (AFM) for Language Models
+Adaptive focus memory (AFM) for dialogues.
 
 | Kind | Name |
 |------|------|
@@ -88,6 +88,7 @@ Adaptive Focus Memory (AFM) for Language Models
 | `class` | `Embedder` |
 | `class` | `SentenceTransformerEmbedder` |
 | `class` | `HashingEmbedder` |
+| `def` | `_keyword_pattern` |
 | `class` | `ImportanceClassifier` |
 | `class` | `FocusManager` |
 
@@ -103,7 +104,7 @@ Crash-safe replacement of state files.
 
 #### `attention_pruning.py`
 
-Attention-guided pruning for context compression.
+Select the nodes that are most similar to a query.
 
 | Kind | Name |
 |------|------|
@@ -112,7 +113,7 @@ Attention-guided pruning for context compression.
 
 #### `batch_manager.py`
 
-Batch Compression Manager for Token Saver 5000
+Ingest several documents at the same time.
 
 | Kind | Name |
 |------|------|
@@ -144,7 +145,7 @@ Benchmark regression guard utilities.
 
 #### `benchmark_harness.py`
 
-Benchmark harness for stable token-savings regression tracking.
+Measure the compression of fixed test documents and write a JSON report.
 
 | Kind | Name |
 |------|------|
@@ -167,7 +168,7 @@ Benchmark harness for stable token-savings regression tracking.
 
 #### `blind_spot_detector.py`
 
-Blind Spot Detector - Self-Correcting Context Loop
+Detection of relevant passages that an AI response did not take into account.
 
 | Kind | Name |
 |------|------|
@@ -178,7 +179,7 @@ Blind Spot Detector - Self-Correcting Context Loop
 
 #### `bm25_utils.py`
 
-BM25 utility functions for semantic search.
+BM25 keyword scores, and the test for queries that benefit from them.
 
 | Kind | Name |
 |------|------|
@@ -192,7 +193,7 @@ BM25 utility functions for semantic search.
 
 #### `bounded_registry.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -200,7 +201,7 @@ BM25 utility functions for semantic search.
 
 #### `budget_monitor.py`
 
-Token budget monitoring with configurable limits and alerts.
+Compare the token usage with limits for the session, the day and the month.
 
 | Kind | Name |
 |------|------|
@@ -211,7 +212,7 @@ Token budget monitoring with configurable limits and alerts.
 
 #### `bundle_distiller.py`
 
-Build token-efficient, auditable handoff bundle artifacts.
+Creation of handoff bundles, which pass the compressed state of a document to another agent.
 
 | Kind | Name |
 |------|------|
@@ -223,7 +224,7 @@ Build token-efficient, auditable handoff bundle artifacts.
 
 #### `cache_compatibility.py`
 
-Provider + harness prompt-cache compatibility guidance.
+Advice on prompt caching for a combination of model and client.
 
 | Kind | Name |
 |------|------|
@@ -251,7 +252,7 @@ Root-cause diagnostics for prompt cache misses.
 
 #### `cache_economics.py`
 
-Prompt-cache economics contracts and CAPC (Cache-Aware Prompt Compression) math.
+Calculate the cost of prompts with the prices that providers charge for prompt caching.
 
 | Kind | Name |
 |------|------|
@@ -277,7 +278,7 @@ Provider-aware cache strategy advisor.
 
 #### `cli_output_optimizer.py`
 
-CLIOutputOptimizer — RTK-inspired CLI output filtering for Token Saver 5000.
+Filter the output of command-line programs before it enters the context window.
 
 | Kind | Name |
 |------|------|
@@ -303,7 +304,7 @@ CLIOutputOptimizer — RTK-inspired CLI output filtering for Token Saver 5000.
 
 #### `client_config.py`
 
-Client and model configuration for context-window-aware compression.
+Compression settings that depend on the context window of a model.
 
 | Kind | Name |
 |------|------|
@@ -335,7 +336,7 @@ LongCodeZip two-stage adaptive code compression via exact 0/1 knapsack.
 
 #### `code_compression_adapter.py`
 
-Code Compression Adapter - Unified Interface for Text and Code Compression
+Common interface of the text compressor and the code compressor.
 
 | Kind | Name |
 |------|------|
@@ -344,10 +345,14 @@ Code Compression Adapter - Unified Interface for Text and Code Compression
 
 #### `code_compressor.py`
 
-Code-Specific Semantic Compressor
+Semantic compression of source code.
 
 | Kind | Name |
 |------|------|
+| `def` | `_definition_source` |
+| `def` | `_signature` |
+| `def` | `_remaining_blocks` |
+| `def` | `_with_unique_ids` |
 | `def` | `_ast_qualname` |
 | `class` | `CodeLanguage` |
 | `class` | `CodeChunk` |
@@ -375,7 +380,7 @@ FlowPlan per-function CFG/DFG summary and delta verifier.
 
 #### `compression_advisor.py`
 
-Compression Size Preview and Estimation
+Estimate the compressed size of a document before it is compressed.
 
 | Kind | Name |
 |------|------|
@@ -385,7 +390,7 @@ Compression Size Preview and Estimation
 
 #### `compression_pipeline.py`
 
-Composable multi-pass pipeline for read-skeleton compression flows.
+Stages that produce the skeleton for the read_skeleton tool.
 
 | Kind | Name |
 |------|------|
@@ -397,7 +402,7 @@ Composable multi-pass pipeline for read-skeleton compression flows.
 
 #### `compression_presets.py`
 
-Compression profile presets for common use cases.
+Named compression settings for common tasks.
 
 | Kind | Name |
 |------|------|
@@ -423,7 +428,7 @@ Named compression profile presets for Semantic Modulator.
 
 #### `compression_replay.py`
 
-Compression replay log for tracking and optimizing compression strategies.
+Record the settings and results of compressions and recommend settings by content type.
 
 | Kind | Name |
 |------|------|
@@ -431,7 +436,7 @@ Compression replay log for tracking and optimizing compression strategies.
 
 #### `compression_rewards.py`
 
-Decomposed Compression Rewards System
+Quality score of a compression, calculated from five components.
 
 | Kind | Name |
 |------|------|
@@ -447,7 +452,7 @@ Decomposed Compression Rewards System
 
 #### `compression_verifier.py`
 
-Compression Verifier with Contract System
+Check the input and output of a compression against a contract.
 
 | Kind | Name |
 |------|------|
@@ -470,15 +475,17 @@ Registry for managed connector feeds and available connector types.
 
 #### `constants.py`
 
-Configuration Constants for Semantic Modulator
+Default values and limits. Many can be changed with environment variables.
 
 | Kind | Name |
 |------|------|
 | `def` | `get_semantic_chunk_boundary_threshold` |
+| `def` | `get_evidence_similarity_threshold` |
+| `def` | `ranker_path_from_env` |
 
 #### `context_advisor.py`
 
-Context window advisor.
+Recommend a model and documents to remove, based on the token count of all documents.
 
 | Kind | Name |
 |------|------|
@@ -494,7 +501,7 @@ Context block synthesis from temporal facts and recent access history.
 
 #### `context_decay.py`
 
-Context decay and eviction for stale document management.
+Track when documents were last used, and score them by age and frequency of use.
 
 | Kind | Name |
 |------|------|
@@ -503,7 +510,7 @@ Context decay and eviction for stale document management.
 
 #### `context_visibility.py`
 
-Dynamic Tool Output Control (DTOC) visibility management (Wave 3).
+Hide tool outputs behind short placeholders and restore them on request.
 
 | Kind | Name |
 |------|------|
@@ -514,7 +521,7 @@ Dynamic Tool Output Control (DTOC) visibility management (Wave 3).
 
 #### `cross_encoder_scorer.py`
 
-ONNX cross-encoder relevance scorer for the recall-gated rerank stage (#187).
+Cross-encoder that scores the relevance of documents to a query, for reranking.
 
 | Kind | Name |
 |------|------|
@@ -543,7 +550,7 @@ Named dataset registry for experiment runs.
 
 #### `dead_code_detector.py`
 
-Dead code detection via import graph analysis.
+Find Python files that no other file in a directory imports.
 
 | Kind | Name |
 |------|------|
@@ -576,7 +583,7 @@ Document chunk conversion for JSON persistence.
 
 #### `embedding_cache.py`
 
-LRU Embedding Cache for Token Saver 5000 (v0.6.0)
+In-memory cache for embeddings that can be saved to disk.
 
 | Kind | Name |
 |------|------|
@@ -586,7 +593,7 @@ LRU Embedding Cache for Token Saver 5000 (v0.6.0)
 
 #### `embeddings.py`
 
-Centralized Embedding Management for Semantic Modulator (v0.6.0)
+Shared access to the embedding models.
 
 | Kind | Name |
 |------|------|
@@ -601,7 +608,7 @@ Centralized Embedding Management for Semantic Modulator (v0.6.0)
 
 #### `embeddings_onnx.py`
 
-ONNX Embedding Manager for Token Saver 5000 (v0.6.0)
+Text embeddings with ONNX Runtime on the CPU.
 
 | Kind | Name |
 |------|------|
@@ -611,7 +618,7 @@ ONNX Embedding Manager for Token Saver 5000 (v0.6.0)
 
 #### `embeddings_tfidf.py`
 
-TF-IDF Embedding Fallback for Token Saver 5000 (v0.6.0)
+TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
 
 | Kind | Name |
 |------|------|
@@ -620,7 +627,7 @@ TF-IDF Embedding Fallback for Token Saver 5000 (v0.6.0)
 
 #### `error_helpers.py`
 
-Smart Error Message System with Fuzzy Matching
+Error messages with suggestions.
 
 | Kind | Name |
 |------|------|
@@ -631,7 +638,7 @@ Smart Error Message System with Fuzzy Matching
 
 #### `error_types.py`
 
-Custom Exception Types for Reliability Infrastructure
+Exceptions for timeouts, circuit breakers, retries and rate limits.
 
 | Kind | Name |
 |------|------|
@@ -644,7 +651,7 @@ Custom Exception Types for Reliability Infrastructure
 
 #### `evidence_bundle.py`
 
-Evidence Bundle System for Audited Compression Operations
+Records of compression operations.
 
 | Kind | Name |
 |------|------|
@@ -666,7 +673,7 @@ Shared contract checks and quality metrics for evidence bundles.
 
 #### `experience_synthesis.py`
 
-Experience Synthesis for Adversarial Testing
+Generate documents, dialogues and playbooks that test unusual input.
 
 | Kind | Name |
 |------|------|
@@ -705,7 +712,7 @@ Query-aware extractive compression baseline.
 
 #### `extractive_lora_adapter.py`
 
-Optional local loopback extractive LoRA pruner adapter (Wave 3).
+Optional client for a local model that extracts relevant lines.
 
 | Kind | Name |
 |------|------|
@@ -720,7 +727,7 @@ Optional local loopback extractive LoRA pruner adapter (Wave 3).
 
 #### `fidelity_advisor.py`
 
-Fidelity Level Recommendation System
+Recommend a fidelity level for reading nodes of a compressed document.
 
 | Kind | Name |
 |------|------|
@@ -731,7 +738,7 @@ Fidelity Level Recommendation System
 
 #### `fidelity_scoring.py`
 
-Compression fidelity scoring.
+Score a compression from 0 to 1 by the similarity of the embeddings before and after it.
 
 | Kind | Name |
 |------|------|
@@ -739,7 +746,7 @@ Compression fidelity scoring.
 
 #### `file_sync_manager.py`
 
-File Sync Manager for Semantic Modulator
+Detect when a cached document differs from its source file on disk.
 
 | Kind | Name |
 |------|------|
@@ -759,7 +766,7 @@ Custom filter rules engine with TOML DSL.
 
 #### `generative_rewrite.py`
 
-Generative rewrite prompt template generator.
+Create prompts with which a client can ask its language model to rewrite a text.
 
 | Kind | Name |
 |------|------|
@@ -768,7 +775,7 @@ Generative rewrite prompt template generator.
 
 #### `graph_visualizer.py`
 
-Graph Visualization Module for Token Saver 5000
+Render the semantic graph of a document as text, JSON, HTML or GraphML.
 
 | Kind | Name |
 |------|------|
@@ -777,10 +784,11 @@ Graph Visualization Module for Token Saver 5000
 
 #### `health.py`
 
-Health check and diagnostics for production monitoring.
+Health checks for the HTTP server.
 
 | Kind | Name |
 |------|------|
+| `def` | `_format_time` |
 | `class` | `HealthStatus` |
 | `class` | `ComponentHealth` |
 | `class` | `HealthChecker` |
@@ -788,13 +796,22 @@ Health check and diagnostics for production monitoring.
 
 #### `history_compaction.py`
 
-Stable-prefix-preserving conversation history compaction.
+Shorten old turns of a conversation and keep its beginning and its recent turns unchanged.
 
 | Kind | Name |
 |------|------|
 | `def` | `_count_tokens` |
 | `def` | `_render_messages` |
 | `def` | `compact_conversation_history` |
+
+#### `html_markdown.py`
+
+Convert the HTML of a documentation page to Markdown with the standard library.
+
+| Kind | Name |
+|------|------|
+| `class` | `_MarkdownBuilder` |
+| `def` | `html_to_markdown` |
 
 #### `http_server.py`
 
@@ -814,7 +831,7 @@ HTTP Server for Health Checks and Metrics Endpoints
 
 #### `identifier_preservation.py`
 
-Execution-critical identifier preservation for compressed tool output.
+Keep identifiers in compressed tool output.
 
 | Kind | Name |
 |------|------|
@@ -836,13 +853,13 @@ Helpers for tenant-aware document identity and filtering.
 | `def` | `has_scope` |
 | `def` | `scope_matches` |
 | `def` | `_decode_strict` |
-| `def` | `_validate_decoded_component` |
+| `def` | `_validate_decoded_file_id` |
 | `def` | `parse_scoped_file_id_strict` |
 | `def` | `storage_key_for_canonical_id` |
 
 #### `intra_doc_dedup.py`
 
-Intra-document redundancy detection and collapse.
+Detection of passages in a document that say nearly the same.
 
 | Kind | Name |
 |------|------|
@@ -857,7 +874,7 @@ Knowledge compiler — periodic consolidation of flat memories into
 | Kind | Name |
 |------|------|
 | `def` | `_tokenize` |
-| `def` | `_similarity` |
+| `def` | `_normalize` |
 | `def` | `_utc_now_iso` |
 | `class` | `ConceptArticle` |
 | `class` | `CompilationResult` |
@@ -896,6 +913,7 @@ Install or render Token Saver 5000 MCP configuration.
 | `def` | `repo_root` |
 | `def` | `detect_claude_config_path` |
 | `def` | `detect_project_mcp_config_path` |
+| `def` | `_earlier_project_config_path` |
 | `def` | `detect_server_command` |
 | `def` | `resolve_project_root_for_cli` |
 | `def` | `recommend_setup_target` |
@@ -905,6 +923,8 @@ Install or render Token Saver 5000 MCP configuration.
 | `def` | `merge_mcp_server` |
 | `def` | `remove_mcp_server` |
 | `def` | `load_existing_config` |
+| `def` | `_write_text` |
+| `def` | `_write_config` |
 | `def` | `inspect_mcp_installation` |
 | `def` | `write_merged_mcp_config` |
 | `def` | `remove_mcp_server_from_file` |
@@ -915,12 +935,18 @@ Install or render Token Saver 5000 MCP configuration.
 | `def` | `install_portable_project_mcp` |
 | `def` | `detect_agent_config_path` |
 | `def` | `_build_agents_md_section` |
+| `def` | `_find_agents_md_section` |
+| `def` | `_read_agents_md` |
+| `def` | `_install_agents_md` |
+| `def` | `_uninstall_agents_md` |
+| `def` | `codex_registration` |
 | `def` | `install_agent_config` |
 | `def` | `uninstall_agent_config` |
 | `def` | `inspect_all_agents` |
 | `def` | `build_arg_parser` |
 | `def` | `_format_all_agents_report` |
 | `def` | `main` |
+| `def` | `_run` |
 
 #### `media_metadata.py`
 
@@ -957,7 +983,7 @@ Memory classification system for auto-categorizing insights.
 
 #### `meta_tokens.py`
 
-Lossless meta-token compression inspired by arXiv 2506.00307.
+Reversible shortening of repetitive text, inspired by arXiv 2506.00307.
 
 | Kind | Name |
 |------|------|
@@ -967,7 +993,7 @@ Lossless meta-token compression inspired by arXiv 2506.00307.
 
 #### `metrics.py`
 
-Prometheus metrics collection with cardinality control.
+Prometheus metrics of the server.
 
 | Kind | Name |
 |------|------|
@@ -993,7 +1019,7 @@ Model-aware optimization recommendations for cost, fidelity, and prompt shaping.
 
 #### `multi_level_skeleton.py`
 
-Multi-level skeleton output.
+Three versions of a document in one result: headline, summary and full text.
 
 | Kind | Name |
 |------|------|
@@ -1001,7 +1027,7 @@ Multi-level skeleton output.
 
 #### `multimodal_compressor.py`
 
-Multi-Modal Semantic Compressor
+Experimental graph of text, code and image items with similarity search.
 
 | Kind | Name |
 |------|------|
@@ -1011,7 +1037,7 @@ Multi-Modal Semantic Compressor
 
 #### `multimodal_ingestion.py`
 
-Stable multimodal ingestion and search service.
+Ingest and search documents with text, code, images and transcripts.
 
 | Kind | Name |
 |------|------|
@@ -1032,7 +1058,7 @@ Node identity helpers shared across server and handlers.
 
 #### `observability.py`
 
-OpenTelemetry distributed tracing with async context propagation.
+Tracing with OpenTelemetry.
 
 | Kind | Name |
 |------|------|
@@ -1059,17 +1085,30 @@ NumPy PageRank for environments without SciPy (Docker ONNX-only image).
 | `def` | `pagerank_numpy` |
 | `def` | `compute_pagerank` |
 
-#### `path_validator.py`
+#### `path_patterns.py`
 
-Path Validator for File Sync Operations
+Glob patterns for files in a directory tree.
 
 | Kind | Name |
 |------|------|
+| `def` | `matches` |
+| `def` | `_skip_wildcards` |
+| `def` | `find_files` |
+
+#### `path_validator.py`
+
+Checks that a path from a client is inside an allowed directory (CWE-22).
+
+| Kind | Name |
+|------|------|
+| `def` | `_is_within` |
+| `def` | `local_access_rules` |
+| `def` | `default_path_validator` |
 | `class` | `PathValidator` |
 
 #### `persistence.py`
 
-Persistent Storage Layer for Semantic Modulator
+Persistent storage for documents, AFM conversations and file sync metadata.
 
 | Kind | Name |
 |------|------|
@@ -1169,11 +1208,15 @@ Entry point for token-saver-proxy CLI command.
 |------|------|
 | `def` | `_dict_to_tool` |
 | `async def` | `_dispatch_tool_call` |
+| `def` | `_build_parser` |
+| `def` | `_upstream_environment` |
+| `def` | `_split_trailing_options` |
+| `def` | `parse_command_line` |
 | `def` | `main` |
 
 #### `quality_gate.py`
 
-Independent, sealed-fixture utility oracle for compression-quality gating (MF1).
+Graders that check whether a compressed text keeps the information of its source.
 
 | Kind | Name |
 |------|------|
@@ -1213,12 +1256,24 @@ Rate Limiting Infrastructure for Resource Protection
 | Kind | Name |
 |------|------|
 | `class` | `RateLimiter` |
+| `def` | `_configured_rate` |
+| `def` | `build_rate_limiters` |
 | `def` | `get_rate_limiter` |
 | `def` | `configure_rate_limiter` |
 
+#### `redaction.py`
+
+Remove credentials from text and from structured fields before they are stored or logged.
+
+| Kind | Name |
+|------|------|
+| `def` | `redact_secrets` |
+| `def` | `is_private_field` |
+| `def` | `redact_fields` |
+
 #### `reliability.py`
 
-Reliability Infrastructure for Production MCP Server
+Timeouts, circuit breakers and retries for asynchronous operations.
 
 | Kind | Name |
 |------|------|
@@ -1228,7 +1283,7 @@ Reliability Infrastructure for Production MCP Server
 
 #### `reranker_gate.py`
 
-Recall-gated cross-encoder rerank stage (#187, WORLD-CLASS #1).
+Reranking of search results with a cross-encoder.
 
 | Kind | Name |
 |------|------|
@@ -1238,7 +1293,7 @@ Recall-gated cross-encoder rerank stage (#187, WORLD-CLASS #1).
 
 #### `resource_manager.py`
 
-Resource Management for Semantic Modulator
+Limits for stored documents and batches, and the monitoring of memory use.
 
 | Kind | Name |
 |------|------|
@@ -1261,10 +1316,11 @@ Response formatter for MCP tool results.
 
 #### `safe_identifier.py`
 
-Shared allowlist validation for caller-supplied storage identifiers.
+Checks of identifiers that callers supply.
 
 | Kind | Name |
 |------|------|
+| `def` | `validate_scope_value` |
 | `def` | `validate_safe_storage_id` |
 
 #### `savings_dashboard.py`
@@ -1297,17 +1353,18 @@ Discover missed token savings opportunities.
 
 #### `savings_tracker.py`
 
-Real-time token savings tracker for gotcontext.ai.
+Record of the tokens that compression saves, with estimates of their cost.
 
 | Kind | Name |
 |------|------|
 | `class` | `SavingsEvent` |
 | `class` | `SavingsReport` |
+| `def` | `project_month` |
 | `class` | `SavingsTracker` |
 
 #### `scar_compressor.py`
 
-SCAR-Inspired Learnable Semantic Compression
+Compress embeddings and rank search results with small neural networks.
 
 | Kind | Name |
 |------|------|
@@ -1318,7 +1375,7 @@ SCAR-Inspired Learnable Semantic Compression
 
 #### `search_compress_pipeline.py`
 
-Search-then-compress pipeline: tensor-grep search -> semantic compression.
+Search for the files that match a query, then compress only those files.
 
 | Kind | Name |
 |------|------|
@@ -1338,7 +1395,7 @@ Reusable cache for segment-level compression artifacts.
 
 #### `semantic_chunking.py`
 
-Semantic chunking for context ingestion.
+Splits text into chunks where the topic changes.
 
 | Kind | Name |
 |------|------|
@@ -1348,7 +1405,7 @@ Semantic chunking for context ingestion.
 
 #### `semantic_compressor.py`
 
-Fidelity-Preserving Semantic Compressor (facade + core graph/chunking).
+Semantic compressor for text: setup, chunking, summaries and the PageRank cache.
 
 | Kind | Name |
 |------|------|
@@ -1356,7 +1413,7 @@ Fidelity-Preserving Semantic Compressor (facade + core graph/chunking).
 
 #### `semantic_compressor_ingest.py`
 
-Ingestion and skeleton generation mixin for SemanticCompressor.
+Document ingestion and skeleton generation for SemanticCompressor.
 
 | Kind | Name |
 |------|------|
@@ -1364,7 +1421,7 @@ Ingestion and skeleton generation mixin for SemanticCompressor.
 
 #### `semantic_compressor_retrieval.py`
 
-Read, search, and evidence retrieval mixin for SemanticCompressor.
+Search, evidence retrieval and statistics for SemanticCompressor.
 
 | Kind | Name |
 |------|------|
@@ -1373,7 +1430,7 @@ Read, search, and evidence retrieval mixin for SemanticCompressor.
 
 #### `semantic_compressor_types.py`
 
-Types, constants, and helpers for semantic compression.
+Types, constants and helpers shared by the parts of the semantic compressor.
 
 | Kind | Name |
 |------|------|
@@ -1401,7 +1458,7 @@ Semantic Modulator MCP Server
 
 #### `session_journal.py`
 
-Session Journal (v0.13.0)
+Event journal of a session, from which its state is restored after a conversation was compacted.
 
 | Kind | Name |
 |------|------|
@@ -1412,7 +1469,7 @@ Session Journal (v0.13.0)
 
 #### `setup_cli.py`
 
-Guided setup CLI for Token Saver MCP onboarding.
+Command that configures MCP clients for Token Saver.
 
 | Kind | Name |
 |------|------|
@@ -1421,6 +1478,7 @@ Guided setup CLI for Token Saver MCP onboarding.
 | `def` | `_apply_target` |
 | `def` | `_remove_target` |
 | `def` | `main` |
+| `def` | `_run` |
 
 #### `similarity.py`
 
@@ -1450,7 +1508,7 @@ Structural summary generator inspired by repowise.
 
 #### `structured_bundles.py`
 
-Scoped registry for durable handoff bundles.
+Scoped registry of handoff bundles.
 
 | Kind | Name |
 |------|------|
@@ -1460,7 +1518,7 @@ Scoped registry for durable handoff bundles.
 
 #### `structured_content.py`
 
-Structured-content detection + record splitting for the JSON/table
+Detects JSON, JSON Lines and CSV and splits them into records.
 
 | Kind | Name |
 |------|------|
@@ -1472,7 +1530,7 @@ Structured-content detection + record splitting for the JSON/table
 
 #### `structured_logging.py`
 
-Structured logging with async context propagation and OpenTelemetry integration.
+Structured logs as JSON or as text for people.
 
 | Kind | Name |
 |------|------|
@@ -1495,12 +1553,11 @@ Team dashboard data export.
 
 #### `tee_recovery.py`
 
-Tee/Recovery system for preserving original content before compression.
+Store of original output, so that text removed by compression can be recovered.
 
 | Kind | Name |
 |------|------|
 | `def` | `_get_token_estimator` |
-| `def` | `redact_secrets` |
 | `def` | `_validate_entry_id` |
 | `def` | `_is_sensitive_key` |
 | `def` | `_redact_value` |
@@ -1523,7 +1580,7 @@ Temporal fact graph for lifecycle-aware retrieval and invalidation.
 
 #### `tensor_grep_integration.py`
 
-Optional tensor-grep integration for AST-aware code compression and search.
+Optional use of the tensor-grep command line tool (``tg``) for code search.
 
 | Kind | Name |
 |------|------|
@@ -1558,7 +1615,7 @@ Token estimation utilities for Semantic Modulator.
 
 #### `token_refiner.py`
 
-Token-level skeleton refinement inspired by LLMLingua.
+Removal of words with little information from text.
 
 | Kind | Name |
 |------|------|
@@ -1569,7 +1626,7 @@ Token-level skeleton refinement inspired by LLMLingua.
 
 #### `token_threshold.py`
 
-Token threshold monitoring for proactive compression suggestions.
+Recommendations for compression that depend on how full the context window is.
 
 | Kind | Name |
 |------|------|
@@ -1578,7 +1635,7 @@ Token threshold monitoring for proactive compression suggestions.
 
 #### `toon_serializer.py`
 
-TOON Serializer for Token Saver 5000
+Compact text formats for rows of data and handoff bundles.
 
 | Kind | Name |
 |------|------|
@@ -1595,7 +1652,7 @@ TOON Serializer for Token Saver 5000
 
 #### `training_utils.py`
 
-Training Utilities for SCAR Modules
+Training loop for the SCAR modules.
 
 | Kind | Name |
 |------|------|
@@ -1620,7 +1677,7 @@ Transcript-to-memory extraction pipeline.
 
 #### `types.py`
 
-Type definitions for Token Saver 5000 MCP Server.
+Types of the dictionaries that are passed to the handlers of the tools.
 
 | Kind | Name |
 |------|------|
@@ -1629,7 +1686,7 @@ Type definitions for Token Saver 5000 MCP Server.
 
 #### `url_fetcher.py`
 
-SSRF-hardened URL fetcher for ingest_context file_url parameter.
+Downloads the document that the file_url argument of ingest_context names.
 
 | Kind | Name |
 |------|------|
@@ -1649,7 +1706,7 @@ SSRF-hardened URL fetcher for ingest_context file_url parameter.
 
 #### `validation_hooks.py`
 
-Input validation hooks for MCP tool calls.
+Checks of tool arguments that run before the handlers.
 
 | Kind | Name |
 |------|------|
@@ -1663,7 +1720,7 @@ Input validation hooks for MCP tool calls.
 
 #### `version_manager.py`
 
-Version Manager for Semantic Modulator
+Version history of ingested documents.
 
 | Kind | Name |
 |------|------|
@@ -1672,4 +1729,4 @@ Version Manager for Semantic Modulator
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

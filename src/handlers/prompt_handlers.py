@@ -1,4 +1,4 @@
-"""Handlers for managed prompt template registry operations."""
+"""Handlers for prompt templates."""
 
 from __future__ import annotations
 

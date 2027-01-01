@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import math
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from ..token_estimation import TokenEstimator
 from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
 from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
+    CompressionProfile,
     ProfileManager,
     auto_select_profile,
     get_profile,
@@ -55,6 +56,21 @@ def get_session_config_store() -> SessionConfigStore:
 def get_profile_manager() -> ProfileManager:
     """Return the manager of compression profiles."""
     return _profile_manager
+
+
+def selected_profile(context: Dict[str, Any], args: Dict[str, Any]) -> Optional[CompressionProfile]:
+    """Return the compression profile that the session of a tool call has set, or None."""
+    with account_scope(context):
+        return _profile_manager.selected_profile(args.get("session_id") or "default")
+
+
+def _describe_profile(profile: CompressionProfile) -> Dict[str, Any]:
+    return {
+        "name": profile.name,
+        "skeleton_ratio": profile.skeleton_ratio,
+        "fidelity": profile.fidelity,
+        "description": profile.description,
+    }
 
 
 async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
@@ -153,37 +169,31 @@ async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str
     return json.dumps(
         {
             "status": "success",
-            "active_profile": {
-                "name": profile.name,
-                "skeleton_ratio": profile.skeleton_ratio,
-                "fidelity": profile.fidelity,
-                "chunk_size": profile.chunk_size,
-                "description": profile.description,
-            },
+            "active_profile": _describe_profile(profile),
             "message": (
                 f"Compression profile set to '{profile.name}': {profile.description}. "
-                "Pass these values to the compression tools, because they do not read the profile."
+                f"Documents ingested in this session from now on use the ratio "
+                f"{profile.skeleton_ratio}, and modulate_region returns {profile.fidelity}. "
+                f"Parameters of a call take priority."
             ),
         }
     )
 
 
 async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_compression_profile tool call. Returns the profile of the session."""
-    session_id = args.get("session_id", "default")
-    with account_scope(context):
-        profile = _profile_manager.get_profile(session_id)
+    """Handle get_compression_profile tool call. Returns the profile of the session, or null."""
+    profile = selected_profile(context, args)
 
     return json.dumps(
         {
             "status": "success",
-            "active_profile": {
-                "name": profile.name,
-                "skeleton_ratio": profile.skeleton_ratio,
-                "fidelity": profile.fidelity,
-                "chunk_size": profile.chunk_size,
-                "description": profile.description,
-            },
+            "active_profile": _describe_profile(profile) if profile else None,
+            "message": (
+                f"The profile '{profile.name}' is active."
+                if profile
+                else "No profile is set. The skeleton ratio depends on the length of a document, "
+                "and modulate_region returns RAW."
+            ),
             "available_profiles": list_profiles(),
         }
     )

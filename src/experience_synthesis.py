@@ -516,13 +516,10 @@ print(fibonacci(10))
 
             try:
                 iter_start = time.time()
-                compressor.ingest_file(doc, f"stress_doc_{i}")
+                result = compressor.ingest_file(doc, f"stress_doc_{i}")
                 iter_time = (time.time() - iter_start) * 1000
 
-                skeleton = compressor.read_skeleton(f"stress_doc_{i}")
-                ratio = skeleton.compression_ratio
-
-                compression_ratios.append(ratio)
+                compression_ratios.append(result.compression_ratio)
                 processing_times.append(iter_time)
 
             except Exception as e:
@@ -625,10 +622,9 @@ print(fibonacci(10))
                         results.append((doc.name, True, None))
                     continue
 
-                compressor.ingest_file(doc.content, doc.name)
-                skeleton = compressor.read_skeleton(doc.name)
+                result = compressor.ingest_file(doc.content, doc.name)
 
-                if skeleton.skeleton_tokens > 0:
+                if result.skeleton_tokens > 0:
                     results.append((doc.name, True, None))
                 else:
                     results.append((doc.name, False, "Zero skeleton tokens"))

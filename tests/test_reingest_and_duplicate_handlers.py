@@ -428,6 +428,7 @@ class TestNewMCPHandlers:
         context = {
             "compressor": compressor,
             "persistence": MagicMock(save_document=MagicMock(return_value=True)),
+            "sync_manager": MagicMock(file_metadata={}, export_metadata=MagicMock(return_value={})),
             "version_manager": mock_version_mgr,
         }
         result = await handle_diff_reingest(context, {"file_id": "doc1", "text": "updated text"})
@@ -464,6 +465,7 @@ class TestNewMCPHandlers:
         context = {
             "compressor": compressor,
             "persistence": mock_persistence,
+            "sync_manager": MagicMock(file_metadata={}, export_metadata=MagicMock(return_value={})),
             "version_manager": mock_version_mgr,
         }
 
@@ -565,8 +567,8 @@ class TestFindDuplicatesTimeout:
             file_prefix = "fileA" if i < 100 else "fileB"
             compressor.chunks[f"{file_prefix}_n{i}"] = node
 
-        result = compressor.find_duplicates(threshold=0.99, timeout_seconds=0.0001)
-        # A fast machine can finish before the timeout, so only the type is checked.
+        result = compressor.find_duplicates(threshold=0.99, timeout_seconds=0)
+        assert result[-1]["node_a"] == "__timeout__"
         assert isinstance(result, list)
 
     def test_no_timeout_with_small_dataset(self):

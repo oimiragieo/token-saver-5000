@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import networkx as nx
 import numpy as np
@@ -32,8 +34,8 @@ class _DummyCompressor:
             "doc_n4": _Chunk("detail epsilon", 0.3),
         }
 
-    def read_skeleton(self, file_id: str) -> str:
-        return f"skeleton:{file_id}:{self.skeleton_ratio:.2f}"
+    def read_skeleton(self, file_id: str, skeleton_ratio: float) -> str:
+        return f"skeleton:{file_id}:{skeleton_ratio:.2f}"
 
     def _generate_summary(self, text: str, max_length: int = 100) -> str:
         return text[:max_length]
@@ -83,3 +85,29 @@ def test_context_window_adapter_and_multilevel_encoder():
     assert "MULTI-LEVEL SEMANTIC SKELETON" in summary
     assert "Context budget:" in summary
     assert "Included:" in summary
+
+
+def _encoder(node_count: int):
+    graph = nx.path_graph([f"doc_n{i}" for i in range(node_count)])
+    compressor = MagicMock(
+        graphs={"doc": graph},
+        chunks={
+            node: SimpleNamespace(text=f"Text {node}", importance=1 / (i + 1))
+            for i, node in enumerate(graph)
+        },
+    )
+    compressor._generate_summary.side_effect = lambda text, max_length: text
+    return MultiLevelSemanticEncoder(compressor)
+
+
+def test_each_node_is_labelled_with_its_own_level():
+    skeleton = _encoder(20).generate_adaptive_skeleton("doc", 100_000)
+
+    assert "Included: 20 / 20 nodes" in skeleton
+    assert [skeleton.count(label) for label in ("[MAIN]", "[AUX]", "[DETAIL]")] == [3, 5, 12]
+
+
+def test_a_short_document_shows_its_most_important_node():
+    skeleton = _encoder(3).generate_adaptive_skeleton("doc", 100)
+
+    assert "[doc_n0] [MAIN]" in skeleton

@@ -41,7 +41,7 @@ An embedding is a vector that represents the meaning of a text. The default mode
 | Setting | Effect |
 | --- | --- |
 | `DEFAULT_TEXT_MODEL` | Selects another Sentence Transformers model |
-| `EMBEDDING_TIER` | `standard` uses PyTorch. `onnx` uses ONNX Runtime, as in the Docker image. `tfidf` uses word statistics and no neural model, with lower search quality |
+| `EMBEDDING_TIER` | `standard` uses PyTorch. `onnx` uses ONNX Runtime with the default model, as in the Docker image |
 
 Vectors of different models cannot be compared. When a stored document has vectors of another model, the server calculates them again on the first use. You do not have to ingest the document again.
 
@@ -117,7 +117,7 @@ The Python class `CodeSemanticCompressor` splits code at functions and classes a
 Adaptive Focus Memory (AFM) selects earlier messages for the current query. [`afm.py`](../../src/afm.py) works in three steps:
 
 1. Each message is classified with a list of keywords. Messages that mention, for example, an allergy, a danger or a prohibition are critical. Messages that express a preference or requirement, and system messages, are relevant. All others are trivial.
-2. A critical message has the score 1.0. For other messages, the score combines the distance from the average of the conversation (40%), the similarity to the query (30%) and the age (30%).
+2. A critical message has the score 1.0. For other messages, the score combines the distance from the average of the conversation (40%), the similarity to the query (30%) and the age (30%), which counts half after every 12 turns.
 3. The token budget is used for the latest message first, then for critical messages, and then for the others in order of their score. A score of 0.45 or higher keeps the full text, and 0.25 or higher keeps a compressed version. Other messages become a placeholder. When the remaining budget is too small for a level, the next lower level is used. A message that does not fit at any level is left out.
 
 The selected messages are returned in the order of the dialogue. When the budget is very small, even critical messages can be shortened or left out. Check the counts of full, compressed, placeholder and dropped messages in the result.

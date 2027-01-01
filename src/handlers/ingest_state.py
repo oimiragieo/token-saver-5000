@@ -133,7 +133,7 @@ async def record_source(
         await context["version_manager"].add_version_async(
             doc_id=scoped_file_id,
             content=text,
-            checksum=hashlib.md5(text.encode()).hexdigest(),
+            checksum=hashlib.md5(text.encode(), usedforsecurity=False).hexdigest(),
             file_path=file_path,
             metadata=metadata or {},
             compression_stats={
@@ -170,6 +170,7 @@ async def ingest_batch(
     *,
     max_concurrent: int,
     file_paths: Optional[Sequence[str]] = None,
+    skeleton_ratio: Optional[float] = None,
 ) -> Tuple[List[BatchResult], Set[str], bool]:
     """Ingest documents concurrently and leave the same state as single ingests would.
 
@@ -177,6 +178,7 @@ async def ingest_batch(
         documents: Documents with scoped ids.
         max_concurrent: How many to ingest at once.
         file_paths: Validated source path of each document, if they come from files.
+        skeleton_ratio: Share of nodes shown as anchors, if the session has chosen one.
 
     Returns:
         One result per document in the given order, the ids that were saved, and whether
@@ -193,6 +195,8 @@ async def ingest_batch(
                 results[i] = BatchResult(file_id=document.file_id, success=False, error=str(e))
 
         accepted = list(tokens)
+        for i in accepted:
+            context["compressor"].set_file_skeleton_ratio(documents[i].file_id, skeleton_ratio)
         manager = BatchCompressionManager(
             compressor=context["compressor"], max_concurrent=max_concurrent
         )

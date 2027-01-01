@@ -8,6 +8,7 @@ similar to the response but were not retrieved are reported as blind spots.
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
+from .constants import get_evidence_similarity_threshold
 from .similarity import cosine_similarity
 
 from .semantic_compressor import SemanticCompressor
@@ -213,7 +214,7 @@ class BlindSpotDetector:
         }
 
     def detect_hallucination(
-        self, ai_response: str, file_id: str, confidence_threshold: float = 0.3
+        self, ai_response: str, file_id: str, confidence_threshold: Optional[float] = None
     ) -> dict:
         """
         Check a response with HaloEffectDetector and return the result as a dictionary.
@@ -221,7 +222,8 @@ class BlindSpotDetector:
         Args:
             ai_response: The AI's generated response
             file_id: Document that the response is about
-            confidence_threshold: Minimum similarity to at least one node
+            confidence_threshold: Minimum similarity to at least one node. Depends on the
+                embedding model by default.
 
         Returns:
             Dictionary with is_grounded, hallucination_score (0.0 or 1.0) and suspicious_claims
@@ -306,7 +308,7 @@ class HaloEffectDetector:
         self,
         ai_response: str,
         file_id: str,
-        confidence_threshold: float = 0.3,
+        confidence_threshold: Optional[float] = None,
     ) -> Tuple[bool, List[str]]:
         """
         Check whether a response is similar to at least one node of the document.
@@ -319,6 +321,10 @@ class HaloEffectDetector:
         Returns:
             (is_hallucinating, reasons). An unknown document is never flagged.
         """
+        if confidence_threshold is None:
+            confidence_threshold = get_evidence_similarity_threshold(
+                getattr(self.compressor, "embedding_model", None)
+            )
         response_embedding = self.compressor.model.encode([ai_response])[0]
 
         graph = self.compressor.graphs.get(file_id)

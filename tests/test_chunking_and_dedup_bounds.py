@@ -213,11 +213,11 @@ def test_detect_structured_content_whitespace_variants_return_none():
 
 
 # ---------------------------------------------------------------------------
-# Checks with a real embedding model. They are slow, so pytest does not collect them.
+# Checks with a real embedding model
 # ---------------------------------------------------------------------------
 
 
-def manual_case6_needle_in_long_table_survives_at_any_position():  # pragma: no cover
+def test_needle_in_long_table_survives_at_any_position():
     """A relevant table row is found at the start, in the middle and at the end."""
     from src.semantic_compressor import SemanticCompressor
 
@@ -248,7 +248,7 @@ def manual_case6_needle_in_long_table_survives_at_any_position():  # pragma: no 
         ), f"the row at position={position_name} (row {idx}) did not rank first"
 
 
-def manual_case12_fact_at_midpoint_vs_boundary_recall_parity():  # pragma: no cover
+def test_fact_in_the_middle_ranks_first():
     """A fact in the middle of a document of 15,000 to 20,000 tokens ranks first."""
     from src.semantic_compressor import SemanticCompressor
 

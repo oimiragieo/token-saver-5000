@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urldefrag, urlparse
 
+from ..bounded_registry import BoundedDict
 from ..html_markdown import html_to_markdown
 
 if TYPE_CHECKING:
@@ -325,7 +326,8 @@ _DOCS_CACHE_EXPIRES_AT: float | None = None
 _DOCS_LOAD_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
     weakref.WeakKeyDictionary()
 )
-_SESSION_SEEN_URLS: dict[str, set[str]] = {}
+_MAX_SEEN_SESSIONS = 1000
+_SESSION_SEEN_URLS: BoundedDict = BoundedDict(_MAX_SEEN_SESSIONS)
 
 
 def _get_docs_load_lock() -> asyncio.Lock:

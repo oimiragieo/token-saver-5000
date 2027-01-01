@@ -12,13 +12,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class VisualizationConfig:
-    """Options of the visualization. ``layout`` has no effect."""
+    """Options of the visualization."""
 
     max_nodes: int = 50
     min_importance: float = 0.0
     show_edge_weights: bool = True
-    highlight_skeleton: bool = True  # Mark the listed nodes with a star
-    layout: str = "spring"  # spring, circular, hierarchical
 
 
 class GraphVisualizer:
@@ -84,8 +82,7 @@ class GraphVisualizer:
             preview = chunk.text[:50] + "..." if len(chunk.text) > 50 else chunk.text
             preview = preview.replace("\n", " ")
 
-            marker = "*" if config.highlight_skeleton else " "
-            lines.append(f'{marker} {node_id} [{importance:.2f}] "{preview}"')
+            lines.append(f'  {node_id} [{importance:.2f}] "{preview}"')
 
         lines.append("\nEdge Connections (top nodes):")
         top_node_ids = {node_id for node_id, _ in top_nodes[:10]}

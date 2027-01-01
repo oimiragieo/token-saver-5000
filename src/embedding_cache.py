@@ -195,7 +195,7 @@ class LRUEmbeddingCache:
                 "evictions": self._evictions,
                 "hit_rate": hit_rate,
                 "memory_mb": total_bytes / 1024 / 1024,
-                "utilization": len(self._cache) / self.max_entries,
+                "utilization": len(self._cache) / self.max_entries if self.max_entries else 0.0,
             }
 
     def _save_to_disk(self, silent: bool = False):

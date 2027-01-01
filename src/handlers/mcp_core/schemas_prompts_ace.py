@@ -1,4 +1,6 @@
-"""Prompt template schemas and the historical ACE export."""
+"""Definitions of the tools for prompt templates.
+
+``ACE_TOOLS`` is imported here for existing callers."""
 
 from mcp.types import Tool
 
@@ -8,10 +10,7 @@ from .schemas_ace import ACE_TOOLS as ACE_TOOLS
 PROMPT_TOOLS: list = [
     Tool(
         name="create_prompt_template",
-        description=(
-            "Create a managed prompt template with version 1 and optional deployment "
-            "label. Use this to make prompts first-class artifacts instead of hard-coded strings."
-        ),
+        description=("Create a prompt template with version 1 and an optional deployment label."),
         inputSchema={
             "type": "object",
             "properties": {
@@ -49,8 +48,8 @@ PROMPT_TOOLS: list = [
     Tool(
         name="update_prompt_template",
         description=(
-            "Create a new version of an existing prompt template. Supports prompt edits, "
-            "variable changes, metadata updates, and change notes."
+            "Create a new version of a prompt template, with changed prompts, variables, "
+            "metadata or change notes."
         ),
         inputSchema={
             "type": "object",
@@ -89,8 +88,8 @@ PROMPT_TOOLS: list = [
     Tool(
         name="list_prompt_templates",
         description=(
-            "List managed prompt templates with their latest version and deployment labels. "
-            "Optionally include all versions."
+            "List the prompt templates with their latest version and deployment labels, "
+            "optionally with all versions."
         ),
         inputSchema={
             "type": "object",
@@ -107,8 +106,8 @@ PROMPT_TOOLS: list = [
     Tool(
         name="get_prompt_template",
         description=(
-            "Get a prompt template and resolve a specific version or deployment label "
-            "to the exact prompt content."
+            "Return a prompt template in a specific version or the version of a deployment "
+            "label."
         ),
         inputSchema={
             "type": "object",
@@ -172,8 +171,8 @@ PROMPT_TOOLS: list = [
     Tool(
         name="render_prompt_template",
         description=(
-            "Resolve and render a prompt template into cache-friendly ordered sections "
-            "for a provider call."
+            "Fill in a prompt template and return its sections in an order that suits prompt "
+            "caching: unchanging content first."
         ),
         inputSchema={
             "type": "object",
@@ -214,6 +213,15 @@ PROMPT_TOOLS: list = [
                     "type": "object",
                     "description": "Optional dynamic metadata to place in the volatile tail",
                 },
+                "enforce_stability": {
+                    "type": "boolean",
+                    "description": "Reject a prompt whose stable prefix contains changing content (default: false)",
+                },
+                "max_stable_prefix_chars": {
+                    "type": "integer",
+                    "description": "Number of characters of the stable prefix to check (default: 5000)",
+                    "minimum": 1,
+                },
             },
             "required": ["name"],
         },
@@ -221,16 +229,17 @@ PROMPT_TOOLS: list = [
     Tool(
         name="list_prefix_collisions",
         description=(
-            "List rendered prompt prefixes that collide across templates so shared "
-            "provider-cacheable prefixes are visible."
+            "List the prompt templates whose rendered prompts start with the same text and can "
+            "share a prompt cache."
         ),
         inputSchema={"type": "object", "properties": {**SCOPE_PROPERTIES}},
     ),
     Tool(
         name="audit_prompt_cacheability",
         description=(
-            "Audit a composed prompt for cache-friendly section ordering and volatile "
-            "metadata that can break provider prefix caching."
+            "Check whether the sections of a prompt are in an order that suits prompt caching, "
+            "and whether changing values such as timestamps are in the part that should be "
+            "cached."
         ),
         inputSchema={
             "type": "object",
@@ -259,6 +268,11 @@ PROMPT_TOOLS: list = [
                         },
                         "required": ["name", "content"],
                     },
+                },
+                "max_stable_prefix_chars": {
+                    "type": "integer",
+                    "description": "Number of characters of the stable prefix to check (default: 5000)",
+                    "minimum": 1,
                 },
             },
             "required": ["sections"],

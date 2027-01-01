@@ -39,18 +39,6 @@ def mock_handler_context():
     return ctx
 
 
-@pytest.fixture
-def mock_handler_context_no_validator():
-    """Create a mock HandlerContext without PathValidator."""
-    ctx = {
-        "compressor": MagicMock(),
-        "path_validator": None,
-    }
-    ctx["compressor"].graphs = {}
-    ctx["compressor"].chunks = {}
-    return ctx
-
-
 # =============================================================================
 # TOON Handler Tests (Pure Python - Always Available)
 # =============================================================================
@@ -416,70 +404,18 @@ class TestMultimodalIngest:
         assert result.get("experimental") is True
 
     @pytest.mark.asyncio
-    async def test_ingest_images_without_validator(self, mock_handler_context_no_validator):
-        """Test error when PathValidator not available for image paths."""
+    async def test_images_are_refused_with_the_name_of_the_right_tool(self, mock_handler_context):
         from src.handlers.experimental_handlers import handle_multimodal_ingest
 
-        result_str = await handle_multimodal_ingest(
-            mock_handler_context_no_validator,
-            {"doc_id": "test", "image_paths": ["/path/to/image.png"]},
-        )
-        result = json.loads(result_str)
-
-        assert "error" in result
-        assert "PathValidator" in result["error"]
-        assert result.get("experimental") is True
-
-    @pytest.mark.asyncio
-    async def test_ingest_images_path_validation(self, mock_handler_context):
-        """Test that image paths are validated."""
-        from src.handlers.experimental_handlers import handle_multimodal_ingest
-
-        # Make path validator reject the path (using validate(), not validate_path())
-        mock_handler_context["path_validator"].validate.side_effect = ValueError(
-            "Path traversal detected"
-        )
-
-        result_str = await handle_multimodal_ingest(
-            mock_handler_context,
-            {"doc_id": "test", "image_paths": ["../../../etc/passwd"]},
-        )
-        result = json.loads(result_str)
-
-        assert "error" in result
-        assert "Invalid image path" in result["error"]
-        assert result.get("experimental") is True
-
-    @pytest.mark.asyncio
-    async def test_ingest_images_pillow_missing(self, mock_handler_context):
-        """Test error when image_paths provided but Pillow is not installed."""
-        from src.handlers.experimental_handlers import handle_multimodal_ingest
-
-        # Path validator accepts the path
-        mock_handler_context["path_validator"].validate.return_value = "/validated/image.png"
-
-        # Mock PIL import to fail
-        with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):
-            # Force the PIL import check to fail
-            original_import = (
-                __builtins__.__import__ if hasattr(__builtins__, "__import__") else __import__
+        result = json.loads(
+            await handle_multimodal_ingest(
+                mock_handler_context, {"doc_id": "test", "image_paths": ["../../../etc/passwd"]}
             )
+        )
 
-            def mock_import(name, *args, **kwargs):
-                if name == "PIL" or name.startswith("PIL."):
-                    raise ImportError("No module named 'PIL'")
-                return original_import(name, *args, **kwargs)
-
-            with patch("builtins.__import__", side_effect=mock_import):
-                result_str = await handle_multimodal_ingest(
-                    mock_handler_context,
-                    {"doc_id": "test", "image_paths": ["/path/to/image.png"]},
-                )
-                result = json.loads(result_str)
-
-        assert "error" in result
-        assert "Pillow" in result["error"]
-        assert result.get("experimental") is True
+        assert "ingest_multimodal" in result["error"]
+        assert result["experimental"] is True
+        mock_handler_context["path_validator"].validate.assert_not_called()
 
 
 # =============================================================================

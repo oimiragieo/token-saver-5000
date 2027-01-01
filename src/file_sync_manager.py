@@ -321,7 +321,7 @@ class FileSyncManager:
 
     def _calculate_checksum(self, content: str) -> str:
         """Return the MD5 checksum of a text."""
-        return hashlib.md5(content.encode("utf-8")).hexdigest()
+        return hashlib.md5(content.encode("utf-8"), usedforsecurity=False).hexdigest()
 
     def compute_checksum(self, content: str) -> str:
         """Return the MD5 checksum of a text."""

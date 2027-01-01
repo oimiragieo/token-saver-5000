@@ -458,7 +458,7 @@ async def test_token_optimization_stores_isolate_accounts(monkeypatch, tmp_path:
         prof_b = json.loads(
             await route_tool_call("get_compression_profile", {"session_id": sess}, ctx_b)
         )
-        assert prof_b["active_profile"]["name"] == "balanced"
+        assert prof_b["active_profile"] is None
 
         budget_b = json.loads(
             await route_tool_call(

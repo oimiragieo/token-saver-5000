@@ -1,6 +1,6 @@
 # Folder guide: `src/semantic_modulator/app/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../../CLAUDE.md).
 
 ## Contents
 
@@ -10,7 +10,7 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../../CLAUDE.md).
 
 Application layer package.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `ace_context_manager.py`
 
@@ -29,6 +29,7 @@ Bootstrap entrypoints for application wiring.
 |------|------|
 | `class` | `_ServerProtocol` |
 | `def` | `create_server` |
+| `async def` | `_run_until_stopped` |
 | `async def` | `async_main` |
 | `def` | `main` |
 
@@ -61,7 +62,7 @@ App-layer lifecycle service for startup and shutdown orchestration.
 
 #### `mcp_context_surfaces.py`
 
-Prompt and resource surfaces for the Token Saver MCP server.
+Prompts and resources of the Token Saver MCP server.
 
 | Kind | Name |
 |------|------|
@@ -87,7 +88,7 @@ App-layer persistence/sync orchestration service for server lifecycle.
 
 #### `progress_service.py`
 
-App-layer progress bar rendering service.
+Renders progress bars as text.
 
 | Kind | Name |
 |------|------|
@@ -96,7 +97,7 @@ App-layer progress bar rendering service.
 
 #### `router_binding.py`
 
-MCP router binding helper for server protocol registration.
+Registers the tool, prompt and resource handlers with an MCP server.
 
 | Kind | Name |
 |------|------|
@@ -126,7 +127,7 @@ Helpers for server class alias mapping and wiring overrides.
 
 #### `server_factory_service.py`
 
-App-layer factory service for SemanticModulatorServer composition wiring.
+Creation of the objects that SemanticModulatorServer uses.
 
 | Kind | Name |
 |------|------|
@@ -169,4 +170,4 @@ Application-layer MCP tooling gateway.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

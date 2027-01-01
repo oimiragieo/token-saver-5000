@@ -63,7 +63,7 @@ def test_account_mapping_two_level_bounds_and_lru_over_idle_accounts():
 
 def test_feeds_enforce_per_account_capacity_isolation_and_separate_unowned_namespace():
     registry = ConnectorRegistry()
-    config = {"pages": [{"url": "https://example.test"}]}
+    config = {"pages": [{"url": "https://example.test", "content": "Text"}]}
 
     registry.create_feed(name="same", connector_type="web", config=config, metadata={"owner": None})
     with account("bob"):

@@ -1,6 +1,6 @@
 # Folder guide: `tests/fixtures/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Contents
 
@@ -8,28 +8,28 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `__init__.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
-#### `f11_multi_node_fixtures.py`
+#### `quality_gate_fixtures.py`
 
-Sealed multi-node fixture corpus for the F11 ranker decision (#250).
+Documents with hand-written labels for the compression quality gate.
+
+| Kind | Name |
+|------|------|
+| `class` | `QualityGateFixture` |
+
+#### `retrieval_fixtures.py`
+
+Documents and labeled queries for comparing the rankers (``F11_RANKER_PATH``).
 
 | Kind | Name |
 |------|------|
 | `def` | `content_words` |
 | `def` | `term_count` |
-| `class` | `F11Query` |
-| `class` | `F11MultiNodeFixture` |
-
-#### `quality_gate_fixtures.py`
-
-Sealed ground-truth fixtures for the compression quality gate.
-
-| Kind | Name |
-|------|------|
-| `class` | `QualityGateFixture` |
+| `class` | `RetrievalQuery` |
+| `class` | `MultiNodeFixture` |
 
 ### Other files
 
@@ -38,4 +38,4 @@ Sealed ground-truth fixtures for the compression quality gate.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

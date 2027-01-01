@@ -52,6 +52,7 @@ def _make_compressor_with_chunks(
     compressor = object.__new__(SemanticCompressor)
     CompressorState.__init__(compressor)
     compressor.model = embedder
+    compressor.embedding_model = "test-model"
     compressor.chunks = {}
     for node_id, data in chunks.items():
         node = object.__new__(SemanticNode)

@@ -12,7 +12,6 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -20,15 +19,15 @@ from .data_dir import data_path
 from .memory_api import MemoryAPI
 
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
-_SIMILARITY_THRESHOLD = 0.65  # Above this, two memories are considered duplicates
 
 
 def _tokenize(text: str) -> set[str]:
     return {t.lower() for t in _WORD_RE.findall(text)}
 
 
-def _similarity(a: str, b: str) -> float:
-    return SequenceMatcher(None, a.lower(), b.lower()).ratio()
+def _normalize(text: str) -> str:
+    """Ignore case, spacing and final punctuation, but no word: each one can change the meaning."""
+    return " ".join(text.casefold().split()).rstrip(" .!?;。！？")
 
 
 def _utc_now_iso() -> str:
@@ -92,10 +91,8 @@ class KnowledgeCompiler:
     def __init__(
         self,
         *,
-        similarity_threshold: float = _SIMILARITY_THRESHOLD,
         output_dir: Path | str | None = None,
     ):
-        self._threshold = similarity_threshold
         self._output_dir = Path(output_dir) if output_dir else data_path("compiled")
 
     # -- public API ----------------------------------------------------------
@@ -174,16 +171,11 @@ class KnowledgeCompiler:
     # -- internals -----------------------------------------------------------
 
     def _deduplicate(self, memories: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Remove near-duplicate memories using pairwise similarity."""
-        if not memories:
-            return []
-        kept: list[dict[str, Any]] = []
+        """Keep the first of several memories that make the same statement."""
+        kept: dict[str, dict[str, Any]] = {}
         for mem in memories:
-            text = str(mem.get("text", ""))
-            is_dup = any(_similarity(text, str(k.get("text", ""))) >= self._threshold for k in kept)
-            if not is_dup:
-                kept.append(mem)
-        return kept
+            kept.setdefault(_normalize(str(mem.get("text", ""))), mem)
+        return list(kept.values())
 
     def _cross_link(self, articles: list[ConceptArticle]) -> None:
         """Set related_titles by comparing token overlap between articles."""

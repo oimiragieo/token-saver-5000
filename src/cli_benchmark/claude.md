@@ -1,6 +1,6 @@
 # Folder guide: `src/cli_benchmark/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Contents
 
@@ -10,7 +10,7 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
 
 CLI benchmark harness for Token Saver 5000.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `compressor.py`
 
@@ -57,7 +57,7 @@ MCP-mode project folder generator.
 
 #### `providers.py`
 
-CLI provider wrappers for Claude Code and Gemini CLI.
+Run prompts with coding agents on the command line and read their token usage.
 
 | Kind | Name |
 |------|------|
@@ -84,7 +84,7 @@ Benchmark result dataclasses and output formatters.
 
 #### `runner.py`
 
-Main benchmark orchestrator.
+Run the comparisons of the CLI benchmark.
 
 | Kind | Name |
 |------|------|
@@ -95,4 +95,4 @@ Main benchmark orchestrator.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

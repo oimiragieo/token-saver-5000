@@ -18,6 +18,12 @@ from .ingest_state import (
     save_sync_metadata,
     save_refreshed_documents,
 )
+from .token_optimization_handlers import selected_profile
+
+
+def _profile_ratio(context: HandlerContext, args: Dict[str, Any]) -> float | None:
+    profile = selected_profile(context, args)
+    return profile.skeleton_ratio if profile else None
 
 
 def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
@@ -128,7 +134,10 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
 
     start_time = time.time()
     results, persisted_ids, sync_persisted = await ingest_batch(
-        context, batch_documents, max_concurrent=max_concurrent
+        context,
+        batch_documents,
+        max_concurrent=max_concurrent,
+        skeleton_ratio=_profile_ratio(context, args),
     )
     total_time = time.time() - start_time
 
@@ -336,6 +345,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         batch_documents,
         max_concurrent=max_concurrent,
         file_paths=[document.metadata["file_path"] for document in batch_documents],
+        skeleton_ratio=_profile_ratio(context, args),
     )
     total_time = time.time() - start_time
 
@@ -387,7 +397,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         response["skipped_files"] = skipped_files
 
     if failed > 0:
-        failed_ids = [r.file_id for r in results if not r.success]
+        failed_ids = [display_file_id(r.file_id) for r in results if not r.success]
         response["failed_file_ids"] = failed_ids
 
     # Batches do not pass through handle_ingest, so their savings are recorded here.
@@ -435,7 +445,7 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
             file_path = source.file_path if source else None
             sync_manager.register_file(scoped_file_id, file_path, text)
             await save_sync_metadata(context)
-            checksum = hashlib.md5(text.encode()).hexdigest()
+            checksum = hashlib.md5(text.encode(), usedforsecurity=False).hexdigest()
             await context["version_manager"].add_version_async(
                 doc_id=scoped_file_id,
                 content=text,

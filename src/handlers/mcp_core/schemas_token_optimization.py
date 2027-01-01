@@ -50,9 +50,10 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="set_compression_profile",
         description=(
-            "Store a compression profile for the session: minimal, summary, balanced (default), "
-            "detailed or full. Returns the skeleton_ratio, fidelity and chunk_size of the profile. "
-            "Pass these values to the compression tools, because they do not read the profile."
+            "Set the compression profile of the session: minimal, summary, balanced, detailed or "
+            "full. A profile sets the skeleton ratio of documents that the session ingests "
+            "afterwards and the default fidelity of modulate_region. Parameters of a call take "
+            "priority. Without a profile, the ratio depends on the length of the document."
         ),
         inputSchema={
             "type": "object",
@@ -72,8 +73,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="get_compression_profile",
         description=(
-            "Return the compression profile of the session with its skeleton_ratio, fidelity and "
-            "chunk_size."
+            "Return the compression profile of the session with its skeleton_ratio and fidelity, "
+            "or null when no profile is set."
         ),
         inputSchema={
             "type": "object",

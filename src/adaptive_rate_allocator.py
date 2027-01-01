@@ -13,6 +13,7 @@ import networkx as nx
 from typing import TYPE_CHECKING, Tuple, Dict
 
 from .pagerank_numpy import compute_pagerank
+from .token_estimation import TokenEstimator
 
 # This module must be importable without torch. types.py imports two of its classes, and all
 # handlers import types.py. Only AdaptiveRateAllocator needs torch, so it is created on first use.
@@ -253,16 +254,8 @@ class ContextWindowAdapter:
 
     def __init__(self, compressor):
         self.compressor = compressor
-        # The server creates this object at startup, also without torch. The allocator is
-        # created on first use.
-        self._rate_allocator = None
-
-    @property
-    def rate_allocator(self):
-        """Return the allocator and create it on first use."""
-        if self._rate_allocator is None:
-            self._rate_allocator = _build_adaptive_rate_allocator_cls()()
-        return self._rate_allocator
+        self.rate_allocator = _NumpyRateAllocator()
+        self._token_estimator = TokenEstimator()
 
     def adapt_to_context_window(
         self,
@@ -271,9 +264,12 @@ class ContextWindowAdapter:
         max_tokens: int = 100000,
         query_priority: float = 0.5,
     ) -> str:
-        """Return the skeleton of a document with the ratio that the allocator chooses.
+        """
+        Return a skeleton whose size depends on the free context window.
 
-        The ratio has no effect on a document that has its own ratio.
+        The ratio grows with the free share of the window, the priority of the query and the
+        density of the document graph. It is then lowered until the skeleton fits into
+        available_tokens or the lowest level is reached. The ratio applies to this call only.
 
         Args:
             file_id: Document ID
@@ -288,25 +284,27 @@ class ContextWindowAdapter:
         if not graph:
             raise ValueError(f"File {file_id} not found")
 
-        skeleton_ratio, diagnostics = self.rate_allocator(
+        ratio, diagnostics = self.rate_allocator(
             graph=graph,
             available_context_tokens=available_tokens,
             max_context_tokens=max_tokens,
             query_priority=query_priority,
         )
-
-        original_ratio = self.compressor.skeleton_ratio
-        self.compressor.skeleton_ratio = skeleton_ratio
-
-        skeleton_text = self.compressor.read_skeleton(file_id)
-
-        self.compressor.skeleton_ratio = original_ratio
+        # Use the next smaller level while the skeleton does not fit.
+        smaller = [level for level in self.rate_allocator.rate_levels if level < ratio]
+        skeleton_text = self.compressor.read_skeleton(file_id, skeleton_ratio=ratio)
+        size = self._token_estimator.count_tokens(skeleton_text)
+        while size > available_tokens and smaller:
+            ratio = float(smaller.pop())
+            skeleton_text = self.compressor.read_skeleton(file_id, skeleton_ratio=ratio)
+            size = self._token_estimator.count_tokens(skeleton_text)
 
         header = f"""
 [CONTEXT WINDOW ADAPTATION]
 Available tokens: {available_tokens:,} / {max_tokens:,} ({diagnostics['context_availability']:.1%})
 Document complexity: {diagnostics['complexity']:.3f}
-Selected skeleton ratio: {skeleton_ratio:.1%} (level {diagnostics['selected_level']})
+Selected skeleton ratio: {ratio:.1%}
+Skeleton size: about {size:,} tokens{'' if size <= available_tokens else ' (more than available)'}
 
 ---
 """
@@ -336,7 +334,7 @@ class MultiLevelSemanticEncoder:
 
         total_nodes = len(file_nodes)
 
-        main_count = int(total_nodes * 0.15)
+        main_count = max(1, int(total_nodes * 0.15))
         auxiliary_count = int(total_nodes * 0.25)
 
         main_nodes = [nid for nid, _ in file_nodes[:main_count]]
@@ -358,7 +356,7 @@ class MultiLevelSemanticEncoder:
         """
         levels = self.encode_multilevel(file_id, available_tokens)
 
-        included_nodes = levels["main"]
+        included_nodes = list(levels["main"])
 
         main_token_estimate = len(levels["main"]) * 50
 

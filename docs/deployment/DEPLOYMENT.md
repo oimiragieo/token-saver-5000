@@ -57,7 +57,7 @@ The most important settings are:
 
 ### Embedding model
 
-To use another Sentence Transformers model, set `DEFAULT_TEXT_MODEL`. When a stored document was embedded with a different model, the server calculates its vectors again on first use. Before you change the model in production, test the search quality with your own documents. The similarity thresholds were chosen for the default model. The container image contains only the default model.
+To use another Sentence Transformers model, set `DEFAULT_TEXT_MODEL`. When a stored document was embedded with a different model, the server calculates its vectors again on first use. Before you change the model in production, test the search quality with your own documents. Most similarity thresholds were chosen for the default model. The container image contains only the default model.
 
 ### Storage backend
 
