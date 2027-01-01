@@ -1,4 +1,4 @@
-"""NumPy PageRank for environments without SciPy (Docker ONNX-only image)."""
+"""PageRank with NumPy for installations without SciPy."""
 
 from __future__ import annotations
 
@@ -13,10 +13,11 @@ def pagerank_numpy(
     max_iter: int = 100,
     tol: float = 1.0e-6,
 ) -> Dict[str, float]:
-    """Compute PageRank with a dense NumPy power iteration (no SciPy).
+    """Return the PageRank of each node, calculated with a dense matrix.
 
-    Matches NetworkX's undirected handling: undirected edges become
-    bidirectional. Edge ``weight`` attributes are honored when present.
+    An undirected edge counts in both directions, as in NetworkX. An edge without a ``weight`` has
+    the weight 1. If the calculation does not converge within ``max_iter`` steps, the last result is
+    returned.
     """
     nodes = list(graph)
     n = len(nodes)
@@ -24,7 +25,7 @@ def pagerank_numpy(
         return {}
 
     index = {node: i for i, node in enumerate(nodes)}
-    # Column-stochastic transition matrix M[v, u] = weight(u→v) / outweight(u)
+    # M[v, u] is the weight of the edge from u to v divided by the weight of all edges from u.
     M = np.zeros((n, n), dtype=np.float64)
     if graph.is_directed():
         edges = graph.edges(data=True)
@@ -57,11 +58,11 @@ def pagerank_numpy(
 
 
 def compute_pagerank(graph: Any, **kwargs: Any) -> Dict[str, float]:
-    """Prefer NetworkX (SciPy) PageRank; fall back to NumPy when SciPy is absent."""
+    """Return the PageRank from NetworkX, or from ``pagerank_numpy`` if SciPy is not installed."""
     try:
         import networkx as nx
 
         return nx.pagerank(graph, **kwargs)
     except ImportError:
-        # nx.pagerank imports scipy internally; Docker ONNX image has networkx but not scipy.
+        # NetworkX imports SciPy when pagerank is called.
         return pagerank_numpy(graph, **kwargs)

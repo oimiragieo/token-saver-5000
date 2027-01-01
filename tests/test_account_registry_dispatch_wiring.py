@@ -84,7 +84,7 @@ async def test_route_tool_call_invalid_prompt_update_and_deploy_consume_zero_cap
     default_name = prompt_registry.list_templates()[0]["name"]
     ctx_a = {"_registry_account": "acct-a", "prompt_registry": prompt_registry}
 
-    with pytest.raises(ValueError, match="At least one field must change"):
+    with pytest.raises(ValueError, match="Specify at least one of"):
         await route_tool_call("update_prompt_template", {"name": default_name}, ctx_a)
 
     with pytest.raises(ValueError, match="Version 999 does not exist"):

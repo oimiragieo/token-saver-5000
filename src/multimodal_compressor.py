@@ -156,7 +156,7 @@ class MultiModalCompressor:
             content_items, project_id = project_id, content_items
 
         if not isinstance(content_items, list) or not isinstance(project_id, str):
-            raise ValueError("ingest_mixed_content expects (content_items, project_id)")
+            raise ValueError("content_items must be a list and project_id must be a string")
 
         logger.info("Ingesting mixed content for project: %s", project_id)
 
@@ -181,13 +181,13 @@ class MultiModalCompressor:
                 embedding = self._encode_image(content)
                 if embedding is None:
                     logger.warning(
-                        "Skipping image %s for project %s because image encoding failed",
+                        "Image %s of project %s is skipped because it cannot be encoded",
                         i,
                         project_id,
                     )
                     continue
             else:
-                logger.warning("Unknown content type '%s', treating as text", content_type)
+                logger.warning("Unknown content type %r is treated as text", content_type)
                 modality = ModalityType.TEXT
                 embedding = self._encode_text(str(content))
 

@@ -28,7 +28,7 @@ class AFMHistoryFiles:
         return deserialize_message(msg_data)
 
     def _afm_storage_dir(self) -> Path:
-        """Return AFM storage directory, isolated per active ``registry_account``."""
+        """Return the directory of the AFM files. Each account has its own directory."""
         owner = registry_account.get()
         if owner is None:
             return self.afm_dir
@@ -45,14 +45,11 @@ class AFMHistoryFiles:
     ) -> bool:
         """Save the history of an AFM conversation.
 
-        Args:
-            session_id: Session identifier
-            messages: List of Message objects
-            turn_counter: Current turn counter
-            metadata: Optional session metadata
+        The vectors of the messages are stored in a separate NumPy file.
 
         Returns:
-            True if saved successfully
+            False if the session ID is not valid or the history could not be saved. The log contains
+            the reason
         """
         if not session_id or not isinstance(session_id, str):
             logger.error("Rejected empty or non-string session_id for save_afm_history")
@@ -97,13 +94,11 @@ class AFMHistoryFiles:
             return False
 
     def load_afm_history(self, session_id: str) -> Optional[Dict[str, Any]]:
-        """Load the history of an AFM conversation.
-
-        Args:
-            session_id: Session identifier
+        """Return the history of an AFM conversation.
 
         Returns:
-            Dictionary with messages, turn_counter and metadata, or None if not found
+            Dictionary with ``messages``, ``turn_counter`` and ``metadata``, or None if the history
+            does not exist or cannot be loaded
 
         Raises:
             ValueError: If only a pickle file exists for the session
@@ -167,11 +162,7 @@ class AFMHistoryFiles:
             return None
 
     def list_afm_sessions(self) -> List[str]:
-        """List the IDs of all stored AFM sessions, including sessions in pickle files.
-
-        Returns:
-            List of session_ids
-        """
+        """Return the IDs of all stored AFM sessions, including sessions in pickle files."""
         try:
             afm_dir = self._afm_storage_dir()
             session_ids = set()
@@ -190,11 +181,8 @@ class AFMHistoryFiles:
     def delete_afm_history(self, session_id: str) -> bool:
         """Delete the history of an AFM conversation in every file format.
 
-        Args:
-            session_id: Session identifier
-
         Returns:
-            True if deleted successfully
+            False if the history does not exist or could not be deleted
         """
         if not session_id or not isinstance(session_id, str):
             logger.error("Rejected empty or non-string session_id for delete_afm_history")

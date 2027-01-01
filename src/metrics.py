@@ -133,7 +133,7 @@ class MetricsCollector:
         if not PROMETHEUS_AVAILABLE:
             logger.warning(
                 "prometheus_client not installed. No metrics are collected. "
-                "Install with: pip install prometheus-client"
+                "Install it with: pip install prometheus-client"
             )
             self._enabled = False
             return
@@ -244,7 +244,7 @@ class MetricsCollector:
 
     @classmethod
     def reset_singleton(cls):
-        """Forget the shared instance, so that the next call creates a new one. For tests only."""
+        """Forget the shared instance, so that the next call creates a new one. Used by tests."""
         cls._instance = None
 
     def _validate_fidelity(self, fidelity: Optional[str]) -> bool:
@@ -446,7 +446,7 @@ class MetricsCollector:
             self.provider_cache_savings_usd.labels(provider=provider).inc(savings)
 
     def reset_all_metrics(self):
-        """Replace all metrics with empty ones. For tests only."""
+        """Replace all metrics with empty ones. Used by tests."""
         if not self._enabled:
             return
 

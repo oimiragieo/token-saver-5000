@@ -1,4 +1,4 @@
-"""Helpers for multimodal media metadata inspection and normalization."""
+"""Media types by file extension, and the sizes of files and payloads."""
 
 from __future__ import annotations
 

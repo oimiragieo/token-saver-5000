@@ -1,8 +1,7 @@
-"""Knowledge compiler — periodic consolidation of flat memories into
-cross-linked markdown concept articles with a navigable index.
+"""Compile stored memories into Markdown articles and an index.
 
-Designed to be called on-demand or via a scheduled hook.  Idempotent:
-rerunning on the same memory set produces the same output.
+Each category becomes one article. Memories with the same statement are included once, and articles
+with similar words link to each other.
 """
 
 from __future__ import annotations
@@ -25,7 +24,10 @@ def _tokenize(text: str) -> set[str]:
 
 
 def _normalize(text: str) -> str:
-    """Ignore case, spacing and final punctuation, but no word: each one can change the meaning."""
+    """Return the text without differences in case, spacing and final punctuation.
+
+    All words are kept, because each can change the meaning.
+    """
     return " ".join(text.casefold().split()).rstrip(" .!?;。！？")
 
 
@@ -33,14 +35,9 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-# ---------------------------------------------------------------------------
-# Data types
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class ConceptArticle:
-    """A compiled concept page grouping related memories."""
+    """The memories of one category with links to related articles."""
 
     title: str
     category: str
@@ -70,7 +67,7 @@ class ConceptArticle:
 
 @dataclass
 class CompilationResult:
-    """Result of a full compilation run."""
+    """Result of a compilation. ``deduplicated`` is the number of repeated memories."""
 
     articles: list[ConceptArticle] = field(default_factory=list)
     index_markdown: str = ""
@@ -79,13 +76,8 @@ class CompilationResult:
     output_dir: str = ""
 
 
-# ---------------------------------------------------------------------------
-# Core compiler
-# ---------------------------------------------------------------------------
-
-
 class KnowledgeCompiler:
-    """Groups, deduplicates, and compiles memories into concept articles."""
+    """Group memories by category, remove repeated statements and create the articles."""
 
     def __init__(
         self,
@@ -94,44 +86,34 @@ class KnowledgeCompiler:
     ):
         self._output_dir = Path(output_dir) if output_dir else data_path("compiled")
 
-    # -- public API ----------------------------------------------------------
-
     def compile(
         self,
         memories: list[dict[str, Any]],
         *,
         write_files: bool = False,
     ) -> CompilationResult:
-        """Compile a list of memory dicts into concept articles.
+        """Create one article for each category and an index.
 
         Args:
-            memories: List of memory dicts (as returned by ``MemoryAPI.list_memories``).
-            write_files: If True, persist markdown files to *output_dir*.
-
-        Returns:
-            CompilationResult with articles, index, and stats.
+            memories: Dictionaries from ``MemoryAPI.list_memories``
+            write_files: Write the articles and ``index.md`` to the output directory
         """
         total = len(memories)
 
-        # 1. Deduplicate
         deduped = self._deduplicate(memories)
 
-        # 2. Group by category
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for mem in deduped:
             groups[mem.get("category", "general")].append(mem)
 
-        # 3. Build articles
         articles: list[ConceptArticle] = []
         for category, mems in sorted(groups.items()):
             title = category.replace("_", " ").title()
             article = ConceptArticle(title=title, category=category, memories=mems)
             articles.append(article)
 
-        # 4. Cross-link: articles that share token overlap
         self._cross_link(articles)
 
-        # 5. Build index
         index_md = self._build_index(articles)
 
         result = CompilationResult(
@@ -157,7 +139,7 @@ class KnowledgeCompiler:
         session_id: str | None = None,
         write_files: bool = False,
     ) -> CompilationResult:
-        """Convenience wrapper that pulls memories from MemoryAPI before compiling."""
+        """Compile the memories of a scope. Without ``memory_api`` the shared instance is used."""
         api = memory_api or MemoryAPI.get_api()
         memories = api.list_memories(
             workspace_id=workspace_id,
@@ -167,8 +149,6 @@ class KnowledgeCompiler:
         )
         return self.compile(memories, write_files=write_files)
 
-    # -- internals -----------------------------------------------------------
-
     def _deduplicate(self, memories: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Keep the first of several memories that make the same statement."""
         kept: dict[str, dict[str, Any]] = {}
@@ -177,7 +157,7 @@ class KnowledgeCompiler:
         return list(kept.values())
 
     def _cross_link(self, articles: list[ConceptArticle]) -> None:
-        """Set related_titles by comparing token overlap between articles."""
+        """Link two articles if more than 10 percent of their combined words occur in both."""
         article_tokens: list[set[str]] = []
         for article in articles:
             combined = " ".join(m.get("text", "") for m in article.memories)
@@ -193,7 +173,7 @@ class KnowledgeCompiler:
                     article.related_titles.append(other.title)
 
     def _build_index(self, articles: list[ConceptArticle]) -> str:
-        """Build an index.md summarizing all articles."""
+        """Return the Markdown index with a link to each article."""
         lines = ["# Knowledge Index\n"]
         lines.append(f"**Compiled:** {_utc_now_iso()}  ")
         lines.append(f"**Articles:** {len(articles)}\n")
@@ -205,7 +185,7 @@ class KnowledgeCompiler:
         return "\n".join(lines)
 
     def _write(self, articles: list[ConceptArticle], index_md: str) -> None:
-        """Persist markdown files to output_dir."""
+        """Write the articles and the index as Markdown files."""
         self._output_dir.mkdir(parents=True, exist_ok=True)
         for article in articles:
             slug = article.title.lower().replace(" ", "-")

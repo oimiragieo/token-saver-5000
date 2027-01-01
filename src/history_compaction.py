@@ -1,4 +1,4 @@
-"""Shorten old turns of a conversation and keep its beginning and its recent turns unchanged."""
+"""Shorten the old turns of a conversation to fit a token budget."""
 
 from __future__ import annotations
 
@@ -31,9 +31,13 @@ def compact_conversation_history(
     budget_tokens: int,
     preserve_recent_turns: int = 2,
 ) -> dict[str, Any]:
-    """Compact older conversation turns while preserving recent tail turns verbatim."""
+    """Return a conversation with a summary of the older turns and the recent turns unchanged.
+
+    System messages are kept as they are if the budget allows it. Otherwise they become part of the
+    summary. The result can exceed ``budget_tokens``, because recent turns are never shortened.
+    """
     if budget_tokens <= 0:
-        raise ValueError("compact_conversation_history requires 'budget_tokens' > 0")
+        raise ValueError("budget_tokens must be greater than 0")
 
     system_messages = [message for message in messages if message.get("role") == "system"]
     non_system = [message for message in messages if message.get("role") != "system"]

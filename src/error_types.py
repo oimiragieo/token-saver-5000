@@ -5,13 +5,13 @@ All of them are subclasses of ``ReliabilityError``.
 
 
 class ReliabilityError(Exception):
-    """Base exception for all reliability infrastructure errors."""
+    """Base class of the exceptions in this module."""
 
     pass
 
 
 class OperationTimeoutError(ReliabilityError):
-    """Raised when an operation exceeds its configured timeout."""
+    """Raised when an operation takes longer than its timeout in seconds."""
 
     def __init__(self, operation: str, timeout: float):
         self.operation = operation
@@ -20,7 +20,7 @@ class OperationTimeoutError(ReliabilityError):
 
 
 class CircuitBreakerOpenError(ReliabilityError):
-    """Raised when circuit breaker is in OPEN state (too many failures)."""
+    """Raised when a circuit breaker rejects a call because the component failed too often."""
 
     def __init__(self, component: str, failure_count: int = None):
         self.component = component
@@ -32,7 +32,7 @@ class CircuitBreakerOpenError(ReliabilityError):
 
 
 class RetryExhaustedError(ReliabilityError):
-    """Raised when all retry attempts have been exhausted."""
+    """Raised when an operation still fails after the last retry."""
 
     def __init__(self, operation: str, max_retries: int, last_exception: Exception = None):
         self.operation = operation
@@ -45,7 +45,11 @@ class RetryExhaustedError(ReliabilityError):
 
 
 class RateLimitExceededError(ReliabilityError):
-    """Raised when rate limit is exceeded (too many requests)."""
+    """Raised when an operation is called more often than its rate limit allows.
+
+    ``rate`` is the limit in requests per second and ``wait_time`` the time in seconds until the
+    next request is possible.
+    """
 
     def __init__(self, operation: str, rate: float, wait_time: float = None):
         self.operation = operation
@@ -58,7 +62,7 @@ class RateLimitExceededError(ReliabilityError):
 
 
 class GracefulDegradationError(ReliabilityError):
-    """Raised when graceful degradation fallback is being used."""
+    """Reports that a component uses its fallback, for example after a model failed to load."""
 
     def __init__(self, component: str, fallback: str, reason: str = None):
         self.component = component

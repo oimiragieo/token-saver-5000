@@ -1,7 +1,7 @@
-"""Error messages with suggestions.
+"""Error messages that suggest similar values.
 
-The messages suggest similar values, for example "Did you mean 'quantum_paper'?" for a misspelled
-file ID, node ID or option.
+The suggestions come from ``difflib.get_close_matches``, for example "Did you mean 'quantum_paper'?"
+for a misspelled file ID, node ID or option.
 """
 
 import difflib
@@ -9,14 +9,13 @@ from typing import List, Optional, Any
 
 
 class SmartError:
-    """Generates helpful error messages with fuzzy-matched suggestions.
+    """Create ``ValueError`` objects whose messages list similar and available values.
 
-    Uses Python's difflib.get_close_matches() to find similar values
-    when users make typos or misremember exact names.
+    The methods return the exception. The caller raises it.
 
     Example:
         >>> valid_ids = ["quantum_paper", "neural_nets", "blockchain_intro"]
-        >>> SmartError.file_id_not_found("quantum_papper", valid_ids)
+        >>> raise SmartError.file_id_not_found("quantum_papper", valid_ids)
         ValueError: file_id 'quantum_papper' not found
         Tip: Did you mean 'quantum_paper'?
            Available: quantum_paper, neural_nets, blockchain_intro
@@ -29,28 +28,17 @@ class SmartError:
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
-        """Generate error for invalid file_id with fuzzy match suggestions.
+        """Return an error for an unknown ``file_id``.
 
         Args:
-            invalid_id: The file_id that wasn't found
-            available_ids: List of valid file_ids to match against
-            n_suggestions: Maximum number of suggestions (default: 3)
-            cutoff: Similarity threshold 0.0-1.0 (default: 0.6 = 60% match)
-
-        Returns:
-            ValueError with helpful message and suggestions
-
-        Example:
-            >>> raise SmartError.file_id_not_found("quntum_paper", ["quantum_paper"])
-            ValueError: file_id 'quntum_paper' not found
-            Tip: Did you mean 'quantum_paper'?
+            invalid_id: The ``file_id`` that was not found
+            available_ids: The known values. The message lists at most five of them
+            n_suggestions: Maximum number of suggestions
+            cutoff: Minimum ``difflib`` similarity of a suggestion, from 0 to 1
         """
-        # Get fuzzy matches
         matches = difflib.get_close_matches(
             invalid_id, available_ids, n=n_suggestions, cutoff=cutoff
         )
-
-        # Build error message
         msg = f"file_id '{invalid_id}' not found"
 
         if matches:
@@ -60,7 +48,6 @@ class SmartError:
                 suggestions = "', '".join(matches)
                 msg += f"\nTip: Did you mean one of: '{suggestions}'?"
 
-        # Always show available options (limit to 5 for brevity)
         if len(available_ids) <= 5:
             available_str = ", ".join(available_ids)
             msg += f"\n   Available: {available_str}"
@@ -78,26 +65,14 @@ class SmartError:
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
-        """Generate error for invalid node_id with fuzzy match suggestions.
+        """Return an error for an unknown ``node_id``.
 
         Args:
-            invalid_id: The node_id that wasn't found
-            available_ids: List of valid node_ids for this file
-            file_id: The file_id context
-            n_suggestions: Maximum number of suggestions (default: 3)
-            cutoff: Similarity threshold 0.0-1.0 (default: 0.6)
-
-        Returns:
-            ValueError with helpful message and suggestions
-
-        Example:
-            >>> raise SmartError.node_id_not_found(
-            ...     "quantum_paper_n99",
-            ...     ["quantum_paper_n0", "quantum_paper_n1"],
-            ...     "quantum_paper"
-            ... )
-            ValueError: node_id 'quantum_paper_n99' not found in file 'quantum_paper'
-            Tip: Did you mean 'quantum_paper_n1'?
+            invalid_id: The ``node_id`` that was not found
+            available_ids: The node identifiers of the file. The message shows their format
+            file_id: The file that was searched
+            n_suggestions: Maximum number of suggestions
+            cutoff: Minimum ``difflib`` similarity of a suggestion, from 0 to 1
         """
         matches = difflib.get_close_matches(
             invalid_id, available_ids, n=n_suggestions, cutoff=cutoff
@@ -112,7 +87,6 @@ class SmartError:
                 suggestions = "', '".join(matches)
                 msg += f"\nTip: Did you mean one of: '{suggestions}'?"
 
-        # Show node count and format example
         msg += f"\n   File '{file_id}' has {len(available_ids)} nodes"
         if available_ids:
             msg += f"\n   Format: '{available_ids[0].rsplit('_n', 1)[0]}_nX' where X = 0 to {len(available_ids)-1}"
@@ -127,26 +101,14 @@ class SmartError:
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
-        """Generate error for invalid enum value with fuzzy match suggestions.
+        """Return an error for a value that is not one of the valid options.
 
         Args:
-            invalid_value: The value that wasn't recognized
-            valid_values: List of valid enum values
-            enum_name: Name of the parameter (e.g., "fidelity_level", "use_case")
-            n_suggestions: Maximum number of suggestions (default: 3)
-            cutoff: Similarity threshold 0.0-1.0 (default: 0.6)
-
-        Returns:
-            ValueError with helpful message and suggestions
-
-        Example:
-            >>> raise SmartError.invalid_enum_value(
-            ...     "DETALED",
-            ...     ["ABSTRACT", "OUTLINE", "STRUCTURE", "DETAILED", "RAW"],
-            ...     "fidelity_level"
-            ... )
-            ValueError: Invalid fidelity_level: 'DETALED'
-            Tip: Did you mean 'DETAILED'?
+            invalid_value: The value that was not recognized
+            valid_values: All valid options. The message lists them
+            enum_name: Name of the parameter, for example "fidelity_level"
+            n_suggestions: Maximum number of suggestions
+            cutoff: Minimum ``difflib`` similarity of a suggestion, from 0 to 1
         """
         matches = difflib.get_close_matches(
             invalid_value, valid_values, n=n_suggestions, cutoff=cutoff
@@ -161,7 +123,6 @@ class SmartError:
                 suggestions = "', '".join(matches)
                 msg += f"\nTip: Did you mean one of: '{suggestions}'?"
 
-        # Show valid options
         valid_str = ", ".join(valid_values)
         msg += f"\n   Valid options: {valid_str}"
 
@@ -174,26 +135,13 @@ class SmartError:
         expected_type: str,
         constraints: Optional[str] = None,
     ) -> ValueError:
-        """Generate error for invalid parameter value.
+        """Return an error for a parameter value of the wrong type or range.
 
         Args:
             param_name: Name of the parameter
-            param_value: The invalid value provided
-            expected_type: Description of expected type (e.g., "positive integer", "string")
-            constraints: Optional description of constraints (e.g., "between 1-1000")
-
-        Returns:
-            ValueError with helpful message
-
-        Example:
-            >>> raise SmartError.invalid_parameter(
-            ...     "num_nodes",
-            ...     -5,
-            ...     "positive integer",
-            ...     "between 1-1000"
-            ... )
-            ValueError: Invalid num_nodes: -5
-            Tip: Expected positive integer (between 1-1000)
+            param_value: The rejected value. The message contains it
+            expected_type: Description of the expected type, for example "positive integer"
+            constraints: Description of further limits, for example "between 1 and 1000"
         """
         msg = f"Invalid {param_name}: {param_value}"
         msg += f"\nTip: Expected {expected_type}"
@@ -205,40 +153,19 @@ class SmartError:
 
     @staticmethod
     def missing_required_field(field_name: str, parent_object: str = "input") -> ValueError:
-        """Generate error for missing required field.
+        """Return an error for a required field that the caller omitted.
 
         Args:
             field_name: Name of the missing field
-            parent_object: Context where field was expected (default: "input")
-
-        Returns:
-            ValueError with helpful message
-
-        Example:
-            >>> raise SmartError.missing_required_field("file_id", "ingest_context")
-            ValueError: Missing required field 'file_id' in ingest_context
-            Tip: This field is required and cannot be omitted
+            parent_object: Name of the tool or object that requires the field
         """
         msg = f"Missing required field '{field_name}' in {parent_object}"
-        msg += "\nTip: This field is required and cannot be omitted"
+        msg += "\nTip: Provide a value for this field"
         return ValueError(msg)
 
 
-# Convenience functions for backward compatibility
 def suggest_file_id(invalid_id: str, available_ids: List[str]) -> str:
-    """Get fuzzy-matched suggestions for file_id.
-
-    Args:
-        invalid_id: The file_id that wasn't found
-        available_ids: List of valid file_ids
-
-    Returns:
-        Formatted suggestion string or empty string if no matches
-
-    Example:
-        >>> suggest_file_id("quantum_papper", ["quantum_paper", "neural_nets"])
-        "Did you mean 'quantum_paper'?"
-    """
+    """Return a "Did you mean" question for a file ID, or an empty string without a close match."""
     matches = difflib.get_close_matches(invalid_id, available_ids, n=1, cutoff=0.6)
     if matches:
         return f"Did you mean '{matches[0]}'?"
@@ -246,19 +173,7 @@ def suggest_file_id(invalid_id: str, available_ids: List[str]) -> str:
 
 
 def suggest_node_id(invalid_id: str, available_ids: List[str]) -> str:
-    """Get fuzzy-matched suggestions for node_id.
-
-    Args:
-        invalid_id: The node_id that wasn't found
-        available_ids: List of valid node_ids
-
-    Returns:
-        Formatted suggestion string or empty string if no matches
-
-    Example:
-        >>> suggest_node_id("quantum_paper_n99", ["quantum_paper_n0", "quantum_paper_n1"])
-        "Did you mean 'quantum_paper_n1'?"
-    """
+    """Return a "Did you mean" question for a node ID, or an empty string without a close match."""
     matches = difflib.get_close_matches(invalid_id, available_ids, n=1, cutoff=0.6)
     if matches:
         return f"Did you mean '{matches[0]}'?"
@@ -266,19 +181,7 @@ def suggest_node_id(invalid_id: str, available_ids: List[str]) -> str:
 
 
 def suggest_enum(invalid_value: str, valid_values: List[str]) -> str:
-    """Get fuzzy-matched suggestions for enum value.
-
-    Args:
-        invalid_value: The value that wasn't recognized
-        valid_values: List of valid enum values
-
-    Returns:
-        Formatted suggestion string or empty string if no matches
-
-    Example:
-        >>> suggest_enum("DETALED", ["ABSTRACT", "DETAILED", "RAW"])
-        "Did you mean 'DETAILED'?"
-    """
+    """Return a "Did you mean" question for an option, or an empty string without a close match."""
     matches = difflib.get_close_matches(invalid_value, valid_values, n=1, cutoff=0.6)
     if matches:
         return f"Did you mean '{matches[0]}'?"

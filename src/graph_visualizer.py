@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class VisualizationConfig:
-    """Options of the visualization."""
+    """Options of the visualization. ``max_nodes`` keeps the nodes with the highest importance."""
 
     max_nodes: int = 50
     min_importance: float = 0.0
@@ -34,21 +34,22 @@ class GraphVisualizer:
     def render_ascii(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
         """Return the most important nodes and their edges as text.
 
-        Args:
-            file_id: Document ID to visualize
-            config: Optional visualization configuration
+        At most 20 edges are listed. They belong to the ten most important nodes.
 
         Example:
             ```
             Semantic Graph: paper (10 nodes, 15 edges)
 
             Top Nodes by Importance:
-            * paper_n0 [0.18] "Quantum computing uses qubits..."
-            * paper_n3 [0.14] "Superposition enables parallel..."
+              paper_n0 [0.18] "Quantum computing uses qubits..."
+              paper_n3 [0.14] "Superposition enables parallel..."
 
             Edge Connections (top nodes):
               n0 --[0.82]--> n3
             ```
+
+        Raises:
+            ValueError: If the document has no graph
         """
         config = config or self.config
 
@@ -105,9 +106,7 @@ class GraphVisualizer:
     def export_json(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
         """Return the graph as JSON.
 
-        Args:
-            file_id: Document ID to export
-            config: Optional visualization configuration
+        The statistics describe the exported nodes and edges, not the whole graph.
 
         Example:
             ```json
@@ -203,10 +202,6 @@ class GraphVisualizer:
     def export_graphml(self, file_id: str, output_path: str) -> str:
         """Write the graph to a GraphML file, for example for Gephi or Cytoscape.
 
-        Args:
-            file_id: Document ID to export
-            output_path: Path of the file
-
         Returns:
             Message with the path and the size of the graph
         """
@@ -244,11 +239,6 @@ class GraphVisualizer:
         The color and size of a node show its importance, and the width of an edge shows the
         similarity.
 
-        Args:
-            file_id: Document ID to visualize
-            output_path: Path of the file
-            config: Optional visualization configuration
-
         Returns:
             Message with the path and the number of nodes
         """
@@ -256,7 +246,7 @@ class GraphVisualizer:
             from pyvis.network import Network
         except ImportError:
             raise ImportError(
-                "pyvis is required for HTML visualization. Install with: pip install pyvis"
+                "pyvis is required for HTML visualization. Install it with: pip install pyvis"
             )
 
         config = config or self.config
@@ -311,10 +301,6 @@ class GraphVisualizer:
 
     def explain_compression_decision(self, file_id: str, node_id: str) -> str:
         """Return whether a node is in the skeleton, with its importance and its neighbors.
-
-        Args:
-            file_id: Document ID
-            node_id: Node to explain
 
         Example:
             ```

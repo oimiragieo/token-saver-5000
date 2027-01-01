@@ -1,4 +1,4 @@
-"""Preventive stable-prefix guard for cache-friendly prompt assembly."""
+"""Arrangement and checks of prompt sections that keep the stable prefix cacheable."""
 
 from __future__ import annotations
 
@@ -33,12 +33,12 @@ def cache_align_sections(
     sections: list[dict[str, Any]],
     max_reorder_moves: int = 3,
 ) -> dict[str, Any]:
-    """Deterministically align prompt sections by volatility while pinning anchors.
+    """Move the prompt sections that rarely change towards the beginning.
 
-    Volatility order: ``global < session < none``. Sections named ``identity`` or
-    ``constraints`` (or with ``pinned=True``) remain fixed at their original indices.
-    Non-pinned sections are moved toward sorted order via adjacent transpositions,
-    bounded by ``max_reorder_moves``.
+    The order is ``global``, ``session``, ``none``. Without a valid ``volatility``, the name of a
+    section decides. Sections named ``identity`` or ``constraints`` and sections with
+    ``pinned=True`` keep their position. At most ``max_reorder_moves`` swaps are made, so the
+    sections can remain partly unsorted.
     """
     if not isinstance(sections, list) or not sections:
         raise ValueError("'sections' must be a non-empty list")
@@ -51,7 +51,7 @@ def cache_align_sections(
 
     for idx, sec in enumerate(sections):
         if not isinstance(sec, dict) or "name" not in sec or "content" not in sec:
-            raise ValueError("Each section must be a dict with 'name' and 'content'")
+            raise ValueError("Each section must be an object with 'name' and 'content'")
         is_pinned = sec.get("name") in _ANCHOR_NAMES or bool(sec.get("pinned", False))
         if is_pinned:
             pinned_indices.add(idx)
@@ -60,7 +60,7 @@ def cache_align_sections(
             movable_slots.append(idx)
             movable_items.append((rank, len(movable_items), dict(sec)))
 
-    # Bound adjacent transpositions to max_reorder_moves using insertion-style swaps.
+    # Insertion sort with a limited number of swaps.
     moves_used = 0
     for i in range(1, len(movable_items)):
         j = i
@@ -90,7 +90,7 @@ def cache_align_sections(
         rank = _VOLATILITY_RANK[vol]
         if rank > max_rank_seen:
             max_rank_seen = rank
-        # Never emit a breakpoint once a more-volatile section has appeared earlier.
+        # A breakpoint is useful only if all sections before it change as rarely as this one.
         if vol in ("global", "session") and rank >= max_rank_seen:
             next_vol = aligned_vols[idx + 1] if idx + 1 < len(aligned_sections) else None
             if next_vol != vol:
@@ -109,7 +109,11 @@ def evaluate_prompt_stability(
     *,
     max_stable_prefix_chars: int = 5000,
 ) -> dict[str, Any]:
-    """Return a guard verdict for the stable prompt prefix."""
+    """Search the stable prefix of a prompt for content that prevents caching.
+
+    Only the first ``max_stable_prefix_chars`` characters are searched. The order of the sections is
+    checked as well.
+    """
     if not isinstance(max_stable_prefix_chars, int) or max_stable_prefix_chars <= 0:
         raise ValueError("'max_stable_prefix_chars' must be an integer > 0")
 
@@ -137,8 +141,8 @@ def evaluate_prompt_stability(
             {
                 "code": "section_order_violation",
                 "message": (
-                    "Stable prompt sections must stay in canonical order before volatile metadata "
-                    "and the user query."
+                    "Put the stable prompt sections in the recommended order, before the metadata and "
+                    "the user query."
                 ),
                 "match": "",
                 "position": 0,
@@ -148,8 +152,8 @@ def evaluate_prompt_stability(
     warning = None
     if violations:
         warning = (
-            "Prompt stability guard found cache-breaking content in the stable prefix. "
-            "Move volatile data to metadata or the user-query tail before sending this prompt."
+            "Providers cannot reliably cache the stable prefix. "
+            "Correct the listed violations before you send the prompt."
         )
 
     return {

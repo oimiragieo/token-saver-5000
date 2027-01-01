@@ -1,4 +1,4 @@
-"""Model-aware optimization recommendations for cost, fidelity, and prompt shaping."""
+"""Recommendations for a model: fidelity level, output format, prompt caching and input cost."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def _require_numeric_field(
         if value is not None:
             return value
     supported = ", ".join(field_names)
-    raise ValueError(f"Unable to determine {label}; expected one of: {supported}")
+    raise ValueError(f"Could not find the {label} in api_response. Expected one of: {supported}")
 
 
 def _find_provider_cache_read_tokens(payload: dict[str, Any], field_name: str) -> int | None:
@@ -81,6 +81,13 @@ def summarize_provider_cache_usage(
     file_id: str | None = None,
     expected_cache_hit: bool = False,
 ) -> dict[str, Any]:
+    """Return the cache hits and the estimated savings from the response of a provider.
+
+    The token counts are found at any depth of ``api_response``.
+
+    Raises:
+        ValueError: If ``api_response`` does not contain the token counts of the provider.
+    """
     if not isinstance(api_response, dict):
         raise ValueError("summarize_provider_cache_usage requires dict 'api_response'")
 
@@ -89,8 +96,8 @@ def summarize_provider_cache_usage(
     cache_read_tokens = _find_provider_cache_read_tokens(api_response, profile.cache_read_field)
     if cache_read_tokens is None:
         raise ValueError(
-            f"Unable to determine provider cache read tokens; expected field "
-            f"'{profile.cache_read_field}' in api_response"
+            f"Could not find the cache read tokens in api_response. Expected the field "
+            f"'{profile.cache_read_field}'"
         )
     total_output_tokens = _require_numeric_field(
         api_response, _OUTPUT_TOKEN_FIELDS, "output tokens"
@@ -121,15 +128,15 @@ def summarize_provider_cache_usage(
 
     if expected_cache_hit and cache_read_tokens == 0:
         summary["warning"] = (
-            "Expected a provider-side cache hit but observed a cache miss. "
-            "Check prompt prefix stability, hidden dynamic metadata, and provider cache configuration."
+            "A provider cache hit was expected, but the response reports a cache miss. "
+            "Check that the prompt prefix is identical in each request and that caching is enabled."
         )
 
     return summary
 
 
 def advise_cache_threshold(*, model: str, prompt_tokens: int) -> dict[str, Any]:
-    """Explain whether a prompt is large enough to benefit from provider caching."""
+    """Tell whether a prompt has the minimum length for the prompt cache of a provider."""
     if not isinstance(prompt_tokens, int) or prompt_tokens < 0:
         raise ValueError("advise_cache_threshold requires integer 'prompt_tokens' >= 0")
     profile = get_provider_profile(model)
@@ -151,9 +158,9 @@ def advise_cache_threshold(*, model: str, prompt_tokens: int) -> dict[str, Any]:
             * profile.cache_token_increment
         )
     guidance = (
-        "Prompt is eligible for cache accounting thresholds; keep the reusable prefix byte-stable."
+        "The prompt is eligible for provider caching. Keep the reusable prefix identical."
         if eligible
-        else "Prompt is not yet eligible for provider cache accounting thresholds; increase stable reusable prefix size before expecting cache eligibility."
+        else "The prompt is too short to be eligible for provider caching. Use a longer stable prefix."
     )
     return {
         "model": profile.model,
@@ -168,7 +175,7 @@ def advise_cache_threshold(*, model: str, prompt_tokens: int) -> dict[str, Any]:
 
 
 def build_prompt_cache_key(*, model: str, workflow_id: str, stable_prefix: str) -> str:
-    """Build a deterministic prompt_cache_key from workflow identity and stable prefix."""
+    """Return a cache key with the model, the workflow and a hash of the stable prefix."""
     if not isinstance(workflow_id, str) or not workflow_id.strip():
         raise ValueError("build_prompt_cache_key requires non-empty 'workflow_id'")
     if not isinstance(stable_prefix, str) or not stable_prefix.strip():
@@ -233,7 +240,7 @@ def optimize_for_model(
         },
         "recommended_output_format": profile.recommended_output_format,
         "cache_strategy": (
-            f"Monitor provider cache reads via '{profile.cache_read_field}' and keep the prompt prefix stable."
+            f"Monitor the cache reads in '{profile.cache_read_field}' and keep the prompt prefix stable."
         ),
         "routing_stickiness": {
             "supports_prompt_cache_key": profile.supports_prompt_cache_key,

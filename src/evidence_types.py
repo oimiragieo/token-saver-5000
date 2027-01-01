@@ -1,4 +1,4 @@
-"""Shared contract checks and quality metrics for evidence bundles."""
+"""Contract checks and quality metrics of evidence bundles."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 
 class ContractStatus(Enum):
-    """Status of a contract check."""
+    """Outcome of a contract check. ERROR means that the check itself failed to run."""
 
     PASSED = "passed"
     FAILED = "failed"
@@ -19,7 +19,7 @@ class ContractStatus(Enum):
 
 @dataclass
 class ContractCheck:
-    """Individual contract check result."""
+    """Outcome of one contract check."""
 
     name: str
     status: ContractStatus
@@ -46,12 +46,12 @@ class ContractCheck:
 
 @dataclass
 class ContractResult:
-    """Result of contract verification (preconditions or postconditions).
+    """Outcome of all preconditions or all postconditions of an operation.
 
     Attributes:
-        checks: List of individual check results
-        overall_passed: Whether all required checks passed
-        timestamp: When verification was performed
+        checks: Outcome of each check
+        overall_passed: False if a check failed or could not run
+        timestamp: Time of the verification in seconds since the Unix epoch
     """
 
     checks: List[ContractCheck] = field(default_factory=list)
@@ -59,14 +59,14 @@ class ContractResult:
     timestamp: float = field(default_factory=time.time)
 
     def add_check(self, name: str, passed: bool, message: Optional[str] = None) -> None:
-        """Add a check result."""
+        """Add the outcome of a check that ran."""
         status = ContractStatus.PASSED if passed else ContractStatus.FAILED
         self.checks.append(ContractCheck(name=name, status=status, message=message))
         if not passed:
             self.overall_passed = False
 
     def add_error(self, name: str, error: str) -> None:
-        """Add an error check."""
+        """Add a check that could not run, with the error message."""
         self.checks.append(ContractCheck(name=name, status=ContractStatus.ERROR, message=error))
         self.overall_passed = False
 
@@ -96,14 +96,15 @@ class ContractResult:
 
 @dataclass
 class QualityMetrics:
-    """Quality metrics for compression operation.
+    """Quality measurements of a compression. A value is None when it was not measured.
 
-    Tracks multiple dimensions of compression quality:
-    - ssim_score: Semantic SSIM (structure preservation)
-    - embedding_similarity: Cosine similarity of embeddings
-    - compression_ratio: Achieved compression ratio
-    - token_reduction: Percentage of tokens saved
-    - structure_score: Graph connectivity preservation
+    Attributes:
+        ssim_score: Structural similarity of the semantic graphs
+        embedding_similarity: Cosine similarity of the embeddings
+        compression_ratio: Input tokens divided by output tokens
+        token_reduction: Saved tokens in percent, from 0 to 100
+        structure_score: Share of the graph connections that were kept
+        custom_metrics: Further values by name
     """
 
     ssim_score: Optional[float] = None

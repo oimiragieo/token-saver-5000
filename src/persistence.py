@@ -1,8 +1,8 @@
-"""Persistent storage for documents, AFM conversations and file sync metadata.
+"""Storage of documents, AFM conversations and file sync metadata.
 
-Documents are stored in ChromaDB when it is installed and in JSON files otherwise. Files written
-by older versions as JSON with NumPy arrays can still be read. Pickle files are rejected because
-loading them can run arbitrary code.
+Documents are stored in ChromaDB when it is installed and in JSON files otherwise. JSON documents
+that keep their vectors in a separate NumPy file can be read as well. Pickle files are rejected,
+because loading them can run arbitrary code.
 """
 
 import hashlib
@@ -31,7 +31,8 @@ from .persistence_afm import AFMHistoryFiles
 from .persistence_files import ConfinedFiles
 from .safe_identifier import validate_safe_storage_id, validate_scope_value
 
-# JSON documents: one file that contains the text, the graph and the vectors.
+# In version 3, one file contains the text, the graph and the vectors. Documents of earlier versions
+# keep the vectors in a separate file.
 DOCUMENT_FORMAT_VERSION = 3
 _CHROMA_LOCK = threading.Lock()
 _SIDECAR_SUFFIXES = ("_graph", "_chunks", "_chunks.ids", "_embeddings.ids")
@@ -53,8 +54,10 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     """Stores documents in ChromaDB or JSON files, and conversations and metadata in JSON files."""
 
     def __init__(self, storage_dir: str | Path | None = None):
-        """Args:
-        storage_dir: Directory for persistent storage (default: the data directory).
+        """Open the storage, and use JSON files if ChromaDB cannot be initialized.
+
+        Args:
+            storage_dir: Directory for all files. The default is the data directory
         """
         self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path()
         self.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -137,12 +140,8 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             )
         return canonical_id, storage_key_for_canonical_id(canonical_id)
 
-    # --- Graph files of the ChromaDB backend ---
-
     _serialize_chunks_safe = staticmethod(serialize_chunks)
     _deserialize_chunks_safe = staticmethod(deserialize_chunks)
-
-    # --- Documents ---
 
     def save_document(
         self,
@@ -155,16 +154,17 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> bool:
-        """Save document to persistent storage.
+        """Save a document and replace an earlier version of it.
 
         Args:
-            file_id: Document identifier
-            chunks: Dictionary of SemanticNode objects
-            graph_data: NetworkX graph data
-            metadata: Document metadata
+            file_id: Identifier of the document
+            chunks: ``SemanticNode`` objects by node ID
+            graph_data: Data of the NetworkX graph
+            metadata: Metadata of the document
 
         Returns:
-            True if saved successfully
+            False if the identifier is not valid or the document could not be saved. The log
+            contains the reason
         """
         # Check file_id before it becomes part of a path. Only scoped identifiers are
         # percent-encoded. An identifier without a scope could otherwise leave documents_dir.
@@ -192,7 +192,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     @property
     def _chroma(self) -> Any:
         if self.chroma_client is None:
-            raise RuntimeError("ChromaDB client is unavailable")
+            raise RuntimeError("ChromaDB is not available")
         return self.chroma_client
 
     def _chroma_manifest(self, file_id: str) -> Path:
@@ -202,7 +202,8 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
 
     @staticmethod
     def _revision_name(file_id: str, revision: str) -> str:
-        # Derive the collection and graph key locally, never from a stored path.
+        # The name of the collection and the graph is calculated, because a stored path is not
+        # trusted.
         return "rev_" + hashlib.sha256(f"{file_id}\0{revision}".encode()).hexdigest()[:48]
 
     def _active_revision(self, file_id: str) -> str | None:
@@ -211,7 +212,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return None
         data = read_json(manifest)
         if data["file_id"] != file_id or not isinstance(data["revision"], str):
-            raise ValueError("Inconsistent ChromaDB revision manifest")
+            raise ValueError("The ChromaDB revision manifest is invalid")
         return self._revision_name(file_id, data["revision"])
 
     def _chroma_sidecars(self, key: str) -> list[Path]:
@@ -221,7 +222,11 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         ]
 
     def _chroma_target(self, file_id: str) -> tuple[str, str]:
-        """Resolve an active revision or an older hashed or unscoped collection."""
+        """Return the names of the collection and the graph file of a document.
+
+        The revision in the manifest is used first. Without a manifest, the name of the collection
+        is the hash of the identifier or the identifier itself.
+        """
         name = self._active_revision(file_id)
         if name:
             return name, name
@@ -237,7 +242,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                 raise
             coll = self._chroma.get_collection(name=legacy)
             if (coll.metadata or {}).get("file_id") != file_id:
-                raise ValueError("Legacy ChromaDB collection file_id mismatch")
+                raise ValueError("The ChromaDB collection belongs to a different document")
             return legacy, key
         return name, key
 
@@ -266,7 +271,11 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         graph_data: Dict[str, Any],
         metadata: Dict[str, Any],
     ) -> bool:
-        """Publish only complete, immutable collection and graph pairs."""
+        """Save a document as a new revision and remove the previous one.
+
+        The manifest refers to the new revision only after its collection and graph are complete. If
+        the save is interrupted, the previous revision remains in use.
+        """
         storage_key = storage_key_for_canonical_id(file_id)
         revision = uuid4().hex
         name = self._revision_name(file_id, revision)
@@ -330,7 +339,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                     )
 
     def _unhashed_scoped_files(self, file_id: str) -> list[Path]:
-        """Files of a scoped document whose names contain the full canonical ID, not its hash."""
+        """Return the files of a scoped document that are named after its identifier, not its hash."""
         if not file_id.startswith(SCOPE_PREFIX) or len(file_id) > 255 - len("_chunks.ids.json"):
             return []
         return [
@@ -339,7 +348,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         ]
 
     def _json_read_key(self, file_id: str) -> str:
-        """Return the name a stored JSON document has on disk."""
+        """Return the file name of a stored JSON document without its extension."""
         storage_key = storage_key_for_canonical_id(file_id)
         old_files = self._unhashed_scoped_files(file_id)
         if old_files and old_files[0].exists():
@@ -356,7 +365,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                 or payload.get("file_id") != storage_key
                 or "chunks" not in payload
             ):
-                raise ValueError(f"Document name {storage_key} is occupied by a legacy sidecar")
+                raise ValueError(
+                    f"The name {storage_key} is used by a data file of another document"
+                )
         return path
 
     def _save_document_json(
@@ -366,7 +377,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         graph_data: Dict[str, Any],
         metadata: Dict[str, Any],
     ) -> bool:
-        """Publish text, graph and vectors with one atomic replacement."""
+        """Write text, graph and vectors to one file, which replaces the previous file in one step."""
         storage_key = storage_key_for_canonical_id(file_id)
         try:
             doc_file = self._json_document_path(storage_key)
@@ -395,13 +406,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
-        """Load document from persistent storage.
+        """Return a stored document with the keys ``chunks``, ``graph_data`` and ``metadata``.
 
-        Args:
-            file_id: Document identifier
-
-        Returns:
-            Dictionary with chunks, graph_data, metadata, or None if not found
+        The result is None if the document does not exist or cannot be loaded. Errors are logged.
         """
         # Check file_id before it becomes part of a path, as in save_document.
         canonical_id, storage_key_or_err = self._resolve_document_identity(
@@ -426,13 +433,13 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return None
 
     def _load_document_chromadb(self, file_id: str) -> Optional[Dict[str, Any]]:
-        """Load document from ChromaDB."""
+        """Return a document from ChromaDB, or None if it cannot be loaded."""
         storage_key = storage_key_for_canonical_id(file_id)
         try:
             collection_name, graph_key = self._chroma_target(file_id)
             collection = self._chroma.get_collection(name=collection_name)
             if (collection.metadata or {}).get("file_id") != file_id:
-                raise ValueError("ChromaDB collection file_id mismatch")
+                raise ValueError("The ChromaDB collection belongs to a different document")
 
             results = collection.get(include=["embeddings", "documents", "metadatas"])
 
@@ -455,7 +462,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
 
             graph_data = self._load_graph_data_safe(graph_key)
             if graph_data is None and collection_name.startswith("rev_"):
-                raise ValueError("Missing graph for the current ChromaDB revision")
+                raise ValueError("The graph of the current ChromaDB revision is missing")
             if graph_data is None:
                 logger.warning(f"No graph data found for {storage_key}")
                 graph_data = {}
@@ -473,9 +480,10 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return None
 
     def _load_document_json(self, file_id: str) -> Optional[Dict[str, Any]]:
-        """Load a document from its JSON file.
+        """Return a document from its JSON file, or None if it cannot be loaded.
 
-        Raises ValueError if only a pickle file exists for the document.
+        Raises:
+            ValueError: If the document is invalid or only a pickle file exists for it
         """
         storage_key = storage_key_for_canonical_id(file_id)
         try:
@@ -499,11 +507,11 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                 if (file_id.startswith(SCOPE_PREFIX) or storage_key.startswith("sc_")) and (
                     data.get("file_id") != file_id
                 ):
-                    logger.error(f"Scoped document identity mismatch for {storage_key}")
+                    logger.error(f"The file {storage_key} belongs to a different document")
                     return None
 
-                # Only older documents keep vectors in separate files. Such files can remain
-                # after the document was saved again, so the format version decides.
+                # Documents before version 3 keep the vectors in separate files. These files can
+                # remain after the document is saved again, so the format version decides.
                 if (
                     data.get("_format_version", 2) < DOCUMENT_FORMAT_VERSION
                     and embeddings_file.exists()
@@ -517,7 +525,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                         else:
                             ids = list(data.get("chunks", {}))
                     if not isinstance(ids, list) or len(ids) != len(embeddings):
-                        raise ValueError("Mismatched legacy document embeddings and IDs")
+                        raise ValueError("The numbers of stored vectors and node IDs are different")
                     for node_id, embedding in zip(ids, embeddings):
                         if str(node_id) in data.get("chunks", {}):
                             data["chunks"][str(node_id)]["embedding"] = embedding
@@ -547,14 +555,14 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return None
 
         except ValueError:
-            # The caller has to see why a file was rejected.
+            # load_document logs the reason.
             raise
         except Exception as e:
             logger.error(f"JSON load failed for {file_id}: {e}")
             return None
 
     def _list_all_internal_document_ids(self) -> List[str]:
-        """Return all canonical document IDs (scoped and unscoped) for internal use."""
+        """Return the identifiers of all documents, with and without a scope."""
         if self.use_chromadb:
             with _CHROMA_LOCK:
                 return self._list_documents_chromadb()
@@ -567,10 +575,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> List[str]:
-        """List all persisted document IDs.
+        """Return the file IDs of the documents in a scope.
 
-        Returns:
-            List of file_ids
+        Without a scope field, only documents without a scope are returned.
         """
         file_ids = sorted(self._list_all_internal_document_ids())
 
@@ -599,7 +606,10 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                     yield collection.name, file_id
 
     def _list_documents_chromadb(self) -> List[str]:
-        """Only the published revision of each document is visible."""
+        """Return the identifiers of the documents in ChromaDB.
+
+        Revisions to which no manifest refers are left out.
+        """
         try:
             file_ids = []
             for name, file_id in self._chroma_documents():
@@ -615,7 +625,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return []
 
     def _list_documents_json(self) -> List[str]:
-        """List the documents in the JSON and pickle files of the storage directory."""
+        """Return the identifiers of the documents in JSON and pickle files."""
         try:
             file_ids = set()
             if self._is_reparse_or_symlink(self.storage_dir) or self._is_reparse_or_symlink(
@@ -691,7 +701,10 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return []
 
     def has_persisted_document(self, file_id: str) -> bool:
-        """Distinguish an unsaved document from an interrupted delete without loading vectors."""
+        """Tell whether the storage contains a file or collection of a document.
+
+        The document is not loaded, so a document that was only partly deleted is found as well.
+        """
         canonical_id, key = self._resolve_document_identity(file_id)
         if canonical_id is None:
             raise ValueError(key)
@@ -716,7 +729,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> bool:
-        """Return true on deletion, false if absent or if cleanup failed."""
+        """Delete a document. Return False if it does not exist or cannot be deleted."""
         # Check file_id before it becomes part of a path, as in save_document.
         canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
@@ -740,7 +753,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return False
 
     def _delete_document_chromadb(self, file_id: str) -> bool:
-        """Delete every stored revision of a document from ChromaDB."""
+        """Delete all revisions of a document from ChromaDB."""
         storage_key = storage_key_for_canonical_id(file_id)
         try:
             name, key = self._chroma_target(file_id)
@@ -762,20 +775,21 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return False
 
     def _json_document_files(self, storage_key: str) -> list[Path]:
-        # Graph sidecars belong to the Chroma backend. JSON embeds its graph.
+        # Separate graph files belong to ChromaDB. A JSON document contains its graph.
         paths = [
             self._json_document_path(storage_key),
             self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl")),
             self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.npz")),
         ]
-        # The IDs file of an older document is a list. Another document can have the same name.
+        # In documents of earlier versions this file contains a list of node IDs. A document can
+        # also have this name.
         ids = self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.ids.json"))
         if ids.exists() and isinstance(read_json(ids), list):
             paths.append(ids)
         return paths
 
     def _delete_document_json(self, file_id: str) -> bool:
-        """Delete a document from JSON storage, including files in older formats."""
+        """Delete the files of a document, including files of earlier versions."""
         deleted = False
         storage_key = storage_key_for_canonical_id(file_id)
 
@@ -790,7 +804,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                         if isinstance(payload.get("file_id"), str) and payload[
                             "file_id"
                         ].startswith(SCOPE_PREFIX):
-                            logger.error(f"Refused cross-tenant delete for {storage_key}")
+                            logger.error(
+                                f"Did not delete {storage_key}: it belongs to a scoped document"
+                            )
                             return False
                     except (OSError, ValueError, TypeError):
                         return False
@@ -809,19 +825,8 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"JSON delete failed for {storage_key}: {e}")
             return False
 
-    # --- AFM conversations ---
-
-    # --- File sync metadata ---
-
     def save_file_sync_metadata(self, metadata_dict: Dict[str, Dict]) -> bool:
-        """Save file sync metadata.
-
-        Args:
-            metadata_dict: Dictionary of file_id -> metadata
-
-        Returns:
-            True if saved successfully
-        """
+        """Save the file sync metadata, given by file ID. Return False if this fails."""
         sync_file = self.storage_dir / "file_sync_metadata.json"
 
         try:
@@ -834,11 +839,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return False
 
     def load_file_sync_metadata(self) -> Optional[Dict[str, Dict]]:
-        """Load file sync metadata.
-
-        Returns:
-            Dictionary of file_id -> metadata, or None if not found
-        """
+        """Return the file sync metadata by file ID, or None if it does not exist or cannot be read."""
         sync_file = self.storage_dir / "file_sync_metadata.json"
 
         if not sync_file.exists():
@@ -854,14 +855,8 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"Failed to load file sync metadata: {e}")
             return None
 
-    # --- Maintenance ---
-
     def get_storage_stats(self) -> Dict[str, Any]:
-        """Get storage statistics.
-
-        Returns:
-            Dictionary with storage stats
-        """
+        """Return the backend, the number of documents and conversations, and the disk usage in MB."""
         stats: dict[str, Any] = {
             "storage_dir": str(self.storage_dir),
             "backend": "ChromaDB" if self.use_chromadb else "JSON",
@@ -880,10 +875,10 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         return stats
 
     def clear_all(self) -> bool:
-        """Delete the stored documents and conversations. This cannot be undone.
+        """Delete all documents, conversations and file sync metadata. This cannot be undone.
 
         Returns:
-            True if cleared successfully
+            False if an error occurred. In this case some files can remain
         """
         try:
             if self.use_chromadb and self.chroma_client:

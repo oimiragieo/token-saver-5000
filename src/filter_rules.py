@@ -1,19 +1,19 @@
-"""Custom filter rules engine with TOML DSL.
+"""Rules from TOML files that filter the output of commands.
 
-Allows users to define project-specific CLI output filtering rules
-in `.gotcontext.toml` (project-local) or `~/.config/gotcontext/filters.toml`
-(user-global). Rules are matched by command hint and applied as an
-8-stage pipeline before built-in strategies.
+A project defines rules in ``.gotcontext.toml`` and a user in ``~/.config/gotcontext/filters.toml``.
+The first rule whose pattern matches the command is used. ``CLIOutputOptimizer`` applies it to the
+result of the built-in strategy.
 
-Pipeline stages (applied in order):
-1. strip_ansi — remove ANSI escape codes
-2. strip_lines_matching — remove lines matching regex patterns
-3. keep_lines_matching — keep ONLY lines matching regex patterns
-4. truncate_lines_at — truncate each line at N characters
-5. head_lines — keep only first N lines
-6. tail_lines — keep only last N lines
-7. max_lines — cap total output at N lines (head + tail with gap)
-8. on_empty — replacement text when output is empty after filtering
+A rule can use these stages, which are applied in this order:
+
+1. ``strip_ansi`` removes ANSI escape codes.
+2. ``strip_lines_matching`` removes the lines that match a regular expression.
+3. ``keep_lines_matching`` removes the lines that match no regular expression.
+4. ``truncate_lines_at`` cuts each line after N characters.
+5. ``head_lines`` keeps the first N lines.
+6. ``tail_lines`` keeps the last N lines.
+7. ``max_lines`` keeps the first and the last N / 2 lines with a marker between them.
+8. ``on_empty`` is returned if nothing remains.
 """
 
 from __future__ import annotations
@@ -34,19 +34,18 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# ANSI escape code pattern
+# CSI sequences, OSC sequences and carriage returns.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07|\r")
 
 
 @dataclass
 class FilterRule:
-    """A single user-defined filter rule."""
+    """A filter rule. A stage with an empty value or 0 is not applied."""
 
     name: str
     description: str = ""
     match_command: str = ""
 
-    # Pipeline stages (all optional)
     strip_ansi: bool = False
     strip_lines_matching: List[str] = field(default_factory=list)
     keep_lines_matching: List[str] = field(default_factory=list)
@@ -57,7 +56,10 @@ class FilterRule:
     on_empty: str = ""
 
     def matches(self, command_hint: str) -> bool:
-        """Check if this rule matches the given command hint."""
+        """Tell whether the rule applies to a command.
+
+        An invalid regular expression in ``match_command`` is compared as plain text.
+        """
         if not self.match_command:
             return False
         try:
@@ -66,42 +68,38 @@ class FilterRule:
             return self.match_command.lower() in command_hint.lower()
 
     def apply(self, text: str) -> str:
-        """Apply the 8-stage pipeline to text."""
+        """Return the text after all stages.
+
+        A stage with an invalid regular expression is skipped.
+        """
         lines = text.splitlines()
 
-        # Stage 1: strip ANSI
         if self.strip_ansi:
             lines = [_ANSI_RE.sub("", line) for line in lines]
 
-        # Stage 2: strip lines matching patterns
         if self.strip_lines_matching:
             try:
                 compiled = [re.compile(p) for p in self.strip_lines_matching]
                 lines = [line for line in lines if not any(r.search(line) for r in compiled)]
             except re.error:
-                pass  # skip stage on invalid regex
+                pass
 
-        # Stage 3: keep only lines matching patterns
         if self.keep_lines_matching:
             try:
                 compiled = [re.compile(p) for p in self.keep_lines_matching]
                 lines = [line for line in lines if any(r.search(line) for r in compiled)]
             except re.error:
-                pass  # skip stage on invalid regex
+                pass
 
-        # Stage 4: truncate lines
         if self.truncate_lines_at > 0:
             lines = [line[: self.truncate_lines_at] for line in lines]
 
-        # Stage 5: head lines
         if self.head_lines > 0 and len(lines) > self.head_lines:
             lines = lines[: self.head_lines]
 
-        # Stage 6: tail lines
         if self.tail_lines > 0 and len(lines) > self.tail_lines:
             lines = lines[-self.tail_lines :]
 
-        # Stage 7: max lines (head + tail with gap marker)
         if self.max_lines > 0 and len(lines) > self.max_lines:
             half = self.max_lines // 2
             head = lines[:half]
@@ -111,7 +109,6 @@ class FilterRule:
 
         result = "\n".join(lines)
 
-        # Stage 8: on_empty fallback
         if not result.strip() and self.on_empty:
             return self.on_empty
 
@@ -120,7 +117,7 @@ class FilterRule:
 
 @dataclass
 class InlineTest:
-    """An inline test case defined alongside a filter rule."""
+    """A test of a filter rule from the ``tests`` section of the file."""
 
     name: str
     rule_name: str
@@ -130,14 +127,14 @@ class InlineTest:
 
 @dataclass
 class FilterRuleSet:
-    """A collection of filter rules loaded from TOML config files."""
+    """The rules and tests of one TOML file."""
 
     rules: Dict[str, FilterRule] = field(default_factory=dict)
     tests: List[InlineTest] = field(default_factory=list)
     source_file: str = ""
 
     def find_matching_rule(self, command_hint: str) -> Optional[FilterRule]:
-        """Find the first rule that matches the command hint."""
+        """Return the first rule that applies to the command, or None."""
         for rule in self.rules.values():
             if rule.matches(command_hint):
                 return rule
@@ -145,29 +142,31 @@ class FilterRuleSet:
 
 
 class FilterRuleEngine:
-    """Loads and applies user-defined filter rules from TOML config files."""
+    """Loads the filter rules of a project and a user and applies them."""
 
     def __init__(self) -> None:
         self._project_rules: Optional[FilterRuleSet] = None
         self._user_rules: Optional[FilterRuleSet] = None
 
     def load_project_rules(self, project_dir: str) -> FilterRuleSet:
-        """Load rules from project-local `.gotcontext.toml`."""
+        """Load ``.gotcontext.toml`` from a directory.
+
+        If this file does not exist, ``.token-saver.toml`` is loaded.
+        """
         path = Path(project_dir) / ".gotcontext.toml"
         if not path.exists():
-            # Also check legacy name
             path = Path(project_dir) / ".token-saver.toml"
         self._project_rules = self._load_file(str(path)) if path.exists() else FilterRuleSet()
         return self._project_rules
 
     def load_user_rules(self) -> FilterRuleSet:
-        """Load rules from user-global `~/.config/gotcontext/filters.toml`."""
+        """Load ``~/.config/gotcontext/filters.toml``."""
         path = Path.home() / ".config" / "gotcontext" / "filters.toml"
         self._user_rules = self._load_file(str(path)) if path.exists() else FilterRuleSet()
         return self._user_rules
 
     def find_rule(self, command_hint: str) -> Optional[FilterRule]:
-        """Find a matching rule, checking project rules first then user rules."""
+        """Return the first rule that applies to the command. Project rules take precedence."""
         if self._project_rules:
             rule = self._project_rules.find_matching_rule(command_hint)
             if rule:
@@ -179,14 +178,14 @@ class FilterRuleEngine:
         return None
 
     def apply(self, text: str, command_hint: str) -> Optional[str]:
-        """Apply matching filter rule to text. Returns None if no rule matches."""
+        """Return the filtered text, or None if no rule applies to the command."""
         rule = self.find_rule(command_hint)
         if rule is None:
             return None
         return rule.apply(text)
 
     def verify_tests(self, rule_set: Optional[FilterRuleSet] = None) -> List[Dict[str, Any]]:
-        """Run inline tests for a rule set. Returns list of test results."""
+        """Run the tests of a rule set, or of all loaded rule sets, and return their results."""
         results = []
         sets = [rule_set] if rule_set else [self._project_rules, self._user_rules]
 
@@ -222,7 +221,7 @@ class FilterRuleEngine:
 
     @staticmethod
     def _load_file(path: str) -> FilterRuleSet:
-        """Parse a TOML config file into a FilterRuleSet."""
+        """Read a TOML file. Rules with a value of the wrong type are logged and left out."""
         if tomllib is None:
             return FilterRuleSet(source_file=path)
 
@@ -238,7 +237,6 @@ class FilterRuleEngine:
 
         rule_set = FilterRuleSet(source_file=path)
 
-        # Parse [filters.*] sections
         filters = data.get("filters", {})
         if not isinstance(filters, dict):
             return rule_set
@@ -294,7 +292,6 @@ class FilterRuleEngine:
                     "Filter rule '%s' in %s is not used: a value has the wrong type", name, path
                 )
 
-        # Parse [[tests.*]] sections
         tests_section = data.get("tests", {})
         if not isinstance(tests_section, dict):
             return rule_set
@@ -316,10 +313,10 @@ class FilterRuleEngine:
 
     @staticmethod
     def get_project_config_path(project_dir: str) -> str:
-        """Return the expected path for project filter config."""
+        """Return the path of the filter rules of a project."""
         return str(Path(project_dir) / ".gotcontext.toml")
 
     @staticmethod
     def get_user_config_path() -> str:
-        """Return the expected path for user-global filter config."""
+        """Return the path of the filter rules of the user."""
         return str(Path.home() / ".config" / "gotcontext" / "filters.toml")

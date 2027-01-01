@@ -1,15 +1,10 @@
-"""Upstream MCP server client: connects to any MCP server as a child process.
-
-Uses the ``mcp`` package's client facilities (``ClientSession`` + ``stdio_client``).
-Falls back to a helpful error if the client components are unavailable.
-"""
+"""Client for an MCP server that runs as a child process."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator
 
-# All client components are available in mcp>=0.9.0 which is a project dependency.
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import PaginatedRequestParams, Tool
@@ -18,7 +13,11 @@ from .schema_compressor import tool_to_dict
 
 
 async def iter_upstream_tools(session: ClientSession) -> AsyncGenerator[Tool, None]:
-    """Read every tools/list page without allowing a repeated cursor to loop."""
+    """Yield the tools from all pages of the ``tools/list`` response.
+
+    Raises:
+        RuntimeError: If the server returns the same cursor twice, because the list would not end
+    """
     page = await session.list_tools()
     seen = set()
     while True:
@@ -28,23 +27,20 @@ async def iter_upstream_tools(session: ClientSession) -> AsyncGenerator[Tool, No
         if not isinstance(cursor, str):
             return
         if cursor in seen:
-            raise RuntimeError("Upstream repeated a tools/list cursor")
+            raise RuntimeError("The upstream server returned the same tools/list cursor twice")
         seen.add(cursor)
         page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
 
 
 class UpstreamClient:
-    """Manages an upstream MCP server subprocess.
-
-    Wraps ``stdio_client`` + ``ClientSession`` so that callers only deal with
-    high-level operations (list tools, call tool) rather than raw protocol
-    details.
+    """Starts an MCP server as a child process and calls its tools.
 
     Args:
-        command: The executable to launch (e.g. ``"python"``, ``"npx"``).
-        args: Arguments passed to the command.
-        env: Optional extra environment variables for the subprocess.
-        cwd: Optional working directory for the subprocess.
+        command: Program to start, for example "python" or "npx"
+        args: Arguments of the program
+        env: Variables in addition to the default environment of the MCP library, which contains
+            only basic variables such as PATH
+        cwd: Working directory of the program
     """
 
     def __init__(
@@ -60,21 +56,13 @@ class UpstreamClient:
         self.cwd = cwd
         self._session: ClientSession | None = None
 
-    # ------------------------------------------------------------------
-    # Async context manager
-    # ------------------------------------------------------------------
-
     @asynccontextmanager
     async def connect(self) -> AsyncGenerator["UpstreamClient", None]:
-        """Async context manager that connects to the upstream server.
+        """Start the server and stop it at the end of the ``async with`` block.
 
-        Yields self so callers can call :meth:`list_tools` and :meth:`call_tool`
-        within the ``async with`` block.
-
-        Example::
-
-            async with client.connect() as c:
-                tools = await c.list_tools()
+        Example:
+            async with client.connect() as connected:
+                tools = await connected.list_tools()
         """
         server_params = StdioServerParameters(
             command=self.command,
@@ -91,20 +79,14 @@ class UpstreamClient:
                 finally:
                     self._session = None
 
-    # ------------------------------------------------------------------
-    # High-level operations
-    # ------------------------------------------------------------------
-
     async def list_tools(self) -> list[dict[str, Any]]:
-        """Return the upstream server's tool list as plain dicts.
-
-        Preserves annotations, schemas and protocol extensions on every page.
+        """Return the tools of the server as dictionaries with all their fields.
 
         Raises:
-            RuntimeError: If called outside an active :meth:`connect` context.
+            RuntimeError: If the client is not connected
         """
         if self._session is None:
-            raise RuntimeError("UpstreamClient.list_tools() called outside connect() context")
+            raise RuntimeError("The client is not connected. Call list_tools() inside connect()")
         return [tool_to_dict(tool) async for tool in iter_upstream_tools(self._session)]
 
     async def call_tool(
@@ -112,21 +94,15 @@ class UpstreamClient:
         name: str,
         arguments: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """Invoke a tool on the upstream server.
+        """Call a tool of the server and return the content items of its result.
 
-        Args:
-            name: Tool name to invoke.
-            arguments: Tool arguments dict (may be ``None`` or empty).
-
-        Returns:
-            List of content dicts.  Text content items have ``{"type": "text",
-            "text": "..."}``; other content types are returned as-is.
+        Text items contain only ``type`` and ``text``. The error flag of the result is not returned.
 
         Raises:
-            RuntimeError: If called outside an active :meth:`connect` context.
+            RuntimeError: If the client is not connected
         """
         if self._session is None:
-            raise RuntimeError("UpstreamClient.call_tool() called outside connect() context")
+            raise RuntimeError("The client is not connected. Call call_tool() inside connect()")
         result = await self._session.call_tool(name, arguments or {})
         items = []
         for item in result.content:

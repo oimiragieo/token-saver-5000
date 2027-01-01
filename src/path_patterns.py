@@ -21,7 +21,7 @@ DEFAULT_EXCLUDES = (
 
 
 def matches(path: str, pattern: str) -> bool:
-    """Return whether the whole relative POSIX ``path`` fits ``pattern``."""
+    """Tell whether ``pattern`` matches the whole relative POSIX ``path``."""
     parts = [part for part in pattern.replace("\\", "/").split("/") if part not in ("", ".")]
     if not parts:
         return False
@@ -55,7 +55,7 @@ def find_files(
 ) -> tuple[list[Path], int]:
     """Return the matching files in a stable order, and the number of excluded files.
 
-    The search doesn't enter excluded directories, and the number leaves out their files.
+    Excluded directories are not searched, and their files are not counted.
     """
     include, exclude = tuple(include), tuple(exclude)
     found = []

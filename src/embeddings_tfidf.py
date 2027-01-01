@@ -55,10 +55,7 @@ class TFIDFEmbeddingManager:
         self._embedding_dim = max_features
 
     def fit(self, texts: List[str]):
-        """Build the vocabulary from texts. An earlier vocabulary is replaced.
-
-        Args:
-            texts: The texts
+        """Build the vocabulary from texts and replace the previous vocabulary.
 
         Example:
             ```python

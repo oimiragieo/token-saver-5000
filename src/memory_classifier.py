@@ -1,7 +1,12 @@
-"""Memory classification system for auto-categorizing insights.
+"""Assign a category to an insight by keywords.
 
-Classifies compressed insights into categories (gotcha, issue,
-decision, pattern, general) using keyword-based matching.
+The categories are:
+
+- ``gotcha``: a warning about behavior that the reader does not expect
+- ``issue``: an error or a failure
+- ``decision``: a choice between alternatives and its reason
+- ``pattern``: a convention or a repeated approach
+- ``general``: no keyword matches
 """
 
 import re
@@ -11,14 +16,14 @@ from typing import List
 
 @dataclass
 class ClassificationResult:
-    """Result of classifying an insight."""
+    """Category of an insight."""
 
     text: str
-    category: str  # "gotcha", "issue", "decision", "pattern", "general"
+    category: str  # "gotcha", "issue", "decision", "pattern" or "general"
     confidence: float  # 0.0 to 1.0
 
 
-# Keyword patterns per category (case-insensitive)
+# Regular expressions for each category. They ignore case.
 _CATEGORY_PATTERNS = {
     "gotcha": [
         r"\bwatch\s*out\b",
@@ -79,13 +84,9 @@ _COMPILED = {
 
 
 def classify_insight(text: str) -> ClassificationResult:
-    """Classify a single insight text into a category.
+    """Return the category with the largest share of matching expressions.
 
-    Args:
-        text: The insight text to classify
-
-    Returns:
-        ClassificationResult with category and confidence
+    The confidence is three times this share, limited to 1.0. It is 0.3 for ``general``.
     """
     scores = {}
     for category, patterns in _COMPILED.items():
@@ -97,7 +98,7 @@ def classify_insight(text: str) -> ClassificationResult:
         return ClassificationResult(text=text, category="general", confidence=0.3)
 
     best_category = max(scores, key=scores.get)
-    confidence = min(1.0, scores[best_category] * 3)  # Scale up, cap at 1.0
+    confidence = min(1.0, scores[best_category] * 3)
 
     return ClassificationResult(
         text=text,
@@ -107,12 +108,5 @@ def classify_insight(text: str) -> ClassificationResult:
 
 
 def classify_insights(texts: List[str]) -> List[ClassificationResult]:
-    """Classify multiple insights.
-
-    Args:
-        texts: List of insight texts
-
-    Returns:
-        List of ClassificationResult objects
-    """
+    """Return the category of each text in the same order."""
     return [classify_insight(t) for t in texts]

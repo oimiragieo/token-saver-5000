@@ -21,15 +21,13 @@ _IDENTIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     # Stack frames: at FunctionName (file.ts:12)
     ("stack_frame", re.compile(r"\bat\s+\S+\s*\(\S+:\d+(?::\d+)?\)")),
-    # Error codes: ECONNREFUSED, TS2724, E501, ERR_*, etc.
+    # Words of capital letters, digits and underscores, such as ECONNREFUSED, TS2724 or E501.
     ("error_code", re.compile(r"\b[A-Z][A-Z_0-9]{2,}(?:Error|Exception|Warning)?\b")),
-    # HTTP status codes in context: 404, 500, 422, etc.
+    # Every number from 200 to 599 that stands alone counts as an HTTP status code.
     ("http_status", re.compile(r"\b[2345]\d{2}\b")),
-    # URLs
     ("url", re.compile(r"https?://\S+")),
-    # UUIDs
     ("uuid", re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")),
-    # Env var names: UPPERCASE_WITH_UNDERSCORES
+    # Names of environment variables, such as PATH or HTTP_PORT.
     ("env_var", re.compile(r"\b[A-Z][A-Z0-9_]{2,}\b")),
     # Numbers that carry meaning on their own: currency, scientific notation, percentages,
     # decimals and dotted versions. Plain integers are left out, because a text with many
@@ -46,7 +44,7 @@ _IDENTIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
             r")"
         ),
     ),
-    # Python/TS/Go identifiers in error contexts (camelCase or snake_case symbols)
+    # Any word that starts with a letter, because symbols cannot be told apart from other words.
     ("symbol", re.compile(r"\b(?:[a-z][a-zA-Z0-9_]*|[A-Z][a-zA-Z0-9_]*)\b")),
 ]
 

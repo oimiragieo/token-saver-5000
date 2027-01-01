@@ -117,7 +117,7 @@ class ExperienceSynthesizer:
             content="",
             category=TestCategory.BOUNDARY,
             name="empty_document",
-            description="Completely empty document",
+            description="Document without content",
             expected_behavior="Should reject with precondition failure",
         )
 
@@ -158,7 +158,7 @@ class ExperienceSynthesizer:
             content=content,
             category=TestCategory.STRESS,
             name="max_token_document",
-            description=f"Large document with ~{target_tokens} tokens",
+            description=f"Large document with about {target_tokens} tokens",
             expected_behavior="Should compress with high ratio",
             metadata={"target_tokens": target_tokens},
         )
@@ -373,7 +373,7 @@ print(fibonacci(10))
         ]
 
     def _empty_dialogue(self) -> List[Dict[str, str]]:
-        """Empty dialogue."""
+        """Return a dialogue without turns."""
         return []
 
     def _single_turn(self) -> List[Dict[str, str]]:
@@ -484,7 +484,7 @@ print(fibonacci(10))
         }
 
     def _empty_context(self) -> Dict[str, Any]:
-        """Empty ACE context."""
+        """Return a playbook without bullets."""
         return {
             "name": "empty_context",
             "bullets": [],

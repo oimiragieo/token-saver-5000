@@ -1,4 +1,4 @@
-"""Canonical cache telemetry normalization for observability surfaces."""
+"""Conversion of the cache telemetry of different providers to the same fields."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from typing import Any
 
 
 def normalize_cache_telemetry(telemetry: dict[str, Any]) -> dict[str, Any]:
-    """Flatten provider cache telemetry into a stable observability payload."""
+    """Return the cache telemetry as a flat dictionary with the same keys for every provider.
+
+    Missing values become 0, False, ``"unknown"`` or ``"unvalidated"``.
+    """
     if not isinstance(telemetry, dict):
         raise ValueError("normalize_cache_telemetry requires dict 'telemetry'")
 

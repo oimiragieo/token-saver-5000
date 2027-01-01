@@ -1,7 +1,7 @@
 """Tracing with OpenTelemetry.
 
-Without the OpenTelemetry packages, or when tracing is off, all functions of this module work and
-record nothing.
+Without the OpenTelemetry packages, or if their configuration fails, all functions of this module
+work and record nothing.
 """
 
 import contextvars
@@ -12,7 +12,6 @@ from typing import Any, Dict, Generator, Optional
 
 from . import __version__
 
-# Try to import OpenTelemetry - graceful fallback if not installed
 try:
     from opentelemetry import trace
     from opentelemetry.sdk.trace import TracerProvider, sampling
@@ -23,7 +22,6 @@ try:
     from opentelemetry.sdk.resources import Resource, SERVICE_NAME, SERVICE_VERSION
     from opentelemetry.trace import Status, StatusCode
 
-    # Try to import OTLP exporter - fallback to console if unavailable
     try:
         from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
             OTLPSpanExporter,
@@ -40,81 +38,57 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# Context variable for current span (async-safe propagation)
+# The current span of each asyncio task.
 _current_span: contextvars.ContextVar = contextvars.ContextVar("current_span", default=None)
 
 
 class NoOpSpan:
-    """No-op span implementation when OpenTelemetry is not available.
-
-    Provides the same interface as OpenTelemetry Span but performs no operations.
-    Used for graceful degradation when OpenTelemetry is not installed.
-    """
+    """Span that records nothing. It is used when tracing is not available."""
 
     def set_attribute(self, key: str, value: Any) -> "NoOpSpan":
-        """Set span attribute (no-op)."""
+        """Return the span unchanged."""
         return self
 
     def set_attributes(self, attributes: Dict[str, Any]) -> "NoOpSpan":
-        """Set multiple span attributes (no-op)."""
+        """Return the span unchanged."""
         return self
 
     def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
-        """Add event to span (no-op)."""
+        """Ignore the event."""
         pass
 
     def set_status(self, status: Any) -> None:
-        """Set span status (no-op)."""
+        """Ignore the status."""
         pass
 
     def record_exception(
         self, exception: Exception, attributes: Optional[Dict[str, Any]] = None
     ) -> None:
-        """Record exception (no-op)."""
+        """Ignore the exception."""
         pass
 
     def is_recording(self) -> bool:
-        """Check if span is recording (always False for no-op)."""
+        """Return False."""
         return False
 
     def get_span_context(self) -> Any:
-        """Get span context (returns None for no-op)."""
+        """Return None."""
         return None
 
     def __enter__(self) -> "NoOpSpan":
-        """Context manager entry (no-op)."""
+        """Return the span."""
         return self
 
     def __exit__(self, *args) -> None:
-        """Context manager exit (no-op)."""
+        """Do nothing. Exceptions are not suppressed."""
         pass
 
 
 class ObservabilityManager:
-    """OpenTelemetry observability manager with async context propagation.
+    """Creates spans and exports them with OpenTelemetry.
 
-    Provides distributed tracing with automatic span creation, context propagation,
-    and trace correlation with structured logging. Implements graceful degradation
-    when OpenTelemetry is not installed.
-
-    Features:
-    - Singleton pattern for global access
-    - OpenTelemetry tracer with service metadata
-    - OTLP export with fallback to console
-    - Async-safe context propagation via contextvars
-    - Configurable sampling rates
-    - Exception recording and error tracking
-    - Trace context extraction for logging
-
-    Thread Safety:
-        This class is thread-safe and async-safe. Context propagation uses
-        contextvars which are automatically isolated per asyncio task.
-
-    Performance:
-        - Span creation overhead: <1ms
-        - Attribute setting overhead: <0.1ms
-        - Context propagation overhead: <0.1ms
-        - Total operation overhead: <50ms (including export)
+    Use ``get_observability`` for the shared instance. The current span is stored in a context
+    variable, so each asyncio task has its own.
     """
 
     _instance: Optional["ObservabilityManager"] = None
@@ -128,19 +102,19 @@ class ObservabilityManager:
         otlp_endpoint: Optional[str] = None,
         enable_console_export: bool = False,
     ):
-        """Initialize observability manager.
+        """Configure the tracer provider, or log a warning if OpenTelemetry is not installed.
+
+        Spans are exported over OTLP only if an endpoint is set by ``otlp_endpoint`` or
+        ``OTEL_EXPORTER_OTLP_ENDPOINT``, or if ``OTEL_ENABLE_OTLP`` is true. A false
+        ``OTEL_ENABLE_OTLP`` turns the export off.
 
         Args:
-            service_name: Service identifier for traces
-            service_version: Service version (defaults to package version)
-            environment: Deployment environment (development/production)
-            sampling_rate: Fraction of traces to sample (0.0-1.0)
-            otlp_endpoint: OTLP gRPC endpoint URL (defaults to localhost:4317)
-            enable_console_export: Enable console exporter for debugging
-
-        Note:
-            If OpenTelemetry is not installed, this will gracefully degrade to
-            no-op implementation with warning logged.
+            service_name: Name of the service in the traces
+            service_version: Version of the service. The default is the package version
+            environment: Name of the deployment environment, for example "production"
+            sampling_rate: Fraction of the traces that are recorded, from 0.0 to 1.0
+            otlp_endpoint: URL of the OTLP gRPC endpoint. The default is http://localhost:4317
+            enable_console_export: Write the spans to standard output as well
         """
         self.service_name = service_name
         self.service_version = service_version or __version__
@@ -160,17 +134,15 @@ class ObservabilityManager:
         else:
             self.enable_otlp_export = bool(explicit_otlp_endpoint)
 
-        # Check if OpenTelemetry is available
         if not OPENTELEMETRY_AVAILABLE:
             logger.warning(
-                "OpenTelemetry not installed - tracing disabled. "
-                "Install with: pip install opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp"
+                "OpenTelemetry is not installed. Tracing is disabled. Install it with: "
+                "pip install opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp"
             )
             self.tracer = None
             self._enabled = False
             return
 
-        # Configure OpenTelemetry
         try:
             self._configure_tracer()
             self._enabled = True
@@ -180,20 +152,14 @@ class ObservabilityManager:
                 f"sampling_rate={sampling_rate}"
             )
         except Exception as e:
-            logger.error(f"Failed to configure OpenTelemetry: {e}", exc_info=True)
+            logger.error(
+                f"Could not configure OpenTelemetry. Tracing is disabled: {e}", exc_info=True
+            )
             self.tracer = None
             self._enabled = False
 
     def _configure_tracer(self) -> None:
-        """Configure OpenTelemetry tracer with resource, sampling, and exporters.
-
-        Sets up:
-        - Resource with service metadata
-        - Trace provider with sampling
-        - OTLP exporter (with fallback to console)
-        - Batch span processor for performance
-        """
-        # Configure resource with service metadata
+        """Create the tracer with the sampling rate and the selected exporters."""
         resource = Resource.create(
             {
                 SERVICE_NAME: self.service_name,
@@ -204,7 +170,6 @@ class ObservabilityManager:
             }
         )
 
-        # Configure sampling based on rate
         if self.sampling_rate >= 1.0:
             sampler = sampling.ALWAYS_ON
         elif self.sampling_rate <= 0.0:
@@ -212,10 +177,8 @@ class ObservabilityManager:
         else:
             sampler = sampling.TraceIdRatioBased(self.sampling_rate)
 
-        # Create tracer provider
         provider = TracerProvider(resource=resource, sampler=sampler)
 
-        # Try to configure OTLP exporter
         if OTLP_AVAILABLE and self.enable_otlp_export:
             try:
                 otlp_exporter = OTLPSpanExporter(
@@ -226,19 +189,20 @@ class ObservabilityManager:
                 provider.add_span_processor(processor)
                 logger.info(f"OTLP span exporter configured: {self.otlp_endpoint}")
             except Exception as e:
-                logger.warning(f"Failed to configure OTLP exporter: {e}. Traces are not exported.")
+                logger.warning(
+                    f"Could not configure the OTLP exporter. Traces are not exported: {e}"
+                )
 
-        # Console export is opt-in to avoid background writes to closed stdout/stderr
+        # The batch processor writes in the background, possibly after standard output was closed,
+        # so the console export is off by default.
         if self.enable_console_export:
             console_exporter = ConsoleSpanExporter()
             processor = BatchSpanProcessor(console_exporter)
             provider.add_span_processor(processor)
             logger.info("Console span exporter configured")
 
-        # Set global tracer provider
         trace.set_tracer_provider(provider)
 
-        # Get tracer for this service
         self.tracer = trace.get_tracer(
             instrumenting_module_name=__name__,
             instrumenting_library_version=self.service_version,
@@ -246,66 +210,36 @@ class ObservabilityManager:
 
     @classmethod
     def get_observability(cls, **kwargs) -> "ObservabilityManager":
-        """Get singleton observability manager instance.
-
-        Args:
-            **kwargs: Configuration parameters (only used on first call)
-
-        Returns:
-            Singleton ObservabilityManager instance
-
-        Example:
-            observe = ObservabilityManager.get_observability()
-            with observe.trace("compress", doc_id="abc123"):
-                compress_document()
-        """
+        """Return the shared instance. ``kwargs`` are used only by the first call."""
         if cls._instance is None:
             cls._instance = cls(**kwargs)
         return cls._instance
 
     @contextmanager
     def trace(self, operation_name: str, **attributes) -> Generator[Optional[Any], None, None]:
-        """Context manager for span creation with attributes.
+        """Run the block in a new span that has the given attributes.
 
-        Creates a new span with the given operation name and attributes.
-        The span is automatically finished when the context exits.
-        Context propagates to nested spans and async tasks.
-
-        Args:
-            operation_name: Name of the operation (e.g., "compress", "ingest")
-            **attributes: Span attributes (e.g., doc_id="abc123", fidelity_level="BALANCED")
-
-        Yields:
-            Span object (or NoOpSpan if OpenTelemetry unavailable)
+        An exception is recorded in the span and raised again. Without tracing, a ``NoOpSpan`` is
+        returned.
 
         Example:
             with observe.trace("compress", doc_id="abc123", fidelity="BALANCED"):
                 result = compress_document()
                 observe.set_attribute("compression_ratio", 7.5)
-                observe.set_attribute("status", "success")
-
-        Error Handling:
-            Exceptions are automatically recorded on the span with error status.
-            The exception is re-raised after recording.
         """
-        # Return no-op if tracing disabled
         if not self._enabled or not self.tracer:
             yield NoOpSpan()
             return
 
-        # Start span with operation name
         with self.tracer.start_as_current_span(operation_name) as span:
-            # Set initial attributes
             if attributes:
                 span.set_attributes(attributes)
 
-            # Store span in context variable for async propagation
             token = _current_span.set(span)
 
             try:
                 yield span
             except Exception as e:
-                # Record exception on span
                 if span.is_recording():
                     span.set_status(Status(StatusCode.ERROR))
                     span.record_exception(e)
@@ -314,29 +248,14 @@ class ObservabilityManager:
                     span.set_attribute("error.message", str(e))
                 raise
             finally:
-                # Restore previous span context
                 _current_span.reset(token)
 
     def set_attribute(self, key: str, value: Any) -> None:
-        """Set attribute on current span.
-
-        Attributes are key-value pairs that provide additional context about
-        the operation. They are searchable in trace backends.
+        """Set an attribute of the current span. Without a span, nothing happens.
 
         Args:
-            key: Attribute key (e.g., "compression_ratio", "token_count")
-            value: Attribute value (must be string, number, or boolean)
-
-        Example:
-            with observe.trace("compress", doc_id="abc123"):
-                compress_document()
-                observe.set_attribute("compression_ratio", 7.5)
-                observe.set_attribute("token_count", 500)
-                observe.set_attribute("status", "success")
-
-        Note:
-            This is a no-op if called outside a trace context or if
-            OpenTelemetry is not available.
+            key: Name of the attribute
+            value: A string, number or boolean
         """
         if not self._enabled:
             return
@@ -346,21 +265,7 @@ class ObservabilityManager:
             span.set_attribute(key, value)
 
     def set_attributes(self, attributes: Dict[str, Any]) -> None:
-        """Set multiple attributes on current span.
-
-        More efficient than calling set_attribute() multiple times.
-
-        Args:
-            attributes: Dictionary of attribute key-value pairs
-
-        Example:
-            observe.set_attributes({
-                "compression_ratio": 7.5,
-                "token_count": 500,
-                "fidelity_level": "BALANCED",
-                "status": "success"
-            })
-        """
+        """Set several attributes of the current span. Without a span, nothing happens."""
         if not self._enabled:
             return
 
@@ -371,59 +276,26 @@ class ObservabilityManager:
     def record_exception(
         self, exception: Exception, attributes: Optional[Dict[str, Any]] = None
     ) -> None:
-        """Record exception on current span.
+        """Record an exception with its stack trace in the current span and set its status to ERROR.
 
-        Records exception details including type, message, and stack trace.
-        Sets span status to ERROR automatically.
-
-        Args:
-            exception: Exception to record
-            attributes: Optional additional attributes
-
-        Example:
-            with observe.trace("compress", doc_id="abc123"):
-                try:
-                    compress_document()
-                except ValueError as e:
-                    observe.record_exception(e, {"doc_size": 1000})
-                    raise
-
-        Note:
-            This is automatically called when an exception occurs within a
-            trace context, but can be called explicitly for additional control.
+        ``trace`` records exceptions that leave its block. Use this method for exceptions that the
+        block handles itself.
         """
         if not self._enabled:
             return
 
         span = _current_span.get()
         if span and span.is_recording():
-            # Set error status
             span.set_status(Status(StatusCode.ERROR))
 
-            # Record exception with stack trace
             span.record_exception(exception, attributes=attributes)
 
-            # Set error attributes
             span.set_attribute("error", True)
             span.set_attribute("error.type", type(exception).__name__)
             span.set_attribute("error.message", str(exception))
 
     def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
-        """Add event to current span.
-
-        Events are timestamped records within a span that mark specific
-        occurrences or milestones.
-
-        Args:
-            name: Event name (e.g., "cache_hit", "retry_attempt")
-            attributes: Optional event attributes
-
-        Example:
-            with observe.trace("compress", doc_id="abc123"):
-                observe.add_event("compression_started")
-                compress_document()
-                observe.add_event("compression_completed", {"ratio": 7.5})
-        """
+        """Add an event to the current span. Without a span, nothing happens."""
         if not self._enabled:
             return
 
@@ -432,7 +304,7 @@ class ObservabilityManager:
             span.add_event(name, attributes=attributes)
 
     def record_cache_telemetry(self, telemetry: Dict[str, Any]) -> None:
-        """Attach normalized cache telemetry to the current span."""
+        """Add normalized cache telemetry to the current span as attributes and as an event."""
         if not self._enabled:
             return
         attributes = {f"llm.cache.{key}": value for key, value in telemetry.items()}
@@ -440,29 +312,14 @@ class ObservabilityManager:
         self.add_event("provider_cache_telemetry", attributes=attributes)
 
     def get_current_trace_context(self) -> Dict[str, str]:
-        """Get trace context for current span.
-
-        Returns trace_id and span_id for correlation with structured logs.
-        These IDs can be included in log messages to connect logs with traces.
+        """Return the identifiers that connect a log message with the current trace.
 
         Returns:
-            Dictionary with trace_id and span_id (empty if no active span)
+            ``trace_id`` with 32 and ``span_id`` with 16 hexadecimal digits, or an empty dictionary
+            if no span is recorded
 
         Example:
-            from src.structured_logging import get_logger
-
-            logger = get_logger()
-
-            with observe.trace("compress", doc_id="abc123"):
-                trace_context = observe.get_current_trace_context()
-                logger.info("Compression started", **trace_context)
-                # Log will include: trace_id="a9938fd7a6313e0f..." span_id="ed58f84d8971bf60"
-
-        Format:
-            {
-                "trace_id": "a9938fd7a6313e0f27f3fc87f574bff6",  # 32-char hex
-                "span_id": "ed58f84d8971bf60"  # 16-char hex
-            }
+            logger.info("Compression started", **observe.get_current_trace_context())
         """
         if not self._enabled:
             return {}
@@ -478,72 +335,36 @@ class ObservabilityManager:
         return {}
 
     def is_enabled(self) -> bool:
-        """Check if observability is enabled.
-
-        Returns:
-            True if OpenTelemetry is available and configured, False otherwise
-
-        Example:
-            if observe.is_enabled():
-                # Perform expensive trace context extraction
-                trace_context = observe.get_current_trace_context()
-        """
+        """Tell whether OpenTelemetry is installed and was configured without an error."""
         return self._enabled
 
     def shutdown(self, timeout: float = 5.0) -> bool:
-        """Shutdown observability manager and flush pending spans.
-
-        Should be called before application exit to ensure all spans are exported.
+        """Export the remaining spans and stop the tracer provider.
 
         Args:
-            timeout: Maximum time to wait for export (seconds)
+            timeout: Not used
 
         Returns:
-            True if shutdown successful, False otherwise
-
-        Example:
-            import atexit
-
-            observe = get_observability()
-            atexit.register(lambda: observe.shutdown())
-
-        Note:
-            This is automatically called via atexit if properly configured.
+            False if the shutdown failed
         """
         if not self._enabled:
             return True
 
         try:
-            # Get tracer provider and shut down
             provider = trace.get_tracer_provider()
             if hasattr(provider, "shutdown"):
                 provider.shutdown()
                 logger.info("OpenTelemetry shutdown completed")
                 return True
         except Exception as e:
-            logger.error(f"Error during OpenTelemetry shutdown: {e}", exc_info=True)
+            logger.error(f"Could not shut down OpenTelemetry: {e}", exc_info=True)
             return False
 
         return True
 
 
-# Global singleton access functions
-
-
 def get_observability(**kwargs) -> ObservabilityManager:
-    """Get global observability manager instance.
-
-    Args:
-        **kwargs: Configuration parameters (only used on first call)
-
-    Returns:
-        Singleton ObservabilityManager instance
-
-    Example:
-        observe = get_observability()
-        with observe.trace("compress", doc_id="abc123"):
-            compress_document()
-    """
+    """Return the shared ``ObservabilityManager``. ``kwargs`` are used only by the first call."""
     return ObservabilityManager.get_observability(**kwargs)
 
 
@@ -555,56 +376,33 @@ def configure_observability(
     otlp_endpoint: Optional[str] = None,
     enable_console_export: bool = False,
 ) -> ObservabilityManager:
-    """Configure global observability manager.
+    """Configure tracing when the application starts and return the shared instance.
 
-    This should be called once at application startup. Subsequent calls
-    will return the existing instance without reconfiguration.
+    A later call returns the same instance and ignores its arguments.
 
     Args:
-        service_name: Service identifier for traces
-        service_version: Service version (defaults to package version)
-        environment: Deployment environment (auto-detected if None)
-        sampling_rate: Fraction of traces to sample (auto-detected if None)
-        otlp_endpoint: OTLP gRPC endpoint URL (defaults to localhost:4317)
-        enable_console_export: Enable console exporter for debugging
-
-    Returns:
-        Configured ObservabilityManager instance
-
-    Example:
-        # At application startup
-        configure_observability(
-            service_name="token-saver-5000",
-            environment="production",
-            sampling_rate=0.1,  # Sample 10% of traces in production
-            otlp_endpoint="http://otel-collector:4317"
-        )
-
-    Environment Variables:
-        - ENVIRONMENT: Deployment environment (development/production)
-        - OTEL_EXPORTER_OTLP_ENDPOINT: OTLP endpoint URL
-        - OTEL_ENABLE_OTLP: Force OTLP export on/off (true/false)
-        - OTEL_SAMPLING_RATE: Trace sampling rate (0.0-1.0)
-
-    Auto-Detection:
-        - environment: Defaults to $ENVIRONMENT or "development"
-        - sampling_rate: 0.1 (10%) in production, 1.0 (100%) in development
+        service_name: Name of the service in the traces
+        service_version: Version of the service. The default is the package version
+        environment: Name of the deployment environment. The default is ``ENVIRONMENT``, or
+            "development"
+        sampling_rate: Fraction of the traces that are recorded, from 0.0 to 1.0. The default is
+            ``OTEL_SAMPLING_RATE``. Without this variable, it is 0.1 for the environment
+            "production" and 1.0 otherwise
+        otlp_endpoint: URL of the OTLP gRPC endpoint. The default is ``OTEL_EXPORTER_OTLP_ENDPOINT``
+        enable_console_export: Write the spans to standard output as well
     """
-    # Auto-detect environment
     if environment is None:
         environment = os.getenv("ENVIRONMENT", "development")
 
-    # Auto-detect sampling rate based on environment
     if sampling_rate is None:
         sampling_rate_env = os.getenv("OTEL_SAMPLING_RATE")
         if sampling_rate_env:
             sampling_rate = float(sampling_rate_env)
         elif environment == "production":
-            sampling_rate = 0.1  # Sample 10% in production
+            sampling_rate = 0.1
         else:
-            sampling_rate = 1.0  # Sample 100% in development
+            sampling_rate = 1.0
 
-    # Configure singleton
     return ObservabilityManager.get_observability(
         service_name=service_name,
         service_version=service_version,

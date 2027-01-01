@@ -1,4 +1,4 @@
-"""User preference extraction and profile synthesis for explicit memory APIs."""
+"""User profiles that are calculated from stored memories."""
 
 from __future__ import annotations
 
@@ -82,7 +82,10 @@ def _extract_topics(texts: list[str], limit: int = 5) -> list[str]:
 
 
 def build_user_profile(memories: list[dict[str, Any]], user_id: str) -> dict[str, Any]:
-    """Build a deterministic user profile from explicit memory entries."""
+    """Return the preferences, frequent topics and first five memories of a user.
+
+    Preferences are found by phrases such as "prefer" and "always use". No language model is used.
+    """
     category_breakdown = Counter(memory.get("category", "general") for memory in memories)
 
     preferences: list[str] = []
@@ -125,7 +128,7 @@ def build_user_profile(memories: list[dict[str, Any]], user_id: str) -> dict[str
 
 
 def summarize_user_memories(memories: list[dict[str, Any]], user_id: str) -> dict[str, Any]:
-    """Create a lightweight summary view over a user's explicit memories."""
+    """Return the profile of a user without the list of memories."""
     profile = build_user_profile(memories, user_id)
     return {
         "user_id": user_id,

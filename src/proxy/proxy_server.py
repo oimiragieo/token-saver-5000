@@ -23,7 +23,7 @@ from .schema_levels import (
 
 @dataclass
 class ProxyConfig:
-    """Configuration for the proxy server."""
+    """Configuration of the proxy. The options of ``token-saver-proxy`` have the same meaning."""
 
     upstream_command: str
     upstream_args: list[str] = field(default_factory=list)
@@ -45,7 +45,7 @@ class ProxyConfig:
     )
 
     def effective_schema_level(self) -> SchemaCompressionLevel | None:
-        """Return the active :class:`SchemaCompressionLevel`, or ``None`` for legacy mode."""
+        """Return the schema compression level, or None if the schemas are not compressed."""
         if self.schema_level is not None:
             return self.schema_level
         if self.enable_schema_compression:
@@ -55,7 +55,7 @@ class ProxyConfig:
 
 @dataclass
 class ProxySessionMetrics:
-    """Cumulative metrics for a proxy session."""
+    """Totals of all calls in a proxy session."""
 
     total_calls: int = 0
     total_original_chars: int = 0
@@ -70,7 +70,7 @@ class ProxySessionMetrics:
         return round((1 - self.total_compressed_chars / self.total_original_chars) * 100, 1)
 
     def record(self, tool_name: str, stats: dict[str, Any]) -> None:
-        """Accumulate stats from a single tool call."""
+        """Add the statistics of one tool call to the totals."""
         self.total_calls += 1
         self.total_original_chars += stats.get("original_chars", 0)
         self.total_compressed_chars += stats.get("compressed_chars", 0)
@@ -81,7 +81,7 @@ class ProxySessionMetrics:
         entry["tokens_saved"] += stats.get("tokens_saved_estimate", 0)
 
     def summary_line(self) -> str:
-        """One-line summary suitable for stderr."""
+        """Return the totals in one line."""
         return (
             f"{self.total_calls} calls | "
             f"{self.total_tokens_saved:,} tokens saved | "
@@ -90,7 +90,7 @@ class ProxySessionMetrics:
 
 
 class ProxyServer:
-    """Transparent MCP proxy that compresses upstream responses and schemas."""
+    """Compresses the tool list and the tool results of an upstream MCP server."""
 
     def __init__(self, config: ProxyConfig) -> None:
         self.config = config
@@ -112,12 +112,8 @@ class ProxyServer:
         self._upstream_tools_by_name: dict[str, dict[str, Any]] = {}
         self.metrics = ProxySessionMetrics()
 
-    # ------------------------------------------------------------------
-    # Setup
-    # ------------------------------------------------------------------
-
     def setup_schema_compression(self, upstream_tools: list[dict[str, Any]]) -> None:
-        """Initialise schema compression / routing from the upstream tool list."""
+        """Prepare the tool list for the configured level. Call this method before ``get_tools``."""
         self._upstream_tools_by_name = {
             t["name"]: t for t in upstream_tools if isinstance(t, dict) and t.get("name")
         }
@@ -132,12 +128,8 @@ class ProxyServer:
         if level == SchemaCompressionLevel.DUAL_PATH_ROUTER:
             self._cache_router = CacheRouter(upstream_tools, policy=self._policy)
 
-    # ------------------------------------------------------------------
-    # Tool-list processing
-    # ------------------------------------------------------------------
-
     def get_tools(self, upstream_tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Process the upstream ``tools/list`` response."""
+        """Return the tools that the client receives instead of the upstream tools."""
         level = self.config.effective_schema_level()
         if level == SchemaCompressionLevel.DUAL_PATH_ROUTER and self._cache_router is not None:
             return self._cache_router.get_resident_tools()
@@ -151,12 +143,8 @@ class ProxyServer:
         ]
         return self._interceptor.intercept_tool_descriptions(allowed)
 
-    # ------------------------------------------------------------------
-    # Pre-binding validation & Result compression
-    # ------------------------------------------------------------------
-
     def _active_meta_names(self) -> frozenset[str]:
-        """Return the set of meta-tool names active for the current schema level."""
+        """Return the names of the tools that the proxy itself provides at the configured level."""
         level = self.config.effective_schema_level()
         if level == SchemaCompressionLevel.DUAL_PATH_ROUTER and self._cache_router is not None:
             return frozenset({INTERNAL_ROUTER_TOOL_NAME})
@@ -172,7 +160,11 @@ class ProxyServer:
         *,
         via_internal_router: bool = False,
     ) -> dict[str, Any]:
-        """Validate tool existence, state preconditions, and argument schema."""
+        """Check whether a tool may be called with the given arguments.
+
+        Returns:
+            Dictionary with ``allowed``, ``reason``, ``errors`` and ``error_message``
+        """
         if self._cache_router is not None:
             if tool_name == INTERNAL_ROUTER_TOOL_NAME:
                 return {"allowed": True, "reason": "ok", "errors": [], "error_message": ""}
@@ -182,8 +174,8 @@ class ProxyServer:
                 and not self._cache_router.is_resident_tool(tool_name)
             ):
                 msg = (
-                    f"Tool '{tool_name}' is not resident in DUAL_PATH_ROUTER mode; "
-                    f"discover and invoke it via '{INTERNAL_ROUTER_TOOL_NAME}'."
+                    f"Tool '{tool_name}' is not in the tool list. "
+                    f"Find it and call it with '{INTERNAL_ROUTER_TOOL_NAME}'."
                 )
                 return {
                     "allowed": False,
@@ -259,7 +251,11 @@ class ProxyServer:
         structured_content: Any = None,
         force_compress: bool = False,
     ) -> tuple[str, dict[str, Any]]:
-        """Compress an upstream tool result text while respecting read/error guards."""
+        """Compress the text of a tool result and add it to the metrics.
+
+        Errors, results with structured content and results of tools that read files stay unchanged.
+        With ``force_compress``, the results of tools that read files are compressed as well.
+        """
         compressed, stats = self._interceptor.intercept_text(
             result_text,
             tool_name=tool_name,
@@ -272,7 +268,7 @@ class ProxyServer:
     def process_mcp_result(
         self, tool_name: str, result: dict[str, Any]
     ) -> tuple[dict[str, Any], InterceptionStats]:
-        """Process and account for one complete response, including zero or many blocks."""
+        """Compress the text items of a complete result and add the result to the metrics."""
         compressed, stats = self._interceptor.intercept_mcp_result(result, tool_name=tool_name)
         self._record_result(tool_name, stats, bool(result.get("isError")))
         return compressed, stats
@@ -294,16 +290,16 @@ class ProxyServer:
         return stats_dict
 
     def commit_tool_effects(self, tool_name: str, succeeded: bool) -> None:
-        """Commit deferred state effects in CacheRouter when execution succeeds."""
+        """Add the effects of a successful call to the state of the router."""
         if self._cache_router is not None:
             self._cache_router.commit_tool_effects(tool_name, succeeded=succeeded)
 
-    # ------------------------------------------------------------------
-    # Meta-tool dispatch
-    # ------------------------------------------------------------------
-
     def handle_meta_tool_call(self, name: str, arguments: dict[str, Any]) -> str | None:
-        """Handle a meta-tool or ``internal_router`` call when active."""
+        """Handle a call of a tool that the proxy itself provides.
+
+        Returns:
+            JSON text, or None if the proxy does not provide this tool at the configured level
+        """
         if name == INTERNAL_ROUTER_TOOL_NAME and self._cache_router is not None:
             if not isinstance(arguments, dict):
                 return json.dumps(

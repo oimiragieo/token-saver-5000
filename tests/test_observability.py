@@ -524,7 +524,7 @@ class TestGracefulDegradation:
                 ObservabilityManager(service_name="test-service")
 
                 mock_logger.warning.assert_called_once()
-                assert "OpenTelemetry not installed" in mock_logger.warning.call_args[0][0]
+                assert "OpenTelemetry is not installed" in mock_logger.warning.call_args[0][0]
 
     def test_is_enabled_false_when_unavailable(self):
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):

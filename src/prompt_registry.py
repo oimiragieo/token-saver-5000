@@ -1,4 +1,4 @@
-"""Versioned prompt template registry with deployment labels."""
+"""Registry of prompt templates with versions and deployment labels."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def _initial_stable_prefix_analysis(version: "PromptVersion") -> Dict[str, Any]:
 
 @dataclass(frozen=True)
 class PromptVersion:
-    """Immutable prompt version payload."""
+    """One version of a prompt template. It does not change after it is created."""
 
     version: int
     system_prompt: str
@@ -93,7 +93,7 @@ class PromptVersion:
 
 @dataclass
 class PromptTemplateRecord:
-    """Mutable prompt template record containing all versions and deployments."""
+    """Prompt template with its versions and deployment labels."""
 
     name: str
     description: str
@@ -131,13 +131,17 @@ class PromptTemplateRecord:
 
 
 class PromptRegistry:
-    """In-memory prompt registry seeded from compression presets."""
+    """Prompt templates of each account, kept in memory.
+
+    The registry contains one template for each compression preset. An account that changes such a
+    template gets its own copy.
+    """
 
     _instance: Optional["PromptRegistry"] = None
 
     def __init__(self, seed_defaults: bool = True, max_templates: int = MAX_PROMPT_TEMPLATES):
         if max_templates < 1:
-            raise ValueError("max_items must be >= 1")
+            raise ValueError("max_templates must be >= 1")
         self._lock = RLock()
         self._templates = AccountMapping(lambda: BoundedDict(max_templates))
         self._defaults = {}
@@ -231,7 +235,10 @@ class PromptRegistry:
                 value is None
                 for value in (description, system_prompt, user_prompt_template, variables, metadata)
             ):
-                raise ValueError("At least one field must change when updating a prompt template")
+                raise ValueError(
+                    "Specify at least one of 'description', 'system_prompt', 'user_prompt_template', "
+                    "'variables' and 'metadata' to update a prompt template"
+                )
             latest = record.latest_version()
 
             merged_metadata = deepcopy(latest.metadata)
@@ -256,7 +263,8 @@ class PromptRegistry:
                 source_preset=latest.source_preset,
             )
 
-            # Commit copy-on-write only after all validation and construction succeed.
+            # The template of a preset is copied only after the new version was created without an
+            # error.
             record = self._require_template(name, writable=True)
             record.versions[new_version_number] = new_version
             if description is not None:
@@ -320,9 +328,9 @@ class PromptRegistry:
                 and not allow_stable_prefix_change
             ):
                 raise ValueError(
-                    "Deploying this version would change the stable prompt prefix for the existing "
-                    f"'{label}' label. Re-run with allow_stable_prefix_change=True if this cache "
-                    "invalidation is intentional."
+                    "Deploying this version would change the stable prompt prefix of the label "
+                    f"'{label}', so providers could not reuse the cached prefix. "
+                    "Set allow_stable_prefix_change=True to deploy it anyway."
                 )
             record = self._require_template(name, writable=True)
             record.deployment_labels[label] = version
@@ -341,7 +349,7 @@ class PromptRegistry:
         with self._lock:
             record = self._require_template(name)
             if version_a not in record.versions or version_b not in record.versions:
-                raise ValueError(f"Cannot compare missing versions for prompt template '{name}'")
+                raise ValueError(f"Specify two versions that exist for prompt template '{name}'")
 
             left = record.versions[version_a]
             right = record.versions[version_b]
@@ -387,7 +395,7 @@ class PromptRegistry:
             record = self._require_template(name)
             if version <= 1 or version not in record.versions:
                 raise ValueError(
-                    f"Version {version} does not exist or has no prior version for prompt template '{name}'"
+                    f"Version {version} does not exist or is the first version of prompt template '{name}'"
                 )
             return self._build_stable_prefix_analysis(
                 record.versions[version - 1],

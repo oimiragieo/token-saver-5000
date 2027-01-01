@@ -1,4 +1,4 @@
-"""Install or render Token Saver 5000 MCP configuration."""
+"""Add the MCP server to the configuration of a client, remove it or print the configuration."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ from typing import Any
 SERVER_KEY = "token-saver"
 SERVER_COMMAND = "token-saver-mcp"
 
-# Configuration files of the clients, relative to the project root
+# Configuration files of the clients. ``path_relative`` starts at the project root and
+# ``path_global`` at the home directory.
 AGENT_CONFIGS: dict[str, dict[str, Any]] = {
     "claude-desktop": {
         "description": "Claude Desktop (global)",
@@ -73,7 +74,9 @@ def detect_claude_config_path() -> Path:
     if sys.platform == "win32":
         appdata = os.environ.get("APPDATA")
         if not appdata:
-            raise RuntimeError("APPDATA is not set; cannot locate Claude Desktop config.")
+            raise RuntimeError(
+                "Could not find the Claude Desktop configuration: APPDATA is not set."
+            )
         return Path(appdata) / "Claude" / "claude_desktop_config.json"
     if sys.platform == "darwin":
         return (
@@ -92,7 +95,7 @@ def detect_project_mcp_config_path(root: Path | None = None) -> Path:
 
 
 def _earlier_project_config_path(root: Path) -> Path:
-    """Return the file that earlier releases wrote and that Claude Code does not read."""
+    """Return a project file that is only cleaned up, because Claude Code does not read it."""
     return root.resolve() / ".claude" / ".mcp.json"
 
 
@@ -102,7 +105,8 @@ def detect_server_command() -> tuple[str, list[str]]:
     launcher = shutil.which(SERVER_COMMAND, path=bin_dir) or shutil.which(SERVER_COMMAND)
     if launcher:
         return launcher, []
-    # -P keeps the working directory off the import path: a project may have its own "src".
+    # -P removes the working directory from the import path, because a project can have its own
+    # "src".
     safe_path = ["-P"] if sys.version_info >= (3, 11) else []
     return sys.executable, [*safe_path, "-m", "src.server"]
 
@@ -145,7 +149,7 @@ def build_status_report(status: dict[str, Any], recommended_target: str | None =
 
 def build_server_config(root: Path | None = None, portable: bool = False) -> dict[str, Any]:
     if portable:
-        # The file is shared with other machines, so it only names the installed command.
+        # The file is shared with other computers, so it contains only the name of the command.
         return {"command": SERVER_COMMAND, "args": []}
     project_root = (root or repo_root()).resolve()
     command, args = detect_server_command()
@@ -169,7 +173,7 @@ def merge_mcp_server(
 ) -> dict[str, Any]:
     existing_servers = config.get(servers_field) or {}
     if not isinstance(existing_servers, dict):
-        raise ValueError(f"The existing configuration has a non-object '{servers_field}' field.")
+        raise ValueError(f"The field '{servers_field}' in the configuration must be an object.")
     return {**config, servers_field: {**existing_servers, server_key: server_config}}
 
 
@@ -206,7 +210,7 @@ def load_existing_config(config_path: Path) -> dict[str, Any]:
 
 
 def _write_text(path: Path, content: str) -> None:
-    """Replace a file in one step, so an interrupted write can't damage it."""
+    """Replace a file in one step, so that an interrupted write does not damage it."""
     target = path.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
@@ -313,7 +317,7 @@ def install_project_mcp(
     server_key: str = SERVER_KEY,
     portable: bool = False,
 ) -> Path:
-    """Add the server to the project file, and take it out of the file used earlier."""
+    """Add the server to the project file and remove it from ``.claude/.mcp.json``."""
     project_root = root or repo_root()
     written = write_merged_mcp_config(
         config_path or detect_project_mcp_config_path(project_root),
@@ -353,11 +357,11 @@ def install_portable_project_mcp(
 
 
 def detect_agent_config_path(agent: str, root: Path | None = None) -> Path:
-    """Return the config file path for the given agent."""
+    """Return the path of the configuration file of a client."""
     project_root = (root or repo_root()).resolve()
     cfg = AGENT_CONFIGS.get(agent)
     if not cfg:
-        raise ValueError(f"Unknown agent: {agent}. Known: {', '.join(AGENT_CONFIGS.keys())}")
+        raise ValueError(f"Unknown agent: {agent}. Use one of: {', '.join(AGENT_CONFIGS.keys())}")
     if agent == "claude-desktop":
         return detect_claude_config_path()
     if "path_relative" in cfg:
@@ -384,7 +388,7 @@ _AGENTS_MD_SECTIONS = (
         r"^<!-- token-saver:end -->\r?\n?",
         re.MULTILINE | re.DOTALL,
     ),
-    # The section that earlier releases wrote, which had no markers.
+    # A section without markers.
     re.compile(
         _BLANK_LINE_BEFORE + r"^## Token Saver MCP Server\r?\n\r?\n"
         r"This project uses Token Saver for semantic compression of AI context\.\r?\n\r?\n"
@@ -396,7 +400,7 @@ _AGENTS_MD_SECTIONS = (
 
 
 def _build_agents_md_section() -> str:
-    """Return the AGENTS.md section that tells an agent when to use the tools."""
+    """Return the section for AGENTS.md that tells an agent when to use the tools."""
     tools = "\n".join(f"- `{name}` {purpose}." for name, purpose in AGENTS_MD_TOOLS.items())
     return (
         f"{_AGENTS_MD_BEGIN}\n{_AGENTS_MD_HEADING}\n\n"
@@ -412,8 +416,8 @@ def _find_agents_md_section(path: Path, content: str) -> re.Match[str] | None:
             return match
     if re.search(rf"^(?:{_AGENTS_MD_HEADING}|<!-- token-saver:)", content, re.MULTILINE):
         raise ValueError(
-            f"The Token Saver section in {path} was edited, so its end can't be determined. "
-            "Remove the section by hand and run the command again."
+            f"The Token Saver section in {path} was edited, so its end is unknown. "
+            "Remove the section manually and run the command again."
         )
     return None
 
@@ -446,7 +450,7 @@ def _uninstall_agents_md(path: Path) -> bool:
 
 
 def codex_registration() -> str:
-    """Return the Codex configuration that starts the server."""
+    """Return the entry for the Codex ``config.toml`` that starts the server."""
     command, args = detect_server_command()
     lines = [
         f"[mcp_servers.{SERVER_KEY}]",
@@ -464,10 +468,10 @@ def install_agent_config(
     config_path: Path | None = None,
     portable: bool = False,
 ) -> Path:
-    """Install Token Saver for the specified agent and return the changed file.
+    """Add the server to the configuration of a client and return the changed file.
 
-    Codex gets a section in the project's AGENTS.md; ``codex_registration`` returns the
-    entry for its ``config.toml``. Every other client gets an entry in its JSON file.
+    For Codex, a section is added to the AGENTS.md of the project. ``codex_registration`` returns
+    the entry for its ``config.toml``. All other clients get an entry in their JSON file.
     """
     project_root = (root or repo_root()).resolve()
     target_path = config_path or detect_agent_config_path(agent, project_root)
@@ -475,7 +479,7 @@ def install_agent_config(
     if fmt == "agents_md":
         _install_agents_md(target_path)
     elif fmt == "vscode_json":
-        # Earlier releases used "mcpServers", which VS Code ignores.
+        # VS Code reads "servers" and ignores "mcpServers".
         config = remove_mcp_server(load_existing_config(target_path), SERVER_KEY)
         entry = {"type": "stdio", **build_server_config(project_root, portable=portable)}
         _write_config(target_path, merge_mcp_server(config, SERVER_KEY, entry, "servers"))
@@ -491,7 +495,7 @@ def uninstall_agent_config(
     root: Path | None = None,
     config_path: Path | None = None,
 ) -> bool:
-    """Remove Token Saver from the specified agent."""
+    """Remove the server from the configuration of a client. Return False if it was not there."""
     project_root = (root or repo_root()).resolve()
     target_path = config_path or detect_agent_config_path(agent, project_root)
     if agent == "claude-project":
@@ -511,7 +515,10 @@ def uninstall_agent_config(
 
 
 def inspect_all_agents(root: Path | None = None) -> dict[str, dict[str, Any]]:
-    """Check installation status for all known agents."""
+    """Return the path and status of the configuration of each client.
+
+    If a file cannot be read, ``error`` contains the reason.
+    """
     project_root = (root or repo_root()).resolve()
     results: dict[str, dict[str, Any]] = {}
     for agent, cfg in AGENT_CONFIGS.items():
@@ -546,11 +553,13 @@ def inspect_all_agents(root: Path | None = None) -> dict[str, dict[str, Any]]:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     agent_names = [k for k in AGENT_CONFIGS.keys() if k not in ("claude-desktop", "claude-project")]
-    parser = argparse.ArgumentParser(description="Install or print Token Saver MCP configuration.")
+    parser = argparse.ArgumentParser(
+        description="Add, remove or print the Token Saver MCP server configuration of a client."
+    )
     parser.add_argument(
         "--agent",
         choices=agent_names,
-        help=f"Install config for a specific agent: {', '.join(agent_names)}",
+        help=f"Change the configuration of this client: {', '.join(agent_names)}",
     )
     parser.add_argument(
         "--project-config",
@@ -560,53 +569,53 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--portable-project-config",
         action="store_true",
-        help="Add the server to .mcp.json without paths of this machine.",
+        help="Add the server to .mcp.json without paths of this computer.",
     )
     parser.add_argument(
         "--uninstall",
         action="store_true",
-        help="Remove Token Saver from the selected desktop or project config.",
+        help="Remove the server from the selected configuration instead of adding it.",
     )
     parser.add_argument(
         "--print-config",
         action="store_true",
-        help="Print JSON config to stdout instead of writing Claude Desktop config.",
+        help="Print the JSON configuration and do not change a file.",
     )
     parser.add_argument(
         "--doctor",
         action="store_true",
-        help="Print MCP installation status for command, desktop config, and project config.",
+        help="Print the status of the command, the Claude Desktop file and the project file.",
     )
     parser.add_argument(
         "--doctor-all",
         action="store_true",
-        help="Print MCP installation status for all known agents.",
+        help="Print the status of all supported clients.",
     )
     parser.add_argument(
         "--human",
         action="store_true",
-        help="Print doctor output as a human-readable summary instead of JSON.",
+        help="Print the status as text instead of JSON.",
     )
     parser.add_argument(
         "--config-path",
         type=Path,
-        help="Override the Claude Desktop config path when writing config.",
+        help="Use this configuration file instead of the default one. Not used with --agent.",
     )
     parser.add_argument(
         "--project-root",
         type=Path,
-        help="Override the project root used for cwd/PYTHONPATH in generated config.",
+        help="Project directory for the configuration file and working directory of the server.",
     )
     parser.add_argument(
         "--server-key",
         default=SERVER_KEY,
-        help="Override the MCP server key name (default: token-saver).",
+        help="Name of the server entry (default: token-saver). Not used with --agent.",
     )
     return parser
 
 
 def _format_all_agents_report(status: dict[str, dict[str, Any]]) -> str:
-    """Format the status of all agents as text."""
+    """Return the status of all clients as text."""
     lines = ["Token Saver agent configuration", "-" * 31]
     for agent, info in status.items():
         state = "configured" if info["configured"] else "not configured"

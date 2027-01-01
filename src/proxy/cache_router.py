@@ -1,13 +1,21 @@
-"""Dual-Path CacheRouter with 4-stage filtering, ISO/BM25 relevance, and state gating.
+"""Access to all tools of a server through a tool list that stays the same during a session.
 
-Implements:
-- 4-stage filter ``F_Y(F_K(F_W(F_B(T))))``:
-  Blacklist -> Whitelist -> Top-K BM25 relevance -> Yellowlist soft-avoidance
-  with top-1 fallback.
-- State precondition gating (``state_t |= effects``) and hallucination rejection
-  for unknown tools, unmet preconditions, and invalid arguments.
-- ``INTERNAL_ROUTER`` meta-tool schema and isolated routing channel so the main
-  model's resident ``tools[]`` block remains byte-identical across turns.
+The client receives the core and pinned tools, or all whitelisted tools if there is a whitelist, and
+the tool ``internal_router``. Providers can cache this list, because it does not change. The client
+uses ``internal_router`` to find, inspect and call the other tools.
+
+A search selects the tools in these steps:
+
+1. Remove the tools on the blacklist.
+2. Keep only the tools on the whitelist, if it is not empty.
+3. Remove the tools with a precondition that is not met.
+4. Keep the tools with the highest BM25 scores for the query.
+5. Remove the tools on the yellowlist. Without an explicit yellowlist, these are the tools that the
+   client already has in its list. If no tool remains, return the best one.
+
+A tool can declare preconditions and effects with ``x-preconditions`` and ``x-effects``. The effects
+of each successful call are added to the state. A tool can be called when the state contains all its
+preconditions.
 """
 
 from __future__ import annotations
@@ -28,9 +36,9 @@ INTERNAL_ROUTER_TOOL_NAME = "internal_router"
 INTERNAL_ROUTER_SCHEMA: dict[str, Any] = {
     "name": INTERNAL_ROUTER_TOOL_NAME,
     "description": (
-        "Discover, inspect, or route long-tail MCP tools without mutating the "
-        "resident tool prefix. Actions: 'discover' (query), 'inspect' (tool_name), "
-        "'route' (tool_name + arguments)."
+        "Find, inspect or call tools that are not in the tool list. "
+        "Actions: 'discover' (query), 'inspect' (tool_name), "
+        "'route' (tool_name and arguments)."
     ),
     "inputSchema": {
         "type": "object",
@@ -39,27 +47,27 @@ INTERNAL_ROUTER_SCHEMA: dict[str, Any] = {
                 "type": "string",
                 "enum": ["discover", "inspect", "route"],
                 "default": "discover",
-                "description": "Routing action to perform",
+                "description": "Action to perform",
             },
             "query": {
                 "type": "string",
-                "description": "Search query for action='discover'",
+                "description": "Keywords to search for with 'discover'",
             },
             "top_k": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 25,
                 "default": 5,
-                "description": "Maximum candidates to return",
+                "description": "Maximum number of results",
             },
             "tool_name": {
                 "type": "string",
-                "description": "Target upstream tool name for inspect/route",
+                "description": "Exact name of the tool for 'inspect' and 'route'",
             },
             "arguments": {
                 "type": "object",
                 "default": {},
-                "description": "Arguments for action='route'",
+                "description": "Arguments of the tool for 'route'",
             },
         },
         "required": ["action"],
@@ -84,7 +92,14 @@ def _tool_document_tokens(tool: dict[str, Any]) -> list[str]:
 
 
 class CacheRouter:
-    """Dual-path tool router keeping the resident prefix cache-stable."""
+    """Provides the fixed tool list, and finds, checks and routes the calls of other tools.
+
+    Args:
+        upstream_tools: Tool dictionaries of the upstream server
+        policy: Blacklist, whitelist and pinned tools
+        initial_state: Names that are in the state from the beginning
+        yellowlist: Names of the tools that a search leaves out. The default is the fixed tool list
+    """
 
     def __init__(
         self,
@@ -120,7 +135,7 @@ class CacheRouter:
             if isinstance(eff, (list, set, tuple, frozenset)):
                 self._effects[name] = {str(x) for x in eff}
 
-        # Precompute BM25 corpus statistics once at init
+        # The BM25 weights are calculated once, because the tools do not change.
         self._doc_tokens: dict[str, list[str]] = {
             t["name"]: _tool_document_tokens(t) for t in self._tools if t.get("name")
         }
@@ -163,7 +178,7 @@ class CacheRouter:
         )
         self._rebuild_policy_eligible()
 
-        # Resident prefix: core pinned tools present in catalog + INTERNAL_ROUTER
+        # The fixed list contains all whitelisted tools, or the pinned tools without a whitelist.
         resident = [
             t
             for t in self._tools
@@ -186,26 +201,18 @@ class CacheRouter:
         else:
             self._default_yellowlist = frozenset(yellowlist)
 
-    # ------------------------------------------------------------------
-    # Resident block (byte-identical across turns)
-    # ------------------------------------------------------------------
-
     def get_resident_tools(self) -> list[dict[str, Any]]:
-        """Return the frozen resident tool list (core pinned + internal_router)."""
+        """Return the fixed tool list. Its last tool is ``internal_router``."""
         return list(self._resident_tools)
 
     @property
     def resident_sha256(self) -> str:
-        """SHA-256 digest of the frozen resident ``tools[]`` block."""
+        """SHA-256 digest of the fixed tool list."""
         return self._resident_sha256
-
-    # ------------------------------------------------------------------
-    # State precondition gating
-    # ------------------------------------------------------------------
 
     @property
     def state(self) -> frozenset[str]:
-        """Current session state flags (``state_t``)."""
+        """Initial state and the effects of all successful calls."""
         return frozenset(self._state)
 
     def register_preconditions(
@@ -214,35 +221,31 @@ class CacheRouter:
         requires: Iterable[str] = (),
         effects: Iterable[str] = (),
     ) -> None:
-        """Declare state preconditions and post-execution effects for *tool_name*."""
+        """Set the preconditions and effects of a tool and replace its previous ones."""
         self._preconditions[tool_name] = set(requires)
         self._effects[tool_name] = set(effects)
 
     def is_precondition_satisfied(self, tool_name: str) -> bool:
-        """Return ``True`` if all preconditions of *tool_name* are in ``state_t``."""
+        """Tell whether the state contains all preconditions of a tool."""
         req = self._preconditions.get(tool_name, set())
         return req.issubset(self._state)
 
     def advance_state(self, tool_name: str) -> frozenset[str]:
-        """Apply post-execution state effects (``state_t |= effects``)."""
+        """Add the effects of a tool to the state and return the state."""
         eff = self._effects.get(tool_name)
         if eff:
             self._state |= eff
         return self.state
 
     def commit_tool_effects(self, tool_name: str, succeeded: bool) -> frozenset[str]:
-        """Apply post-execution state effects only when upstream execution succeeded."""
+        """Add the effects of a tool to the state if the call succeeded, and return the state."""
         if succeeded:
             return self.advance_state(tool_name)
         return self.state
 
     def is_resident_tool(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is in the resident tool prefix."""
+        """Tell whether a tool is in the fixed tool list."""
         return tool_name in self._resident_names
-
-    # ------------------------------------------------------------------
-    # 4-stage filter: F_Y(F_K(F_W(F_B(T))))
-    # ------------------------------------------------------------------
 
     def _policy_cache_key(self, policy: RouterPolicy | None = None) -> tuple[Any, Any, Any]:
         pol = self._policy if policy is None else policy
@@ -296,14 +299,17 @@ class CacheRouter:
         yellowlist: Iterable[str] | None = None,
         respect_preconditions: bool = True,
     ) -> list[dict[str, Any]]:
-        """Execute 4-stage filter ``F_Y(F_K(F_W(F_B(T))))`` over the tool catalog."""
-        # Stage 1 & 2: F_B (Blacklist) + F_W (Whitelist) cached until RouterPolicy changes
+        """Return the tools that match a query best, in the steps that the module describes.
+
+        If the query is empty or matches no tool, the first allowed tools are returned. The
+        yellowlist is applied last, so the result can contain fewer than ``top_k`` tools.
+        """
+        # The allowed tools are stored until the policy changes.
         policy = self._policy
         cached_key, policy_eligible = self._policy_cache
         if self._policy_cache_key(policy) != cached_key:
             policy_eligible = self._rebuild_policy_eligible(policy)
 
-        # Precondition ISO gating
         if respect_preconditions:
             eligible = [
                 (tool_idx, t)
@@ -316,7 +322,6 @@ class CacheRouter:
         if not eligible:
             return []
 
-        # Stage 3: F_K — Top-K BM25 relevance via inverted posting index
         k = max(1, top_k)
         q_terms = _tokenize(query)
         if not q_terms:
@@ -342,7 +347,6 @@ class CacheRouter:
                 top_items = heapq.nsmallest(k, scored) if k < len(scored) else sorted(scored)
                 stage_k = [item[2] for item in top_items]
 
-        # Stage 4: F_Y — Yellowlist soft-avoidance with top-1 fallback
         yl = self._default_yellowlist if yellowlist is None else frozenset(yellowlist)
         if not yl:
             return stage_k
@@ -351,10 +355,6 @@ class CacheRouter:
             return [stage_k[0]]
         return stage_y
 
-    # ------------------------------------------------------------------
-    # Hallucination rejection gate & INTERNAL_ROUTER dispatch
-    # ------------------------------------------------------------------
-
     def validate_call(
         self,
         tool_name: str,
@@ -362,7 +362,12 @@ class CacheRouter:
         *,
         validate_arguments: bool = True,
     ) -> dict[str, Any]:
-        """Reject unknown tools, blacklisted/non-whitelisted tools, unmet preconditions, or bad args."""
+        """Check whether a tool may be called with the given arguments.
+
+        Returns:
+            Dictionary with ``allowed``, ``reason``, ``errors`` and ``error_message``, and with
+            ``missing_preconditions`` if a precondition is not met
+        """
         if tool_name not in self._by_name:
             return {
                 "allowed": False,
@@ -386,7 +391,7 @@ class CacheRouter:
             }
         missing = sorted(self._preconditions.get(tool_name, set()) - self._state)
         if missing:
-            msg = f"Tool '{tool_name}' missing state preconditions: {', '.join(missing)}"
+            msg = f"Tool '{tool_name}' cannot be called yet. Missing preconditions: {', '.join(missing)}"
             return {
                 "allowed": False,
                 "reason": "precondition_unmet",
@@ -412,7 +417,11 @@ class CacheRouter:
         *,
         validate_arguments: bool = True,
     ) -> dict[str, Any]:
-        """Handle an ``internal_router`` meta-tool call in the isolated channel."""
+        """Handle a call of ``internal_router``.
+
+        ``route`` does not call the tool. It returns a dictionary with ``_invoke_upstream``, and the
+        proxy sends the call to the upstream server.
+        """
         if not isinstance(arguments, dict):
             return {
                 "status": "error",
@@ -462,7 +471,7 @@ class CacheRouter:
                         "status": "error",
                         "action": "discover",
                         "reason": "invalid_top_k",
-                        "error_message": f"Invalid top_k value: {raw_top_k!r}",
+                        "error_message": f"top_k must be an integer, got {raw_top_k!r}",
                     }
             else:
                 return {
@@ -517,8 +526,8 @@ class CacheRouter:
             tool_name = raw_tool_name
             if self._policy.is_core_tool(tool_name) and tool_name in self._resident_names:
                 msg = (
-                    f"Tool '{tool_name}' is a resident core tool and cannot be tunneled "
-                    f"through '{INTERNAL_ROUTER_TOOL_NAME}'; invoke '{tool_name}' directly."
+                    f"Tool '{tool_name}' is in the tool list, so it cannot be called "
+                    f"through '{INTERNAL_ROUTER_TOOL_NAME}'. Call '{tool_name}' directly."
                 )
                 return {
                     "status": "error",
@@ -550,5 +559,5 @@ class CacheRouter:
         return {
             "status": "error",
             "reason": "unknown_action",
-            "error_message": f"Unknown internal_router action: {action!r}",
+            "error_message": f"Unknown action {action!r}. Use 'discover', 'inspect' or 'route'",
         }

@@ -68,7 +68,6 @@ class HealthChecker:
         self._last_readiness_check: Optional[datetime] = None
         self._last_diagnostics_check: Optional[datetime] = None
 
-        # Keyed by operation name
         self._operation_latencies: Dict[str, List[float]] = {}
         self._operation_errors: Dict[str, int] = {}
         self._operation_successes: Dict[str, int] = {}
@@ -92,11 +91,8 @@ class HealthChecker:
     def check_readiness(self) -> Dict[str, Any]:
         """Check the embedding model, storage, cache and disk space.
 
-        The overall status is "unhealthy" when one component is unhealthy, and "degraded" when
-        one is degraded.
-
-        Returns:
-            Dict with overall status and component details
+        The overall status is "unhealthy" when one component is unhealthy, and "degraded" when one
+        is degraded.
         """
         now = datetime.now(timezone.utc)
         if self._last_readiness_check and (now - self._last_readiness_check) < self.cache_duration:
@@ -139,10 +135,10 @@ class HealthChecker:
         return result
 
     def get_diagnostics(self) -> Dict[str, Any]:
-        """Return the readiness result with latencies, error rates and resource usage.
+        """Return the readiness result with the keys ``performance`` and ``resources``.
 
-        Returns:
-            Dict with the readiness result, ``performance`` and ``resources``
+        ``performance`` contains latencies and error rates, ``resources`` the memory, disk and cache
+        usage.
         """
         now = datetime.now(timezone.utc)
         if (
@@ -178,7 +174,7 @@ class HealthChecker:
         """Check one component.
 
         Args:
-            component_name: Name of component (embedding_manager, persistence, cache, disk_space)
+            component_name: "embedding_manager", "persistence", "cache" or "disk_space"
 
         Returns:
             The result, or None for an unknown component
@@ -196,12 +192,7 @@ class HealthChecker:
         return None
 
     def record_operation_latency(self, operation: str, latency_seconds: float):
-        """Record the duration of an operation. The last 1000 values per operation are kept.
-
-        Args:
-            operation: Operation name (e.g., "compress", "ingest", "expand")
-            latency_seconds: Duration in seconds
-        """
+        """Record the duration of an operation. The last 1000 values of each operation are kept."""
         if operation not in self._operation_latencies:
             self._operation_latencies[operation] = []
         self._operation_latencies[operation].append(latency_seconds)

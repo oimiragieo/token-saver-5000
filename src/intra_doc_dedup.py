@@ -66,7 +66,7 @@ def find_intra_duplicates(
     """Return the pairs of nodes in a document that are nearly the same.
 
     Args:
-        nodes: Map of node_id -> {"text": str, "embedding": np.ndarray}
+        nodes: Node IDs with dictionaries that contain the key "embedding"
         threshold: Cosine similarity from which two nodes are a pair
         max_nodes: Number of nodes that are compared. The others are left out of the result.
     """
@@ -116,7 +116,7 @@ def collapse_redundant_nodes(
     ``collapsed_from`` with the IDs of the group.
 
     Args:
-        nodes: Map of node_id -> {"text": str, "embedding": np.ndarray}
+        nodes: Node IDs with dictionaries that contain the key "embedding"
         threshold: Cosine similarity from which two nodes belong together
     """
     if len(nodes) < 2:

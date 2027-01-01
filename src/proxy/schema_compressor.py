@@ -717,8 +717,8 @@ class SchemaCompressor:
                         {
                             "status": "error",
                             "reason": "invalid_top_k",
-                            "message": f"Invalid top_k value: {raw_top_k!r}",
-                            "error_message": f"Invalid top_k value: {raw_top_k!r}",
+                            "message": f"top_k must be an integer, got {raw_top_k!r}",
+                            "error_message": f"top_k must be an integer, got {raw_top_k!r}",
                         }
                     )
             else:
@@ -833,7 +833,7 @@ class SchemaCompressor:
                 }
             )
 
-        return json.dumps({"status": "error", "message": f"Unknown meta-tool: {name}"})
+        return json.dumps({"status": "error", "message": f"Unknown tool '{name}'"})
 
     @property
     def original_tool_count(self) -> int:

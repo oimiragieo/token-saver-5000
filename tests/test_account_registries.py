@@ -159,7 +159,7 @@ def test_prompt_validation_failures_consume_zero_capacity():
     default_name = registry.list_templates()[0]["name"]
 
     with account("alice"):
-        with pytest.raises(ValueError, match="At least one field must change"):
+        with pytest.raises(ValueError, match="Specify at least one of"):
             registry.update_template(default_name)
         assert len(registry._templates) == 0
 
@@ -175,7 +175,7 @@ def test_prompt_validation_failures_consume_zero_capacity():
 
     with account("bob"):
         # A rejected update of a default template does not create a copy for the account.
-        with pytest.raises(ValueError, match="At least one field must change"):
+        with pytest.raises(ValueError, match="Specify at least one of"):
             registry.update_template(default_name)
         assert len(registry._templates) == 0
 

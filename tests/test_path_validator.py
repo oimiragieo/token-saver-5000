@@ -177,19 +177,19 @@ class TestInputValidation:
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate("")
 
-        assert "cannot be empty" in str(exc_info.value)
+        assert "must be a non-empty string" in str(exc_info.value)
 
     def test_reject_none_path(self, validator_with_temp_dir):
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate(None)
 
-        assert "cannot be empty" in str(exc_info.value)
+        assert "must be a non-empty string" in str(exc_info.value)
 
     def test_reject_non_string_path(self, validator_with_temp_dir):
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate(123)
 
-        assert "cannot be empty" in str(exc_info.value) or "non-string" in str(exc_info.value)
+        assert "must be a non-empty string" in str(exc_info.value) or "non-string" in str(exc_info.value)
 
     def test_detailed_error_message(self, validator_with_temp_dir):
         with pytest.raises(ValueError) as exc_info:

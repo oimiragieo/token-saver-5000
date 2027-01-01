@@ -1,4 +1,4 @@
-"""Tracked experiment runs over benchmark and evaluation datasets."""
+"""Runs of benchmark datasets with their verification and reward scores."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def _utc_now() -> str:
 
 @dataclass
 class ExperimentRunRecord:
-    """Stored experiment run."""
+    """Result of one experiment."""
 
     run_id: str
     dataset_name: str
@@ -73,7 +73,7 @@ class ExperimentRunRecord:
 
 
 class ExperimentTracker:
-    """Experiment run tracker backed by benchmark datasets."""
+    """Run benchmark datasets and keep the latest ``max_runs`` results of each account in memory."""
 
     _instance: Optional["ExperimentTracker"] = None
 
@@ -111,7 +111,7 @@ class ExperimentTracker:
         dataset = self._dataset_registry.get_dataset(dataset_name)
         selected_cases = filter_cases(dataset.cases, case_ids)
         if not selected_cases:
-            raise ValueError(f"No cases selected for dataset '{dataset_name}'")
+            raise ValueError(f"No cases selected for dataset '{dataset_name}'. Check case_ids")
 
         with self._lock:
             self._counter += 1

@@ -1,4 +1,9 @@
-"""Helpers for tenant-aware document identity and filtering."""
+"""Document identifiers that contain the scope of a tenant.
+
+A scoped identifier has the form ``scope__w=...__u=...__a=...__s=...__f=...`` with the
+percent-encoded workspace, user, agent, session and file ID. Scope fields without a value are left
+out. A document without a scope keeps its plain file ID.
+"""
 
 from __future__ import annotations
 
@@ -21,8 +26,8 @@ _STRICT_PERCENT_RE = re.compile(r"\A(?:[^%]|%[0-9A-Fa-f]{2})+\Z")
 
 
 def _encode(value: str) -> str:
-    # quote() intentionally leaves "_" unescaped, but our "__" delimiter uses
-    # underscores, so encode them explicitly to keep parsing unambiguous.
+    # quote() does not encode "_". The separator "__" contains it, so an underscore in a value is
+    # encoded as well.
     return quote(value, safe="").replace("_", "%5F")
 
 
@@ -51,7 +56,7 @@ def compose_scoped_file_id(
     agent_id: Optional[str] = None,
     session_id: Optional[str] = None,
 ) -> str:
-    """Compose a canonical internal file id for a tenant-scoped document."""
+    """Return the internal identifier of a document, or ``file_id`` if no scope field is set."""
     if not any((workspace_id, user_id, agent_id, session_id)):
         return file_id
 
@@ -66,7 +71,10 @@ def compose_scoped_file_id(
 
 
 def parse_scoped_file_id(scoped_or_raw_file_id: str) -> Dict[str, Optional[str]]:
-    """Parse a scoped file id into visible file id plus optional scope fields."""
+    """Split an identifier into the file ID and the scope fields without validating them.
+
+    Use ``parse_scoped_file_id_strict`` for identifiers from an untrusted source.
+    """
     if not scoped_or_raw_file_id.startswith(_SCOPE_PREFIX):
         return {
             "file_id": scoped_or_raw_file_id,
@@ -98,7 +106,7 @@ def parse_scoped_file_id(scoped_or_raw_file_id: str) -> Dict[str, Optional[str]]
 
 
 def display_file_id(scoped_or_raw_file_id: str) -> str:
-    """Return the external file id for a stored internal identity."""
+    """Return the file ID without its scope, as the client provided it."""
     return str(parse_scoped_file_id(scoped_or_raw_file_id)["file_id"])
 
 
@@ -118,11 +126,10 @@ def scope_matches(
     agent_id: Optional[str] = None,
     session_id: Optional[str] = None,
 ) -> bool:
-    """Return True when a document belongs to the requested scope.
+    """Tell whether a document belongs to the requested scope.
 
-    With no requested scope, only unscoped documents match. This preserves
-    backward-compatible single-tenant behavior while preventing scoped data
-    from leaking into legacy calls.
+    Every requested field must have the same value in the document. Without a requested field, only
+    documents without a scope match, so that a caller without a scope cannot read scoped documents.
     """
     parsed = parse_scoped_file_id(scoped_or_raw_file_id)
     requested = _scope_values(workspace_id, user_id, agent_id, session_id)
@@ -171,13 +178,18 @@ def _validate_decoded_file_id(value: str) -> None:
 
 
 def parse_scoped_file_id_strict(scoped_id: str) -> Dict[str, Any]:
-    """Strictly parse and validate a canonical scoped document identifier."""
+    """Validate a scoped identifier and split it into the file ID and the scope fields.
+
+    Raises:
+        ValueError: If the identifier is not exactly what ``compose_scoped_file_id`` returns, or if
+            a field contains unsafe characters.
+    """
     if not isinstance(scoped_id, str) or not scoped_id.startswith(SCOPE_PREFIX):
         raise ValueError("Scoped file_id must start with 'scope__'")
 
     parts = scoped_id.split("__")
     if len(parts) < 3 or parts[0] != "scope":
-        raise ValueError("Scoped file_id must contain scope tokens and trailing 'f=' token")
+        raise ValueError("Scoped file_id must contain scope tokens and end with an 'f=' token")
 
     token_to_field = {token: field for field, token in _FIELD_TOKENS}
     token_order = {token: idx for idx, (_, token) in enumerate(_FIELD_TOKENS)}
@@ -198,7 +210,7 @@ def parse_scoped_file_id_strict(scoped_id: str) -> Dict[str, Any]:
             raise ValueError(f"Unknown or misplaced scope token '{token}'")
         order = token_order[token]
         if order <= last_order:
-            raise ValueError("Scope tokens out of canonical order or duplicated")
+            raise ValueError("Scope tokens in scoped file_id are duplicated or in the wrong order")
         last_order = order
         decoded = _decode_strict(raw_value)
         field = token_to_field[token]
@@ -212,7 +224,7 @@ def parse_scoped_file_id_strict(scoped_id: str) -> Dict[str, Any]:
         raise ValueError("Malformed file token in scoped file_id")
     file_token, raw_file_value = file_part.split("=", 1)
     if file_token != "f":
-        raise ValueError("Scoped file_id must end with 'f=' token")
+        raise ValueError("Scoped file_id must end with an 'f=' token")
     decoded_file_id = _decode_strict(raw_file_value)
     _validate_decoded_file_id(decoded_file_id)
     parsed["file_id"] = decoded_file_id
@@ -231,7 +243,7 @@ def parse_scoped_file_id_strict(scoped_id: str) -> Dict[str, Any]:
 
 
 def storage_key_for_canonical_id(canonical_id: str) -> str:
-    """Return a fixed-length ASCII storage key for scoped IDs, else raw ID."""
+    """Return a fixed-length ASCII key for a scoped identifier, and other identifiers unchanged."""
     if canonical_id.startswith(SCOPE_PREFIX):
         digest = hashlib.sha256(canonical_id.encode("utf-8")).hexdigest()
         return f"sc_{digest}"
