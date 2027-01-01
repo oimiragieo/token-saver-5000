@@ -918,6 +918,19 @@ class FocusManager:
             logger.warning("System preamble exceeds budget, skipping")
             return budget_left
 
+    def _hidden_handle(self, message: Message) -> Optional[str]:
+        """Return the short handle that stands in for a hidden tool output, if there is one."""
+        if self.context_visibility is None or not message.tool_key:
+            return None
+        scope = {"workspace_id": message.workspace_id, "session_id": message.session_id}
+        try:
+            if self.context_visibility.get_handle(message.tool_key, **scope).visible:
+                return None
+            return self.context_visibility.render(message.tool_key, **scope)
+        except (KeyError, PermissionError):
+            # Nothing was registered under this key in this scope: use the message itself.
+            return None
+
     def _try_pack_message_at_fidelity(
         self,
         message: Message,
@@ -937,31 +950,14 @@ class FocusManager:
             packed_message: (role, content) tuple or None
             tokens_used: Number of tokens consumed (0 if message didn't fit)
         """
-        # Generate content at requested fidelity (respecting DTOC hidden handles)
-        if self.context_visibility is not None and message.tool_key:
-            handle = self.context_visibility.get_handle(
-                message.tool_key,
-                workspace_id=message.workspace_id,
-                session_id=message.session_id,
-            )
-            if not handle.visible:
-                content = self.context_visibility.render(
-                    message.tool_key,
-                    workspace_id=message.workspace_id,
-                    session_id=message.session_id,
-                )
-            elif fidelity == FidelityLevel.FULL:
+        content = self._hidden_handle(message)
+        if content is None:
+            if fidelity == FidelityLevel.FULL:
                 content = message.content
             elif fidelity == FidelityLevel.COMPRESSED:
                 content = self._create_compressed(message)
             else:
                 content = self._create_placeholder(message)
-        elif fidelity == FidelityLevel.FULL:
-            content = message.content
-        elif fidelity == FidelityLevel.COMPRESSED:
-            content = self._create_compressed(message)
-        else:  # PLACEHOLDER
-            content = self._create_placeholder(message)
 
         # Check if it fits
         tokens = self.token_counter.count(content)
@@ -1016,13 +1012,12 @@ class FocusManager:
         system_preamble: Optional[str] = None,
     ) -> Tuple[List[Tuple[str, str]], PackingStats]:
         """
-        Pack messages chronologically under token budget (refactored v0.4.3).
+        Pack messages under the token budget and return them in dialogue order.
 
-        Section 3.3 of AFM paper:
-        - Process messages in chronological order (oldest to newest)
-        - For each message, try to include at intended fidelity
-        - If doesn't fit, try lower fidelity
-        - If still doesn't fit, drop
+        The budget goes to the system preamble, then the latest message, then critical
+        messages, then the others by score (the newer one first when scores are equal).
+        A message that doesn't fit at its intended fidelity is tried at the lower ones and
+        dropped when even the placeholder doesn't fit.
 
         Args:
             messages_with_scores: List of (Message, score) tuples
@@ -1033,80 +1028,53 @@ class FocusManager:
             (packed_messages, stats)
             packed_messages: List of (role, content) tuples
             stats: PackingStats with metrics
-
-        Note:
-            Refactored in v0.4.3 to improve maintainability (105 lines → 45 lines).
-            Extracted helpers: _try_add_system_preamble, _try_pack_message_at_fidelity,
-            _build_packing_stats.
         """
-        packed = []
+        preamble: List[Tuple[str, str]] = []
         budget_left = budget_tokens
-
-        # Counters for stats
-        full_count = 0
-        compressed_count = 0
-        placeholder_count = 0
-        dropped_count = 0
-
-        # Sort messages by turn_index to ensure chronological order
-        messages_with_scores.sort(key=lambda x: x[0].turn_index)
-
-        # Add system preamble first if provided
         if system_preamble:
-            budget_left = self._try_add_system_preamble(system_preamble, budget_left, packed)
+            budget_left = self._try_add_system_preamble(system_preamble, budget_left, preamble)
 
-        # Pack messages chronologically with fidelity fallback
-        for message, score in messages_with_scores:
-            intended = message.intended_fidelity
+        latest = max((message.turn_index for message, _ in messages_with_scores), default=None)
 
-            # Try fidelity levels in order: intended → lower → lowest
-            packed_msg, tokens = None, 0
+        def priority(item: Tuple[Message, float]) -> Tuple[bool, bool, float, int]:
+            message, score = item
+            return (
+                message.turn_index != latest,
+                message.importance != ImportanceLevel.CRITICAL,
+                -score,
+                -message.turn_index,
+            )
 
-            # Try FULL (if intended or fallback)
-            if intended == FidelityLevel.FULL:
+        fallbacks = [FidelityLevel.FULL, FidelityLevel.COMPRESSED, FidelityLevel.PLACEHOLDER]
+        counts = dict.fromkeys(fallbacks, 0)
+        dropped_count = 0
+        placed: List[Tuple[int, Tuple[str, str]]] = []
+        for message, _ in sorted(messages_with_scores, key=priority):
+            for fidelity in fallbacks[fallbacks.index(message.intended_fidelity) :]:
                 packed_msg, tokens = self._try_pack_message_at_fidelity(
-                    message, FidelityLevel.FULL, budget_left
+                    message, fidelity, budget_left
                 )
                 if packed_msg:
-                    packed.append(packed_msg)
+                    placed.append((message.turn_index, packed_msg))
                     budget_left -= tokens
-                    full_count += 1
-
-            # Try COMPRESSED (if intended or fallback from FULL)
-            if not packed_msg and intended in [FidelityLevel.COMPRESSED, FidelityLevel.FULL]:
-                packed_msg, tokens = self._try_pack_message_at_fidelity(
-                    message, FidelityLevel.COMPRESSED, budget_left
-                )
-                if packed_msg:
-                    packed.append(packed_msg)
-                    budget_left -= tokens
-                    compressed_count += 1
-
-            # Try PLACEHOLDER (if intended or fallback from COMPRESSED/FULL)
-            if not packed_msg:
-                packed_msg, tokens = self._try_pack_message_at_fidelity(
-                    message, FidelityLevel.PLACEHOLDER, budget_left
-                )
-                if packed_msg:
-                    packed.append(packed_msg)
-                    budget_left -= tokens
-                    placeholder_count += 1
-
-            # If even placeholder doesn't fit, drop
-            if not packed_msg:
+                    counts[fidelity] += 1
+                    break
+            else:
                 dropped_count += 1
                 logger.debug(
                     f"Dropped message {message.message_id} (no space even for placeholder)"
                 )
+        placed.sort(key=lambda item: item[0])
+        packed = preamble + [packed_msg for _, packed_msg in placed]
 
         # Build and return stats
         stats = self._build_packing_stats(
             messages_with_scores,
             budget_tokens,
             budget_left,
-            full_count,
-            compressed_count,
-            placeholder_count,
+            counts[FidelityLevel.FULL],
+            counts[FidelityLevel.COMPRESSED],
+            counts[FidelityLevel.PLACEHOLDER],
             dropped_count,
         )
 

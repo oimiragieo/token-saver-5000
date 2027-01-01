@@ -6,6 +6,9 @@ import json
 from collections.abc import Callable
 from typing import Any, TypedDict
 
+from mcp.server.lowlevel.helper_types import ReadResourceContents
+from pydantic import AnyUrl
+
 from src.response_formatter import ResponseFormatter
 from src.semantic_modulator.app.contract_validation import validate_contract_keys
 
@@ -110,9 +113,9 @@ def bind_mcp_handlers(
         return tooling.list_resource_templates()
 
     @server.read_resource()
-    async def read_resource(uri: str):
-        context = build_context()
-        return await tooling.read_resource(uri, context, profile=tool_profile)
+    async def read_resource(uri: AnyUrl) -> list[ReadResourceContents]:
+        contents = await tooling.read_resource(str(uri), build_context(), profile=tool_profile)
+        return [ReadResourceContents(item.text, item.mimeType) for item in contents]
 
     @server.call_tool()
     async def call_tool(name: str, arguments: Any):

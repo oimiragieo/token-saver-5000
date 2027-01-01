@@ -400,43 +400,6 @@ WHY: INFO provides useful feedback without being too verbose.
 """
 
 # ============================================================================
-# Rate Limiting Configuration
-# ============================================================================
-
-RATE_LIMIT_INGEST = float(os.getenv("RATE_LIMIT_INGEST", "10.0"))
-"""
-Tokens per second for document ingestion.
-- Environment variable: RATE_LIMIT_INGEST
-WHY: 10 ingests/sec handles typical load; increase for high-throughput deployments.
-"""
-
-RATE_LIMIT_BATCH = float(os.getenv("RATE_LIMIT_BATCH", "2.0"))
-"""
-Tokens per second for batch operations.
-- Environment variable: RATE_LIMIT_BATCH
-WHY: 2 batches/sec prevents resource exhaustion from concurrent batch processing.
-"""
-
-RATE_LIMIT_COMPRESSION = float(os.getenv("RATE_LIMIT_COMPRESSION", "5.0"))
-"""
-Tokens per second for compression operations.
-- Environment variable: RATE_LIMIT_COMPRESSION
-WHY: 5 compressions/sec balances throughput with CPU utilization.
-"""
-
-# ============================================================================
-# Health Check Configuration
-# ============================================================================
-
-HEALTH_CHECK_CACHE_SECONDS = int(os.getenv("HEALTH_CHECK_CACHE_SECONDS", "10"))
-"""
-Cache duration for health check results in seconds.
-- Prevents expensive checks on every request
-- Environment variable: HEALTH_CHECK_CACHE_SECONDS
-WHY: 10 seconds balances responsiveness with performance overhead.
-"""
-
-# ============================================================================
 # Version Information
 # ============================================================================
 
