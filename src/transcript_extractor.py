@@ -1,10 +1,7 @@
-"""
-Transcript-to-memory extraction pipeline.
+"""Extract decisions, lessons and preferences from a conversation and store them as memories.
 
-Accepts raw conversation transcripts (text or file), splits them into
-candidate insights, classifies each via memory_classifier, and stores
-results through MemoryAPI.  Reuses existing history_compaction for
-optional pre-compression of long transcripts.
+The transcript is split into passages. ``memory_classifier`` assigns each passage a category, and
+``MemoryAPI`` stores the result.
 """
 
 from __future__ import annotations

@@ -1258,7 +1258,7 @@ Graders that check whether a compressed text keeps the information of its source
 
 #### `quality_predictor.py`
 
-PoC quality predictor for semantic compression.
+Estimate the quality of a compression (0.0 to 1.0) without running it.
 
 | Kind | Name |
 |------|------|
@@ -1687,7 +1687,7 @@ Training loop for the SCAR modules.
 
 #### `transcript_extractor.py`
 
-Transcript-to-memory extraction pipeline.
+Extract decisions, lessons and preferences from a conversation and store them as memories.
 
 | Kind | Name |
 |------|------|
