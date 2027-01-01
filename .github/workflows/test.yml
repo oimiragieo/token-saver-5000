@@ -19,9 +19,9 @@ jobs:
       - name: Explain deprecation
         run: |
           echo "This deprecated compatibility workflow has been replaced by ci.yml."
-          echo "Use ci.yml for the canonical full-product validation pipeline."
-          echo "Legacy test.yml is manual-only to avoid duplicate CI runs."
-          echo "## Legacy Workflow Notice" >> "$GITHUB_STEP_SUMMARY"
+          echo "Use ci.yml for the full validation."
+          echo "test.yml runs only when started manually, to avoid duplicate CI runs."
+          echo "## Deprecated workflow" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`test.yml\` is deprecated and manual-only." >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`test.yml\` is deprecated and runs only when started manually." >> "$GITHUB_STEP_SUMMARY"
           echo "- Use \`ci.yml\` for required repository validation." >> "$GITHUB_STEP_SUMMARY"

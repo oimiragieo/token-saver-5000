@@ -88,7 +88,7 @@ jobs:
         run: |
           python scripts/check_claude_folder_guides_sync.py
 
-      - name: Env example audit (VAL-DOCKER-002)
+      - name: .env.example lists every variable
         if: always()
         run: |
           python scripts/audit_env_example.py
@@ -182,10 +182,9 @@ jobs:
           "$TOKEN_SAVER_INSTALL" --print-config > generated-mcp-config.json
           python -c "import json, pathlib; cfg = json.loads(pathlib.Path('generated-mcp-config.json').read_text()); assert 'mcpServers' in cfg and 'token-saver' in cfg['mcpServers']"
 
-      - name: Clean-environment install completes a real MCP session
-        # The first PyPI release could not start: an uncapped dependency resolved to an
-        # incompatible major version. Only a fresh environment shows what users will get.
-        # CPU torch keeps the download small; everything else resolves as it would for a user.
+      - name: Clean-environment install completes an MCP session
+        # Only a fresh environment resolves the dependencies as they resolve for a user.
+        # CPU torch keeps the download small.
         run: |
           python -m venv "$RUNNER_TEMP/wheel-env"
           WHEEL_BIN="$RUNNER_TEMP/wheel-env/bin"
@@ -233,25 +232,9 @@ jobs:
           pip install -r requirements.txt
           pip install -e .
 
-      - name: Warm the ONNX model so model-gated tests actually RUN
-        # WHY THIS EXISTS. The real-encode arm of test_onnx_torch_free_path.py is
-        # `skipif(not _model_is_cached())` -- a pure filesystem check for
-        # `<cache>/<model>/model.onnx` OR `<cache>/<model>/onnx/model.onnx`.
-        # Nothing warmed that path, so the arm SKIPPED on every run. Measured on
-        # run 32382311294: `test_onnx_torch_free_path.py ....s`, suite total
-        # 4186 passed / 19 skipped. A skip reads as green, so the guard for the
-        # 3.62GB -> 2.32GB torch-free image was not executing in CI at all.
-        #
-        # The optional .[onnx] export stack is separate from the raw runtime.
-        # The Hub already hosts a PRE-EXPORTED onnx/model.onnx for this model, so
-        # fetching it needs neither optimum nor torch -- which also matches the
-        # direction of travel (the runtime path is deliberately torch-free), and
-        # is the same snapshot_download the package's own CLAUDE.md prescribes for
-        # repairing a broken HF cache. allow_patterns keeps it to ~134MB by
-        # skipping the pytorch/safetensors weights nothing here loads.
-        #
-        # It FAILS the job rather than `|| echo`: swallowing the error restores
-        # exactly the skip-reads-green state this step exists to remove.
+      - name: Download the ONNX embedding model
+        # Tests of the torch-free path are skipped if this model is not cached. The step fails
+        # when the download does, so that the tests cannot be skipped unnoticed.
         run: |
           python -c "
           import sys
@@ -259,13 +242,11 @@ jobs:
           from huggingface_hub import snapshot_download
           from src.embeddings_onnx import ONNXEmbeddingManager
 
-          # Derived, never hardcoded: a literal model name or cache path here
-          # would silently stop matching the gate the day either default changes,
-          # and the arm would quietly go back to skipping.
           m = ONNXEmbeddingManager()
           model_path = m.cache_dir / m.model_name.replace('/', '_')
           model_path.parent.mkdir(parents=True, exist_ok=True)
 
+          # Without the PyTorch and safetensors weights, which these tests do not load.
           snapshot_download(
               m.model_name,
               local_dir=str(model_path),
@@ -273,36 +254,16 @@ jobs:
                               'config.json', 'special_tokens_map.json'],
           )
 
-          # Assert the gate's OWN predicate, not 'the command exited 0'. This is
-          # the only check that proves the skipif will now be False.
+          # The same condition as in the tests.
           ok = (model_path / 'model.onnx').is_file() or (model_path / 'onnx' / 'model.onnx').is_file()
-          assert ok, f'download finished but {model_path} holds no model.onnx -- the skipif would still be True'
-          print(f'ONNX model warmed at {model_path}')
+          assert ok, f'download finished but {model_path} holds no model.onnx'
+          print(f'ONNX model stored at {model_path}')
           "
 
-      - name: Warm the CROSS-ENCODER artifacts so the rerank guards RUN
-        # A SECOND instance of the same defect, found by enumerating the skips the
-        # embedding warm did NOT remove (18 remained; 4 of them here). The
-        # torch-free cross-encoder rerank path -- the engine's newest feature
-        # (#32) -- gates on ITS OWN artifacts, so warming the embedding model did
-        # nothing for it and all 4 of its guards still never executed.
-        #
-        # The original `pytest.skip` was a reasonable call when nothing warmed
-        # anything ("so a clean-cache CI box doesn't force a download"). Now that
-        # CI warms one model, warming the second is the consistent choice.
-        #
-        # DIFFERENT MECHANISM FROM THE STEP ABOVE, and this is the load-bearing
-        # detail: that gate checks a local_dir, this one calls
-        # `try_to_load_from_cache`, which reads the STANDARD HF cache. So this
-        # needs `hf_hub_download` -- a snapshot into a local_dir would leave the
-        # predicate False and the guards skipping, while looking like it worked.
-        #
-        # It fetches the EXACT files the raw path reads (the quantized artifact +
-        # tokenizer.json), not config.json: the test's own comment records that
-        # checking config.json was the previous bug, because the optimum export
-        # path fetches it too, so it can exist while the raw path's artifact is
-        # missing -- silently degrading the headline test into always exercising
-        # the torch-requiring fallback it exists to prove we do not need.
+      - name: Download the cross-encoder model
+        # The reranking tests look for these files in the standard Hugging Face cache, not in a
+        # local directory. They need the quantized default and the FP32 model: the quantized
+        # graph is sensitive to batch padding, so batches are compared on FP32.
         run: |
           python -c "
           import sys, pathlib
@@ -312,46 +273,26 @@ jobs:
               DEFAULT_RERANK_MODEL, DEFAULT_ONNX_FILE, DEFAULT_ONNX_SUBFOLDER,
           )
 
-          # Derived from the source constants, never hardcoded: the artifact name
-          # is a quantization choice that has changed before.
           rel = f'{DEFAULT_ONNX_SUBFOLDER}/{DEFAULT_ONNX_FILE}'
-
-          # THE FP32 ARTIFACT IS A THIRD, SEPARATE FILE -- not a duplicate to
-          # optimise away. Warming only the quantized default recovered 3 of the
-          # 4 skips here (measured .ssss... -> ....s... in run 32541578052).
-          # The fifth test needs onnx/model.onnx specifically. Its docstring
-          # gives the reason: the shipped INT8 graphs are genuinely
-          # batch-padding sensitive (batched vs singleton differing by up to
-          # ~0.3 on the SAME correct feed), so asserting batched==singleton
-          # against a quantized artifact would either hide a real feed bug in
-          # quantization noise or report quantization noise as a feed bug. On
-          # FP32 the measured delta is 0.000e+00, which makes it the only
-          # discriminating artifact for that property.
           fp32_rel = f'{DEFAULT_ONNX_SUBFOLDER}/model.onnx'
 
           for f in (rel, fp32_rel, 'tokenizer.json'):
               hf_hub_download(DEFAULT_RERANK_MODEL, f)
 
-          # Assert the gate's OWN predicate, including its sentinel guard:
-          # try_to_load_from_cache can return a truthy _CACHED_NO_EXIST marker
-          # meaning 'known absent', so a bare 'is not None' would pass while the
-          # file is missing.
+          # try_to_load_from_cache can return a marker object for a file known to be absent.
           def cached(r):
               p = try_to_load_from_cache(DEFAULT_RERANK_MODEL, r)
               return isinstance(p, str) and pathlib.Path(p).is_file()
 
           missing = [r for r in (rel, fp32_rel, 'tokenizer.json') if not cached(r)]
           assert not missing, (
-              f'{DEFAULT_RERANK_MODEL}: still not resolvable from cache: {missing} -- those skips would remain'
+              f'{DEFAULT_RERANK_MODEL}: not in the cache: {missing}'
           )
-          print(f'cross-encoder artifacts warmed for {DEFAULT_RERANK_MODEL}')
+          print(f'Cross-encoder files stored for {DEFAULT_RERANK_MODEL}')
           "
 
       - name: Run full test suite with coverage
-        # --timeout converts a single hung test (previously cancelled the whole 45-min
-        # job with no gate, #191) into a fast per-test failure that NAMES the culprit.
-        # --timeout-method=thread interrupts hangs inside C extensions (torch/onnx model
-        # load) that the default signal method cannot. 600s is generous enough for the
-        # slowest legit model-load test yet far below the job cap.
+        # A test that hangs fails by name instead of using up the time limit of the job. The
+        # thread method also interrupts C extensions, which the signal method cannot.
         run: |
           python -m pytest tests/ -q --cov=src --cov-report=term --cov-fail-under=70 --ignore=tests/test_performance.py --timeout=600 --timeout-method=thread
