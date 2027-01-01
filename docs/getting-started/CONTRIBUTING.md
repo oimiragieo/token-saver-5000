@@ -95,9 +95,9 @@ The standard applies to documentation, docstrings, comments, log and error messa
 | Topic | Rule |
 | --- | --- |
 | Language | American English, complete sentences, present tense. No contractions, slang, idioms, exclamation marks or emoji |
-| Voice | Describe the software or address the reader as "you". Do not write "we", "our" or "I" |
+| Voice | Describe the software or address the reader as "you". Do not write "we", "our" or "I". Do not assume a gender. Write "allowlist" and "blocklist" |
 | Content | State what the code does, its limits and its failures. Give a source or a reproducible command for every measurement and every statement about another product |
-| Claims | No promotional words, such as "powerful" or "seamless" |
+| Claims | No promotional words. The check lists them |
 | Emphasis | Do not use capitals for emphasis. Put identifiers in backticks |
 | History | Describe the current behavior. Explain changes in the commit message and the release notes, not in comments |
 | Planning | No ticket numbers, project phases, names of reviewers or `TODO` notes |
@@ -107,6 +107,8 @@ The standard applies to documentation, docstrings, comments, log and error messa
 | Errors | Say what is wrong and what the user can do. Name the argument or setting |
 
 `python scripts/check_language.py` reports wording that does not follow the standard, and Ruff checks the form of docstrings. CI runs both. When a word has a technical meaning in a file, add it to `ALLOWED` in the script.
+
+To run these checks before each commit, install [pre-commit](https://pre-commit.com/) and run `pre-commit install`.
 
 ## Public repository files
 
