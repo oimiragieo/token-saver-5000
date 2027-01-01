@@ -45,6 +45,7 @@ MODEL_TOOLS: list = [
                 "text": {"type": "string", "description": "Representative source text"},
                 "use_case": {
                     "type": "string",
+                    "description": "Purpose of the text",
                     "enum": [
                         "quick_summary",
                         "topic_overview",
@@ -66,6 +67,7 @@ MODEL_TOOLS: list = [
                 },
                 "query_complexity": {
                     "type": "string",
+                    "description": "Complexity of the question about the text",
                     "enum": ["simple", "medium", "complex"],
                     "default": "medium",
                 },
@@ -192,7 +194,6 @@ EXPERIMENT_TOOLS: list = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            **SCOPE_PROPERTIES,
                             "case_id": {"type": "string"},
                             "name": {"type": "string"},
                             "text": {"type": "string"},

@@ -1,9 +1,7 @@
-"""MCP proxy server: wraps an upstream MCP server with transparent compression.
+"""Proxy for another MCP server that compresses its tool results.
 
-The :class:`ProxyServer` class contains all proxy logic and is designed to be
-independently testable without starting any real MCP server.  The async run
-loop (stdio I/O, upstream subprocess management) lives in the entry-point
-script ``scripts/token_saver_proxy.py``.
+``ProxyServer`` handles the messages without any input or output, so tests need no real server.
+The command ``token-saver-proxy`` starts the upstream server and passes the messages on.
 """
 
 from __future__ import annotations

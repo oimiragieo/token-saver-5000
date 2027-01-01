@@ -129,8 +129,8 @@ PROMPT_TOOLS: list = [
     Tool(
         name="deploy_prompt_version",
         description=(
-            "Assign or move a deployment label (production, staging, canary) to a specific "
-            "prompt template version."
+            "Point a deployment label, such as production or staging, to a version of a prompt "
+            "template."
         ),
         inputSchema={
             "type": "object",
@@ -144,7 +144,7 @@ PROMPT_TOOLS: list = [
                 },
                 "allow_stable_prefix_change": {
                     "type": "boolean",
-                    "description": "Acknowledge and allow deployment if the stable cacheable prefix will change",
+                    "description": "Allow the deployment although the cacheable prefix changes",
                     "default": False,
                 },
             },
@@ -154,8 +154,8 @@ PROMPT_TOOLS: list = [
     Tool(
         name="compare_prompt_versions",
         description=(
-            "Compare two versions of the same prompt template and return changed fields "
-            "plus a unified diff."
+            "Return the changed fields and a unified diff between two versions of a prompt "
+            "template."
         ),
         inputSchema={
             "type": "object",
@@ -251,7 +251,6 @@ PROMPT_TOOLS: list = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            **SCOPE_PROPERTIES,
                             "name": {
                                 "type": "string",
                                 "enum": [

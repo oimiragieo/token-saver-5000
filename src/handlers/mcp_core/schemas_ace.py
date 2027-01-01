@@ -111,7 +111,6 @@ ACE_TOOLS: list = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            **SCOPE_PROPERTIES,
                             "text": {"type": "string"},
                             "bullet_type": {
                                 "type": "string",

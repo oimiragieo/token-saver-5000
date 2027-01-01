@@ -84,41 +84,12 @@ def get_evidence_similarity_threshold(model_name: str | None = None) -> float:
 
 # --- Semantic compression parameters ---
 
-SIMILARITY_THRESHOLD = 0.75
-"""
-Minimum cosine similarity (0.0 to 1.0) for an edge in the semantic graph.
-
-A higher value gives a sparser graph. A lower value also connects weakly related nodes.
-"""
-
-SKELETON_RATIO = 0.2
-"""
-Fraction of nodes (0.0 to 1.0) that the skeleton shows in full.
-
-A higher value keeps more context and compresses less. 0.2 shows one node in five.
-"""
-
 DEFAULT_CHUNK_SIZE = 512
 """
 Maximum number of tokens in one chunk.
 
 512 tokens hold a few paragraphs and match the input length of common embedding models.
 """
-
-# --- AFM parameters ---
-
-AFM_TAU_HIGH = 0.45
-"""Score from which AFM (Adaptive Focus Memory) includes a message verbatim."""
-
-AFM_TAU_MID = 0.25
-"""
-Score from which AFM includes a compressed version of a message.
-
-Messages below this score are reduced to a short placeholder.
-"""
-
-AFM_HALF_LIFE = 12
-"""Number of turns after which the recency weight of a message falls to one half."""
 
 # --- Resource limits ---
 
@@ -133,19 +104,6 @@ variable changes it.
 if MAX_TEXT_LENGTH_BYTES < 1000:
     raise ValueError("MAX_TEXT_LENGTH_BYTES must be >= 1000")
 
-MAX_TOTAL_STORAGE_MB = 1024.0
-"""Maximum storage in megabytes for all documents together. It keeps disk usage bounded."""
-
-MAX_DOCUMENTS = 1000
-"""Maximum number of stored documents. It bounds the memory used for document metadata."""
-
-MAX_MEMORY_MB = 2048.0
-"""
-Maximum memory in megabytes for the server process.
-
-2 GB leaves room for other programs on a typical developer machine.
-"""
-
 # --- Context window management ---
 
 MAX_CONTEXT_TOKENS = 100_000
@@ -156,42 +114,7 @@ The value is below the window of most current models, so that output fits when t
 unknown.
 """
 
-DEFAULT_ADAPT_MAX_TOKENS = 100_000
-"""Default max_tokens for the adapt_to_context_window tool. It equals MAX_CONTEXT_TOKENS."""
-
-# --- Validation thresholds ---
-
-MIN_TEXT_LENGTH = 1
-"""Minimum number of characters in a document. An empty document has nothing to compress."""
-
-MIN_TOKEN_BUDGET = 1
-"""Minimum token budget for an AFM context. No context fits in zero tokens."""
-
-RESOURCE_WARN_THRESHOLD = 0.8
-"""
-Fraction of a resource limit from which a warning is logged.
-
-At 0.8, users can free space before the limit rejects a request.
-"""
-
-# --- Fidelity level token budgets ---
-
-FIDELITY_ABSTRACT_TOKENS = 10
-"""Approximate tokens per node at ABSTRACT fidelity: a one-sentence summary."""
-
-FIDELITY_OUTLINE_TOKENS = 30
-"""Approximate tokens per node at OUTLINE fidelity: summary and section markers."""
-
-FIDELITY_STRUCTURE_TOKENS = 50
-"""Approximate tokens per node at STRUCTURE fidelity: headers and key entities."""
-
-FIDELITY_DETAILED_TOKENS = 100
-"""Approximate tokens per node at DETAILED fidelity: summary, entities and key excerpts."""
-
 # --- File sync & versioning ---
-
-DEFAULT_DIFF_CONTEXT_LINES = 3
-"""Number of context lines around each change in a unified diff. Git uses the same default."""
 
 DEFAULT_VERSION_RETENTION = 10
 """
@@ -261,18 +184,10 @@ MAX_REPLAY_LOG_ENTRIES = int(os.getenv("MAX_REPLAY_LOG_ENTRIES", "1000"))
 if MAX_REPLAY_LOG_ENTRIES < 1:
     raise ValueError("MAX_REPLAY_LOG_ENTRIES must be >= 1")
 
-# --- Logging ---
-
-LOG_LEVEL_DEFAULT = "INFO"
-"""Default logging level: DEBUG, INFO, WARNING, ERROR or CRITICAL."""
-
 # --- Version information ---
 
 VERSION = __version__
 """Installed version of the package."""
-
-VERSION_STRING = f"Token Saver 5000 v{VERSION}"
-"""Product name and version for logs and display."""
 
 # --- Tool result formatting ---
 
