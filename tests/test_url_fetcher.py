@@ -1,9 +1,11 @@
 """Tests for src/url_fetcher.py: its protection against SSRF, successful requests and errors."""
 
+import socket
+
 import pytest
 import httpx
 
-from src.url_fetcher import URLFetchError, fetch_url
+from src.url_fetcher import URLFetchError, _resolve_host, fetch_url
 
 # ---------------------------------------------------------------------------
 # Helpers — minimal MockTransport factory
@@ -86,7 +88,7 @@ async def test_no_hostname_rejected():
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https:///path/only", _transport=transport)
-    assert exc_info.value.code == "private_ip"
+    assert exc_info.value.code == "invalid_url"
 
 
 # ---------------------------------------------------------------------------
@@ -390,3 +392,30 @@ async def test_gzip_expansion_rejected_before_decompression(monkeypatch):
         await fetch_url("https://example.com/expansion", _transport=transport)
     assert error.value.code == "content_encoding_not_allowed"
     assert measured == {"wire_bytes": 0, "decoded_bytes": 0}, measured
+
+
+@pytest.mark.asyncio
+async def test_an_http_error_is_not_reported_as_a_private_address():
+    with pytest.raises(URLFetchError, match="HTTP 404") as exc_info:
+        await fetch_url("https://example.com/x", _transport=_make_transport(status_code=404))
+    assert exc_info.value.code == "http_error"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_connection_is_not_reported_as_a_private_address():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(URLFetchError) as exc_info:
+        await fetch_url("https://example.com/x", _transport=httpx.MockTransport(handler))
+    assert exc_info.value.code == "network_error"
+
+
+def test_an_unknown_host_is_not_reported_as_a_private_address(monkeypatch):
+    def unknown(*args, **kwargs):
+        raise socket.gaierror("Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unknown)
+    with pytest.raises(URLFetchError) as exc_info:
+        _resolve_host("nowhere.example")
+    assert exc_info.value.code == "dns_error"

@@ -86,10 +86,10 @@ class PathValidator:
         """
         self._is_refused = is_refused
         if allowed_base_dirs is None:
-            self.allowed_base_dirs = [os.getcwd()]
+            self.allowed_base_dirs = [os.path.realpath(os.getcwd())]
         else:
             self.allowed_base_dirs = [
-                os.path.normpath(os.path.abspath(d)) for d in allowed_base_dirs
+                os.path.normpath(os.path.realpath(d)) for d in allowed_base_dirs
             ]
 
         # Longer paths first, so that the most specific directory comes first
@@ -179,7 +179,7 @@ class PathValidator:
         if not os.path.isdir(directory):
             raise ValueError(f"Directory does not exist: {directory}")
 
-        abs_dir = os.path.normpath(os.path.abspath(directory))
+        abs_dir = os.path.normpath(os.path.realpath(directory))
 
         if abs_dir not in self.allowed_base_dirs:
             self.allowed_base_dirs.append(abs_dir)
@@ -223,7 +223,7 @@ class PathValidator:
         Raises:
             ValueError: If the directory is not in the list
         """
-        abs_dir = os.path.normpath(os.path.abspath(directory))
+        abs_dir = os.path.normpath(os.path.realpath(directory))
 
         if abs_dir not in self.allowed_base_dirs:
             raise ValueError(f"Directory not in allowed list: {abs_dir}")

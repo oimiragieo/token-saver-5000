@@ -108,14 +108,14 @@ def _resolve_host(host: str) -> set[str]:
     """Return the IP addresses of a host.
 
     Raises:
-        URLFetchError(code="private_ip"): If the host cannot be resolved.
+        URLFetchError(code="dns_error"): If the host cannot be resolved.
     """
     try:
         results = socket.getaddrinfo(host, None)
     except socket.gaierror as exc:
         raise URLFetchError(
             f"DNS resolution failed for host '{host}': {exc}",
-            code="private_ip",
+            code="dns_error",
         ) from exc
     return {sockaddr[0] for _family, _type, _proto, _canonname, sockaddr in results}
 
@@ -139,8 +139,8 @@ def _resolve_and_check_host(host: str) -> set[str]:
     """Return the IP addresses of a host after checking that all of them are public.
 
     Raises:
-        URLFetchError(code="private_ip"): If an address is not public or the host cannot be
-            resolved.
+        URLFetchError(code="private_ip"): If an address is not public.
+        URLFetchError(code="dns_error"): If the host cannot be resolved.
     """
     ips = _resolve_host(host)
     _check_resolved_ips(host, ips)
@@ -265,7 +265,7 @@ async def _stream_response_body(
         if response.status_code < 200 or response.status_code >= 300:
             raise URLFetchError(
                 f"HTTP {response.status_code} from '{url}'.",
-                code="private_ip",
+                code="http_error",
             )
 
         # A compressed response could expand beyond the size limit.
@@ -408,7 +408,7 @@ async def _fetch_url(
     if not host:
         raise URLFetchError(
             "URL has no resolvable hostname.",
-            code="private_ip",
+            code="invalid_url",
         )
 
     if _is_blocked_hostname(host):
@@ -484,7 +484,7 @@ async def _fetch_url(
         except httpx.RequestError as exc:
             raise URLFetchError(
                 f"Network error fetching '{url}': {exc}",
-                code="private_ip",
+                code="network_error",
             ) from exc
 
     try:

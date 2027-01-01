@@ -111,7 +111,7 @@ class TestLoadGraphDataSafe:
         # A pickle file of a version before 0.8
         pickle_file = pm.documents_dir / "legacy_graph.pkl"
         pickle_file.write_bytes(b"fake pickle data")
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm._load_graph_data_safe("legacy")
 
     def test_load_corrupted_json_raises(self, tmp_path):
@@ -298,7 +298,7 @@ class TestAfmHistory:
         pm = self._make_manager(tmp_path)
         pickle_file = pm.afm_dir / "legacy_sess.pkl"
         pickle_file.write_bytes(b"fake pickle")
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm.load_afm_history("legacy_sess")
 
     def test_load_afm_history_corrupted_json(self, tmp_path):
@@ -354,7 +354,7 @@ class TestClearAll:
 
     def test_clear_all_error(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        with patch.object(Path, "glob", side_effect=Exception("fail")):
+        with patch.object(Path, "rglob", side_effect=Exception("fail")):
             result = pm.clear_all()
         assert result is False
 
@@ -475,7 +475,7 @@ class TestPersistenceLoadGraphSafe:
         legacy = pm.documents_dir / "test_graph.pkl"
         legacy.write_bytes(b"fake pickle")
 
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm._load_graph_data_safe("test")
 
     def test_load_graph_ids_from_legacy_numpy(self, tmp_path):
@@ -528,7 +528,7 @@ class TestPersistenceAFMHistory:
         legacy = pm.afm_dir / "sess1.pkl"
         legacy.write_bytes(b"fake")
 
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm.load_afm_history("sess1")
 
     def test_load_afm_corrupted_json(self, tmp_path):
@@ -572,7 +572,7 @@ class TestPersistenceLoadDocJSON:
         legacy = pm.documents_dir / "test.pkl"
         legacy.write_bytes(b"fake pickle data")
 
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm._load_document_json("test")
 
     def test_load_document_json_with_ids_fallback(self, tmp_path):

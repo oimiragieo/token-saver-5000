@@ -1250,9 +1250,15 @@ class TestStorageStatsAndUtilities:
         persistence_manager.save_afm_history("session1", messages, 1)
 
         # Clear all
+        nested = persistence_manager.afm_dir / "account" / "session2.json"
+        nested.parent.mkdir()
+        nested.write_text("{}")
+        persistence_manager.save_file_sync_metadata({"doc1": {"file_path": "/private/a.md"}})
         success = persistence_manager.clear_all()
 
         assert success is True
+        assert not nested.exists()
+        assert not persistence_manager.load_file_sync_metadata()
 
         # Verify all data cleared
         assert len(persistence_manager.list_documents()) == 0

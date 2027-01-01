@@ -503,3 +503,14 @@ class TestValidateS3Bucket:
     def test_rejects_empty_bucket(self, validator_with_temp_dir):
         with pytest.raises(ValueError):
             validator_with_temp_dir.validate_s3_bucket("")
+
+
+def test_a_symbolic_link_can_be_an_allowed_directory(tmp_path):
+    (tmp_path / "real").mkdir()
+    document = tmp_path / "real" / "notes.md"
+    document.write_text("text")
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+
+    validator = PathValidator(allowed_base_dirs=[str(tmp_path / "link")])
+
+    assert validator.validate(str(tmp_path / "link" / "notes.md")) == os.path.realpath(document)

@@ -1354,10 +1354,10 @@ class PersistenceManager:
                 self.chroma_client.reset()
 
             for pattern in ["*.pkl", "*.json", "*.npz", "*.chroma"]:
-                for f in self.documents_dir.glob(pattern):
-                    f.unlink()
-                for f in self.afm_dir.glob(pattern):
-                    f.unlink()
+                for directory in (self.documents_dir, self.afm_dir):
+                    for f in directory.rglob(pattern):
+                        f.unlink()
+            (self.storage_dir / "file_sync_metadata.json").unlink(missing_ok=True)
 
             logger.warning("Cleared all persistent storage")
             return True
