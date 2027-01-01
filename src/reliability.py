@@ -106,8 +106,7 @@ class CircuitBreaker:
         """Create a closed circuit breaker.
 
         Args:
-            failure_threshold: Number of failures after which the circuit opens. A successful call
-                in the CLOSED state does not reset the number.
+            failure_threshold: Number of consecutive failures after which the circuit opens
             timeout: Seconds after the last failure until the state changes from OPEN to HALF_OPEN
             half_open_max_calls: Number of calls that run in the HALF_OPEN state
         """
@@ -172,21 +171,24 @@ class CircuitBreaker:
         try:
             result = await func(*args, **kwargs)
 
+            self.failure_count = 0
+            self.success_count += 1
             if self.state == "HALF_OPEN":
                 self.state = "CLOSED"
-                self.failure_count = 0
-                self.success_count += 1
                 logger.info(
                     "circuit_breaker_state_change",
                     old_state="HALF_OPEN",
                     new_state="CLOSED",
                     reason="success_after_half_open",
                 )
-            else:
-                self.success_count += 1
 
             return result
 
+        except asyncio.CancelledError:
+            # A cancelled call is neither a success nor a failure, so another trial call may run.
+            if self.state == "HALF_OPEN":
+                self.half_open_calls -= 1
+            raise
         except Exception as e:
             self.failure_count += 1
             self.last_failure_time = time.time()

@@ -212,3 +212,18 @@ def test_response_with_list_value(formatter):
 
     assert "_token_estimates" in out
     assert "_truncated" in out
+
+
+@pytest.mark.parametrize("hard_limit", [1, 100, 400])
+def test_proportional_truncation_keeps_the_start_and_the_end_within_the_limit(hard_limit):
+    formatter = ResponseFormatter(
+        soft_limit=10, hard_limit=hard_limit, truncation_strategy="proportional"
+    )
+    preview = formatter.format_response({"content": "A" * 1000 + "Z" * 1000})["_preview"]
+
+    assert len(preview) <= hard_limit
+    if hard_limit == 400:
+        assert preview.startswith("[Truncated by Token Saver:")
+        head, tail = preview.split("\n", 1)[1].split("\n...\n")
+        assert head.endswith("A") and tail.startswith("Z") and tail.endswith('"}')
+        assert len(head) * 4 == pytest.approx(len(tail), abs=4)

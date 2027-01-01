@@ -46,6 +46,20 @@ class SearchCompressResult:
     stages: list[str] = field(default_factory=list)
 
 
+def _source_files(directory: str, patterns: list[str] | None = None) -> list[str]:
+    """Return the sorted paths of the files in a directory that match a pattern.
+
+    The default patterns are ``*.py``, ``*.js``, ``*.ts``, ``*.go`` and ``*.rs``.
+    """
+    if patterns is None:
+        patterns = ["*.py", "*.js", "*.ts", "*.go", "*.rs"]
+    return sorted(
+        path
+        for pattern in patterns
+        for path in glob.glob(os.path.join(directory, "**", pattern), recursive=True)
+    )
+
+
 def _glob_search(
     query: str,
     directory: str,
@@ -56,22 +70,14 @@ def _glob_search(
     Args:
         query: Words to search for, separated by spaces. Case is ignored.
         directory: Directory to search, including its subdirectories.
-        extensions: Glob patterns of the files to search (default: ``*.py``, ``*.js``, ``*.ts``,
-            ``*.go`` and ``*.rs``).
+        extensions: Glob patterns of the files to search (default: see ``_source_files``).
 
     Returns:
         Paths of the files that contain at least one of the words.
     """
-    if extensions is None:
-        extensions = ["*.py", "*.js", "*.ts", "*.go", "*.rs"]
-
-    all_files: list[str] = []
-    for ext in extensions:
-        all_files.extend(glob.glob(os.path.join(directory, "**", ext), recursive=True))
-
     query_terms = query.lower().split()
     matched: list[str] = []
-    for fpath in all_files:
+    for fpath in _source_files(directory, extensions):
         try:
             content = Path(fpath).read_text(encoding="utf-8", errors="replace").lower()
             if any(term in content for term in query_terms):
@@ -96,8 +102,8 @@ def search_then_compress(
 ) -> SearchCompressResult:
     """Search a directory and compress the files that match.
 
-    All ``.py`` files are also read and compressed to measure how much the search saves. Without a
-    ``.py`` file in the directory, the result is empty.
+    All source files are also read and compressed to measure how much the search saves. Without a
+    source file in the directory, the result is empty.
 
     Args:
         directory: Directory with the source files.
@@ -111,11 +117,11 @@ def search_then_compress(
     result = SearchCompressResult(query=query)
     directory = str(Path(directory).resolve())
 
-    all_py_files = sorted(glob.glob(os.path.join(directory, "**", "*.py"), recursive=True))
-    result.files_scanned = len(all_py_files)
+    all_files = _source_files(directory)
+    result.files_scanned = len(all_files)
     result.stages.append("scan")
 
-    if not all_py_files:
+    if not all_files:
         return result
 
     if tg_available():
@@ -163,7 +169,7 @@ def search_then_compress(
             result.stages.append("dead_code_exclusion")
 
     all_content = ""
-    for fpath in all_py_files:
+    for fpath in all_files:
         try:
             all_content += Path(fpath).read_text(encoding="utf-8", errors="replace") + "\n"
         except OSError:

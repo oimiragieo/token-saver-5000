@@ -7,6 +7,7 @@ compressed, so the actual savings can differ.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -242,7 +243,8 @@ class ContextAnalyzer:
             if file_count >= max_files:
                 break
 
-            if any(skip in path.parts for skip in SKIP_DIRS):
+            parts = path.relative_to(root).parts
+            if any(fnmatch(part, skip) for part in parts for skip in SKIP_DIRS):
                 continue
 
             if not path.is_file():

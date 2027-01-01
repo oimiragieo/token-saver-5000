@@ -1,6 +1,8 @@
 """Versions, comparisons with the current file, damaged files and statistics of VersionManager."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from unittest.mock import patch
 import pytest
 
@@ -110,3 +112,26 @@ def test_versions_are_found_by_number_after_old_ones_are_removed(tmp_path):
     diff = manager.diff_versions("doc", 4, 6)
     assert "-content 4" in diff and "+content 6" in diff
     assert "Available versions: 4, 5, 6" in manager.diff_with_current_file("doc", 2)
+
+
+def test_start_message_names_the_default_directory(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("GOTCONTEXT_DATA_DIR", str(tmp_path))
+    with caplog.at_level("INFO", logger="version_manager"):
+        manager = VersionManager()
+
+    assert str(manager.storage_dir) in caplog.text
+
+
+def test_prune_waits_for_other_changes(tmp_path):
+    manager = VersionManager(storage_dir=str(tmp_path), max_versions=5)
+    for number in range(4):
+        manager.add_version("doc", f"text {number}", f"sum{number}")
+    manager.max_versions = 2
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with manager._lock:
+            pruned = pool.submit(manager.prune_old_versions)
+            with pytest.raises(FutureTimeoutError):
+                pruned.result(timeout=0.2)
+        assert pruned.result(timeout=10) == {"doc": 2}
+    assert [version["version_id"] for version in manager.get_version_history("doc")] == [3, 4]

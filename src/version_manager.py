@@ -82,7 +82,7 @@ class VersionManager:
 
         self._load_index()
         logger.info(
-            f"VersionManager initialized: {storage_dir} "
+            f"VersionManager initialized: {self.storage_dir} "
             f"(max_versions={max_versions if max_versions > 0 else 'unlimited'})"
         )
 
@@ -412,27 +412,28 @@ class VersionManager:
 
         pruned_counts = {}
 
-        doc_ids = [doc_id] if doc_id else list(self.versions.keys())
+        with self._lock:
+            doc_ids = [doc_id] if doc_id else list(self.versions.keys())
 
-        for current_doc_id in doc_ids:
-            if current_doc_id not in self.versions:
-                continue
+            for current_doc_id in doc_ids:
+                if current_doc_id not in self.versions:
+                    continue
 
-            version_count = len(self.versions[current_doc_id])
+                version_count = len(self.versions[current_doc_id])
 
-            if version_count > self.max_versions:
-                versions_to_keep = self.versions[current_doc_id][-self.max_versions :]
-                pruned_count = version_count - len(versions_to_keep)
+                if version_count > self.max_versions:
+                    versions_to_keep = self.versions[current_doc_id][-self.max_versions :]
+                    pruned_count = version_count - len(versions_to_keep)
 
-                self.versions[current_doc_id] = versions_to_keep
-                pruned_counts[current_doc_id] = pruned_count
+                    self.versions[current_doc_id] = versions_to_keep
+                    pruned_counts[current_doc_id] = pruned_count
 
-                self._save_all_versions(current_doc_id)
+                    self._save_all_versions(current_doc_id)
 
-                logger.info(
-                    f"Removed {pruned_count} old versions for {current_doc_id} "
-                    f"(had {version_count}, kept {len(versions_to_keep)})"
-                )
+                    logger.info(
+                        f"Removed {pruned_count} old versions for {current_doc_id} "
+                        f"(had {version_count}, kept {len(versions_to_keep)})"
+                    )
 
         total_pruned = sum(pruned_counts.values())
         if total_pruned > 0:

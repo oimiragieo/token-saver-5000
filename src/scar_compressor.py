@@ -138,15 +138,15 @@ class SemanticAlignmentModule(nn.Module):
         target_embedding: torch.Tensor,
         use_projection: bool = True,
     ) -> Tuple[torch.Tensor, Dict[str, float]]:
-        """Return the alignment loss and metrics for two embeddings.
+        """Return the alignment loss and metrics for two embeddings or two batches of them.
 
         Args:
-            source_embedding: Embedding of a node [embedding_dim]
-            target_embedding: Embedding of the query [embedding_dim]
+            source_embedding: Embedding of a node [embedding_dim] or a batch [N, embedding_dim]
+            target_embedding: Embedding of the query, or a batch, in the same shape
             use_projection: Whether to apply the projection
 
         Returns:
-            Mean squared difference, and a dictionary with similarities and distances
+            Mean squared difference, and a dictionary with the mean similarities and distance
         """
         if use_projection:
             source_projected = self.alignment_projection(source_embedding)
@@ -156,18 +156,18 @@ class SemanticAlignmentModule(nn.Module):
         alignment_loss = F.mse_loss(source_projected, target_embedding)
 
         with torch.no_grad():
-            cosine_sim_original = F.cosine_similarity(
-                source_embedding.unsqueeze(0), target_embedding.unsqueeze(0)
-            ).item()
+            cosine_sim_original = (
+                F.cosine_similarity(source_embedding, target_embedding, dim=-1).mean().item()
+            )
 
             if use_projection:
-                cosine_sim_projected = F.cosine_similarity(
-                    source_projected.unsqueeze(0), target_embedding.unsqueeze(0)
-                ).item()
+                cosine_sim_projected = (
+                    F.cosine_similarity(source_projected, target_embedding, dim=-1).mean().item()
+                )
             else:
                 cosine_sim_projected = cosine_sim_original
 
-            l2_distance = torch.norm(source_projected - target_embedding).item()
+            l2_distance = torch.norm(source_projected - target_embedding, dim=-1).mean().item()
 
         metrics = {
             "cosine_similarity_original": cosine_sim_original,

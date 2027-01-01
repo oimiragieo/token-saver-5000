@@ -175,3 +175,15 @@ def test_run_benchmark_function():
     for r in results:
         assert isinstance(r, SearchCompressResult)
         assert r.query
+
+
+def test_directory_without_python_files_is_searched(tmp_path):
+    (tmp_path / "main.go").write_text("func authenticate() {}\n" * 50)
+    (tmp_path / "util.go").write_text("func format() {}\n" * 50)
+
+    with patch("src.search_compress_pipeline.tg_available", return_value=False):
+        result = search_then_compress(str(tmp_path), "authenticate")
+
+    assert result.files_scanned == 2
+    assert [Path(path).name for path in result.matched_files] == ["main.go"]
+    assert 0 < result.total_original_tokens < result.naive_all_tokens

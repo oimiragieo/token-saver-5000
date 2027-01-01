@@ -57,6 +57,12 @@ class QualityPredictor:
 
         return entities
 
+    @staticmethod
+    def _words(text: str) -> list[str]:
+        """Return the words of a text in lowercase without the punctuation around them."""
+        words = (word.strip(".,;:!?()[]{}\"'") for word in text.lower().split())
+        return [word for word in words if word]
+
     def compute_entity_retention(self, entities: list[str], compressed: str) -> float:
         """Return the share (0.0 to 1.0) of the entities that the compressed text contains.
 
@@ -78,10 +84,10 @@ class QualityPredictor:
         if not compressed:
             return 0.0
 
-        compressed_words = set(compressed.lower().split())
+        compressed_words = set(self._words(compressed))
         covered = 0
         for sentence in sentences:
-            words = [w.strip(".,;:!?()[]{}\"'") for w in sentence.lower().split()]
+            words = self._words(sentence)
             meaningful = [w for w in words if len(w) >= 3]
             if not meaningful:
                 covered += 1
@@ -153,8 +159,8 @@ class QualityPredictor:
         coverage_score = self.compute_coverage(sentences, compressed)
 
         if query and compressed:
-            query_words = set(query.lower().split())
-            comp_words = set(compressed.lower().split())
+            query_words = set(self._words(query))
+            comp_words = set(self._words(compressed))
             if query_words:
                 relevance_score = len(query_words & comp_words) / len(query_words)
             else:

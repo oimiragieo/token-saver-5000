@@ -122,9 +122,9 @@ class ResponseFormatter:
     - "paginate" (default): the first ``preview_chars`` characters. ``_continuation_token``
       identifies the complete response.
     - "head": the first ``hard_limit`` characters.
-    - "proportional": the first 20% and the last 80% of the characters after a line that starts
-      with ``[Truncated by Token Saver``. The two parts contain all characters, so this strategy
-      does not make the response smaller.
+    - "proportional": ``hard_limit`` characters, which are a line that starts with
+      ``[Truncated by Token Saver``, the start of the response and its end. The end gets 80% of
+      the space.
 
     Args:
         soft_limit: Size above which metadata is removed.
@@ -212,18 +212,15 @@ class ResponseFormatter:
         }
 
     def _truncate_proportional(self, serialized: str) -> dict:
-        """Return the first 20% and the last 80% of the characters, separated by an ellipsis."""
-        original_len = len(serialized)
-        head_end = max(1, original_len // 5)
-        tail_start = original_len - max(1, int(original_len * 0.80))
-        head = serialized[:head_end]
-        tail = serialized[tail_start:]
+        """Return the start and the end of the response in at most ``hard_limit`` characters."""
         original_tokens = _get_estimator().estimate_fast(serialized)
-        truncated_chars = head_end + len(tail)
-        prefix = f"[Truncated by Token Saver: {original_tokens} tokens -> {truncated_chars} chars]"
-        content = f"{prefix}\n{head}\n...\n{tail}"
+        prefix = f"[Truncated by Token Saver: {original_tokens} tokens]\n"
+        separator = "\n...\n"
+        available = max(0, self.hard_limit - len(prefix) - len(separator))
+        head = serialized[: available // 5]
+        tail = serialized[len(serialized) - (available - len(head)) :]
         return {
-            "_preview": content,
+            "_preview": f"{prefix}{head}{separator}{tail}"[: self.hard_limit],
             "_truncated": True,
             "_continuation_token": None,
         }

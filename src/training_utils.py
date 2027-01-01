@@ -12,7 +12,7 @@ import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
 from typing import List, Dict, Tuple, Optional
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
@@ -354,8 +354,9 @@ class SCARTrainer:
             "scheduler_state_dict": (self.scheduler.state_dict() if self.scheduler else None),
             "global_step": self.global_step,
             "current_epoch": self.current_epoch,
-            "best_loss": self.best_loss,
-            "config": self.config,
+            # load_checkpoint accepts only tensors and basic types.
+            "best_loss": float(self.best_loss),
+            "config": asdict(self.config),
         }
         torch.save(checkpoint, filepath)
         logger.info(f"Checkpoint saved to {filepath}")

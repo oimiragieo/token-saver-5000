@@ -24,8 +24,7 @@ if TYPE_CHECKING:
 class HandlerContext(TypedDict, total=True):
     """Objects and functions that the server passes to each tool handler.
 
-    ``ContextService.build_context`` creates the dictionary. It also contains ``tool_profile`` and
-    ``enabled_tool_names``, which this type does not declare.
+    ``ServerContextService.build_context`` creates the dictionary.
 
     Attributes:
         compressor: Compression engine with the documents in memory
@@ -45,6 +44,8 @@ class HandlerContext(TypedDict, total=True):
         validate_node_ids: Check of a list of node IDs
         validate_token_count: Check of a number of tokens
         save_file_sync_metadata: Function that saves the metadata of the sync manager
+        tool_profile: Name of the active tool profile
+        enabled_tool_names: Names of the tools in the active profile
         retrieval_history: Expanded node IDs by document identifier with scope. The handlers change
             the lists, which are kept until the server stops.
         memory_api: Storage for memories that replaces the one of the process
@@ -72,9 +73,11 @@ class HandlerContext(TypedDict, total=True):
 
     validate_file_id: ReadOnly[Callable[[str, bool], None]]
     validate_node_ids: ReadOnly[Callable[[list[str]], None]]
-    validate_token_count: ReadOnly[Callable[[int, str], None]]
-    save_file_sync_metadata: ReadOnly[Callable[[str, str | None], None]]
+    validate_token_count: ReadOnly[Callable[[int, int | None], None]]
+    save_file_sync_metadata: ReadOnly[Callable[[], None]]
 
+    tool_profile: ReadOnly[str]
+    enabled_tool_names: ReadOnly[list[str]]
     retrieval_history: ReadOnly[dict[str, list[str]]]
     memory_api: NotRequired[ReadOnly["MemoryAPI"]]
     prompt_registry: NotRequired[ReadOnly["PromptRegistry"]]

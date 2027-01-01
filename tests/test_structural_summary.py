@@ -147,3 +147,28 @@ function helper(x) { return x + 1; }
     result = generate_structural_summary(js_code, "app.js")
     assert result.language == "javascript"
     assert "MyClass" in result.summary_text or "helper" in result.summary_text
+
+
+def test_signature_contains_every_kind_of_parameter():
+    code = "def f(a, b: int = 1, /, c=2, *, d: str, e=None, **kw): pass\n"
+    summary = generate_structural_summary(code, "module.py").summary_text
+    assert "def f(a, b: int = ..., /, c = ..., *, d: str, e = ..., **kw): ..." in summary
+
+
+def test_signature_with_variable_arguments_before_keywords():
+    code = "def f(*args: int, flag: bool = False): pass\n"
+    summary = generate_structural_summary(code, "module.py").summary_text
+    assert "def f(*args: int, flag: bool = ...): ..." in summary
+
+
+def test_imports_are_listed_once_and_keep_their_level():
+    code = (
+        "import os\nfrom . import sibling\nfrom ..package.module import name\n"
+        "def f():\n    import os\n    from . import sibling\n"
+    )
+    lines = generate_structural_summary(code, "module.py").summary_text.split("\n")
+    assert [line for line in lines if "import" in line] == [
+        "import os",
+        "from . import sibling",
+        "from ..package.module import name",
+    ]

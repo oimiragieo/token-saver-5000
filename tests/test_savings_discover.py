@@ -271,3 +271,15 @@ class TestConstants:
 
     def test_default_ratio_is_reasonable(self):
         assert 0.5 < DEFAULT_COMPRESSION_RATIO < 1.0
+
+
+def test_skipped_directories_are_relative_to_the_scanned_directory(tmp_path):
+    root = tmp_path / "build" / "project"
+    text = "A sentence that explains the project in detail. " * 200
+    for folder in ("docs", "dist", "project.egg-info"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "notes.md").write_text(text)
+
+    report = ContextAnalyzer().scan_directory(str(root))
+
+    assert report.files_scanned == 1

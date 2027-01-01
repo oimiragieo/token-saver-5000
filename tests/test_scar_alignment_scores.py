@@ -59,3 +59,18 @@ def test_scar_uses_encoder_dimension(method):
     scar = SCAREnhancedCompressor(SimpleNamespace(model=model), use_alignment_guidance=False)
     assert scar.learnable_compressor.input_dim == 16
     assert scar.learnable_compressor.compressed_dim == 4
+
+
+def test_alignment_module_accepts_a_batch():
+    """The metrics of a batch are the means of its rows."""
+    torch = pytest.importorskip("torch")
+    from src.scar_compressor import SemanticAlignmentModule
+
+    module = SemanticAlignmentModule(embedding_dim=8)
+    sources, targets = torch.randn(3, 8), torch.randn(3, 8)
+    with torch.no_grad():
+        _, batch = module(sources, targets)
+        rows = [module(source, target)[1] for source, target in zip(sources, targets)]
+
+    for name, value in batch.items():
+        assert value == pytest.approx(sum(row[name] for row in rows) / 3, abs=1e-5), name

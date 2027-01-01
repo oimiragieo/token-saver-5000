@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.semantic_modulator.app.context_service import ServerContextService
+
 
 class _Node:
     def __init__(self, text: str):
@@ -180,3 +182,27 @@ def test_context_service_extract_file_id(node_id: str, expected: str):
     service = module.ServerContextService()
 
     assert service.extract_file_id_from_node(node_id) == expected
+
+
+def test_message_for_unknown_node_ids_names_the_ids_and_their_document():
+    compressor = SimpleNamespace(chunks={"known_n0": None, "other_n0": None})
+
+    with pytest.raises(ValueError, match="other_n9") as error:
+        ServerContextService().validate_node_ids(
+            compressor=compressor, node_ids=["known_n0", "other_n9"]
+        )
+    assert "Valid nodes for 'other': ['other_n0']" in str(error.value)
+
+    with pytest.raises(ValueError, match="missing_n1") as error:
+        ServerContextService().validate_node_ids(compressor=compressor, node_ids=["missing_n1"])
+    assert "No nodes found for 'missing'" in str(error.value)
+
+
+def test_file_id_is_known_when_the_compressor_has_nodes_of_the_document():
+    compressor = SimpleNamespace(chunks={"doc_n0": None, "module.py::name": None})
+    service = ServerContextService()
+
+    for file_id in ("doc", "module.py"):
+        service.validate_file_id(compressor=compressor, file_id=file_id)
+    with pytest.raises(ValueError, match="Available documents: \\['doc', 'module.py'\\]"):
+        service.validate_file_id(compressor=compressor, file_id="doc_n0")

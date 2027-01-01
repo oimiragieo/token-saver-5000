@@ -94,7 +94,7 @@ def _summarize_python(code: str, file_path: str) -> str:
             for alias in node.names:
                 imports.append(alias.name)
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
+            module = "." * node.level + (node.module or "")
             names = [a.name for a in node.names]
             if len(names) <= 3:
                 imports.append(f"from {module} import {', '.join(names)}")
@@ -102,6 +102,7 @@ def _summarize_python(code: str, file_path: str) -> str:
                 imports.append(f"from {module} import ({len(names)} names)")
 
     if imports:
+        imports = list(dict.fromkeys(imports))
         simple = [i for i in imports if not i.startswith("from ")]
         from_imports = [i for i in imports if i.startswith("from ")]
         if simple:
@@ -153,43 +154,39 @@ def _summarize_class(node: ast.ClassDef) -> list[str]:
 
 
 def _function_signature(node: ast.FunctionDef | ast.AsyncFunctionDef, indent: int = 0) -> str:
-    """Return the signature of a function with its type annotations.
-
-    Positional-only and keyword-only parameters are not included.
-    """
+    """Return the signature of a function with its type annotations. Default values become ...."""
     prefix = " " * indent
     async_prefix = "async " if isinstance(node, ast.AsyncFunctionDef) else ""
 
-    params = []
     args = node.args
-
-    # The default values belong to the last parameters.
-    defaults_offset = len(args.args) - len(args.defaults)
-    for i, arg in enumerate(args.args):
-        p = arg.arg
-        if arg.annotation:
-            p += f": {_annotation_str(arg.annotation)}"
-        if i >= defaults_offset:
-            p += " = ..."
-        params.append(p)
+    positional = [*args.posonlyargs, *args.args]
+    # The default values belong to the last positional parameters.
+    first_default = len(positional) - len(args.defaults)
+    params = [_parameter_str(arg, i >= first_default) for i, arg in enumerate(positional)]
+    if args.posonlyargs:
+        params.insert(len(args.posonlyargs), "/")
 
     if args.vararg:
-        p = f"*{args.vararg.arg}"
-        if args.vararg.annotation:
-            p += f": {_annotation_str(args.vararg.annotation)}"
-        params.append(p)
+        params.append("*" + _parameter_str(args.vararg))
+    elif args.kwonlyargs:
+        params.append("*")
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        params.append(_parameter_str(arg, default is not None))
 
     if args.kwarg:
-        p = f"**{args.kwarg.arg}"
-        if args.kwarg.annotation:
-            p += f": {_annotation_str(args.kwarg.annotation)}"
-        params.append(p)
+        params.append("**" + _parameter_str(args.kwarg))
 
     ret = ""
     if node.returns:
         ret = f" -> {_annotation_str(node.returns)}"
 
     return f"{prefix}{async_prefix}def {node.name}({', '.join(params)}){ret}"
+
+
+def _parameter_str(arg: ast.arg, has_default: bool = False) -> str:
+    """Return a parameter with its annotation, followed by "= ..." if it has a default value."""
+    annotation = f": {_annotation_str(arg.annotation)}" if arg.annotation else ""
+    return f"{arg.arg}{annotation}{' = ...' if has_default else ''}"
 
 
 def _annotation_str(node: ast.expr) -> str:

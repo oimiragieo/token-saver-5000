@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, TypedDict
 
+from src.constants import DEFAULT_TEXT_MODEL
 from src.semantic_modulator.app.contract_validation import (
     contract_key_mismatch_message as _contract_key_mismatch_message,
     validate_contract_keys as _validate_contract_keys,
@@ -80,8 +81,7 @@ class RuntimeService:
             logger.info(
                 "mcp_server_starting",
                 server_name="Semantic Modulator",
-                features=["Semantic Communication", "Fidelity-Preserving Encoding"],
-                model="all-MiniLM-L6-v2",
+                model=DEFAULT_TEXT_MODEL,
                 mode="Semantic document compression",
             )
 

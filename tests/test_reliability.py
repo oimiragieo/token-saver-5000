@@ -434,3 +434,43 @@ async def test_circuit_breaker_with_retry_integration():
     result = await policy.execute(lambda: breaker.call(intermittent_failure))
     assert result == "success"
     assert call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_circuit_breaker_counts_consecutive_failures():
+    """Single failures between successful calls do not open the circuit."""
+    breaker = CircuitBreaker(failure_threshold=2)
+
+    async def call(fails):
+        if fails:
+            raise ValueError("error")
+
+    for fails in (True, False, True, False, True):
+        try:
+            await breaker.call(call, fails)
+        except ValueError:
+            pass
+
+    assert breaker.state == "CLOSED"
+    assert breaker.failure_count == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_trial_call_does_not_block_the_circuit_breaker():
+    breaker = CircuitBreaker(failure_threshold=1, timeout=0, half_open_max_calls=1)
+    breaker.state = "HALF_OPEN"
+
+    async def wait():
+        await asyncio.sleep(60)
+
+    async def succeed():
+        return "ok"
+
+    trial = asyncio.create_task(breaker.call(wait))
+    await asyncio.sleep(0)
+    trial.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await trial
+
+    assert await breaker.call(succeed) == "ok"
+    assert breaker.state == "CLOSED"

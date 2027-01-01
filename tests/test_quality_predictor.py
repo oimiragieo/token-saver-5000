@@ -194,3 +194,8 @@ class TestAutoSelectProfile:
     def test_auto_select_empty_text(self):
         profile = auto_select_profile("", quality_floor=0.5)
         assert profile in ("minimal", "summary", "balanced", "detailed", "full")
+
+
+def test_coverage_ignores_punctuation_in_the_compressed_text():
+    predictor = QualityPredictor()
+    assert predictor.compute_coverage(["The engine"], 'Start "engine".') == 1.0

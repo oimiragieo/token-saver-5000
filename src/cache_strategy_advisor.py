@@ -98,7 +98,6 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
                     "Explicit caching available for large static content (4096+ tokens)",
                     "Keep prompts stable between requests for best cache hit rate",
                     "Gemini compresses early (50% of window) -- use compact profiles",
-                    "Token Saver's proportional truncation matches Gemini's head-preserving pattern",
                 ],
                 supports_cache=True,
             )

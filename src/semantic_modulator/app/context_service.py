@@ -133,10 +133,8 @@ class ServerContextService:
         if not file_id:
             raise ValueError("file_id cannot be empty")
 
-        if must_exist and file_id not in compressor.chunks:
-            available = list(
-                {self.extract_file_id_from_node(node_id) for node_id in compressor.chunks.keys()}
-            )
+        available = sorted({self.extract_file_id_from_node(node) for node in compressor.chunks})
+        if must_exist and file_id not in available:
             raise ValueError(
                 f"Document '{file_id}' not found. "
                 f"Available documents: {available if available else '(none)'}\n"
@@ -146,26 +144,26 @@ class ServerContextService:
     def validate_node_ids(self, *, compressor: Any, node_ids: list[str]) -> None:
         """Raise ValueError if the list is empty or contains an unknown node ID.
 
-        The message lists valid node IDs of the document to which the first ID belongs.
+        The message lists valid node IDs of the document to which the first unknown ID belongs.
         """
         if not node_ids:
             raise ValueError("node_ids list cannot be empty")
 
         invalid_nodes = [node_id for node_id in node_ids if node_id not in compressor.chunks]
         if invalid_nodes:
-            file_id = self.extract_file_id_from_node(node_ids[0])
+            file_id = self.extract_file_id_from_node(invalid_nodes[0])
             valid_nodes = [
                 node_id
                 for node_id in compressor.chunks.keys()
                 if self.extract_file_id_from_node(node_id) == file_id
             ]
-            raise ValueError(
-                f"Invalid node IDs: {invalid_nodes[:3]}\n"
+            tip = (
                 f"Use read_skeleton('{file_id}') to see the valid node IDs.\n"
-                f"Valid nodes for '{file_id}': {valid_nodes[:5]}..."
+                f"Valid nodes for '{file_id}': {valid_nodes[:5]}"
                 if valid_nodes
                 else f"No nodes found for '{file_id}'. The document may not be ingested."
             )
+            raise ValueError(f"Invalid node IDs: {invalid_nodes[:3]}\n{tip}")
 
     @staticmethod
     def validate_token_count(*, available_tokens: int, max_tokens: int | None = None) -> None:
