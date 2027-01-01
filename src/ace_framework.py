@@ -334,7 +334,7 @@ class ACEGenerator:
             - reasoning: Text from the template
             - confidence: Average confidence of the bullets
         """
-        logger.info(f"Generating trajectory for task: {task[:100]}...")
+        logger.info("Selecting guidelines for a task of %d characters", len(task))
 
         task_embedding = self.text_model.encode(task, convert_to_numpy=True)
 
@@ -716,7 +716,7 @@ class ACEFramework:
         Returns:
             The playbook and the steps
         """
-        logger.info(f"Executing ACE cycle for task: {task[:100]}...")
+        logger.info("Running an ACE cycle for a task of %d characters", len(task))
         previous_version = context.version
 
         trajectory = self.generator.generate_trajectory(

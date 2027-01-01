@@ -1008,7 +1008,12 @@ async def test_evict_stale_check_env_and_replay_insights_isolate_tenants(
     env_compressor = SimpleNamespace(
         graphs={},
         chunks={},
-        _text_compressor=SimpleNamespace(model=object(), embedding_cache=fake_cache),
+        _text_compressor=SimpleNamespace(
+            model=object(),
+            _embedding_manager=SimpleNamespace(
+                get_cache_stats=lambda: {"lru_cache": fake_cache.get_stats()}
+            ),
+        ),
         _code_compressor=None,
     )
     sync_mgr = MagicMock()

@@ -150,3 +150,20 @@ def test_cache_economics_requires_tiktoken_and_exposes_tokenizer_name(monkeypatc
             _get_encoder()
     finally:
         _get_encoder.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("preset", "model"),
+    [
+        ("anthropic_sonnet_4_6", "claude-sonnet-4.6"),
+        ("openai_gpt5", "gpt-5"),
+        ("gemini_flash", "gemini-flash"),
+    ],
+)
+def test_presets_use_the_prices_of_the_model_profiles(preset, model):
+    from src.provider_profiles import get_provider_profile
+
+    cache, profile = PROVIDER_CACHE_PROFILES[preset], get_provider_profile(model)
+    price = profile.cached_input_cost_per_million / profile.input_cost_per_million
+    assert cache.input_rate_per_1m == profile.input_cost_per_million
+    assert cache.cache_read_mult == pytest.approx(price)

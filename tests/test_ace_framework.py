@@ -529,6 +529,16 @@ def test_framework_execute_ace_cycle_success(sample_context, embedding_manager):
     )  # Similar bullets can be merged.
 
 
+def test_ace_cycle_does_not_write_the_task_to_the_log(sample_context, embedding_manager, caplog):
+    framework = ACEFramework(embedding_manager, max_bullets=20)
+    with caplog.at_level("DEBUG"):
+        framework.execute_ace_cycle(
+            task="private request", context=sample_context, outcome="private result", success=True
+        )
+    assert caplog.records
+    assert "private" not in caplog.text
+
+
 def test_framework_execute_ace_cycle_failure(sample_context, embedding_manager):
     framework = ACEFramework(embedding_manager, max_bullets=20)
 
