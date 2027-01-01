@@ -362,7 +362,7 @@ class TestJavaScriptCodeChunking:
         export const formatData = (data) => { return data; };
         """
         chunks = self.compressor.chunk_javascript_code(code, "app.js")
-        assert {c.name: c.docstring for c in chunks} == {
+        assert {c.name: c.docstring for c in chunks if c.chunk_type == "function"} == {
             "plain": None,
             "fetchData": "/** fetches data */",
             "formatData": "/** formats data */",

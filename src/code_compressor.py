@@ -10,7 +10,7 @@ import ast
 import logging
 import os
 import re
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, List, Optional, Set, Tuple
 from dataclasses import dataclass
 from enum import Enum
 
@@ -24,11 +24,75 @@ from .similarity import build_similarity_edges, cosine_similarity
 
 logger = logging.getLogger(__name__)
 
+_PYTHON_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
 # Limits that bound the memory of the similarity graph. semantic_compressor reads the same
 # environment variables. They are not imported from there, because that would load the embedding
 # packages.
 _SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
 _MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
+
+
+def _definition_source(code: str, node: ast.AST) -> Tuple[str, int]:
+    """Return the source of a function or class with its decorators, and its first line."""
+    source = ast.get_source_segment(code, node) or ""
+    if not node.decorator_list:
+        return source, node.lineno
+    first_line = min(decorator.lineno for decorator in node.decorator_list)
+    decorators = code.splitlines()[first_line - 1 : node.lineno - 1]
+    return "\n".join([line.strip() for line in decorators] + [source]), first_line
+
+
+def _signature(code: str) -> str:
+    """Return the declaration of a function without its decorators and body."""
+    try:
+        node = ast.parse(code).body[0]
+    except (SyntaxError, IndexError, RecursionError, MemoryError, ValueError):
+        node = None
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        node.decorator_list = []
+        node.body = [ast.Pass()]
+        return ast.unparse(node).rsplit("\n", 1)[0]
+    return code.split("{")[0].strip() if "{" in code else code.split("\n")[0]
+
+
+def _remaining_blocks(code: str, covered: Set[int], file_id: str) -> List["CodeChunk"]:
+    """Return the lines that no other chunk contains, one chunk for each run of lines."""
+    lines = code.split("\n")
+    blocks: List[CodeChunk] = []
+    run: List[int] = []
+    for number in range(1, len(lines) + 2):
+        if number <= len(lines) and number not in covered:
+            if run or lines[number - 1].strip():
+                run.append(number)
+            continue
+        while run and not lines[run[-1] - 1].strip():
+            run.pop()
+        if run:
+            blocks.append(
+                CodeChunk(
+                    chunk_id=f"{file_id}::block_L{run[0]}",
+                    chunk_type="block",
+                    code="\n".join(lines[run[0] - 1 : run[-1]]),
+                    name=f"block_L{run[0]}",
+                    docstring=None,
+                    start_line=run[0],
+                    end_line=run[-1],
+                    dependencies=[],
+                )
+            )
+        run = []
+    return blocks
+
+
+def _with_unique_ids(chunks: List["CodeChunk"]) -> List["CodeChunk"]:
+    """Number the definitions that share a name, such as the getter and setter of a property."""
+    seen: Dict[str, int] = {}
+    for chunk in chunks:
+        seen[chunk.chunk_id] = seen.get(chunk.chunk_id, 0) + 1
+        if seen[chunk.chunk_id] > 1:
+            chunk.chunk_id = f"{chunk.chunk_id}#{seen[chunk.chunk_id]}"
+    return chunks
 
 
 def _ast_qualname(node: ast.AST) -> str:
@@ -162,8 +226,21 @@ class CodeSemanticCompressor:
                 for alias in node.names:
                     imports.append(f"{module}.{alias.name}")
 
+        covered: Set[int] = set()
+        for node in tree.body:
+            if isinstance(node, _PYTHON_DEFINITIONS):
+                first_line = _definition_source(code, node)[1]
+                covered.update(range(first_line, (node.end_lineno or node.lineno) + 1))
+
         if imports:
-            import_code = "\n".join([line for line in code.split("\n") if "import" in line])
+            # Imports inside functions and classes are part of these chunks.
+            import_lines: Set[int] = set()
+            for node in tree.body:
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    import_lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+            covered |= import_lines
+            source_lines = code.split("\n")
+            import_code = "\n".join(source_lines[number - 1] for number in sorted(import_lines))
             chunks.append(
                 CodeChunk(
                     chunk_id=f"{file_id}::imports",
@@ -172,7 +249,7 @@ class CodeSemanticCompressor:
                     name="imports",
                     docstring=None,
                     start_line=1,
-                    end_line=len(import_code.split("\n")),
+                    end_line=max(1, len(import_code.split("\n"))),
                     dependencies=imports,
                 )
             )
@@ -185,7 +262,7 @@ class CodeSemanticCompressor:
 
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                func_code = ast.get_source_segment(code, node)
+                func_code, first_line = _definition_source(code, node)
                 _qualified_name = _ast_qualname(node)
                 docstring = ast.get_docstring(node)
 
@@ -201,17 +278,17 @@ class CodeSemanticCompressor:
                     CodeChunk(
                         chunk_id=f"{file_id}::{_qualified_name}",
                         chunk_type="function",
-                        code=func_code or "",
+                        code=func_code,
                         name=node.name,
                         docstring=docstring,
-                        start_line=node.lineno,
+                        start_line=first_line,
                         end_line=node.end_lineno or node.lineno,
                         dependencies=deps,
                     )
                 )
 
             elif isinstance(node, ast.ClassDef):
-                class_code = ast.get_source_segment(code, node)
+                class_code, first_line = _definition_source(code, node)
                 docstring = ast.get_docstring(node)
 
                 _qualified_class_name = _ast_qualname(node)
@@ -226,32 +303,37 @@ class CodeSemanticCompressor:
                     CodeChunk(
                         chunk_id=f"{file_id}::{_qualified_class_name}",
                         chunk_type="class",
-                        code=class_code or "",
+                        code=class_code,
                         name=node.name,
                         docstring=docstring,
-                        start_line=node.lineno,
+                        start_line=first_line,
                         end_line=node.end_lineno or node.lineno,
                         dependencies=methods,
                     )
                 )
 
-        return chunks
+        return _with_unique_ids(chunks + _remaining_blocks(code, covered, file_id))
 
     def chunk_javascript_code(self, code: str, file_id: str) -> List[CodeChunk]:
         """
         Split JavaScript or TypeScript code into chunks with regular expressions.
 
-        The chunks are the import statements (as one chunk) and the outermost functions.
+        The chunks are the import statements (as one chunk), the outermost functions and the
+        lines between them. A class is part of these lines.
         """
         chunks = []
+        covered: Set[int] = set()
 
         import_pattern = r'(?:import|require)\s+.*?(?:from\s+[\'"](.+?)[\'"]|[\'"](.+?)[\'"])'
         imports = re.findall(import_pattern, code)
 
         if imports:
-            import_lines = [
-                line for line in code.split("\n") if "import" in line or "require" in line
-            ]
+            for match in re.finditer(import_pattern, code):
+                first = code.count("\n", 0, match.start())
+                last = code.count("\n", 0, match.end())
+                covered.update(range(first + 1, last + 2))
+            source_lines = code.split("\n")
+            import_lines = [source_lines[number - 1] for number in sorted(covered)]
             chunks.append(
                 CodeChunk(
                     chunk_id=f"{file_id}::imports",
@@ -274,6 +356,7 @@ class CodeSemanticCompressor:
         jsdoc_pattern = re.compile(
             r"(/\*\*(?:[^*]|\*(?!/))*\*/)\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?$"
         )
+        prefix_pattern = re.compile(r"(?:export\s+(?:default\s+)?)?(?:async\s+)?$")
         last_end = 0
         for match in re.finditer(sig_pattern, code, re.MULTILINE | re.DOTALL):
             if match.start() < last_end:
@@ -283,12 +366,19 @@ class CodeSemanticCompressor:
             if close_idx is None:
                 continue  # Incomplete source
             func_name = match.group(1)
-            full = code[match.start() : close_idx + 1]
+            start = prefix_pattern.search(code, last_end, match.start()).start()
+            full = code[start : close_idx + 1]
             # Only a comment directly before the declaration belongs to it.
             jsdoc_match = jsdoc_pattern.search(code, last_end, match.start())
             docstring = jsdoc_match.group(1) if jsdoc_match else None
+            if jsdoc_match:
+                comment_line = code.count("\n", 0, jsdoc_match.start()) + 1
+                covered.update(range(comment_line, comment_line + docstring.count("\n") + 1))
             last_end = close_idx + 1
 
+            first_line = code.count("\n", 0, start) + 1
+            last_line = code.count("\n", 0, close_idx + 1) + 1
+            covered.update(range(first_line, last_line + 1))
             chunks.append(
                 CodeChunk(
                     chunk_id=f"{file_id}::{func_name}",
@@ -296,13 +386,13 @@ class CodeSemanticCompressor:
                     code=full,
                     name=func_name,
                     docstring=docstring,
-                    start_line=code.count("\n", 0, match.start()) + 1,
-                    end_line=code.count("\n", 0, close_idx + 1) + 1,
+                    start_line=first_line,
+                    end_line=last_line,
                     dependencies=[],
                 )
             )
 
-        return chunks
+        return _with_unique_ids(chunks + _remaining_blocks(code, covered, file_id))
 
     # A "/" after one of these keywords starts a regular expression, not a division.
     _REGEX_PRECEDING_KEYWORDS = frozenset(
@@ -399,6 +489,19 @@ class CodeSemanticCompressor:
                     return i
             i += 1
         return None
+
+    def count_words(self, file_id: str) -> int:
+        """Return the number of words of a file. Nested definitions count once."""
+        graph = self.graphs.get(file_id)
+        chunks = [self.chunks[cid] for cid in graph.nodes() if cid in self.chunks] if graph else []
+        words = sum(len(c.code.split()) for c in chunks if c.chunk_type == "import")
+        last_line = 0
+        others = [c for c in chunks if c.chunk_type != "import"]
+        for chunk in sorted(others, key=lambda c: (c.start_line, -c.end_line)):
+            if chunk.end_line > last_line:
+                words += len(chunk.code.split())
+                last_line = chunk.end_line
+        return words
 
     def _chunk_by_lines(
         self, code: str, file_id: str, lines_per_chunk: int = 50
@@ -669,11 +772,7 @@ class CodeSemanticCompressor:
 
         for chunk in top_chunks:
             if chunk.chunk_type == "function":
-                signature = (
-                    chunk.code.split("{")[0].strip()
-                    if "{" in chunk.code
-                    else chunk.code.split("\n")[0]
-                )
+                signature = _signature(chunk.code)
 
                 skeleton_lines.append(
                     f"[FUNCTION] {chunk.name} (importance: {chunk.importance:.3f})"
@@ -696,7 +795,13 @@ class CodeSemanticCompressor:
                 skeleton_lines.append(f"   Lines: {chunk.start_line}-{chunk.end_line}")
                 skeleton_lines.append("")
 
-        hidden_count = len(file_chunks) - show_top_n - len(import_chunks)
+            else:
+                skeleton_lines.append(f"[BLOCK] Lines: {chunk.start_line}-{chunk.end_line}")
+                first_code_line = next((x for x in chunk.code.splitlines() if x.strip()), "")
+                skeleton_lines.append(f"   {first_code_line.strip()[:80]}")
+                skeleton_lines.append("")
+
+        hidden_count = len(file_chunks) - len(top_chunks) - len(import_chunks)
         if hidden_count > 0:
             skeleton_lines.append(f"[HIDDEN] {hidden_count} additional chunks hidden")
             skeleton_lines.append("   Use search_code() or get_code_chunk() to retrieve them")

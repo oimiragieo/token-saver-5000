@@ -479,13 +479,16 @@ class CodeCompressionAdapter:
                 skeleton_lines.append(f"### Code Blocks: {len(blocks)}")
 
         skeleton_text = "\n".join(skeleton_lines)
+        # Both counts are numbers of words, as an approximation of the tokens.
+        skeleton_tokens = len(skeleton_text.split())
+        total_tokens = self._code_compressor.count_words(file_id) if self._code_compressor else 0
 
         return SkeletonResponse(
             file_id=file_id,
             total_nodes=stats.get("total_chunks", 0),
-            total_tokens=stats.get("total_tokens", 0),
-            skeleton_tokens=len(skeleton_text.split()),  # Number of words as an approximation
-            compression_ratio=stats.get("compression_ratio", 1.0),
+            total_tokens=total_tokens,
+            skeleton_tokens=skeleton_tokens,
+            compression_ratio=total_tokens / max(skeleton_tokens, 1),
             skeleton_text=skeleton_text,
             node_map=node_map,
         )
@@ -511,7 +514,7 @@ class CodeCompressionAdapter:
             if n.startswith(f"{file_id}::") and not (exclude_node_ids and n in exclude_node_ids)
         )
         return self._convert_code_stats_to_skeleton(
-            {"total_chunks": count, "total_tokens": 0}, file_id, exclude_node_ids=exclude_node_ids
+            {"total_chunks": count}, file_id, exclude_node_ids=exclude_node_ids
         )
 
     def modulate_region(
