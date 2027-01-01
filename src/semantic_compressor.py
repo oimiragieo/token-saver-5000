@@ -656,7 +656,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         # _generate_summary's link strip; a token-level guard below additionally
         # rejects any residual URL/path fragment (bare or split links the regex
         # can't collapse).
-        cleaned_text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)  # [text](url) -> text
+        cleaned_text = re.sub(r"\[([^\[\]]+)\]\([^)]+\)", r"\1", text)  # [text](url) -> text
         words = cleaned_text.split()
         entities = []
         for i, word in enumerate(words):
@@ -705,7 +705,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         leaking into the "Summary:" line, e.g. a summary that was literally "## Section").
         """
         # Strip inline markdown so the summary reads as prose, not raw markup.
-        cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)  # [text](url) -> text
+        cleaned = re.sub(r"\[([^\[\]]+)\]\([^)]+\)", r"\1", text)  # [text](url) -> text
         cleaned = cleaned.replace("`", "")
         # Strip paired markdown emphasis so bold/italic markers don't leak into the
         # summary (dogfood 2026-07-12: `**token-bucket**` leaked verbatim). Asterisk
@@ -767,7 +767,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         """
         if not text or token_budget <= 0:
             return ""
-        cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)  # [text](url) -> text
+        cleaned = re.sub(r"\[([^\[\]]+)\]\([^)]+\)", r"\1", text)  # [text](url) -> text
         cleaned = cleaned.replace("`", "")
         # Strip paired markdown emphasis (see _generate_summary): asterisk bold/italic
         # otherwise leaks into a kept anchor's extractive render (dogfood 2026-07-12).

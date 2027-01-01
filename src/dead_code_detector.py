@@ -74,10 +74,10 @@ def _extract_imports(code: str) -> list[str]:
     """Extract imported module names from Python code using regex."""
     imports = []
     # from X import Y
-    for m in re.finditer(r"^\s*from\s+([\w.]+)\s+import", code, re.MULTILINE):
+    for m in re.finditer(r"^[ \t]*from\s+([\w.]+)\s+import", code, re.MULTILINE):
         imports.append(m.group(1))
     # import X
-    for m in re.finditer(r"^\s*import\s+([\w.]+)", code, re.MULTILINE):
+    for m in re.finditer(r"^[ \t]*import\s+([\w.]+)", code, re.MULTILINE):
         imports.append(m.group(1))
     return imports
 

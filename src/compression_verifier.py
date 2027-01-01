@@ -337,7 +337,7 @@ class CompressionContract:
         )
 
         # Look for patterns like [node_123] or (node_abc)
-        node_refs = re.findall(r"\[([^\]]+)\]|\(node_([^\)]+)\)", skeleton_text)
+        node_refs = re.findall(r"\[([^\[\]]+)\]|\(node_([^()]+)\)", skeleton_text)
         if node_refs:
             flat_refs = [r[0] or r[1] for r in node_refs if r[0] or r[1]]
             invalid_refs = [r for r in flat_refs if r not in node_set]

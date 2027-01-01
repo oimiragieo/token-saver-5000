@@ -78,7 +78,11 @@ def _has_signal(sentence: str) -> bool:
 def _strip_role_prefix(sentence: str) -> str:
     """Remove common role prefixes like '[user]', '[assistant]', 'Human:', etc."""
     return re.sub(
-        r"^\s*\[?\s*(?:user|assistant|human|ai|system)\s*\]?\s*:?\s*", "", sentence, flags=re.I
+        r"^\s*(?:\[\s*(?:user|assistant|human|ai|system)\s*\]\s*:?"
+        r"|(?:user|assistant|human|ai|system)\s*:)\s*",
+        "",
+        sentence,
+        flags=re.I,
     )
 
 

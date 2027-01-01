@@ -29,7 +29,7 @@ class _MarkdownBuilder(HTMLParser):
         # A blank line separates blocks. Code keeps its own line breaks.
         sections = re.split(r"(```\n.*?\n```)", text, flags=re.DOTALL)
         for index in range(0, len(sections), 2):
-            section = re.sub(r"[ \t]*\n[ \t]*", "\n", sections[index])
+            section = re.sub(r"(?<![ \t])[ \t]*\n[ \t]*", "\n", sections[index])
             sections[index] = re.sub(r"\n{3,}", "\n\n", section)
         return "".join(sections).strip()
 

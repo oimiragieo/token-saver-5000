@@ -299,7 +299,7 @@ class CompressionAdvisor:
             score += 0.2
 
         # Heuristic 3: Lists and bullet points
-        list_markers = len(re.findall(r"^\s*[-*•]\s+", text, re.MULTILINE))
+        list_markers = len(re.findall(r"^[ \t]*[-*•]\s+", text, re.MULTILINE))
         if list_markers > 0:
             score += 0.2
 

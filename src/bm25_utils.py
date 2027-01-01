@@ -63,7 +63,7 @@ def bm25_term_freq_with_stemming(term: str, doc: list[str]) -> int:
     return sum(1 for tok in doc if tok == term or tok.startswith(prefix))
 
 
-_GATE_DIGIT_TOKEN_RE = re.compile(r"[A-Za-z0-9_]*\d[A-Za-z0-9_]*")
+_GATE_DIGIT_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z_]*\d[A-Za-z0-9_]*")
 _GATE_CAMELCASE_RE = re.compile(r"[a-z][A-Z]")
 
 # A quoted-phrase signal = a BALANCED PAIR of DOUBLE quotes (straight " or smart

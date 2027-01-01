@@ -25,12 +25,15 @@ import re
 # Patterns that mark execution-critical tokens which MUST survive compression.
 # ---------------------------------------------------------------------------
 _IDENTIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    # File paths with optional line/col: src/api/main.py:98 or app/main.py:12:3.
-    # Path segments use a slash-free class ([\w.\-]) with an explicit "/"
-    # separator so the engine can't backtrack catastrophically on long slashy
-    # non-path input (codex ReDoS finding, 2026-07-10).
-    ("file_path_loc", re.compile(r"(?:[\w.\-]+/){0,20}[\w\-]+\.\w{1,8}(?::\d+(?::\d+)?)")),
-    # Stack frames: at FunctionName (file.ts:12)  /  at file.ts:12
+    # Every pattern takes time proportional to the input, also on input without spaces:
+    # tests/test_regex_runtime.py measures this.
+    # File paths with line and column: src/api/main.py:98 or app/main.py:12:3.
+    # A match starts where a path segment starts, so a long word is scanned only once.
+    (
+        "file_path_loc",
+        re.compile(r"(?<![\w.\-])(?:[\w.\-]+/){0,20}[\w.\-]*[\w\-]\.\w{1,8}(?::\d+(?::\d+)?)"),
+    ),
+    # Stack frames: at FunctionName (file.ts:12)
     ("stack_frame", re.compile(r"\bat\s+\S+\s*\(\S+:\d+(?::\d+)?\)")),
     # Error codes: ECONNREFUSED, TS2724, E501, ERR_*, etc.
     ("error_code", re.compile(r"\b[A-Z][A-Z_0-9]{2,}(?:Error|Exception|Warning)?\b")),

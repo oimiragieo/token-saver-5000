@@ -228,12 +228,12 @@ def _summarize_generic(code: str, file_path: str) -> str:
 
     # Find function/method definitions
     func_pattern = re.compile(
-        r"^\s*(?:export\s+)?(?:async\s+)?(?:def|function|func|fn|pub fn|pub async fn)\s+(\w+)",
+        r"^[ \t]*(?:export\s+)?(?:async\s+)?(?:def|function|func|fn|pub fn|pub async fn)\s+(\w+)",
         re.MULTILINE,
     )
     # Find class/struct/interface definitions
     class_pattern = re.compile(
-        r"^\s*(?:export\s+)?(?:class|struct|interface|type|enum)\s+(\w+)",
+        r"^[ \t]*(?:export\s+)?(?:class|struct|interface|type|enum)\s+(\w+)",
         re.MULTILINE,
     )
     # Find import/use statements

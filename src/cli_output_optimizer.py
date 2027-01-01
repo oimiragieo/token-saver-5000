@@ -116,23 +116,23 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 _SPINNER_CHARS = set("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 # Precompiled hot-path regexes for command detection and strategy filters
-_DETECT_DOCKER_RE = re.compile(r"CONTAINER\s+ID|IMAGE\s+.*COMMAND|REPOSITORY\s+TAG")
+_DETECT_DOCKER_RE = re.compile(r"CONTAINER\s+ID|IMAGE\s+COMMAND|REPOSITORY\s+TAG")
 _DETECT_TEST_PAIR_RE = re.compile(r"\b(PASSED|FAILED)\b.*\b(PASSED|FAILED)\b")
-_DETECT_TEST_COUNT_RE = re.compile(r"\d+\s+(?:passed|failed)", re.IGNORECASE)
+_DETECT_TEST_COUNT_RE = re.compile(r"\d\s+(?:passed|failed)", re.IGNORECASE)
 _DETECT_TEST_SUMMARY_RE = re.compile(r"(?:passed|failed).*(?:passed|failed)", re.IGNORECASE)
 _DETECT_LINT_RE = re.compile(
     r"^\S+:\d+:\d+:(?:.*(?:error|warning)|[ \t]+[A-Z]\d+)",
     re.MULTILINE | re.IGNORECASE,
 )
-_DETECT_PROGRESS_RE = re.compile(r"\d+%|\r|⠋|⠙|⠹")
+_DETECT_PROGRESS_RE = re.compile(r"\d%|\r|⠋|⠙|⠹")
 
 _TEST_FAILURES_HEADER_RE = re.compile(r"^=+\s*FAILURES\s*=+$")
 _TEST_FAILURES_END_RE = re.compile(r"^=+\s*(?:short test summary|warnings)")
-_TEST_BANNER_SUMMARY_RE = re.compile(r"={5,}.*(?:passed|failed)", re.IGNORECASE)
+_TEST_BANNER_SUMMARY_RE = re.compile(r"^[^=]{0,80}={5}.*(?:passed|failed)", re.IGNORECASE)
 _TEST_NAME_DELIM_RE = re.compile(r"^_+\s+(.+?)\s+_+$")
 
 _INSTALL_SUMMARY_RES = (
-    re.compile(r"\badded\b.*\bpackages?\b", re.IGNORECASE),
+    re.compile(r"\badded\s+\d+\s+(?:\w+\s+)?packages?\b", re.IGNORECASE),
     re.compile(r"Successfully installed", re.IGNORECASE),
     re.compile(r"up to date", re.IGNORECASE),
     re.compile(r"already satisfied", re.IGNORECASE),
@@ -280,7 +280,9 @@ _DISTINCT_UUID_RE = re.compile(
 )
 # Mirrors identifier_preservation.py's ReDoS-hardened file_path_loc shape
 # (bounded {1,20}/{1,8} quantifiers — no unbounded nested repetition).
-_DISTINCT_FILE_PATH_RE = re.compile(r"(?:[\w.\-]+/){1,20}[\w\-]+\.\w{1,8}(?::\d+(?::\d+)?)?")
+_DISTINCT_FILE_PATH_RE = re.compile(
+    r"(?<![\w.\-])(?:[\w.\-]+/){1,20}[\w.\-]*[\w\-]\.\w{1,8}(?::\d+(?::\d+)?)?"
+)
 # ALL-CAPS runs of 3+ chars (letters/digits/underscore after the first
 # letter) — matches genuine error codes (ECONNREFUSED, TS2724, E501) as well
 # as common log-level tags (WARN, ERROR, INFO); the latter are excluded via
@@ -383,7 +385,7 @@ def _is_structured_line(line: str) -> bool:
     try:
         json.loads(candidate)
         return True
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         return False
 
 
@@ -1144,7 +1146,14 @@ class CLIOutputOptimizer:
                 file_counts: Counter = Counter()
                 code_desc: dict[str, str] = {}
                 fixable_count = 0
+                issues: list[dict] = []
                 for item in data:
+                    if isinstance(item.get("messages"), list):  # ESLint groups by file.
+                        path = item.get("filePath")
+                        issues += [{"filePath": path, **message} for message in item["messages"]]
+                    else:
+                        issues.append(item)
+                for item in issues:
                     code = item.get("code") or item.get("ruleId") or "unknown"
                     msg = item.get("message", "")
                     filename = item.get("filename") or item.get("filePath") or "?"
@@ -1156,7 +1165,7 @@ class CLIOutputOptimizer:
                         fixable_count += 1
 
                 output_lines: list[str] = []
-                output_lines.append(f"Lint: {len(data)} issues in {len(file_counts)} files")
+                output_lines.append(f"Lint: {len(issues)} issues in {len(file_counts)} files")
                 output_lines.append("")
                 output_lines.append("By rule:")
                 for code, count in code_counts.most_common():
@@ -1170,7 +1179,7 @@ class CLIOutputOptimizer:
                 if fixable_count:
                     output_lines.append(f"\n{fixable_count} auto-fixable (use --fix)")
                 return "\n".join(output_lines)
-        except (json.JSONDecodeError, ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             pass
 
         # --- Tier 2: Regex parsing of file:line:col: CODE message ---
@@ -1298,7 +1307,7 @@ class CLIOutputOptimizer:
         """
         try:
             data = json.loads(text)
-        except (json.JSONDecodeError, ValueError):
+        except (ValueError, RecursionError):
             return text
 
         def _schema(obj: object, depth: int = 0, max_depth: int = 3) -> str:
@@ -1323,10 +1332,10 @@ class CLIOutputOptimizer:
                     if isinstance(value, str):
                         val_preview = value[:80] + ("..." if len(value) > 80 else "")
                         lines.append(f'{indent}{key}: "{val_preview}"')
-                    elif isinstance(value, (int, float)):
-                        lines.append(f"{indent}{key}: {value}")
                     elif isinstance(value, bool):
                         lines.append(f"{indent}{key}: {str(value).lower()}")
+                    elif isinstance(value, (int, float)):
+                        lines.append(f"{indent}{key}: {value}")
                     elif value is None:
                         lines.append(f"{indent}{key}: null")
                     elif isinstance(value, list):

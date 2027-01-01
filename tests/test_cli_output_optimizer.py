@@ -529,3 +529,21 @@ def test_mixed_json_lint_output_preserves_unrecognized_entries():
     text = '[{"code":"E1","message":"first error"}, "build stopped"]'
     result = CLIOutputOptimizer().filter(text, command_hint="lint_output")
     assert result.filtered_text == text
+
+
+def test_eslint_json_counts_every_message():
+    files = [
+        {
+            "filePath": f"/app/src/file{index}.js",
+            "messages": [
+                {"ruleId": "no-undef", "severity": 2, "message": "'x' is not defined.", "line": 3},
+                {"ruleId": None, "severity": 2, "message": "Parsing error: Unexpected token"},
+            ],
+        }
+        for index in range(4)
+    ]
+    text = json.dumps(files, indent=2)
+    filtered = CLIOutputOptimizer().filter(text, command_hint="lint_output").filtered_text
+    assert "Lint: 8 issues in 4 files" in filtered
+    assert "no-undef (4x)" in filtered
+    assert "Parsing error" in filtered
