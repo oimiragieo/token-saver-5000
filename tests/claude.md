@@ -2565,7 +2565,8 @@ Download of the documentation, working directories, HTTP defaults and cache clea
 | `def` | `test_proxy_cli_forwards_upstream_cwd_to_stdio_params` |
 | `def` | `test_http_server_default_host_is_localhost` |
 | `async def` | `test_http_metrics_bearer_auth_matrix` |
-| `def` | `test_dockerfile_pins_python_digest_and_sets_http_host` |
+| `def` | `test_dockerfile_pins_external_images_and_sets_http_host` |
+| `def` | `test_dependabot_keeps_the_python_version_of_the_image` |
 | `def` | `test_embedding_cache_del_does_not_swallow_base_exceptions` |
 | `def` | `test_embedding_cache_del_handles_os_error_cleanly` |
 

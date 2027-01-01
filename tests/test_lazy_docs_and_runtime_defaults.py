@@ -25,6 +25,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import yaml
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 
 from src import __version__
@@ -534,18 +535,36 @@ async def test_http_metrics_bearer_auth_matrix(monkeypatch):
         assert direct_resp.status == 401
 
 
-def test_dockerfile_pins_python_digest_and_sets_http_host():
-    """Pin external images and keep the exporter out of the runtime."""
+def test_dockerfile_pins_external_images_and_sets_http_host():
+    """Pin external images by digest and keep the exporter out of the runtime.
+
+    The digests themselves are not listed here, because Dependabot updates them.
+    """
     dockerfile_text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert [line for line in dockerfile_text.splitlines() if line.startswith("FROM ")] == [
-        "FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder",
-        "FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS python-base",
+    stages = [line for line in dockerfile_text.splitlines() if line.startswith("FROM ")]
+    digest = re.compile(r"@sha256:[0-9a-f]{64} ")
+    assert [digest.sub("@<digest> ", line) for line in stages] == [
+        "FROM python:3.12-slim@<digest> AS builder",
+        "FROM cgr.dev/chainguard/wolfi-base@<digest> AS python-base",
         "FROM python-base AS dependencies",
         "FROM python-base AS runtime",
     ]
+    assert "apk add --no-cache python-3.12-base" in dockerfile_text
 
     runtime_section = dockerfile_text.split("AS runtime", maxsplit=1)[1]
     assert re.search(r"\bHTTP_HOST=0\.0\.0\.0\b", runtime_section) is not None
+
+
+def test_dependabot_keeps_the_python_version_of_the_image():
+    """The builder and the runtime use the same Python, so only its builds are updated."""
+    config = yaml.safe_load((REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    docker = next(u for u in config["updates"] if u["package-ecosystem"] == "docker")
+    assert docker["ignore"] == [
+        {
+            "dependency-name": "python",
+            "update-types": ["version-update:semver-major", "version-update:semver-minor"],
+        }
+    ]
 
 
 # ---------------------------------------------------------------------------
