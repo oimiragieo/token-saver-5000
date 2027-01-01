@@ -1,4 +1,4 @@
-"""Benchmark regression guard utilities."""
+"""Compare benchmark reports with the stored limits."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, Dict, List
 
 @dataclass(frozen=True)
 class GuardViolation:
-    """One benchmark guard failure."""
+    """A value of a report that is below its limit, or a missing limit or test case."""
 
     mode: str
     metric: str
@@ -27,7 +27,7 @@ def evaluate_report_against_thresholds(
     report: Dict[str, Any],
     thresholds: Dict[str, Any],
 ) -> List[GuardViolation]:
-    """Evaluate one benchmark report against threshold config."""
+    """Return the violations of the limits for a mode. The list is empty if the report passes."""
     violations: List[GuardViolation] = []
     mode_thresholds = thresholds.get(mode, {})
     if not mode_thresholds:
@@ -68,7 +68,7 @@ def evaluate_report_against_thresholds(
                 GuardViolation(
                     mode=mode,
                     metric=f"case:{case_id}",
-                    message="Case missing from report",
+                    message="The report does not contain this case",
                 )
             )
             continue

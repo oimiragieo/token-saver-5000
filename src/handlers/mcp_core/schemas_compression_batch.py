@@ -23,15 +23,15 @@ COMPRESSION_BATCH_TOOLS: list = [
                         "properties": {
                             "file_id": {
                                 "type": "string",
-                                "description": "Unique identifier for this document",
+                                "description": "Unique ID for the document",
                             },
                             "text": {
                                 "type": "string",
-                                "description": "Document text content",
+                                "description": "Text of the document",
                             },
                             "metadata": {
                                 "type": "object",
-                                "description": "Optional metadata for the document",
+                                "description": "Optional metadata",
                             },
                         },
                         "required": ["file_id", "text"],
@@ -83,7 +83,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                 },
                 "max_files": {
                     "type": "integer",
-                    "description": "Maximum files to ingest (default: 50, range: 1-100)",
+                    "description": "Maximum number of files to ingest (default: 50, range: 1-100)",
                     "minimum": 1,
                     "maximum": 100,
                     "default": 50,
@@ -128,7 +128,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                 },
                 "num_nodes": {
                     "type": "integer",
-                    "description": "Number of nodes you plan to retrieve",
+                    "description": "Number of nodes that you plan to read",
                     "minimum": 1,
                 },
                 "token_budget": {

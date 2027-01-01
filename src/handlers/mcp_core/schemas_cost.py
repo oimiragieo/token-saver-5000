@@ -57,20 +57,20 @@ COST_TOOLS: list = [
                 "model": {
                     "type": "string",
                     "description": (
-                        "Model identifier (e.g., claude-sonnet-4-6, gpt-4o, gemini-2.5-pro)"
+                        "Model ID, for example claude-sonnet-4-6, gpt-4o or gemini-2.5-pro"
                     ),
                 },
                 "tokens_per_day": {
                     "type": "integer",
-                    "description": "Estimated input tokens per day per user (default 500000)",
+                    "description": "Estimated input tokens per day per user (default: 500000)",
                 },
                 "team_size": {
                     "type": "integer",
-                    "description": "Number of team members (default 1)",
+                    "description": "Number of team members (default: 1)",
                 },
                 "compression_ratio": {
                     "type": "number",
-                    "description": "Assumed share of tokens that compression removes, 0 to 1 (default 0.85)",
+                    "description": "Assumed share of tokens that compression removes, 0 to 1 (default: 0.85)",
                 },
                 **SCOPE_PROPERTIES,
             },

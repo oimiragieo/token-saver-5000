@@ -284,7 +284,7 @@ class TestMultimodalIngest:
         result = json.loads(result_str)
 
         assert "error" in result
-        assert "content type required" in result["error"].lower()
+        assert "Pass text_content, code_content or both" in result["error"]
         assert result.get("experimental") is True
 
     @pytest.mark.asyncio

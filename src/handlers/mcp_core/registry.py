@@ -60,8 +60,8 @@ ToolHandler = Callable[[dict[str, Any], dict[str, Any]], Awaitable[Any]]
 class RegisteredTool:
     """Schema, handler and properties of an MCP tool.
 
-    ``profiles`` decides which clients see the tool. The other fields describe its behavior and do
-    not change the profile. ``fixture_id`` and ``test_policy`` must not be empty.
+    ``profiles`` lists the tool profiles that include the tool. The other fields describe its
+    behavior and do not change the profiles. ``fixture_id`` and ``test_policy`` must not be empty.
     """
 
     schema: Tool
@@ -325,13 +325,16 @@ def _build_registry() -> tuple[RegisteredTool, ...]:
     schemas = [tool for group in _SCHEMA_GROUPS for tool in group]
     schema_by_name = {tool.name: tool for tool in schemas}
     if len(schema_by_name) != len(schemas):
-        raise RuntimeError("MCP schema registry contains duplicate tool names")
+        raise RuntimeError("Two MCP tool schemas have the same name")
     schema_names = set(schema_by_name)
     handler_names = set(_HANDLER_SPECS)
     if schema_names != handler_names:
         missing = sorted(schema_names - handler_names)
         orphaned = sorted(handler_names - schema_names)
-        raise RuntimeError(f"MCP registry drift: missing={missing}, orphaned={orphaned}")
+        raise RuntimeError(
+            "MCP tools need both a schema and a handler. "
+            f"Without a handler: {missing}. Without a schema: {orphaned}."
+        )
 
     unresolved = sorted(
         f"{name}:{module.__name__}.{attribute}"
@@ -339,7 +342,7 @@ def _build_registry() -> tuple[RegisteredTool, ...]:
         if not hasattr(module, attribute)
     )
     if unresolved:
-        raise RuntimeError(f"MCP registry contains unresolved handlers: {unresolved}")
+        raise RuntimeError(f"These handler functions of MCP tools do not exist: {unresolved}")
 
     import inspect
 
@@ -353,7 +356,9 @@ def _build_registry() -> tuple[RegisteredTool, ...]:
         )
     )
     if invalid_handlers:
-        raise TypeError(f"MCP registry contains non-coroutine handlers: {invalid_handlers}")
+        raise TypeError(
+            f"These handlers of MCP tools are not coroutine functions: {invalid_handlers}"
+        )
 
     entries = []
     for name, schema in schema_by_name.items():

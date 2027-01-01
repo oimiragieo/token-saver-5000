@@ -286,7 +286,7 @@ HELP_TEXTS: Dict[str, Dict[str, Any]] = {
             },
             {
                 "description": "Add a response of the assistant",
-                "args": {"role": "assistant", "content": "Noted, I'll remember that."},
+                "args": {"role": "assistant", "content": "Noted. I will remember that."},
             },
         ],
         "tips": [

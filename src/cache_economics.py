@@ -19,7 +19,7 @@ from .token_estimation import encode_document_text
 
 @dataclass(frozen=True)
 class ProviderCacheProfile:
-    """Prompt-cache pricing and tier profile for a model provider."""
+    """Price of input tokens, price factors of the cache and minimum cacheable length."""
 
     name: str
     input_rate_per_1m: float
@@ -69,7 +69,10 @@ PROVIDER_CACHE_PROFILES: dict[str, ProviderCacheProfile] = {
 
 
 def get_provider_cache_profile(name: str) -> ProviderCacheProfile:
-    """Resolve a preset or model ID to a ``ProviderCacheProfile``."""
+    """Return the profile for a preset name or a model ID.
+
+    An unknown name gives the profile for Claude Sonnet.
+    """
     if name in PROVIDER_CACHE_PROFILES:
         return PROVIDER_CACHE_PROFILES[name]
 
@@ -112,11 +115,15 @@ def _get_encoder() -> Any:
     try:
         import tiktoken
     except ImportError as exc:
-        raise ImportError("tiktoken is required for cache_economics token/cost accounting") from exc
+        raise ImportError(
+            "tiktoken is required to calculate prompt cache costs. Install it with: pip install tiktoken"
+        ) from exc
     try:
         return tiktoken.get_encoding("cl100k_base")
     except Exception as exc:
-        raise RuntimeError(f"Failed to load {TOKENIZER_NAME} encoder for cache_economics") from exc
+        raise RuntimeError(
+            f"Could not load the {TOKENIZER_NAME} encoding, which is required to calculate prompt cache costs"
+        ) from exc
 
 
 def _segment_cache_key(seg: str) -> tuple[bytes, int]:

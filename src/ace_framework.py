@@ -500,11 +500,11 @@ class ACEReflector:
 
 
 class ACECurator:
-    """Adds insights to a playbook and merges similar bullets.
+    """Adds insights to a playbook and replaces similar bullets.
 
     Args:
         embedding_manager: Provides the embedding model that compares the bullets
-        deduplication_threshold: Cosine similarity above which bullets are merged
+        deduplication_threshold: Cosine similarity above which one bullet replaces another
     """
 
     def __init__(
@@ -522,7 +522,7 @@ class ACECurator:
         insights: List[Dict[str, Any]],
         max_bullets: Optional[int] = None,
     ) -> ACEContext:
-        """Add insights to a playbook and merge similar bullets.
+        """Add insights to a playbook and replace similar bullets.
 
         Args:
             context: The playbook, which is changed in place
@@ -544,7 +544,7 @@ class ACECurator:
             self._prune_low_confidence_bullets(context, target_count=max_bullets)
 
         logger.info(
-            f"Curation complete: context now at v{context.version} with {len(context.bullets)} bullets"
+            f"Curation complete: context v{context.version} has {len(context.bullets)} bullets"
         )
         return context
 
@@ -575,7 +575,7 @@ class ACECurator:
         similar_bullet, similarity = self._find_similar_bullet(context, embedding)
 
         if similar_bullet and similarity > self.deduplication_threshold:
-            logger.info(f"Updating existing bullet (similarity: {similarity:.3f})")
+            logger.info(f"Replacing a similar bullet (similarity: {similarity:.3f})")
             updated_bullet = ACEBullet(
                 text=text,
                 bullet_type=bullet_type,
@@ -679,7 +679,7 @@ class ACEFramework:
 
     Args:
         embedding_manager: Provides the embedding model
-        deduplication_threshold: Cosine similarity above which bullets are merged
+        deduplication_threshold: Cosine similarity above which one bullet replaces another
         max_bullets: Maximum number of bullets in a playbook
     """
 

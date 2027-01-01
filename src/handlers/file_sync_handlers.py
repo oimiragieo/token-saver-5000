@@ -31,22 +31,20 @@ def _scope_kwargs(args: Dict[str, Any]) -> Dict[str, Any]:
 async def handle_check_file_sync(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Compare the cached document with its source file by modification time and checksum.
 
-    Args:
-        context: Server context containing sync_manager and validation functions
-        args: Tool arguments with 'file_id'
-
-    Returns:
-        JSON string with sync status
+    The result is JSON.
 
     Raises:
-        ValueError: If file_id is invalid or document not found
+        ValueError: If the document does not exist or has no file tracking data
     """
     file_id = args["file_id"]
     scoped_file_id = compose_scoped_file_id(file_id, **_scope_kwargs(args))
     sync_manager = context["sync_manager"]
 
     if scoped_file_id not in sync_manager.file_metadata:
-        raise ValueError(f"Document '{file_id}' not found in file sync manager")
+        raise ValueError(
+            f"Document '{file_id}' not found in the file tracking data. "
+            "Check the document ID or ingest the document again"
+        )
 
     logger.info(f"Checking file sync for: {scoped_file_id}")
 
@@ -98,12 +96,8 @@ async def handle_check_file_sync(context: HandlerContext, args: Dict[str, Any]) 
 async def handle_diff_cached_file(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Return the differences between the cached version and the source file.
 
-    Args:
-        context: Server context containing sync_manager, version_manager, and validation
-        args: Tool arguments with 'file_id' and optional 'context_lines'
-
-    Returns:
-        Unified diff or an error message
+    ``context_lines`` is the number of unchanged lines around each change, 3 by default. The result
+    is a unified diff or an error message.
     """
     file_id = args["file_id"]
     scoped_file_id = compose_scoped_file_id(file_id, **_scope_kwargs(args))
@@ -117,7 +111,7 @@ async def handle_diff_cached_file(context: HandlerContext, args: Dict[str, Any])
             f"\n"
             f"File sync not enabled for this document (no source file registered).\n"
             f"\n"
-            f"Tip: Re-ingest with file_path parameter:\n"
+            f"Tip: Ingest the document again with file_path:\n"
             f'  ingest_context(text=..., file_id="{file_id}", file_path="/path/to/file")'
         )
 
@@ -136,15 +130,7 @@ async def handle_diff_cached_file(context: HandlerContext, args: Dict[str, Any])
 async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Ingest the source file of a document again and store the result as a new version.
 
-    Args:
-        context: Server context containing all necessary managers and functions
-        args: Tool arguments with 'file_id'
-
-    Returns:
-        Refresh confirmation with new stats or error message
-
-    Raises:
-        ValueError: If file_id is invalid or document not found
+    The result is a confirmation with the new token counts, or an error message.
     """
     file_id = args["file_id"]
     scoped_file_id = compose_scoped_file_id(file_id, **_scope_kwargs(args))
@@ -161,16 +147,16 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
             f"\n"
             f"File sync not enabled for this document (no source file registered).\n"
             f"\n"
-            f"Tip: Documents must be ingested with file_path to enable refresh:\n"
+            f"Tip: Ingest the document again with file_path:\n"
             f'  ingest_context(text=..., file_id="{file_id}", file_path="/path/to/file")'
         )
 
     metadata = sync_manager.file_metadata[scoped_file_id]
 
     if not metadata.file_path:
-        return f"[ERROR] Document '{file_id}' has no source file (text-only ingestion)"
+        return f"[ERROR] Document '{file_id}' has no source file. Ingest it again with file_path"
 
-    logger.info(f"Refreshing document from disk: {scoped_file_id} <- {metadata.file_path}")
+    logger.info(f"Refreshing document {scoped_file_id} from {metadata.file_path}")
 
     read_path = metadata.file_path
     path_validator = context.get("path_validator")
@@ -184,7 +170,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
                 f"Path: {metadata.file_path}\n"
                 f"Error: {str(exc)}\n"
                 f"\n"
-                f"Tip: Re-ingest with a path inside allowed directories."
+                f"Tip: Ingest the document again with a path inside an allowed directory."
             )
 
     try:
@@ -197,7 +183,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
             f"Path: {metadata.file_path}\n"
             f"Error: {str(e)}\n"
             f"\n"
-            f"Tip: File may have been moved or deleted. Check the path and try again."
+            f"Tip: Check whether the file was moved or deleted, and that it contains UTF-8 text."
         )
 
     try:
@@ -216,7 +202,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
             f"\n"
             f"Error: {str(e)}\n"
             f"\n"
-            f"Tip: Check that the file contains valid content."
+            f"Tip: Check that the file contains text and does not exceed the limits of the server."
         )
 
     checksum = hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()
@@ -242,16 +228,16 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     warnings = []
     if not doc_persisted:
         warnings.append(
-            "\nWarning: Persistent storage save was not confirmed; refreshed document is active in memory only."
+            "\nWarning: Persistent storage save was not confirmed. The refreshed document is only in memory."
         )
     if not sync_persisted:
-        warnings.append("\nWarning: File sync metadata persistence was not confirmed.")
+        warnings.append("\nWarning: The file tracking data was not saved.")
     persistence_note = "".join(warnings)
 
     return (
         f"[OK] Refreshed '{file_id}' from {metadata.file_path}\n"
         f"\n"
-        f"New stats:\n"
+        f"New token counts:\n"
         f"  - Total tokens: {skeleton.total_tokens:,}\n"
         f"  - Skeleton tokens: {skeleton.skeleton_tokens:,}\n"
         f"  - Compression: {skeleton.compression_ratio:.1f}x\n"
@@ -266,12 +252,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
 async def handle_get_version_history(context: HandlerContext, args: Dict[str, Any]) -> str:
     """List the stored versions of a document with timestamp, checksum, path and statistics.
 
-    Args:
-        context: Server context containing version_manager
-        args: Tool arguments with 'doc_id'
-
-    Returns:
-        JSON string with version history
+    The result is JSON.
     """
     doc_id = args["doc_id"]
     scoped_doc_id = compose_scoped_file_id(doc_id, **_scope_kwargs(args))

@@ -14,14 +14,9 @@ def score_nodes_by_relevance(
     node_embeddings: Dict[str, np.ndarray],
     query_embedding: np.ndarray,
 ) -> Dict[str, float]:
-    """Score each node by cosine similarity to query embedding.
+    """Return the cosine similarity of each node to the query, by node ID.
 
-    Args:
-        node_embeddings: Map of node_id -> embedding vector
-        query_embedding: Query embedding vector
-
-    Returns:
-        Map of node_id -> relevance score in [0, 1]
+    The scores are between 0 and 1. A negative similarity and a zero vector give 0.
     """
     if not node_embeddings:
         return {}
@@ -37,7 +32,7 @@ def score_nodes_by_relevance(
             scores[node_id] = 0.0
         else:
             sim = float(np.dot(emb, query_embedding) / (emb_norm * query_norm))
-            scores[node_id] = max(0.0, sim)  # clamp negatives
+            scores[node_id] = max(0.0, sim)
 
     return scores
 
@@ -47,15 +42,13 @@ def prune_by_relevance(
     query_embedding: np.ndarray,
     keep_ratio: float = 0.5,
 ) -> List[str]:
-    """Prune nodes by relevance, keeping top-k by cosine similarity.
+    """Return the IDs of the nodes that are most similar to the query, best first.
 
     Args:
-        node_embeddings: Map of node_id -> embedding vector
-        query_embedding: Query embedding vector
-        keep_ratio: Fraction of nodes to keep (0.0-1.0)
-
-    Returns:
-        List of kept node_ids, ordered by relevance (highest first)
+        node_embeddings: Embeddings by node ID
+        query_embedding: Embedding of the query
+        keep_ratio: Fraction of the nodes to keep, from 0.0 to 1.0. The number is rounded up, and
+            at least one node is kept.
     """
     if not node_embeddings:
         return []

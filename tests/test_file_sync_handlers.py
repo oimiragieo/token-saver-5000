@@ -215,7 +215,7 @@ class TestHandleDiffCachedFile:
         assert "[ERROR]" in result
         assert "File sync not enabled" in result
         assert "no source file registered" in result
-        assert "Re-ingest with file_path parameter" in result
+        assert "Ingest the document again with file_path" in result
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_no_version_history(self, mock_context):
@@ -340,7 +340,7 @@ class TestHandleRefreshDocument:
 
         assert "[ERROR]" in result
         assert "no source file" in result
-        assert "text-only ingestion" in result
+        assert "has no source file" in result
 
     @pytest.mark.asyncio
     async def test_refresh_document_file_read_error(self, mock_context):
@@ -359,7 +359,7 @@ class TestHandleRefreshDocument:
         assert "[ERROR]" in result
         assert "Error reading source file" in result
         assert "nonexistent" in result.lower() or "path.txt" in result
-        assert "may have been moved or deleted" in result
+        assert "was moved or deleted" in result
 
     @pytest.mark.asyncio
     async def test_refresh_document_rejects_path_outside_validator(self, tmp_path):

@@ -75,7 +75,7 @@ def _apply_rules_to_fixture(
         return fixture.baseline_recall, fixture.baseline_tokens
 
     text = fixture.text
-    # Command output goes through the same filter as in filter_cli_output first.
+    # Command output is first shortened with the filter of the filter_cli_output tool.
     if fixture.content_type in STRATEGY_MAP:
         text = (
             CLIOutputOptimizer()

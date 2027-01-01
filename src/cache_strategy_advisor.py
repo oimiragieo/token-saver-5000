@@ -1,7 +1,7 @@
-"""Provider-aware cache strategy advisor.
+"""Advice on prompt caching for the provider of a model.
 
-Recommends optimal caching approach based on model and provider,
-since each LLM provider handles prompt caching differently.
+``client_config`` derives the provider from the start of the model name. ``provider_profiles`` holds
+the prices and the minimum cacheable length of each model.
 """
 
 from __future__ import annotations
@@ -13,27 +13,24 @@ from .client_config import _detect_provider
 
 @dataclass
 class CacheStrategy:
-    """Recommended caching strategy for a model/provider."""
+    """Advice on prompt caching for a model."""
 
     provider: str
     model: str
     cache_type: str  # "explicit", "automatic", "implicit", "none", "unknown"
-    min_prefix_tokens: int  # minimum prefix size for caching to activate
-    cache_discount_pct: int  # % discount on cached tokens (e.g., 90 = 90% off)
-    ttl_description: str  # human-readable TTL info
-    client_action: str  # what the user/tool needs to do
-    tips: list[str]  # optimization tips
-    supports_cache: bool  # whether caching is available at all
+    min_prefix_tokens: int  # shortest prefix that the provider caches
+    cache_discount_pct: int  # discount on the input price for cached tokens, in percent
+    ttl_description: str  # lifetime of a cache entry
+    client_action: str  # what the client must do to use the cache
+    tips: list[str]
+    supports_cache: bool
 
 
 def advise_cache_strategy(model_id: str) -> CacheStrategy:
-    """Get the recommended cache strategy for a model.
+    """Return advice on prompt caching for a model.
 
-    Args:
-        model_id: Model identifier (e.g., "claude-4-sonnet", "gpt-4.1", "gemini-2.5-flash")
-
-    Returns:
-        CacheStrategy with provider-specific recommendations.
+    The result depends on the provider and not on the model, except for the Gemini versions. A model
+    name without a known provider gives a strategy with the provider ``"unknown"``.
     """
     provider = _detect_provider(model_id)
     model_lower = model_id.lower()
@@ -45,15 +42,18 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
             cache_type="explicit",
             min_prefix_tokens=1024,
             cache_discount_pct=90,
-            ttl_description="5 minutes (1 hour for subscribers)",
-            client_action=("Add cache_control: ephemeral to system prompt and last 2 messages"),
+            ttl_description="The provider sets the lifetime of a cache entry",
+            client_action=(
+                "Add cache_control markers to content that does not change, such as the system "
+                "prompt."
+            ),
             tips=[
-                "Place stable content (instructions, examples) BEFORE dynamic content",
-                "Sort tool schemas alphabetically for prefix stability",
-                "Cache markers on system prompt + last 2 conversation messages",
-                "Cache creation costs 25% more than regular input",
-                "Cache reads save 90% vs regular input",
-                "Use Token Saver's cache-stable response ordering for maximum prefix reuse",
+                "Place content that does not change, such as instructions and examples, before content that changes",
+                "Keep the tool definitions in the same order in every request",
+                "A cache entry is reused only when the prefix is identical",
+                "Writing to the cache costs more than regular input, and reading from it costs less",
+                "The minimum length of a prefix depends on the model. get_provider_profile returns it",
+                "Use capture_cache_telemetry to check whether a request used the cache",
             ],
             supports_cache=True,
         )
@@ -65,17 +65,17 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
             cache_type="automatic",
             min_prefix_tokens=1024,
             cache_discount_pct=50,
-            ttl_description="5-60 minutes (automatic eviction)",
+            ttl_description="The provider removes cache entries automatically",
             client_action=(
-                "No client action needed. Caching is automatic for 1024+ token prefixes."
+                "No action is required. Prefixes of 1024 tokens or more are cached automatically."
             ),
             tips=[
-                "Keep system prompt and tool schemas at the START of the prompt",
-                "Variable content (user input) goes at the END",
-                "Cache hits happen in 128-token increments after the first 1024",
-                "50% discount on cached prefix tokens (automatic)",
-                "No explicit cache markers needed",
-                "Token Saver responses are already cache-stable ordered",
+                "Place the system prompt and the tool definitions at the start of the prompt",
+                "Place content that changes, such as user input, at the end of the prompt",
+                "Above 1024 tokens, the cached length grows in steps of 128 tokens",
+                "The discount on cached tokens depends on the model. get_provider_profile returns it",
+                "Use the same prompt_cache_key for requests of the same workflow",
+                "Use capture_cache_telemetry to check whether a request used the cache",
             ],
             supports_cache=True,
         )
@@ -89,15 +89,16 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
                 cache_type="implicit",
                 min_prefix_tokens=0,
                 cache_discount_pct=90,
-                ttl_description="Automatic (managed by Google)",
+                ttl_description="The provider removes cache entries automatically",
                 client_action=(
-                    "No client action needed. Implicit caching is automatic on Gemini 2.5+."
+                    "No action is required. Gemini 2.5 and later versions cache prefixes automatically."
                 ),
                 tips=[
-                    "Implicit caching provides 90% discount automatically",
-                    "Explicit caching available for large static content (4096+ tokens)",
-                    "Keep prompts stable between requests for best cache hit rate",
-                    "Gemini compresses early (50% of window) -- use compact profiles",
+                    "Place large content that does not change at the start of the prompt",
+                    "Keep the start of the prompt identical between requests",
+                    "The minimum length of a prefix depends on the model. get_provider_profile returns it",
+                    "The usage data of a response reports cached tokens in cachedContentTokenCount",
+                    "Use capture_cache_telemetry to check whether a request used the cache",
                 ],
                 supports_cache=True,
             )
@@ -107,19 +108,19 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
             cache_type="explicit",
             min_prefix_tokens=4096,
             cache_discount_pct=75,
-            ttl_description="1 hour (configurable)",
+            ttl_description="The client sets the lifetime of a cache entry",
             client_action=(
-                "Use cachedContents.create() API for large static content (4096+ tokens)"
+                "Create a cache entry through the API of the provider for large content that does "
+                "not change."
             ),
             tips=[
-                "Explicit caching requires API call to create cache object",
-                "75% discount on Gemini 2.0 models",
-                "Cache large reference documents that don't change between requests",
+                "A cache entry must exist before a request can refer to it",
+                "Cache large reference documents that do not change between requests",
+                "Use capture_cache_telemetry to check whether a request used the cache",
             ],
             supports_cache=True,
         )
 
-    # Groq -- limited or no caching
     if provider == "groq":
         return CacheStrategy(
             provider="groq",
@@ -127,20 +128,19 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
             cache_type="automatic",
             min_prefix_tokens=0,
             cache_discount_pct=0,
-            ttl_description="Limited prompt caching on select models",
+            ttl_description="No data on the lifetime of cache entries",
             client_action=(
-                "No client action. Focus on minimizing prompt size for fastest inference."
+                "No action is available. Reduce the size of the prompt to lower the cost."
             ),
             tips=[
-                "Groq optimizes for speed, not cost -- inference is already cheap",
-                "Minimize prompt size to maximize Groq's speed advantage",
-                "Use Token Saver's minimal/summary profiles for maximum compression",
-                "Groq models have smaller context windows -- compression is more valuable",
+                "This server has no prompt cache data for Groq",
+                "Use recommend_compression to find the smallest profile that meets a quality floor",
+                "Use the compression profile minimal or summary for the smallest skeletons",
+                "See the documentation of the provider for the models that support prompt caching",
             ],
             supports_cache=False,
         )
 
-    # xAI / Grok -- no caching
     if provider == "xai":
         return CacheStrategy(
             provider="xai",
@@ -148,12 +148,14 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
             cache_type="none",
             min_prefix_tokens=0,
             cache_discount_pct=0,
-            ttl_description="No caching available",
-            client_action="No caching support. Optimize by reducing prompt size.",
+            ttl_description="No data on the lifetime of cache entries",
+            client_action=(
+                "No action is available. Reduce the size of the prompt to lower the cost."
+            ),
             tips=[
-                "No prompt caching -- every token is billed at full price",
-                "Token Saver compression provides direct cost savings",
-                "Use aggressive compression profiles (minimal/summary)",
+                "This server has no prompt cache data for xAI",
+                "Use the compression profile minimal or summary for the smallest skeletons",
+                "See the documentation of the provider for the models that support prompt caching",
             ],
             supports_cache=False,
         )
@@ -166,17 +168,16 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
             min_prefix_tokens=0,
             cache_discount_pct=0,
             ttl_description="N/A (local inference)",
-            client_action="No caching. Smaller prompts = faster local inference.",
+            client_action="No action is required. This server has no prompt cache data for local models.",
             tips=[
-                "Local models have no token cost but benefit from smaller prompts",
-                "Compression reduces inference time (less to process)",
-                "Use Token Saver to fit more context into limited local model windows",
-                "Most local models have 4K-32K context -- compression is essential",
+                "A smaller prompt has fewer tokens for the model to process",
+                "Use compression to fit more content into the context window of the model",
+                "Pass context_window_tokens to configure_for_client to get a ratio for the window of the model",
+                "Use the compression profile minimal or summary for the smallest skeletons",
             ],
             supports_cache=False,
         )
 
-    # Unknown provider fallback
     return CacheStrategy(
         provider="unknown",
         model=model_id,
@@ -184,10 +185,10 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
         min_prefix_tokens=1024,
         cache_discount_pct=0,
         ttl_description="Unknown",
-        client_action="Check provider documentation for caching support.",
+        client_action="See the documentation of the provider for its support of prompt caching.",
         tips=[
-            "Place stable content at the beginning of prompts",
-            "Use Token Saver compression to reduce total token usage",
+            "Place content that does not change at the start of the prompt",
+            "Use compression to reduce the number of input tokens",
         ],
         supports_cache=False,
     )

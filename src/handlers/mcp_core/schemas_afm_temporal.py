@@ -168,8 +168,8 @@ TEMPORAL_TOOLS: list = [
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Optional text that the events contain"},
-                "file_id": {"type": "string", "description": "Optional document ID filter"},
-                "fact_id": {"type": "string", "description": "Optional exact fact ID filter"},
+                "file_id": {"type": "string", "description": "Optional document ID"},
+                "fact_id": {"type": "string", "description": "Optional fact ID"},
                 "event_types": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -197,8 +197,8 @@ TEMPORAL_TOOLS: list = [
         inputSchema={
             "type": "object",
             "properties": {
-                "file_id": {"type": "string", "description": "Optional document ID filter"},
-                "fact_id": {"type": "string", "description": "Optional exact fact ID filter"},
+                "file_id": {"type": "string", "description": "Optional document ID"},
+                "fact_id": {"type": "string", "description": "Optional fact ID"},
                 "as_of": {
                     "type": "string",
                     "description": "Optional time at which the versions were valid",
@@ -218,7 +218,7 @@ TEMPORAL_TOOLS: list = [
         inputSchema={
             "type": "object",
             "properties": {
-                "fact_id": {"type": "string", "description": "Exact fact ID"},
+                "fact_id": {"type": "string", "description": "Fact ID"},
                 "reason": {
                     "type": "string",
                     "description": "Reason why the fact is invalid",

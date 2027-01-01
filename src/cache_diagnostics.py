@@ -1,4 +1,4 @@
-"""Root-cause diagnostics for prompt cache misses."""
+"""Find the cause of a prompt cache miss by comparing the expected prefix with the sent prefix."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ def _normalize_line_endings(text: str) -> str:
 
 
 def _find_numeric_field(payload: Any, field_names: tuple[str, ...]) -> int:
+    """Return the first matching number in nested data, or -1."""
     if isinstance(payload, dict):
         for field_name in field_names:
             value = payload.get(field_name)
@@ -49,6 +50,7 @@ def _find_numeric_field(payload: Any, field_names: tuple[str, ...]) -> int:
 
 
 def _diff_preview(expected_hash: str, actual_prefix: str) -> str:
+    """Return a diff of the expected hash and the first 240 characters of the sent prefix."""
     expected_stub = f"expected_prefix_hash={expected_hash}"
     actual_stub = actual_prefix[:240]
     return "\n".join(
@@ -63,6 +65,7 @@ def _diff_preview(expected_hash: str, actual_prefix: str) -> str:
 
 
 def extract_section_order(rendered_prefix: str) -> list[str]:
+    """Return the names of the standard sections in a prompt, in the order of their headers."""
     if not isinstance(rendered_prefix, str):
         raise ValueError("extract_section_order requires string 'rendered_prefix'")
 
@@ -128,6 +131,12 @@ def detect_semantic_equivalence_drift(
     expected_prefix: str | None,
     actual_prefix: str,
 ) -> dict[str, Any]:
+    """Return whether two different prefixes have the same meaning.
+
+    Prefixes have the same meaning if they differ only in white space, line endings, or the
+    formatting and key order of JSON. ``drift_type`` is then ``whitespace_only``, ``json_serialization`` or
+    ``mixed``. Without an expected prefix it is ``not_available``.
+    """
     if not isinstance(actual_prefix, str):
         raise ValueError("detect_semantic_equivalence_drift requires string 'actual_prefix'")
 
@@ -210,9 +219,9 @@ def detect_semantic_equivalence_drift(
         drift_type = "json_serialization"
 
     warning = (
-        "Stable prefix changed at the byte level but remained semantically equivalent after "
-        "whitespace or serialization normalization. Canonicalize whitespace, line endings, "
-        "and JSON serialization to recover cache reuse."
+        "The stable prefix has the same meaning as expected, but other white space or JSON "
+        "formatting. Providers reuse only identical prefixes. Use the same white space, line "
+        "endings and JSON formatting in every request."
     )
     return {
         "semantic_match": True,
@@ -228,6 +237,10 @@ def detect_section_interleaving(
     expected_section_order: list[str] | tuple[str, ...] | None,
     actual_rendered_prefix: str,
 ) -> dict[str, Any]:
+    """Compare the order and the set of stable sections with the expected ones.
+
+    Without an expected order, the sections are compared with ``CANONICAL_SECTION_ORDER``.
+    """
     actual_order = extract_section_order(actual_rendered_prefix)
     if expected_section_order:
         expected_order = [
@@ -262,9 +275,9 @@ def detect_section_interleaving(
     warning = None
     if layout_changed:
         warning = (
-            "Prompt section layout drift detected in the stable prefix. "
-            "Keep tool defs, system instructions, docs, and examples in canonical order "
-            "and avoid inserting or removing stable sections between otherwise reusable renders."
+            "The sections of the stable prefix differ from the expected sections. "
+            "Keep tool definitions, system instructions, documents and examples in the canonical order, "
+            "and do not add or remove stable sections between requests."
         )
 
     return {
@@ -287,6 +300,18 @@ def diagnose_cache_miss(
     model: str,
     api_response: dict[str, Any],
 ) -> dict[str, Any]:
+    """Return the probable cause of a cache miss and how to remove it.
+
+    Args:
+        expectation: Record of the rendered prompt with ``cacheable_prefix``,
+            ``cacheable_prefix_hash``, ``expected_section_order`` and ``expected_cache_hit``
+        actual_rendered_prefix: Prefix that was sent to the provider
+        model: Model ID, which selects the prices and the name of the cache field
+        api_response: Response of the provider. A missing cache field counts as 0 cached tokens.
+
+    Raises:
+        ValueError: If an argument has the wrong type, or the response has no token counts
+    """
     if not isinstance(expectation, dict):
         raise ValueError("diagnose_cache_miss requires dict 'expectation'")
     if not isinstance(actual_rendered_prefix, str) or not actual_rendered_prefix.strip():
@@ -334,38 +359,38 @@ def diagnose_cache_miss(
     if prefix_changed and semantic_equivalence["semantic_match"]:
         probable_cause = "semantic_equivalence_drift"
         suggested_remediation = (
-            "Use canonical whitespace, line endings, and JSON serialization for the stable prefix "
-            "so semantically equivalent renders also match byte-for-byte for provider cache reuse."
+            "Use the same white space, line endings and JSON formatting for the stable prefix in "
+            "every request. Providers reuse only identical prefixes."
         )
     elif prefix_changed and section_interleaving["layout_changed"]:
         probable_cause = "section_interleaving"
         suggested_remediation = (
-            "Rebuild the prompt with canonical section ordering and keep the set of stable sections "
-            "consistent across repeated renders before appending metadata or the immediate query."
+            "Put the sections of the prompt in the canonical order and use the same stable sections "
+            "in every request. Place metadata and the query after them."
         )
     elif prefix_changed and uuid_matches:
         probable_cause = "framework_uuid_injection"
         suggested_remediation = (
-            "Disable dynamic ID injection in the cached prompt prefix and move request-specific IDs "
-            "to the volatile metadata or user-query tail."
+            "Remove generated IDs from the stable prefix. Place the IDs of a request in the metadata "
+            "or the query at the end of the prompt."
         )
     elif prefix_changed and timestamp_matches:
         probable_cause = "volatile_timestamp_in_prefix"
         suggested_remediation = (
-            "Move timestamps out of the cached prompt prefix and into metadata or the immediate "
-            "user-query tail."
+            "Remove timestamps from the stable prefix. Place them in the metadata or the query at "
+            "the end of the prompt."
         )
     elif prefix_changed:
         probable_cause = "prefix_content_changed"
         suggested_remediation = (
-            "Re-render against the intended stable prompt version and compare the cached prefix for "
-            "unexpected instruction or context changes."
+            "Render the intended version of the prompt again, and compare the prefixes to find "
+            "changed instructions or context."
         )
     else:
         probable_cause = "provider_cache_eviction_or_miss"
         suggested_remediation = (
-            "The rendered prefix still matches the expected hash. Check provider cache configuration, "
-            "cache TTL/eviction behavior, and whether the request was routed to a fresh cache shard."
+            "The prefix is the same as expected. Check the cache settings of the provider, whether "
+            "the cache entry expired, and whether the request reached another cache."
         )
 
     actual_cached_tokens = int(telemetry.get(profile.cache_read_field, 0))
@@ -397,9 +422,9 @@ def diagnose_cache_miss(
     ):
         probable_cause = "partial_cache_reuse_underperformance"
         suggested_remediation = (
-            "Partial cache reuse was detected, but cached-token reuse fell materially below the "
-            "stable prefix expectation. Check for provider-side shard churn, partial prefix drift, "
-            "or cache segmentation that is truncating reuse."
+            "The provider reused less than half of the expected tokens. Check whether requests reach "
+            "different caches, whether a part of the prefix changed, and whether the provider caches "
+            "only a part of the prefix."
         )
 
     return {

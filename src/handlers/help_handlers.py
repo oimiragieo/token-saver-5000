@@ -147,14 +147,7 @@ def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
 async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Return the help of one tool, or the list of all tools without ``tool_name``.
 
-    Args:
-        context: Server context (unused for help)
-        args: Tool arguments:
-            - tool_name: Name of the tool
-            - verbose: Include all examples instead of the first (default: False)
-
-    Returns:
-        JSON string
+    With ``verbose``, the help contains all examples instead of the first one. The result is JSON.
     """
     tool_name = args.get("tool_name", "")
     verbose = args.get("verbose", False)
@@ -247,9 +240,9 @@ async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str
             {
                 "status": "not_found",
                 "tool_name": tool_name,
-                "message": f"Tool '{tool_name}' not found in help registry.",
+                "message": f"Tool '{tool_name}' not found.",
                 "suggestions": suggestions[:5] if suggestions else [],
-                "tip": "Use tool_help without tool_name to see all available tools.",
+                "tip": "Use tool_help without tool_name to list all tools.",
             },
             indent=2,
         )

@@ -328,7 +328,7 @@ async def test_capture_cache_telemetry_handler_adds_diagnostic_with_actual_prefi
         "framework_uuid_injection"
     )
     assert (
-        "disable dynamic id injection"
+        "remove generated ids"
         in payload["telemetry"]["validation"]["diagnostic"]["suggested_remediation"].lower()
     )
 
@@ -382,7 +382,7 @@ async def test_capture_cache_telemetry_handler_surfaces_section_interleaving():
     assert payload["telemetry"]["validation"]["diagnostic"]["probable_cause"] == (
         "section_interleaving"
     )
-    assert "section layout drift" in payload["telemetry"]["warning"].lower()
+    assert "sections of the stable prefix differ" in payload["telemetry"]["warning"].lower()
 
 
 @pytest.mark.asyncio

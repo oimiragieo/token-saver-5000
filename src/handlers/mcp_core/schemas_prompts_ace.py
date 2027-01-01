@@ -1,6 +1,6 @@
-"""Definitions of the tools for prompt templates.
+"""Schemas of the tools for prompt templates.
 
-``ACE_TOOLS`` is imported here for existing callers.
+``registry`` also imports ``ACE_TOOLS`` from this module.
 """
 
 from mcp.types import Tool
@@ -16,31 +16,31 @@ PROMPT_TOOLS: list = [
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Unique prompt template name"},
+                "name": {"type": "string", "description": "Unique name of the template"},
                 "description": {
                     "type": "string",
-                    "description": "Human-readable prompt description",
+                    "description": "Description of the template",
                 },
                 "system_prompt": {
                     "type": "string",
-                    "description": "Static system prompt section",
+                    "description": "System prompt. Put text that rarely changes here",
                 },
                 "user_prompt_template": {
                     "type": "string",
-                    "description": "User prompt template with optional {variables}",
+                    "description": "User prompt with optional {variables}",
                 },
                 "variables": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Template variable names used by the prompt",
+                    "description": "Names of the variables in the template",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional structured prompt metadata",
+                    "description": "Optional metadata",
                 },
                 "deployment_label": {
                     "type": "string",
-                    "description": "Optional initial deployment label (for example: production, staging)",
+                    "description": "Optional deployment label, such as production or staging",
                 },
             },
             "required": ["name", "description", "system_prompt", "user_prompt_template"],
@@ -56,31 +56,31 @@ PROMPT_TOOLS: list = [
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Existing prompt template name"},
+                "name": {"type": "string", "description": "Name of the template"},
                 "description": {
                     "type": "string",
-                    "description": "Optional updated template description",
+                    "description": "Optional new description",
                 },
                 "system_prompt": {
                     "type": "string",
-                    "description": "Optional replacement system prompt",
+                    "description": "Optional new system prompt",
                 },
                 "user_prompt_template": {
                     "type": "string",
-                    "description": "Optional replacement user prompt template",
+                    "description": "Optional new user prompt",
                 },
                 "variables": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional replacement variable list",
+                    "description": "Optional new list of variable names",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional metadata patch merged into the latest version metadata",
+                    "description": "Optional metadata to merge into the metadata of the latest version",
                 },
                 "change_note": {
                     "type": "string",
-                    "description": "Optional summary of why this version changed",
+                    "description": "Optional reason for the change",
                 },
             },
             "required": ["name"],
@@ -98,7 +98,7 @@ PROMPT_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "include_versions": {
                     "type": "boolean",
-                    "description": "Include all versions for each template (default: false)",
+                    "description": "Include all versions of each template (default: false)",
                     "default": False,
                 },
             },
@@ -114,14 +114,14 @@ PROMPT_TOOLS: list = [
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Prompt template name"},
+                "name": {"type": "string", "description": "Name of the template"},
                 "version": {
                     "type": "integer",
-                    "description": "Optional version number to resolve",
+                    "description": "Optional version number (default: the latest version)",
                 },
                 "deployment_label": {
                     "type": "string",
-                    "description": "Optional deployment label to resolve (mutually exclusive with version)",
+                    "description": "Optional deployment label. Do not combine it with version",
                 },
             },
             "required": ["name"],
@@ -137,11 +137,11 @@ PROMPT_TOOLS: list = [
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Prompt template name"},
-                "version": {"type": "integer", "description": "Version to deploy"},
+                "name": {"type": "string", "description": "Name of the template"},
+                "version": {"type": "integer", "description": "Number of the version"},
                 "deployment_label": {
                     "type": "string",
-                    "description": "Deployment label to assign",
+                    "description": "Deployment label, such as production or staging",
                 },
                 "allow_stable_prefix_change": {
                     "type": "boolean",
@@ -162,9 +162,9 @@ PROMPT_TOOLS: list = [
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Prompt template name"},
-                "version_a": {"type": "integer", "description": "Base version"},
-                "version_b": {"type": "integer", "description": "Comparison version"},
+                "name": {"type": "string", "description": "Name of the template"},
+                "version_a": {"type": "integer", "description": "Number of the first version"},
+                "version_b": {"type": "integer", "description": "Number of the second version"},
             },
             "required": ["name", "version_a", "version_b"],
         },
@@ -179,40 +179,40 @@ PROMPT_TOOLS: list = [
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Prompt template name"},
+                "name": {"type": "string", "description": "Name of the template"},
                 "variables": {
                     "type": "object",
-                    "description": "Template variables used to render the user prompt",
+                    "description": "Values of the template variables",
                 },
                 "version": {
                     "type": "integer",
-                    "description": "Optional version number to resolve",
+                    "description": "Optional version number (default: the latest version)",
                 },
                 "deployment_label": {
                     "type": "string",
-                    "description": "Optional deployment label to resolve",
+                    "description": "Optional deployment label. Do not combine it with version",
                 },
                 "tool_definitions": {
                     "type": "string",
-                    "description": "Optional serialized tool definitions to pin in the stable prefix",
+                    "description": "Optional tool definitions as text, placed in the stable prefix",
                 },
                 "rag_context": {
                     "type": "string",
-                    "description": "Optional static retrieved context to place before volatile sections",
+                    "description": "Optional retrieved context, placed before the sections that change",
                 },
                 "few_shot_examples": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional few-shot examples",
+                    "description": "Optional examples for the model",
                 },
                 "chat_history": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional prior conversation turns",
+                    "description": "Optional earlier messages of the conversation",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional dynamic metadata to place in the volatile tail",
+                    "description": "Optional metadata, placed at the end with the sections that change",
                 },
                 "enforce_stability": {
                     "type": "boolean",
@@ -248,7 +248,7 @@ PROMPT_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "sections": {
                     "type": "array",
-                    "description": "Ordered prompt sections using canonical names",
+                    "description": "Sections of the prompt in order, each with a standard name and its text",
                     "items": {
                         "type": "object",
                         "properties": {

@@ -7,28 +7,34 @@ from ._constants import SCOPE_PROPERTIES
 MODEL_TOOLS: list = [
     Tool(
         name="get_provider_profile",
-        description="Get the prices, prompt cache fields, and prompt advice for a model.",
+        description="Return the prices, prompt cache fields and prompt recommendations for a model.",
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "model": {"type": "string", "description": "Model identifier"},
+                "model": {"type": "string", "description": "Model ID"},
             },
             "required": ["model"],
         },
     ),
     Tool(
         name="estimate_model_cost",
-        description="Estimate token cost savings for a model using original and compressed token counts.",
+        description=(
+            "Estimate the cost savings for a model from the token counts before and after "
+            "compression."
+        ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "model": {"type": "string", "description": "Model identifier"},
-                "original_tokens": {"type": "integer", "description": "Original token count"},
+                "model": {"type": "string", "description": "Model ID"},
+                "original_tokens": {
+                    "type": "integer",
+                    "description": "Number of tokens before compression",
+                },
                 "compressed_tokens": {
                     "type": "integer",
-                    "description": "Compressed token count",
+                    "description": "Number of tokens after compression",
                 },
             },
             "required": ["model", "original_tokens", "compressed_tokens"],
@@ -36,13 +42,16 @@ MODEL_TOOLS: list = [
     ),
     Tool(
         name="optimize_for_model",
-        description="Recommend a level of detail and a prompt layout for a model, and estimate the cost.",
+        description=(
+            "Recommend a level of detail, an output format and a prompt structure for a model, and "
+            "estimate the cost of a text before and after compression."
+        ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "model": {"type": "string", "description": "Model identifier"},
-                "text": {"type": "string", "description": "Representative source text"},
+                "model": {"type": "string", "description": "Model ID"},
+                "text": {"type": "string", "description": "Typical text to compress"},
                 "use_case": {
                     "type": "string",
                     "description": "Purpose of the text",
@@ -59,11 +68,11 @@ MODEL_TOOLS: list = [
                 },
                 "num_nodes": {
                     "type": "integer",
-                    "description": "Expected retrieval node count",
+                    "description": "Expected number of nodes that the model reads",
                 },
                 "token_budget": {
                     "type": "integer",
-                    "description": "Optional explicit token budget",
+                    "description": "Optional maximum number of tokens",
                 },
                 "query_complexity": {
                     "type": "string",
@@ -77,12 +86,15 @@ MODEL_TOOLS: list = [
     ),
     Tool(
         name="assess_cache_compatibility",
-        description="Check whether a model and client (harness) show enough usage data to confirm prompt cache hits.",
+        description=(
+            "Check whether a provider and client (harness) report enough usage data to confirm "
+            "prompt cache hits."
+        ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "model": {"type": "string", "description": "Model identifier"},
+                "model": {"type": "string", "description": "Model ID"},
                 "harness": {
                     "type": "string",
                     "enum": [
@@ -111,35 +123,38 @@ MODEL_TOOLS: list = [
     ),
     Tool(
         name="capture_cache_telemetry",
-        description="Read the prompt cache usage from a model API response, and warn when an expected cache hit is missing.",
+        description=(
+            "Read the prompt cache usage from a provider response, and warn when an expected cache "
+            "hit is missing."
+        ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "model": {"type": "string", "description": "Model identifier"},
+                "model": {"type": "string", "description": "Model ID"},
                 "api_response": {
                     "type": "object",
                     "description": "Response of the provider, including its usage data",
                 },
                 "file_id": {
                     "type": "string",
-                    "description": "Optional document or prompt identifier of this request",
+                    "description": "Optional ID of the related document",
                 },
                 "prompt_id": {
                     "type": "string",
-                    "description": "Optional prompt identifier returned by render_prompt_template",
+                    "description": "Optional prompt_id from render_prompt_template",
                 },
                 "session_id": {
                     "type": "string",
-                    "description": "Optional session identifier, to add up the cache usage of several requests",
+                    "description": "Optional session ID, to add up the cache usage of several requests",
                 },
                 "actual_rendered_prefix": {
                     "type": "string",
-                    "description": "Optional exact prompt prefix that was sent to the provider, to explain a cache miss",
+                    "description": "Optional prompt prefix exactly as it was sent to the provider, to explain a cache miss",
                 },
                 "expected_cache_hit": {
                     "type": "boolean",
-                    "description": "Whether this request was expected to reuse a cached prompt prefix",
+                    "description": "Whether a cache hit is expected. Without a hit, the result contains a warning",
                     "default": False,
                 },
             },
@@ -158,12 +173,12 @@ MODEL_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "prompt_id": {
                     "type": "string",
-                    "description": "Prompt identifier returned by render_prompt_template",
+                    "description": "The prompt_id from render_prompt_template",
                 },
-                "model": {"type": "string", "description": "Model identifier"},
+                "model": {"type": "string", "description": "Model ID"},
                 "actual_rendered_prefix": {
                     "type": "string",
-                    "description": "Exact prompt prefix that was sent to the provider",
+                    "description": "Prompt prefix exactly as it was sent to the provider",
                 },
                 "api_response": {
                     "type": "object",
@@ -180,17 +195,17 @@ EXPERIMENT_TOOLS: list = [
     Tool(
         name="create_dataset",
         description=(
-            "Create a named benchmark dataset from cases in the request or from a JSON file."
+            "Create a dataset for experiments from cases in the request or from a JSON file."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "name": {"type": "string", "description": "Dataset name"},
-                "description": {"type": "string", "description": "Dataset description"},
+                "name": {"type": "string", "description": "Name of the dataset"},
+                "description": {"type": "string", "description": "Description of the dataset"},
                 "cases": {
                     "type": "array",
-                    "description": "Optional benchmark cases",
+                    "description": "Optional test cases",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -212,11 +227,11 @@ EXPERIMENT_TOOLS: list = [
                 },
                 "source_path": {
                     "type": "string",
-                    "description": "Optional path of a JSON file with benchmark cases",
+                    "description": "Optional path of a JSON file with test cases",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional structured dataset metadata",
+                    "description": "Optional metadata",
                 },
             },
             "required": ["name", "description"],
@@ -230,14 +245,14 @@ EXPERIMENT_TOOLS: list = [
     Tool(
         name="run_experiment",
         description=(
-            "Run a benchmark on a dataset, and store the results with the verification and "
+            "Compress the cases of a dataset, and store the results with the verification and "
             "reward scores."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "dataset_name": {"type": "string", "description": "Dataset name"},
+                "dataset_name": {"type": "string", "description": "Name of the dataset"},
                 "mode": {
                     "type": "string",
                     "enum": ["baseline", "query_guided", "evidence_aware"],
@@ -247,25 +262,25 @@ EXPERIMENT_TOOLS: list = [
                 "case_ids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional subset of case IDs to run",
+                    "description": "Optional IDs of the cases to run (default: all)",
                 },
                 "similarity_threshold": {
                     "type": "number",
-                    "description": "Optional similarity threshold override",
+                    "description": "Optional similarity threshold (default: 0.75)",
                     "default": 0.75,
                 },
                 "skeleton_ratio": {
                     "type": "number",
-                    "description": "Optional skeleton ratio override",
+                    "description": "Optional skeleton ratio (default: 0.2)",
                     "default": 0.2,
                 },
                 "baseline_run_id": {
                     "type": "string",
-                    "description": "Optional baseline run identifier",
+                    "description": "Optional ID of a run to compare with later",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional structured run metadata",
+                    "description": "Optional metadata",
                 },
             },
             "required": ["dataset_name"],
@@ -273,12 +288,12 @@ EXPERIMENT_TOOLS: list = [
     ),
     Tool(
         name="get_experiment_run",
-        description="Get a stored experiment run with the results of each case.",
+        description="Return a stored experiment run with the results of each case.",
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "run_id": {"type": "string", "description": "Experiment run identifier"},
+                "run_id": {"type": "string", "description": "ID of the run"},
             },
             "required": ["run_id"],
         },
@@ -286,17 +301,17 @@ EXPERIMENT_TOOLS: list = [
     Tool(
         name="compare_experiment_runs",
         description=(
-            "Compare two experiment runs: passed cases, compression, verification, and reward "
+            "Compare two experiment runs: passed cases, compression, verification and reward "
             "scores."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "run_id_a": {"type": "string", "description": "Identifier of the first run"},
+                "run_id_a": {"type": "string", "description": "ID of the first run"},
                 "run_id_b": {
                     "type": "string",
-                    "description": "Identifier of the run to compare with the first",
+                    "description": "ID of the run to compare with the first",
                 },
             },
             "required": ["run_id_a", "run_id_b"],

@@ -1,4 +1,4 @@
-"""Definitions of the tools for memories."""
+"""Schemas of the tools for memories."""
 
 from mcp.types import Tool
 
@@ -8,28 +8,28 @@ MEMORY_TOOLS: list = [
     Tool(
         name="add_memory",
         description=(
-            "Store an explicit memory independently of document ingestion. "
-            "Useful for user preferences, decisions, gotchas, and persistent workflow hints."
+            "Store a memory, such as a preference, a decision or a known problem, for a user, "
+            "agent, workspace or session."
         ),
         inputSchema={
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "Memory text to store"},
+                "text": {"type": "string", "description": "Text of the memory"},
                 "category": {
                     "type": "string",
-                    "description": "Optional explicit category override",
+                    "description": "Optional category (default: detected from the text)",
                 },
                 "source": {
                     "type": "string",
-                    "description": "Optional source tag such as manual, hook, or import",
+                    "description": "Optional source, such as manual, hook or import (default: manual)",
                 },
                 "file_id": {
                     "type": "string",
-                    "description": "Optional source file or document identifier",
+                    "description": "Optional ID of the source document",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional structured metadata for the memory record",
+                    "description": "Optional metadata",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -39,8 +39,8 @@ MEMORY_TOOLS: list = [
     Tool(
         name="search_memory",
         description=(
-            "Search explicit memories within the requested scope using lexical overlap "
-            "and similarity scoring."
+            "Return the memories of a scope that are most similar to the query. The score depends "
+            "on shared words and shared characters, not on the meaning."
         ),
         inputSchema={
             "type": "object",
@@ -48,7 +48,7 @@ MEMORY_TOOLS: list = [
                 "query": {"type": "string", "description": "Search query"},
                 "top_k": {
                     "type": "integer",
-                    "description": "Maximum results to return (default: 5)",
+                    "description": "Maximum number of results (default: 5)",
                     "default": 5,
                 },
                 "category": {
@@ -63,8 +63,8 @@ MEMORY_TOOLS: list = [
     Tool(
         name="list_memories",
         description=(
-            "List explicit memories in the requested scope. Supports optional category "
-            "filtering and result limits."
+            "List the memories of a scope, newest first. Without scope fields, only memories "
+            "without a scope are listed."
         ),
         inputSchema={
             "type": "object",
@@ -75,7 +75,7 @@ MEMORY_TOOLS: list = [
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "Optional maximum memories to return",
+                    "description": "Optional maximum number of memories",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -83,11 +83,11 @@ MEMORY_TOOLS: list = [
     ),
     Tool(
         name="delete_memory",
-        description="Delete a previously stored explicit memory by ID.",
+        description="Delete one memory. The scope fields must match the scope of the memory.",
         inputSchema={
             "type": "object",
             "properties": {
-                "memory_id": {"type": "string", "description": "Memory identifier"},
+                "memory_id": {"type": "string", "description": "Memory ID"},
                 **SCOPE_PROPERTIES,
             },
             "required": ["memory_id"],
@@ -96,13 +96,13 @@ MEMORY_TOOLS: list = [
     Tool(
         name="summarize_user_memory",
         description=(
-            "Summarize one user's explicit memories into preferences, topical signals, "
-            "and category breakdowns."
+            "Summarize the memories of a user: preferences, frequent topics and the number of "
+            "memories in each category."
         ),
         inputSchema={
             "type": "object",
             "properties": {
-                "user_id": {"type": "string", "description": "User identifier"},
+                "user_id": {"type": "string", "description": "User ID"},
                 "workspace_id": SCOPE_PROPERTIES["workspace_id"],
                 "agent_id": SCOPE_PROPERTIES["agent_id"],
                 "session_id": SCOPE_PROPERTIES["session_id"],
@@ -113,13 +113,13 @@ MEMORY_TOOLS: list = [
     Tool(
         name="get_user_profile",
         description=(
-            "Build a deterministic user profile from explicit stored memories within "
-            "the requested scope."
+            "Return the same summary as summarize_user_memory, together with the five newest "
+            "memories of the user."
         ),
         inputSchema={
             "type": "object",
             "properties": {
-                "user_id": {"type": "string", "description": "User identifier"},
+                "user_id": {"type": "string", "description": "User ID"},
                 "workspace_id": SCOPE_PROPERTIES["workspace_id"],
                 "agent_id": SCOPE_PROPERTIES["agent_id"],
                 "session_id": SCOPE_PROPERTIES["session_id"],
@@ -130,24 +130,27 @@ MEMORY_TOOLS: list = [
     Tool(
         name="ingest_transcript",
         description=(
-            "Extract decisions, lessons, patterns, and gotchas from a conversation "
-            "transcript and store them as scoped memories automatically."
+            "Extract sentences about decisions, lessons, patterns, problems and preferences from a "
+            "conversation transcript and store each one as a memory."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "Raw conversation transcript text",
+                    "description": "Text of the transcript",
                 },
                 "mode": {
                     "type": "string",
                     "enum": ["all", "decisions", "patterns"],
-                    "description": "Extraction mode (default: all)",
+                    "description": (
+                        "Which sentences are stored: all, decisions (decisions and actions) or "
+                        "patterns (patterns, known problems and preferences). Default: all"
+                    ),
                 },
                 "source": {
                     "type": "string",
-                    "description": "Source tag for stored memories (default: transcript)",
+                    "description": "Source of the stored memories (default: transcript)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -157,19 +160,22 @@ MEMORY_TOOLS: list = [
     Tool(
         name="compile_knowledge",
         description=(
-            "Compile flat memories into cross-linked markdown concept articles "
-            "with a navigable index. Deduplicates and groups by category."
+            "Group the memories of a scope by category into Markdown articles with links and an "
+            "index. Memories with the same text are included once."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "write_files": {
                     "type": "boolean",
-                    "description": "Persist articles as markdown files (default: false)",
+                    "description": "Write the articles and the index to files (default: false)",
                 },
                 "output_dir": {
                     "type": "string",
-                    "description": "Output directory for compiled files",
+                    "description": (
+                        "Directory for the files when write_files is true (default: a directory in "
+                        "the data directory of the server)"
+                    ),
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -178,9 +184,8 @@ MEMORY_TOOLS: list = [
     Tool(
         name="get_knowledge_index",
         description=(
-            "Return the compiled knowledge index markdown for index-first retrieval. "
-            "Useful for small knowledge bases (<500 entries) where a readable index "
-            "beats embedding search."
+            "Return the index that compile_knowledge creates, as Markdown: one line for each "
+            "category with its number of memories."
         ),
         inputSchema={
             "type": "object",
@@ -190,15 +195,15 @@ MEMORY_TOOLS: list = [
     Tool(
         name="lint_knowledge",
         description=(
-            "Run quality checks on stored memories: staleness, near-duplicates, "
-            "contradictions, and orphan detection. Returns a structured lint report."
+            "Check the memories of a scope for old entries, near-duplicates and possible "
+            "contradictions. The memories are not changed."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "stale_days": {
                     "type": "integer",
-                    "description": "Days after which a memory is considered stale (default: 30)",
+                    "description": "Report memories that are older than this number of days (default: 30)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -207,9 +212,8 @@ MEMORY_TOOLS: list = [
     Tool(
         name="search_memory_index",
         description=(
-            "Index-first memory search: compiles an index from stored memories, "
-            "then returns matching articles. Best for small corpora (<500 entries) "
-            "where an LLM-readable index beats embedding search."
+            "Return the index of the memories and every article that contains a word of the query. "
+            "An article holds all memories of one category."
         ),
         inputSchema={
             "type": "object",

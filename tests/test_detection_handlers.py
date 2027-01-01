@@ -253,7 +253,7 @@ class TestHandleDetectHallucination:
         result = await handle_detect_hallucination(mock_context, args)
 
         assert "[OK]" in result
-        assert "grounded" in result.lower()
+        assert "similar to at least one node" in result
         assert "No hallucination detected" in result
         assert "[ALERT]" not in result
         mock_context["halo_detector"].detect_hallucination.assert_called_once_with(
@@ -281,7 +281,7 @@ class TestHandleDetectHallucination:
         assert "fabricated information" in result
         assert "low similarity" in result
         assert "Recommendation" in result
-        assert "Re-examine source material" in result
+        assert "Check the source document" in result
         mock_context["halo_detector"].detect_hallucination.assert_called_once()
 
     @pytest.mark.asyncio
@@ -342,7 +342,7 @@ class TestHandleDetectHallucination:
         result = await handle_detect_hallucination(mock_context, args)
 
         assert "[OK]" in result
-        assert "grounded" in result.lower()
+        assert "similar to at least one node" in result
 
     @pytest.mark.asyncio
     async def test_detect_hallucination_scoped_file_id(self, mock_context, mock_rate_limiter):

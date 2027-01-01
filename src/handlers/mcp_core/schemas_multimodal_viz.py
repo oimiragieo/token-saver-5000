@@ -16,7 +16,7 @@ VISUALIZATION_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document ID to export",
+                    "description": "Document ID",
                 },
                 "max_nodes": {
                     "type": "integer",
@@ -45,13 +45,13 @@ VISUALIZATION_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document ID to visualize",
+                    "description": "Document ID",
                 },
                 "output_path": {
                     "type": "string",
                     "description": (
-                        "New .html file name, relative to the server's export directory "
-                        "(e.g., 'graph.html'). Existing files are never overwritten."
+                        "Name of a new .html file in the export directory of the server, for "
+                        "example 'graph.html'. Existing files are not overwritten."
                     ),
                 },
                 "max_nodes": {
@@ -75,13 +75,13 @@ VISUALIZATION_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document ID to export",
+                    "description": "Document ID",
                 },
                 "output_path": {
                     "type": "string",
                     "description": (
-                        "New .graphml file name, relative to the server's export directory "
-                        "(e.g., 'graph.graphml'). Existing files are never overwritten."
+                        "Name of a new .graphml file in the export directory of the server, for "
+                        "example 'graph.graphml'. Existing files are not overwritten."
                     ),
                 },
                 **SCOPE_PROPERTIES,
@@ -104,7 +104,7 @@ VISUALIZATION_TOOLS: list = [
                 },
                 "node_id": {
                     "type": "string",
-                    "description": "Node ID to explain (e.g., 'quantum_paper_n3')",
+                    "description": "Node ID, for example 'quantum_paper_n3'",
                 },
                 **SCOPE_PROPERTIES,
             },

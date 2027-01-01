@@ -1,4 +1,4 @@
-"""Definitions of the tools for file changes, versions and handoff bundles."""
+"""Schemas of the tools for file changes, versions and handoff bundles."""
 
 from mcp.types import Tool
 
@@ -16,20 +16,20 @@ FILESYNC_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document ID to check sync status",
+                    "description": "Document ID",
                 },
                 "diff_on_reread": {
                     "type": "boolean",
                     "description": (
-                        "When true, track reads per session and return only a unified diff "
-                        "when the file changed since the previous read"
+                        "Also return the content of the file: in full on the first read of a "
+                        "session, then only the changes if they are shorter (default: false)"
                     ),
                     "default": False,
                 },
                 "force_full": {
                     "type": "boolean",
                     "description": (
-                        "When true with diff_on_reread, force returning full content instead of diff"
+                        "With diff_on_reread, always return the full content (default: false)"
                     ),
                     "default": False,
                 },
@@ -49,11 +49,11 @@ FILESYNC_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document ID to diff",
+                    "description": "Document ID",
                 },
                 "context_lines": {
                     "type": "integer",
-                    "description": "Lines of context around changes (default: 3)",
+                    "description": "Number of unchanged lines to show around each change (default: 3)",
                     "default": 3,
                 },
                 **SCOPE_PROPERTIES,
@@ -72,7 +72,7 @@ FILESYNC_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document ID to refresh from disk",
+                    "description": "Document ID",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -90,7 +90,7 @@ FILESYNC_TOOLS: list = [
             "properties": {
                 "doc_id": {
                     "type": "string",
-                    "description": "Document ID to get version history for",
+                    "description": "Document ID",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -104,33 +104,33 @@ BUNDLE_TOOLS: list = [
     Tool(
         name="create_handoff_bundle",
         description=(
-            "Create a structured, auditable handoff bundle from a compressed document, "
-            "including distilled skeleton context and optional focused evidence."
+            "Create a handoff bundle from an ingested document, so that another agent can continue "
+            "the work. The bundle contains the skeleton and, with a query, the matching passages."
         ),
         inputSchema={
             "type": "object",
             "properties": {
-                "file_id": {"type": "string", "description": "Visible document identifier"},
+                "file_id": {"type": "string", "description": "Document ID"},
                 "query": {
                     "type": "string",
-                    "description": "Optional query to focus bundle distillation",
+                    "description": "Optional query that selects the content of the bundle",
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": "Focused search result count",
+                    "description": "Number of search results for the query (default: 5)",
                     "default": 5,
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional handoff metadata for ownership or routing",
+                    "description": "Optional metadata, such as owner or destination",
                 },
                 "bundle_id": {
                     "type": "string",
-                    "description": "Optional explicit bundle identifier",
+                    "description": "Optional bundle ID (default: a new UUID)",
                 },
                 "created_at": {
                     "type": "string",
-                    "description": "Optional explicit creation timestamp",
+                    "description": "Optional creation time (default: the current time)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -139,13 +139,13 @@ BUNDLE_TOOLS: list = [
     ),
     Tool(
         name="list_handoff_bundles",
-        description="List structured handoff bundles visible to the current scope.",
+        description="List the handoff bundles of the current scope, without their artifacts.",
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Optional visible document identifier filter",
+                    "description": "Optional ID of the document that the bundles were created from",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -153,11 +153,11 @@ BUNDLE_TOOLS: list = [
     ),
     Tool(
         name="get_handoff_bundle",
-        description="Fetch one structured handoff bundle including its distilled artifacts.",
+        description="Return one handoff bundle with its artifacts.",
         inputSchema={
             "type": "object",
             "properties": {
-                "bundle_id": {"type": "string", "description": "Handoff bundle identifier"},
+                "bundle_id": {"type": "string", "description": "Bundle ID"},
                 **SCOPE_PROPERTIES,
             },
             "required": ["bundle_id"],
@@ -165,11 +165,14 @@ BUNDLE_TOOLS: list = [
     ),
     Tool(
         name="replay_handoff_bundle",
-        description="Replay a structured handoff bundle as text plus token-efficient artifact payloads.",
+        description=(
+            "Return the text of a handoff bundle for the receiving agent, and its artifact as JSON "
+            "and TOON."
+        ),
         inputSchema={
             "type": "object",
             "properties": {
-                "bundle_id": {"type": "string", "description": "Handoff bundle identifier"},
+                "bundle_id": {"type": "string", "description": "Bundle ID"},
                 **SCOPE_PROPERTIES,
             },
             "required": ["bundle_id"],

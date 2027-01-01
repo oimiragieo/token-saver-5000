@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class BatchDocument:
-    """Document to be ingested in a batch operation."""
+    """A document to ingest."""
 
     file_id: str
     text: str
@@ -25,7 +25,10 @@ class BatchDocument:
 
 @dataclass
 class BatchResult:
-    """Result of a single document's batch ingestion."""
+    """Result for one document of a batch.
+
+    ``processing_time`` is in seconds and includes the wait for a free slot.
+    """
 
     file_id: str
     success: bool
@@ -36,7 +39,7 @@ class BatchResult:
 
 @dataclass
 class BatchProgress:
-    """Real-time progress tracking for batch operations."""
+    """Number of finished documents in a batch. ``current_file`` is the last one that finished."""
 
     total: int
     completed: int
@@ -46,20 +49,19 @@ class BatchProgress:
 
     @property
     def progress_percentage(self) -> float:
-        """Calculate progress as percentage (0-100)."""
+        """Percentage of the documents that are finished, from 0 to 100."""
         if self.total == 0:
             return 0.0
         return (self.completed / self.total) * 100.0
 
     @property
     def success_rate(self) -> float:
-        """Calculate success rate as percentage (0-100)."""
+        """Percentage of the finished documents that succeeded, from 0 to 100."""
         if self.completed == 0:
             return 0.0
         return (self.successful / self.completed) * 100.0
 
     def __str__(self) -> str:
-        """Human-readable progress string."""
         return (
             f"Progress: {self.completed}/{self.total} "
             f"({self.progress_percentage:.1f}%) | "
@@ -68,31 +70,25 @@ class BatchProgress:
 
 
 class BatchProgressTracker:
-    """Tracks progress for multi-document batch operations."""
+    """Counts the finished documents of a batch and reports each one to a callback."""
 
     def __init__(
         self,
         total: int,
         on_progress: Optional[Callable[[BatchProgress], None]] = None,
     ):
-        """Initialize the progress tracker.
+        """Create a tracker for ``total`` documents.
 
-        Args:
-            total: Total number of documents to process
-            on_progress: Optional callback function called on progress updates
+        ``on_progress`` receives the ``BatchProgress`` object after each document. The object is
+        always the same and changes with the next document.
         """
         self.progress = BatchProgress(total=total, completed=0, successful=0, failed=0)
         self.on_progress = on_progress
 
     def update(self, success: bool, file_id: Optional[str] = None) -> BatchProgress:
-        """Update progress after a document completes.
+        """Count a finished document and call the callback.
 
-        Args:
-            success: Whether the document ingestion succeeded
-            file_id: Optional file ID being processed
-
-        Returns:
-            Current progress state
+        An exception in the callback is logged and does not stop the batch.
         """
         self.progress.completed += 1
         if success:
@@ -102,25 +98,23 @@ class BatchProgressTracker:
 
         self.progress.current_file = file_id
 
-        # Trigger progress callback if provided
         if self.on_progress:
             try:
                 self.on_progress(self.progress)
             except Exception as e:
-                logger.warning(f"Progress callback error: {e}")
+                logger.warning(f"The progress callback failed: {e}")
 
         return self.progress
 
     def get_progress(self) -> BatchProgress:
-        """Get current progress snapshot."""
+        """Return the progress object, which later updates change."""
         return self.progress
 
 
 class BatchCompressionManager:
-    """Manages concurrent document compression with backpressure control.
+    """Ingests batches of documents with a limit on concurrent ingestions.
 
-    Uses asyncio semaphores to limit concurrent operations and prevent
-    resource exhaustion during large batch operations.
+    The limit applies to all batches of one manager together.
     """
 
     def __init__(
@@ -128,12 +122,6 @@ class BatchCompressionManager:
         compressor: SemanticCompressor,
         max_concurrent: int = 4,
     ):
-        """Initialize the batch compression manager.
-
-        Args:
-            compressor: SemanticCompressor instance to use for ingestion
-            max_concurrent: Maximum concurrent document ingestions (default 4)
-        """
         self.compressor = compressor
         self.max_concurrent = max_concurrent
         self._semaphore = asyncio.Semaphore(max_concurrent)
@@ -143,23 +131,13 @@ class BatchCompressionManager:
         document: BatchDocument,
         tracker: BatchProgressTracker,
     ) -> BatchResult:
-        """Ingest a single document with semaphore-based rate limiting.
-
-        Args:
-            document: Document to ingest
-            tracker: Progress tracker to update
-
-        Returns:
-            BatchResult with ingestion outcome
-        """
+        """Ingest a document when a slot is free. An exception becomes the error of the result."""
         import time
 
         start_time = time.time()
 
-        # Acquire semaphore to limit concurrency
         async with self._semaphore:
             try:
-                # Perform async ingestion
                 result = await self.compressor.ingest_file_async(
                     text=document.text,
                     file_id=document.file_id,
@@ -168,7 +146,6 @@ class BatchCompressionManager:
 
                 processing_time = time.time() - start_time
 
-                # Update progress tracker
                 tracker.update(success=True, file_id=document.file_id)
 
                 return BatchResult(
@@ -182,7 +159,6 @@ class BatchCompressionManager:
                 processing_time = time.time() - start_time
                 error_msg = f"{type(e).__name__}: {str(e)}"
 
-                # Update progress tracker
                 tracker.update(success=False, file_id=document.file_id)
 
                 logger.error(f"Failed to ingest {document.file_id}: {error_msg}")
@@ -199,14 +175,11 @@ class BatchCompressionManager:
         documents: List[BatchDocument],
         on_progress: Optional[Callable[[BatchProgress], None]] = None,
     ) -> List[BatchResult]:
-        """Compress multiple documents concurrently with bounded parallelism.
+        """Ingest several documents and return one result for each, in the same order.
 
         Args:
-            documents: List of documents to ingest
-            on_progress: Optional callback for progress updates
-
-        Returns:
-            List of BatchResult for each document
+            documents: Documents to ingest
+            on_progress: Optional function that receives the progress after each document
 
         Example:
             ```python
@@ -220,13 +193,13 @@ class BatchCompressionManager:
             results = await manager.compress_batch(documents)
             for result in results:
                 if result.success:
-                    print(f"{result.file_id}: Success!")
+                    print(f"{result.file_id}: ingested")
                 else:
-                    print(f"{result.file_id}: Failed - {result.error}")
+                    print(f"{result.file_id}: {result.error}")
             ```
         """
         if not documents:
-            logger.warning("compress_batch called with empty documents list")
+            logger.warning("compress_batch received no documents")
             return []
 
         logger.info(
@@ -234,16 +207,12 @@ class BatchCompressionManager:
             f"max_concurrent={self.max_concurrent}"
         )
 
-        # Initialize progress tracker
         tracker = BatchProgressTracker(total=len(documents), on_progress=on_progress)
 
-        # Create concurrent ingestion tasks
         tasks = [self._ingest_single_document(doc, tracker) for doc in documents]
 
-        # Execute all tasks concurrently with bounded parallelism
         results = await asyncio.gather(*tasks, return_exceptions=False)
 
-        # Log summary
         successful = sum(1 for r in results if r.success)
         failed = len(results) - successful
         total_time = sum(r.processing_time for r in results)
@@ -262,15 +231,16 @@ class BatchCompressionManager:
         max_retries: int = 2,
         on_progress: Optional[Callable[[BatchProgress], None]] = None,
     ) -> Tuple[List[BatchResult], List[BatchDocument]]:
-        """Compress batch with automatic retry for failed documents.
+        """Ingest several documents and repeat the failed ones.
 
         Args:
-            documents: List of documents to ingest
-            max_retries: Maximum number of retry attempts for failed documents
-            on_progress: Optional callback for progress updates
+            documents: Documents to ingest
+            max_retries: Maximum number of further attempts for each failed document
+            on_progress: Optional function that receives the progress after each document. The
+                count starts again with each attempt.
 
         Returns:
-            Tuple of (results, permanently_failed_documents)
+            The results, successful documents first, and the documents that failed in every attempt
         """
         all_results: List[BatchResult] = []
         remaining_docs = documents.copy()
@@ -284,26 +254,21 @@ class BatchCompressionManager:
                 f"{len(remaining_docs)} documents"
             )
 
-            # Compress batch
             results = await self.compress_batch(remaining_docs, on_progress)
 
-            # Separate successful and failed results
             successful_results = [r for r in results if r.success]
             failed_results = [r for r in results if not r.success]
 
-            # Add successful results to final list
             all_results.extend(successful_results)
 
-            # Prepare retry list for failed documents
             if attempt < max_retries and failed_results:
                 retry_file_ids = {r.file_id for r in failed_results}
                 remaining_docs = [doc for doc in remaining_docs if doc.file_id in retry_file_ids]
                 logger.warning(
-                    f"{len(remaining_docs)} documents failed, "
-                    f"will retry (attempt {attempt + 2}/{max_retries + 1})"
+                    f"{len(remaining_docs)} documents failed. "
+                    f"Starting attempt {attempt + 2} of {max_retries + 1}."
                 )
             else:
-                # No more retries, add failed results to final list
                 all_results.extend(failed_results)
                 remaining_docs = [
                     doc
@@ -315,14 +280,10 @@ class BatchCompressionManager:
 
         if permanently_failed:
             logger.error(
-                f"{len(permanently_failed)} documents permanently failed "
-                f"after {max_retries + 1} attempts"
+                f"{len(permanently_failed)} documents failed in all {max_retries + 1} attempts"
             )
 
         return all_results, permanently_failed
-
-
-# Utility functions for common batch operations
 
 
 async def batch_ingest_from_dict(
@@ -332,17 +293,14 @@ async def batch_ingest_from_dict(
     max_concurrent: int = 4,
     on_progress: Optional[Callable[[BatchProgress], None]] = None,
 ) -> List[BatchResult]:
-    """Convenience function to ingest documents from a dictionary.
+    """Ingest the texts of a dictionary and return one result for each.
 
     Args:
-        compressor: SemanticCompressor instance
-        documents_dict: Dict mapping file_id -> text content
-        metadata_dict: Optional dict mapping file_id -> metadata
-        max_concurrent: Maximum concurrent ingestions
-        on_progress: Optional progress callback
-
-    Returns:
-        List of BatchResult for each document
+        compressor: Compressor that stores the documents
+        documents_dict: Text by document ID
+        metadata_dict: Optional metadata by document ID
+        max_concurrent: Maximum number of concurrent ingestions
+        on_progress: Optional function that receives the progress after each document
 
     Example:
         ```python
@@ -356,7 +314,6 @@ async def batch_ingest_from_dict(
     """
     metadata_dict = metadata_dict or {}
 
-    # Convert dict to BatchDocument list
     documents = [
         BatchDocument(
             file_id=file_id,
@@ -366,7 +323,6 @@ async def batch_ingest_from_dict(
         for file_id, text in documents_dict.items()
     ]
 
-    # Use BatchCompressionManager
     manager = BatchCompressionManager(compressor, max_concurrent)
     return await manager.compress_batch(documents, on_progress)
 
@@ -377,16 +333,16 @@ async def batch_ingest_from_files(
     max_concurrent: int = 4,
     on_progress: Optional[Callable[[BatchProgress], None]] = None,
 ) -> List[BatchResult]:
-    """Convenience function to ingest documents from file paths.
+    """Ingest text files and return one result for each file that could be read.
+
+    The document ID is the file name without its directory, so files with the same name replace
+    each other. Missing and unreadable files are logged and have no result. Files must be UTF-8.
 
     Args:
-        compressor: SemanticCompressor instance
-        file_paths: List of file paths to ingest
-        max_concurrent: Maximum concurrent ingestions
-        on_progress: Optional progress callback
-
-    Returns:
-        List of BatchResult for each document
+        compressor: Compressor that stores the documents
+        file_paths: Paths of the files
+        max_concurrent: Maximum number of concurrent ingestions
+        on_progress: Optional function that receives the progress after each document
 
     Example:
         ```python
@@ -416,6 +372,5 @@ async def batch_ingest_from_files(
             logger.error(f"Failed to read {file_path}: {e}")
             continue
 
-    # Use BatchCompressionManager
     manager = BatchCompressionManager(compressor, max_concurrent)
     return await manager.compress_batch(documents, on_progress)

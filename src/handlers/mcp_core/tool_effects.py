@@ -1,8 +1,6 @@
-"""Whether a tool reads or changes data."""
+"""Names of the tools that read, change or delete data."""
 
-# These are intentionally small, conservative policy tables.  Names not in a
-# table are explicitly treated as validation-only/unknown rather than inferred
-# from a profile or handler module name.
+# The effect of a tool that is in none of these sets is unknown. The registry does not infer it.
 _DESTRUCTIVE_NAMES = frozenset(
     {
         "delete_document",
