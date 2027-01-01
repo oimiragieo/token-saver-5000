@@ -3009,6 +3009,7 @@ Additional tests for the multimodal compressor.
 | Kind | Name |
 |------|------|
 | `def` | `test_build_multimodal_request_normalizes_supported_payloads` |
+| `def` | `test_text_documents_keep_their_titles_without_images` |
 | `def` | `test_build_multimodal_request_rejects_video_payloads` |
 | `def` | `test_build_multimodal_request_requires_audio_transcripts` |
 | `def` | `test_build_multimodal_request_requires_supported_content` |

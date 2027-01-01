@@ -190,6 +190,8 @@ def build_multimodal_request(
             )
             manifest.append({"type": "document", "title": document_item.get("title")})
         nested_paths = document_item.get("image_paths") or []
+        if body and not nested_paths:
+            continue
         nested_args = {
             "image_paths": nested_paths,
             "image_captions": document_item.get("image_captions") or {},
