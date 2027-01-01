@@ -50,7 +50,7 @@ def _make_80_tools() -> list[dict]:
 
 
 class TestCacheRouterFourStageFilter:
-    def test_blacklist_whitelist_bm25_and_yellowlist_fallback(self) -> None:
+    def test_blocklist_allowlist_bm25_and_search_exclusions_fallback(self) -> None:
         tools = _make_80_tools() + [
             {
                 "name": "danger_drop_db",
@@ -58,7 +58,7 @@ class TestCacheRouterFourStageFilter:
                 "inputSchema": {"type": "object", "properties": {}},
             }
         ]
-        policy = RouterPolicy(blacklist={"danger_drop_db", "bash"})
+        policy = RouterPolicy(blocklist={"danger_drop_db", "bash"})
         router = CacheRouter(tools, policy=policy)
 
         results = router.filter_tools(query="billing invoice pdf", top_k=5)
@@ -67,18 +67,18 @@ class TestCacheRouterFourStageFilter:
         assert "bash" not in {t["name"] for t in router.get_resident_tools()}
         assert "billing_invoice_42" in names
 
-        # All matching tools are on the yellowlist, so the best match is returned anyway.
+        # All matching tools are excluded, so the best match is returned anyway.
         only_core = router.filter_tools(
             query="read file",
             top_k=1,
-            yellowlist={"read_file", "bash"},
+            search_exclusions={"read_file", "bash"},
         )
         assert len(only_core) == 1
         assert only_core[0]["name"] == "read_file"
 
-    def test_whitelist_restricts_tools(self) -> None:
+    def test_allowlist_restricts_tools(self) -> None:
         tools = _make_80_tools()
-        policy = RouterPolicy(whitelist={"service_tool_3"})
+        policy = RouterPolicy(allowlist={"service_tool_3"})
         router = CacheRouter(tools, policy=policy)
         filtered = router.filter_tools(query="operation subsystem", top_k=10)
         names = {t["name"] for t in filtered}
@@ -184,27 +184,27 @@ class TestResidentPrefixStability20Turns:
 
 
 class TestStateAndArguments:
-    def test_namespaced_blacklist_whitelist_and_core_tool_normalization(self) -> None:
-        policy = RouterPolicy(blacklist={"danger"}, whitelist={"allowed_op"})
-        assert policy.is_blacklisted("danger") is True
-        assert policy.is_blacklisted("ns.danger") is True
-        assert policy.is_blacklisted("mcp:DANGER") is True
+    def test_namespaced_blocklist_allowlist_and_core_tool_normalization(self) -> None:
+        policy = RouterPolicy(blocklist={"danger"}, allowlist={"allowed_op"})
+        assert policy.is_blocked("danger") is True
+        assert policy.is_blocked("ns.danger") is True
+        assert policy.is_blocked("mcp:DANGER") is True
         assert policy.is_core_tool("bash") is True
         assert policy.is_core_tool("ns.bash") is True
-        assert policy.is_blacklisted("ns.bash") is False
-        assert policy.is_whitelisted("allowed_op") is True
-        assert policy.is_whitelisted("ns.allowed_op") is True
-        assert policy.is_whitelisted("other_op") is False
+        assert policy.is_blocked("ns.bash") is False
+        assert policy.is_allowed("allowed_op") is True
+        assert policy.is_allowed("ns.allowed_op") is True
+        assert policy.is_allowed("other_op") is False
 
-    def test_whitelist_enforced_in_validate_call_discover_inspect_and_route(self) -> None:
+    def test_allowlist_enforced_in_validate_call_discover_inspect_and_route(self) -> None:
         tools = [
             {"name": "bash", "description": "Shell.", "inputSchema": {"type": "object"}},
             {"name": "allowed_op", "description": "Allowed.", "inputSchema": {"type": "object"}},
             {"name": "blocked_op", "description": "Blocked.", "inputSchema": {"type": "object"}},
         ]
-        router = CacheRouter(tools, policy=RouterPolicy(whitelist={"allowed_op"}))
+        router = CacheRouter(tools, policy=RouterPolicy(allowlist={"allowed_op"}))
 
-        assert router.validate_call("blocked_op", {})["reason"] == "not_whitelisted"
+        assert router.validate_call("blocked_op", {})["reason"] == "not_allowed"
         assert router.validate_call("allowed_op", {})["allowed"] is True
 
         disc = router.route_internal_call({"action": "discover", "query": "Blocked"})
@@ -212,13 +212,13 @@ class TestStateAndArguments:
 
         insp = router.route_internal_call({"action": "inspect", "tool_name": "blocked_op"})
         assert insp["status"] == "error"
-        assert insp["reason"] == "not_whitelisted"
+        assert insp["reason"] == "not_allowed"
 
         routed = router.route_internal_call(
             {"action": "route", "tool_name": "blocked_op", "arguments": {}}
         )
         assert routed["status"] == "error"
-        assert routed["reason"] == "not_whitelisted"
+        assert routed["reason"] == "not_allowed"
 
     def test_internal_router_rejects_tunneling_core_tools(self) -> None:
         tools = _make_80_tools()

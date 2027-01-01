@@ -1,17 +1,17 @@
 """Access to all tools of a server through a tool list that stays the same during a session.
 
-The client receives the core and pinned tools, or all whitelisted tools if there is a whitelist, and
+The client receives the core and pinned tools, or all allowed tools if there is an allowlist, and
 the tool ``internal_router``. Providers can cache this list, because it does not change. The client
 uses ``internal_router`` to find, inspect and call the other tools.
 
 A search selects the tools in these steps:
 
-1. Remove the tools on the blacklist.
-2. Keep only the tools on the whitelist, if it is not empty.
+1. Remove the tools on the blocklist.
+2. Keep only the tools on the allowlist, if it is not empty.
 3. Remove the tools with a precondition that is not met.
 4. Keep the tools with the highest BM25 scores for the query.
-5. Remove the tools on the yellowlist. Without an explicit yellowlist, these are the tools that the
-   client already has in its list. If no tool remains, return the best one.
+5. Remove the excluded tools. By default, these are the tools that the client already has in its
+   list. If no tool remains, return the best one.
 
 A tool can declare preconditions and effects with ``x-preconditions`` and ``x-effects``. The effects
 of each successful call are added to the state. A tool can be called when the state contains all its
@@ -96,9 +96,10 @@ class CacheRouter:
 
     Args:
         upstream_tools: Tool dictionaries of the upstream server
-        policy: Blacklist, whitelist and pinned tools
+        policy: Blocklist, allowlist and pinned tools
         initial_state: Names that are in the state from the beginning
-        yellowlist: Names of the tools that a search leaves out. The default is the fixed tool list
+        search_exclusions: Names of the tools that a search leaves out (default: the fixed tool
+            list)
     """
 
     def __init__(
@@ -106,7 +107,7 @@ class CacheRouter:
         upstream_tools: list[dict[str, Any]],
         policy: RouterPolicy | None = None,
         initial_state: Iterable[str] = (),
-        yellowlist: Iterable[str] | None = None,
+        search_exclusions: Iterable[str] | None = None,
     ) -> None:
         self._policy = policy or RouterPolicy()
         self._tools: list[dict[str, Any]] = [compact_schema_l0(t) for t in upstream_tools]
@@ -178,13 +179,13 @@ class CacheRouter:
         )
         self._rebuild_policy_eligible()
 
-        # The fixed list contains all whitelisted tools, or the pinned tools without a whitelist.
+        # The fixed list contains all allowed tools, or the pinned tools without an allowlist.
         resident = [
             t
             for t in self._tools
-            if not self._policy.is_blacklisted(t["name"])
-            and self._policy.is_whitelisted(t["name"])
-            and (bool(self._policy.whitelist) or self._policy.is_core_pinned(t["name"]))
+            if not self._policy.is_blocked(t["name"])
+            and self._policy.is_allowed(t["name"])
+            and (bool(self._policy.allowlist) or self._policy.is_core_pinned(t["name"]))
         ]
         resident.append(INTERNAL_ROUTER_SCHEMA)
         self._resident_tools: list[dict[str, Any]] = resident
@@ -194,12 +195,12 @@ class CacheRouter:
         canonical = json.dumps(resident, sort_keys=True, separators=(",", ":"))
         self._resident_sha256: str = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
-        if yellowlist is None:
-            self._default_yellowlist: frozenset[str] = frozenset(
+        if search_exclusions is None:
+            self._default_search_exclusions: frozenset[str] = frozenset(
                 t["name"] for t in resident if t["name"] != INTERNAL_ROUTER_TOOL_NAME
             )
         else:
-            self._default_yellowlist = frozenset(yellowlist)
+            self._default_search_exclusions = frozenset(search_exclusions)
 
     def get_resident_tools(self) -> list[dict[str, Any]]:
         """Return the fixed tool list. Its last tool is ``internal_router``."""
@@ -250,8 +251,8 @@ class CacheRouter:
     def _policy_cache_key(self, policy: RouterPolicy | None = None) -> tuple[Any, Any, Any]:
         pol = self._policy if policy is None else policy
         return (
-            pol.blacklist,
-            pol.whitelist,
+            pol.blocklist,
+            pol.allowlist,
             pol.core_pinned_tools,
         )
 
@@ -260,13 +261,13 @@ class CacheRouter:
     ) -> list[tuple[int, dict[str, Any]]]:
         pol = self._policy if policy is None else policy
         key = self._policy_cache_key(pol)
-        has_whitelist = bool(pol.whitelist)
+        has_allowlist = bool(pol.allowlist)
         eligible: list[tuple[int, dict[str, Any]]] = []
         for idx, tool in enumerate(self._tools):
             name = tool["name"]
-            if pol.is_blacklisted(name):
+            if pol.is_blocked(name):
                 continue
-            if has_whitelist and not pol.is_whitelisted(name):
+            if has_allowlist and not pol.is_allowed(name):
                 continue
             eligible.append((idx, tool))
         self._policy_cache = (key, eligible)
@@ -296,13 +297,13 @@ class CacheRouter:
         self,
         query: str = "",
         top_k: int = 5,
-        yellowlist: Iterable[str] | None = None,
+        search_exclusions: Iterable[str] | None = None,
         respect_preconditions: bool = True,
     ) -> list[dict[str, Any]]:
         """Return the tools that match a query best, in the steps that the module describes.
 
         If the query is empty or matches no tool, the first allowed tools are returned. The
-        yellowlist is applied last, so the result can contain fewer than ``top_k`` tools.
+        The exclusions are applied last, so the result can contain fewer than ``top_k`` tools.
         """
         # The allowed tools are stored until the policy changes.
         policy = self._policy
@@ -347,7 +348,11 @@ class CacheRouter:
                 top_items = heapq.nsmallest(k, scored) if k < len(scored) else sorted(scored)
                 stage_k = [item[2] for item in top_items]
 
-        yl = self._default_yellowlist if yellowlist is None else frozenset(yellowlist)
+        yl = (
+            self._default_search_exclusions
+            if search_exclusions is None
+            else frozenset(search_exclusions)
+        )
         if not yl:
             return stage_k
         stage_y = [t for t in stage_k if t["name"] not in yl]
@@ -375,19 +380,19 @@ class CacheRouter:
                 "errors": [f"Unknown tool '{tool_name}'"],
                 "error_message": f"Unknown tool '{tool_name}'",
             }
-        if self._policy.is_blacklisted(tool_name):
+        if self._policy.is_blocked(tool_name):
             return {
                 "allowed": False,
-                "reason": "blacklisted",
-                "errors": [f"Tool '{tool_name}' is blacklisted"],
-                "error_message": f"Tool '{tool_name}' is blacklisted",
+                "reason": "blocked",
+                "errors": [f"Tool '{tool_name}' is blocked"],
+                "error_message": f"Tool '{tool_name}' is blocked",
             }
-        if self._policy.whitelist and not self._policy.is_whitelisted(tool_name):
+        if self._policy.allowlist and not self._policy.is_allowed(tool_name):
             return {
                 "allowed": False,
-                "reason": "not_whitelisted",
-                "errors": [f"Tool '{tool_name}' is not whitelisted"],
-                "error_message": f"Tool '{tool_name}' is not whitelisted",
+                "reason": "not_allowed",
+                "errors": [f"Tool '{tool_name}' is not allowed"],
+                "error_message": f"Tool '{tool_name}' is not allowed",
             }
         missing = sorted(self._preconditions.get(tool_name, set()) - self._state)
         if missing:

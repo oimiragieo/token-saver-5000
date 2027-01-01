@@ -147,7 +147,7 @@ class TestProxyCliOptions:
         assert "Max schema tokens: 2048" in out
         assert "Pinned tools: read_file,bash" in out
 
-    def test_cli_dry_run_accepts_blacklist_and_whitelist(self, capsys, monkeypatch) -> None:
+    def test_cli_dry_run_accepts_blocklist_and_allowlist(self, capsys, monkeypatch) -> None:
         monkeypatch.setattr(
             "sys.argv",
             [
@@ -156,17 +156,17 @@ class TestProxyCliOptions:
                 "--dry-run",
                 "--schema-level",
                 "DUAL_PATH_ROUTER",
-                "--blacklist",
+                "--blocklist",
                 "danger_tool,drop_db",
-                "--whitelist",
+                "--allowlist",
                 "safe_tool",
             ],
         )
         rc = main()
         assert rc == 0
         out = capsys.readouterr().out
-        assert "Blacklist: danger_tool,drop_db" in out
-        assert "Whitelist: safe_tool" in out
+        assert "Blocklist: danger_tool,drop_db" in out
+        assert "Allowlist: safe_tool" in out
 
 
 class TestDualPathBoundaryAndCallToolResult:

@@ -149,12 +149,14 @@ def _build_parser():
         help="Comma-separated tools whose complete schema stays in the list, as for the core tools",
     )
     parser.add_argument(
-        "--blacklist",
+        "--blocklist",
+        "--blacklist",  # former name, still accepted
         default="",
         help="Comma-separated tools to refuse. Takes precedence over all other options",
     )
     parser.add_argument(
-        "--whitelist",
+        "--allowlist",
+        "--whitelist",  # former name, still accepted
         default="",
         help="Comma-separated tools to allow. Every other tool is refused",
     )
@@ -198,9 +200,9 @@ def _upstream_environment(parser, entries: list[str]) -> dict[str, str] | None:
 # These options of the proxy are also accepted after the upstream command.
 _TRAILING_OPTIONS = frozenset(
     "--upstream-cwd --provider --schema-compression --schema-level --max-schema-tokens "
-    "--pin-tools --blacklist --whitelist --refiner-ratio --no-meta-tokens --dry-run "
+    "--pin-tools --blocklist --allowlist --refiner-ratio --no-meta-tokens --dry-run "
     "--verbose".split()
-)
+) | {"--blacklist", "--whitelist"}
 
 
 def _split_trailing_options(parser, arguments: list[str]) -> tuple[list[str], list[str]]:
@@ -257,8 +259,8 @@ def parse_command_line(arguments: list[str]):
         schema_level=schema_level,
         max_schema_tokens=args.max_schema_tokens,
         pin_tools=names(args.pin_tools),
-        blacklist=names(args.blacklist),
-        whitelist=names(args.whitelist),
+        blocklist=names(args.blocklist),
+        allowlist=names(args.allowlist),
         refiner_ratio=args.refiner_ratio,
         enable_meta_tokens=not args.no_meta_tokens,
         # Word removal must not drop paths, error codes and symbols.
@@ -287,8 +289,8 @@ def main() -> int:
         print(f"  Schema level: {effective.value if effective else 'none'}")
         print(f"  Max schema tokens: {config.max_schema_tokens}")
         print(f"  Pinned tools: {','.join(config.pin_tools) or 'core-only'}")
-        print(f"  Blacklist: {','.join(config.blacklist) or 'none'}")
-        print(f"  Whitelist: {','.join(config.whitelist) or 'all'}")
+        print(f"  Blocklist: {','.join(config.blocklist) or 'none'}")
+        print(f"  Allowlist: {','.join(config.allowlist) or 'all'}")
         print(f"  Refiner ratio: {config.refiner_ratio}")
         print(f"  Meta-tokens: {config.enable_meta_tokens}")
         return 0

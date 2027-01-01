@@ -426,7 +426,7 @@ def test_the_tool_count_leaves_out_blocked_tools():
     from src.proxy.schema_levels import RouterPolicy
 
     tools = [{"name": name, "description": name, "inputSchema": {}} for name in ("read", "drop")]
-    compressor = SchemaCompressor(tools, policy=RouterPolicy(blacklist=["drop"]))
+    compressor = SchemaCompressor(tools, policy=RouterPolicy(blocklist=["drop"]))
 
     assert "Search 1 available" in compressor.meta_tool_schemas()[0]["description"]
     answer = json.loads(compressor.handle_meta_tool("search_tools", {"query": "read"}))

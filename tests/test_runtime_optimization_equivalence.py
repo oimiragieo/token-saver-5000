@@ -95,12 +95,12 @@ def _naive_filter_tools_reference(
     router: CacheRouter,
     query: str = "",
     top_k: int = 5,
-    yellowlist: list[str] | set[str] | frozenset[str] | None = None,
+    search_exclusions: list[str] | set[str] | frozenset[str] | None = None,
     respect_preconditions: bool = True,
 ) -> list[dict[str, Any]]:
-    stage_b = [t for t in router._tools if not router._policy.is_blacklisted(t["name"])]
-    if router._policy.whitelist:
-        stage_w = [t for t in stage_b if router._policy.is_whitelisted(t["name"])]
+    stage_b = [t for t in router._tools if not router._policy.is_blocked(t["name"])]
+    if router._policy.allowlist:
+        stage_w = [t for t in stage_b if router._policy.is_allowed(t["name"])]
     else:
         stage_w = stage_b
     if respect_preconditions:
@@ -114,7 +114,11 @@ def _naive_filter_tools_reference(
     if q_terms:
         scored.sort(key=lambda item: (-item[0], item[1]))
     stage_k = [item[2] for item in scored[: max(1, top_k)]]
-    yl = router._default_yellowlist if yellowlist is None else frozenset(yellowlist)
+    yl = (
+        router._default_search_exclusions
+        if search_exclusions is None
+        else frozenset(search_exclusions)
+    )
     if not yl:
         return stage_k
     stage_y = [t for t in stage_k if t["name"] not in yl]
@@ -713,7 +717,7 @@ class TestCacheRouterPerfAndParity:
 
     def test_differential_35_queries_against_naive_full_scan(self) -> None:
         tools = self._build_catalog()
-        policy = RouterPolicy(blacklist={"danger_nuke"})
+        policy = RouterPolicy(blocklist={"danger_nuke"})
         router = CacheRouter(tools, policy=policy)
 
         queries = [
@@ -750,14 +754,14 @@ class TestCacheRouterPerfAndParity:
                 actual = router.filter_tools(
                     query=q,
                     top_k=top_k,
-                    yellowlist=yl,
+                    search_exclusions=yl,
                     respect_preconditions=respect_pre,
                 )
                 expected = _naive_filter_tools_reference(
                     router,
                     query=q,
                     top_k=top_k,
-                    yellowlist=yl,
+                    search_exclusions=yl,
                     respect_preconditions=respect_pre,
                 )
                 assert [t["name"] for t in actual] == [t["name"] for t in expected]
@@ -765,8 +769,8 @@ class TestCacheRouterPerfAndParity:
 
         # A different policy replaces the cached list of allowed tools.
         router._policy = RouterPolicy(
-            blacklist={"danger_nuke", "svc_op_1"},
-            whitelist={"billing_tool_0", "billing_tool_7", "deploy_prod"},
+            blocklist={"danger_nuke", "svc_op_1"},
+            allowlist={"billing_tool_0", "billing_tool_7", "deploy_prod"},
         )
         for q in ("", "billing invoice", "deploy production", "svc op 1"):
             actual = router.filter_tools(query=q, top_k=5)
@@ -776,14 +780,14 @@ class TestCacheRouterPerfAndParity:
 
     def test_atomic_policy_cache_tuple_publication_under_concurrent_mutation(self) -> None:
         tools = self._build_catalog()
-        router = CacheRouter(tools, policy=RouterPolicy(blacklist={"danger_nuke"}))
+        router = CacheRouter(tools, policy=RouterPolicy(blocklist={"danger_nuke"}))
         assert isinstance(router._policy_cache, tuple) and len(router._policy_cache) == 2
 
         policies = [
-            RouterPolicy(blacklist={"danger_nuke"}),
-            RouterPolicy(whitelist={"billing_tool_0", "billing_tool_7"}),
+            RouterPolicy(blocklist={"danger_nuke"}),
+            RouterPolicy(allowlist={"billing_tool_0", "billing_tool_7"}),
             RouterPolicy(
-                blacklist={"danger_nuke", "bash"}, whitelist={"deploy_prod", "auth_login"}
+                blocklist={"danger_nuke", "bash"}, allowlist={"deploy_prod", "auth_login"}
             ),
         ]
         valid_sets_by_key: dict[tuple[Any, Any, Any], set[str]] = {}
@@ -793,15 +797,17 @@ class TestCacheRouterPerfAndParity:
             allowed = {
                 t["name"]
                 for t in router._tools
-                if not pol.is_blacklisted(t["name"])
-                and (not pol.whitelist or pol.is_whitelisted(t["name"]))
+                if not pol.is_blocked(t["name"])
+                and (not pol.allowlist or pol.is_allowed(t["name"]))
             }
             valid_sets_by_key[key] = allowed
             expected_ordered_results.append(
                 [
                     t["name"]
                     for t in CacheRouter(tools, policy=pol).filter_tools(
-                        query="billing", top_k=3, yellowlist=router._default_yellowlist
+                        query="billing",
+                        top_k=3,
+                        search_exclusions=router._default_search_exclusions,
                     )
                 ]
             )

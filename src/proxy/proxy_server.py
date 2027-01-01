@@ -37,8 +37,8 @@ class ProxyConfig:
     schema_level: SchemaCompressionLevel | None = None
     max_schema_tokens: int = 4000
     pin_tools: list[str] = field(default_factory=list)
-    blacklist: list[str] = field(default_factory=list)
-    whitelist: list[str] = field(default_factory=list)
+    blocklist: list[str] = field(default_factory=list)
+    allowlist: list[str] = field(default_factory=list)
     validate_arguments: bool = True
     byte_exact_read_tools: frozenset[str] = field(
         default_factory=lambda: DEFAULT_BYTE_EXACT_READ_TOOLS
@@ -95,8 +95,8 @@ class ProxyServer:
     def __init__(self, config: ProxyConfig) -> None:
         self.config = config
         self._policy = RouterPolicy(
-            blacklist=frozenset(config.blacklist),
-            whitelist=frozenset(config.whitelist),
+            blocklist=frozenset(config.blocklist),
+            allowlist=frozenset(config.allowlist),
             core_pinned_tools=DEFAULT_CORE_PINNED_TOOLS | set(config.pin_tools),
             max_schema_tokens=config.max_schema_tokens,
             byte_exact_read_tools=config.byte_exact_read_tools,
@@ -138,8 +138,7 @@ class ProxyServer:
         allowed = [
             tool
             for tool in upstream_tools
-            if not self._policy.is_blacklisted(tool["name"])
-            and self._policy.is_whitelisted(tool["name"])
+            if not self._policy.is_blocked(tool["name"]) and self._policy.is_allowed(tool["name"])
         ]
         return self._interceptor.intercept_tool_descriptions(allowed)
 
@@ -212,19 +211,19 @@ class ProxyServer:
                 "error_message": msg,
             }
 
-        if self._policy.is_blacklisted(tool_name):
-            msg = f"Tool '{tool_name}' is blacklisted"
+        if self._policy.is_blocked(tool_name):
+            msg = f"Tool '{tool_name}' is blocked"
             return {
                 "allowed": False,
-                "reason": "blacklisted",
+                "reason": "blocked",
                 "errors": [msg],
                 "error_message": msg,
             }
-        if self._policy.whitelist and not self._policy.is_whitelisted(tool_name):
-            msg = f"Tool '{tool_name}' is not whitelisted"
+        if self._policy.allowlist and not self._policy.is_allowed(tool_name):
+            msg = f"Tool '{tool_name}' is not allowed"
             return {
                 "allowed": False,
-                "reason": "not_whitelisted",
+                "reason": "not_allowed",
                 "errors": [msg],
                 "error_message": msg,
             }
