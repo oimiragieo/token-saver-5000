@@ -11,6 +11,7 @@ import logging
 import inspect
 from typing import TYPE_CHECKING, Any, Dict
 from src.identity_scope import compose_scoped_file_id
+from src.node_identity import extract_file_id_from_node
 
 if TYPE_CHECKING:
     from src.types import HandlerContext
@@ -165,11 +166,7 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
 
         embeddings = []
         for chunk_id, chunk_data in compressor.chunks.items():
-            # Text nodes are named {doc_id}_n0, code nodes {doc_id}::name.
-            if not (
-                chunk_id.startswith(f"{scoped_doc_id}_")
-                or chunk_id.startswith(f"{scoped_doc_id}::")
-            ):
+            if extract_file_id_from_node(chunk_id) != scoped_doc_id:
                 continue
 
             embedding = None

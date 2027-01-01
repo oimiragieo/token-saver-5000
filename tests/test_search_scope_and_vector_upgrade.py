@@ -12,6 +12,8 @@ from src import constants
 from src.code_compression_adapter import CodeCompressionAdapter
 from src.embeddings_onnx import _uses_cls_pooling
 from src.handlers.compression_handlers import handle_find_duplicates, handle_search_semantic
+from src.handlers.compression_handlers_extended import handle_prune_by_relevance
+from src.handlers.experimental_handlers import handle_scar_compress
 from src.identity_scope import compose_scoped_file_id
 from src.semantic_compressor import SemanticCompressor
 from src.semantic_compressor_types import SemanticNode
@@ -99,6 +101,54 @@ def test_current_vectors_are_kept(adapter):
     adapter.restore_persisted_document("bees", dict(adapter.chunks), graph, {})
     _search(_context(adapter), "honey")
     assert adapter.chunks["bees_n0"].embedding is vector
+
+
+@pytest.mark.parametrize("old_size", [384, 768])
+def test_an_update_does_not_reuse_vectors_of_another_model(adapter, old_size):
+    sections = [" ".join([text] * 30) for text in TEXTS.values()]
+    compressor = adapter._text_compressor
+    asyncio.run(adapter.ingest_file_async("\n\n".join(sections), "notes"))
+    for node in compressor.chunks.values():
+        node.embedding = np.ones(old_size, dtype=np.float32)
+    compressor.graphs["notes"].graph["embedding_model"] = "another-model"
+    compressor.note_vector_model("notes")
+
+    sections[-1] = sections[-1].replace("steel", "copper")
+    counts = asyncio.run(adapter.diff_reingest_async("notes", "\n\n".join(sections)))
+
+    assert counts.chunks_unchanged and counts.chunks_updated
+    nodes = list(compressor.chunks.values())
+    for node, vector in zip(nodes, compressor.model.encode([node.text for node in nodes])):
+        assert np.allclose(node.embedding, vector, atol=1e-4)
+    assert not compressor.outdated_vectors
+
+
+@pytest.mark.parametrize("old_size", [384, 768])
+def test_pruning_replaces_vectors_of_another_model(adapter, old_size):
+    text = "\n\n".join(f"# {name}\n\n" + " ".join([body] * 30) for name, body in TEXTS.items())
+    asyncio.run(adapter.ingest_file_async(text, "notes"))
+    context = _context(adapter)
+    request = {"doc_id": "notes", "query": "honey from the hive", "keep_ratio": 0.3}
+    expected = json.loads(asyncio.run(handle_prune_by_relevance(context, request)))
+    compressor = adapter._text_compressor
+    for index, node in enumerate(compressor.chunks.values()):
+        node.embedding = np.random.default_rng(index).normal(size=old_size)
+    compressor.graphs["notes"].graph["embedding_model"] = "another-model"
+    compressor.note_vector_model("notes")
+
+    assert json.loads(asyncio.run(handle_prune_by_relevance(context, request))) == expected
+    assert "error" not in expected
+    assert set(context["persistence"].saved) == {"notes"}
+
+
+def test_scar_counts_only_the_vectors_of_the_named_document(adapter):
+    pytest.importorskip("torch")
+    for name in ("report", "report_archive"):
+        asyncio.run(adapter.ingest_file_async(TEXTS["bees"], name))
+
+    result = json.loads(asyncio.run(handle_scar_compress(_context(adapter), {"doc_id": "report"})))
+
+    assert result["num_vectors"] == 1
 
 
 def test_other_scopes_cannot_crowd_out_results(adapter):

@@ -334,10 +334,12 @@ class SemanticCompressorIngestMixin(CompressorState):
         added = len(new_chunk_texts) - unchanged
         removed = len(old_chunks) - unchanged
         updated = min(added, removed)
+        # Vectors of another embedding model cannot be combined with new ones.
+        reusable = {} if file_id in self.outdated_vectors else old_chunks
         return {
             "preserved": {
                 node.text: node.embedding
-                for node in old_chunks.values()
+                for node in reusable.values()
                 if node.text in new_counts and node.embedding is not None
             },
             "counts": {

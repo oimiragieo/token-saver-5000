@@ -559,6 +559,9 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     if scoped_doc_id not in compressor.graphs:
         return json.dumps({"error": f"Document '{doc_id}' not found"})
 
+    await asyncio.to_thread(compressor.refresh_vectors, scoped_doc_id)
+    await save_refreshed_documents(context)
+
     # Compare the parsed file ID. A prefix test would also match "report_archive" for "report".
     node_embeddings = {}
     for nid, node in compressor.chunks.items():

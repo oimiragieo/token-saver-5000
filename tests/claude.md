@@ -4216,6 +4216,9 @@ Search ranks only documents in scope, and only vectors of the active embedding m
 | `def` | `test_vectors_of_another_model_are_replaced_before_ranking` |
 | `def` | `test_query_guided_skeleton_replaces_only_the_vectors_it_ranks` |
 | `def` | `test_current_vectors_are_kept` |
+| `def` | `test_an_update_does_not_reuse_vectors_of_another_model` |
+| `def` | `test_pruning_replaces_vectors_of_another_model` |
+| `def` | `test_scar_counts_only_the_vectors_of_the_named_document` |
 | `def` | `test_other_scopes_cannot_crowd_out_results` |
 | `def` | `test_find_duplicates_never_reports_other_scopes` |
 | `def` | `test_plain_search_uses_the_configured_ranking` |
