@@ -25,6 +25,7 @@ version.
 - Proportional truncation stays within `hard_limit`.
 - `advise_cache_strategy` uses the prices and the minimum prefix of the model. It reported the old
   cache type for Gemini 3.5 and later. `get_provider_profile` accepts `claude-sonnet-4-6`.
+- Recommendations that depend on cache prices use the same prices as the model profiles.
 - `detect_dead_code` resolves relative imports, `from package import module` and `import a, b`. Names
   of directories above the project no longer affect the result.
 - `generate_structural_summary` lists every kind of parameter and relative imports.

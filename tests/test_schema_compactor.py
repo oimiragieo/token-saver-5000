@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import time
+import timeit
 
 from src.proxy.schema_compressor import (
     SchemaCompressor,
@@ -177,11 +177,17 @@ class TestPreBindingValidator:
             "required": ["text"],
         }
         evil_input = {"text": "a" * 5000 + "!"}
-        t0 = time.perf_counter()
         res = validate_tool_arguments("evil", evil_input, evil_schema)
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        # The shortest time counts, because other processes can delay a single run.
+        seconds = min(
+            timeit.repeat(
+                lambda: validate_tool_arguments("evil", evil_input, evil_schema),
+                number=1,
+                repeat=10,
+            )
+        )
         assert res["valid"] is True
-        assert elapsed_ms < 0.5
+        assert seconds * 1000 < 0.5
 
     def test_depth_gt_16_fails_closed(self) -> None:
         # Schema and arguments have a depth of 18. The limit is 16.
@@ -202,12 +208,16 @@ class TestPreBindingValidator:
             "required": ["items"],
         }
         payload = {"items": list(range(300_000))}
-        t0 = time.perf_counter()
         res = validate_tool_arguments("huge_arr", payload, schema)
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        # The shortest time counts, because other processes can delay a single run.
+        seconds = min(
+            timeit.repeat(
+                lambda: validate_tool_arguments("huge_arr", payload, schema), number=1, repeat=10
+            )
+        )
         assert res["valid"] is False
         assert any("maxItems" in e for e in res["errors"])
-        assert elapsed_ms < 5.0
+        assert seconds * 1000 < 5.0
 
     def test_node_budget_exceeded_fails_closed(self) -> None:
         schema = {

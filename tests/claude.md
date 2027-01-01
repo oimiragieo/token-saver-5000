@@ -1069,6 +1069,7 @@ Tests for the control-flow and data-flow summary of a function and the check of 
 
 | Kind | Name |
 |------|------|
+| `def` | `_fastest_ms` |
 | `def` | `test_extract_code_flow_captures_cfg_dfg_and_latency` |
 | `def` | `test_verify_code_flow_delta_detects_missing_branch_removed_return_dropped_call` |
 | `def` | `test_verify_code_flow_delta_detects_unreached_edits` |

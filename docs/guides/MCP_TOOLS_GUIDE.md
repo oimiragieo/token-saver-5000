@@ -461,7 +461,7 @@ Compares two versions of Python code and reports changed functions, missing bran
 | --- | --- | --- | --- | --- |
 | `before_code` | string | Yes |  | Python code before the change |
 | `after_code` | string | Yes |  | Python code after the change |
-| `expected_changes` | array or object | No |  | List of functions that should change, or an object with conditions for each function |
+| `expected_changes` | array or object | No |  | List of functions that should change, or an object with conditions for each function. The value `false` means that the function must not change |
 
 ## File synchronization and versions
 
