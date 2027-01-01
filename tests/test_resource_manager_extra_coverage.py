@@ -163,6 +163,7 @@ class TestResourceHandlersDiagnostics:
         compressor.graphs = {"doc1": MagicMock()}
         compressor.chunks = {"doc1_n0": MagicMock()}
         del compressor._text_compressor  # only a CodeCompressionAdapter has this attribute
+        del compressor._embedding_manager
         compressor.configure_mock(**{"__class__.__name__": "SemanticCompressor"})
         ctx["compressor"] = compressor
         ctx["sync_manager"].export_metadata.return_value = {}
@@ -183,6 +184,7 @@ class TestResourceHandlersDiagnostics:
         compressor.chunks = {}
         compressor.model = None
         del compressor._text_compressor
+        del compressor._embedding_manager
         ctx["compressor"] = compressor
 
         test_file = tmp_path / "test.txt"
@@ -206,6 +208,7 @@ class TestResourceHandlersDiagnostics:
         compressor.chunks = {}
         compressor.model = None
         del compressor._text_compressor
+        del compressor._embedding_manager
         ctx["compressor"] = compressor
         ctx["sync_manager"].export_metadata.return_value = {}
         ctx["resource_manager"].get_enabled_tool_names.return_value = []
@@ -226,6 +229,7 @@ class TestResourceHandlersDiagnostics:
         compressor.chunks = {}
         compressor.model = MagicMock()
         del compressor._text_compressor
+        del compressor._embedding_manager
         ctx["compressor"] = compressor
         ctx["sync_manager"].export_metadata.return_value = {}
         ctx["resource_manager"].get_enabled_tool_names.return_value = ["tool1"]

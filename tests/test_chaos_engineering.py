@@ -34,7 +34,7 @@ class TestDiskFailures:
             create_file.assert_called()
 
         assert result["persisted"] is False
-        assert "may be lost on restart" in result["persistence_warning"]
+        assert "lost on restart" in result["persistence_warning"]
         assert handler_context["persistence"].load_document("unsaved") is None
         skeleton = await compression_handlers.handle_read_skeleton(
             handler_context, {"file_id": "unsaved"}

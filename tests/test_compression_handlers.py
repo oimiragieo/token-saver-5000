@@ -1097,7 +1097,7 @@ class TestHandleSearchSemantic:
         result = await ch.handle_search_semantic(self.context, args)
 
         self.mock_compressor.search_semantic_with_scores.assert_called_once_with(
-            "quantum computing", None, 5
+            "quantum computing", None, 5, file_filter=ANY
         )
 
         data = json.loads(result)
@@ -1114,7 +1114,7 @@ class TestHandleSearchSemantic:
         await ch.handle_search_semantic(self.context, args)
 
         self.mock_compressor.search_semantic_with_scores.assert_called_once_with(
-            "test query", None, 10
+            "test query", None, 10, file_filter=ANY
         )
 
     @pytest.mark.asyncio
