@@ -1,28 +1,9 @@
 """
-Centralized Embedding Management for Semantic Modulator (v0.6.0)
+Shared access to the embedding models.
 
-This module provides a singleton EmbeddingManager with multi-tier embedding support
-and automatic fallback for memory-constrained environments.
-
-**Embedding Tiers (v0.6.0):**
-1. STANDARD: SentenceTransformer models (~400MB, highest quality)
-2. ONNX: Quantized ONNX models (~150MB, 3-5× faster, 60-70% memory reduction)
-3. TFIDF: Sklearn TF-IDF (~10MB, 100-1000× faster, adequate quality fallback)
-
-**Problem Solved:**
-- Previously: 4-5 separate SentenceTransformer initializations (~80MB each)
-- Now: Single shared instance per model with lazy loading and caching
-- v0.6.0: Automatic tier degradation based on memory constraints + LRU cache
-
-**Benefits:**
-- Reduced memory usage (~320MB → ~80MB for 4 modules using same model)
-- Faster initialization (model only loaded once)
-- Thread-safe model caching
-- Centralized model configuration
-- Memory-adaptive tier selection (v0.6.0)
-- 60-80% cache hit rate for repeated queries (v0.6.0)
-
-Version: 0.6.0
+EmbeddingManager is a singleton that loads each model once and caches embeddings. It has three
+tiers: SentenceTransformer models (STANDARD), quantized ONNX models (ONNX) and scikit-learn TF-IDF
+vectors (TFIDF).
 """
 
 from __future__ import annotations
@@ -37,11 +18,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 import numpy as np
 
 if TYPE_CHECKING:
-    # Annotations only. `from __future__ import annotations` above makes every
-    # annotation a string, so this import never runs at runtime — which is the
-    # whole point: the real import is deferred into _sentence_transformer_cls().
-    # Without this block the `-> SentenceTransformer` annotations are undefined
-    # names to a type checker, even though they are harmless to the interpreter.
+    # For type checkers only. _sentence_transformer_cls() imports the package when it is needed.
     from sentence_transformers import SentenceTransformer
 
 
@@ -51,7 +28,7 @@ from .constants import (
     DEFAULT_IMAGE_MODEL,
 )
 
-# Import tier-specific managers (with graceful degradation)
+# Each tier needs optional packages.
 try:
     from .embeddings_onnx import ONNXEmbeddingManager
 
@@ -73,38 +50,25 @@ try:
 except ImportError:
     CACHE_AVAILABLE = False
 
-# Enable HuggingFace Hub progress bars for model downloads (v0.4.1+)
+# Show the progress of model downloads.
 try:
     from huggingface_hub.utils.tqdm import enable_progress_bars
 
     enable_progress_bars()
 except ImportError:
-    # If huggingface_hub is not available, progress bars won't show
-    # but model downloads will still work
     pass
 
 logger = logging.getLogger("embeddings")
 
 
 def _sentence_transformer_cls() -> Any:
-    """Return the SentenceTransformer class, or None in ONNX-only mode.
+    """Return the SentenceTransformer class, or None if the package is not installed.
 
-    DEFERRED ON PURPOSE. This import pulls sentence_transformers ->
-    transformers -> torch: roughly 7.5 seconds and ~1,070 modules. EVERY module
-    that touches compression imports this one, so binding it at module scope put
-    that cost in every boot, including boots that never build a torch model.
-    Measured: app import 14.1s -> 6.3s, with all 113 routes still registering.
+    The package loads torch, which takes several seconds. It is therefore imported on first use
+    and not when this module is imported.
 
-    THE RESULT IS CACHED IN THE MODULE GLOBAL, not a private variable, and that
-    is load-bearing rather than stylistic. Four test files simulate ONNX-only
-    mode with `monkeypatch.setattr(emb, "SentenceTransformer", None)` — a
-    deliberate seam for exercising the no-torch path. Caching privately would
-    leave that patch inert: the tests would set an attribute nothing reads, and
-    pass while testing nothing. Reading the global means a patched None steers
-    this accessor exactly as the old module-level binding did.
-
-    Pairs with `__getattr__` below, which is what keeps the attribute itself
-    accessible without an eager import.
+    The result is stored in the module attribute ``SentenceTransformer``. Setting that attribute
+    to None simulates an installation without the package.
     """
     g = globals()
     if "SentenceTransformer" not in g:
@@ -113,31 +77,22 @@ def _sentence_transformer_cls() -> Any:
 
             g["SentenceTransformer"] = _ST
         except ImportError:
-            # ONNX-only mode — no torch/sentence-transformers installed.
             g["SentenceTransformer"] = None
     return g["SentenceTransformer"]
 
 
 def __getattr__(name: str) -> Any:
-    """PEP 562 module-level attribute hook.
-
-    Keeps `src.embeddings.SentenceTransformer` readable — for the tests that
-    patch it, and for any caller that still reads it — WITHOUT importing
-    sentence_transformers at module load. Once resolved, the real global
-    shadows this hook, so it costs one call.
-    """
+    """Load ``SentenceTransformer`` when a caller reads the attribute for the first time."""
     if name == "SentenceTransformer":
         return _sentence_transformer_cls()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _EmbeddingManagerAdapter:
-    """Adapter so EmbeddingManager can substitute for SentenceTransformer.
+    """Gives EmbeddingManager the ``encode`` interface of a SentenceTransformer.
 
-    In ONNX-only deployments (no torch/sentence-transformers), callers that
-    expect a SentenceTransformer-like .encode() interface get this adapter
-    instead.  It delegates to EmbeddingManager.encode() which has built-in
-    STANDARD → ONNX → TF-IDF fallback.
+    It replaces the model when sentence-transformers is not installed, and always uses the ONNX
+    tier.
     """
 
     def __init__(self, manager: "EmbeddingManager"):
@@ -145,14 +100,7 @@ class _EmbeddingManagerAdapter:
         self._cached_dim: Optional[int] = None
 
     def get_sentence_embedding_dimension(self) -> int:
-        """SentenceTransformer-compatible embedding-dimension accessor.
-
-        ``MultiModalCompressor`` and ``SCAREnhancedCompressor`` call this on
-        whatever text encoder they hold. In ONNX-only deployments that encoder
-        is THIS adapter, which previously lacked the method -> AttributeError
-        (a latent 500 on ``multimodal_ingest`` / ``scar_compress``). Probe the
-        backend once with a tiny input and cache the dimension.
-        """
+        """Return the width of the vectors. It is measured once by encoding a short text."""
         if self._cached_dim is None:
             import numpy as np
 
@@ -162,73 +110,51 @@ class _EmbeddingManagerAdapter:
 
     def encode(self, texts, **kwargs):
         normalize = kwargs.get("normalize_embeddings", kwargs.get("normalize", True))
-        # MUST skip STANDARD tier to avoid recursion:
-        # adapter.encode → manager.encode(STANDARD) → _encode_standard
-        # → get_text_embedder → adapter → loop!
-        # Force ONNX directly.
-        #
-        # RECURSION GUARD (defense-in-depth): this adapter only exists because
-        # sentence-transformers is unavailable, so STANDARD can never load here.
-        # If ONNX is ALSO unavailable, re-entering ``manager.encode`` would let
-        # the fallback machinery bounce STANDARD↔ONNX indefinitely. There is no
-        # usable neural embedder offline, so raise ONE clean error immediately
-        # at bounded depth rather than recursing.
+        # The STANDARD tier would call this adapter again. The error below prevents an endless
+        # change between the two tiers when ONNX is not installed either.
         if not ONNX_AVAILABLE:
             raise RuntimeError(
-                "No usable embedding backend: sentence-transformers is "
-                "unavailable (ONNX-only adapter active) and the ONNX tier is "
-                "also unavailable. Install one of "
-                "sentence-transformers or gotcontext-server[onnx], or request "
-                "EmbeddingTier.TFIDF explicitly."
+                "No usable embedding backend: neither sentence-transformers nor ONNX Runtime is "
+                "installed. Install sentence-transformers or gotcontext-server[onnx], or select "
+                "the TF-IDF tier with EMBEDDING_TIER=tfidf."
             )
         return self._manager.encode(texts, tier=EmbeddingTier.ONNX, normalize=normalize)
 
 
 class EmbeddingTier(Enum):
     """
-    Embedding tiers with automatic fallback hierarchy (v0.6.0).
+    Embedding backends, ordered by quality and memory use.
 
-    Tiers ordered by quality/memory trade-off:
-    - STANDARD: Highest quality, highest memory (~400MB)
-    - ONNX: Medium quality, medium memory (~150MB, 3-5× faster)
-    - TFIDF: Lowest quality, lowest memory (~10MB, 100-1000× faster)
+    When a tier fails, STANDARD or ONNX takes its place. TF-IDF vectors depend on the encoded
+    texts, so TFIDF is used only when it is selected.
     """
 
-    STANDARD = "standard"  # SentenceTransformer (default)
-    ONNX = "onnx"  # ONNX Runtime quantized
-    TFIDF = "tfidf"  # Sklearn TF-IDF fallback
+    STANDARD = "standard"  # SentenceTransformer
+    ONNX = "onnx"  # Quantized model in ONNX Runtime
+    TFIDF = "tfidf"  # scikit-learn TF-IDF
 
 
 def _tier_from_env(default: EmbeddingTier = EmbeddingTier.STANDARD) -> EmbeddingTier:
-    """Resolve ``EMBEDDING_TIER`` env (standard|onnx|tfidf). Invalid/empty → default."""
+    """Read ``EMBEDDING_TIER`` (standard|onnx). Anything else selects ``default``.
+
+    ``tfidf`` is refused: its vectors depend on the texts seen so far, so they cannot be
+    compared between documents. Python code can still request the tier explicitly.
+    """
     raw = os.environ.get("EMBEDDING_TIER", "").strip().lower()
-    if not raw:
-        return default
-    try:
-        return EmbeddingTier(raw)
-    except ValueError:
-        logger.warning(
-            "Invalid EMBEDDING_TIER=%r (expected standard|onnx|tfidf); using %s",
-            raw,
-            default.value,
-        )
-        return default
+    if raw in ("", EmbeddingTier.STANDARD.value, EmbeddingTier.ONNX.value):
+        return EmbeddingTier(raw) if raw else default
+    logger.warning(
+        "Invalid EMBEDDING_TIER=%r (expected standard or onnx); using %s", raw, default.value
+    )
+    return default
 
 
 class EmbeddingManager:
     """
-    Singleton manager for embedding models with multi-tier support and caching (v0.6.0).
+    Singleton that loads and caches the embedding models.
 
-    This class ensures only one instance of each embedding model is loaded,
-    even when multiple components request the same model. Supports automatic
-    tier degradation based on memory constraints.
-
-    **Tiers:**
-    - STANDARD: SentenceTransformer models (highest quality, ~400MB)
-    - ONNX: Quantized ONNX models (3-5× faster, 60-70% memory reduction)
-    - TFIDF: Sklearn TF-IDF (fastest, 98% memory reduction, fallback)
-
-    Thread-safe implementation using double-checked locking pattern.
+    All components share one instance, so each model is in memory only once. Loading is
+    thread-safe.
 
     Example usage:
         >>> manager = EmbeddingManager(tier=EmbeddingTier.ONNX)
@@ -248,29 +174,26 @@ class EmbeddingManager:
 
     def __new__(cls, tier: EmbeddingTier | None = None, enable_cache: bool = True):
         """
-        Singleton pattern with thread-safe lazy initialization.
+        Return the shared instance and create it on the first call.
 
         Args:
             tier: Embedding tier to use. When omitted, reads ``EMBEDDING_TIER``
-                (standard|onnx|tfidf) then defaults to STANDARD.
+                (standard|onnx) then defaults to STANDARD.
             enable_cache: Enable LRU caching (default: True)
 
         Returns:
             The single EmbeddingManager instance
 
-        Note on tier locking (Phase 7c-4 war story):
-            The tier is fixed at FIRST construction and shared process-wide. A
-            second construction that requests a CONFLICTING tier does NOT switch
-            the locked instance — it logs CRITICAL and returns the existing one.
-            To avoid silent poisoning, set ``EMBEDDING_TIER`` at process start
-            (before the first ``EmbeddingManager(...)`` call). Use
-            :meth:`reset_for_testing` to clear the singleton between tests.
+        Note:
+            The first call fixes the tier for the whole process. A later call with a different
+            tier logs an error and returns the existing instance. Set ``EMBEDDING_TIER`` before
+            the server starts to select the tier.
         """
         if tier is None:
             tier = _tier_from_env(EmbeddingTier.STANDARD)
         if cls._instance is None:
             with cls._lock:
-                # Double-checked locking
+                # Another thread may have created the instance while this one waited.
                 if cls._instance is None:
                     logger.info(
                         f"Initializing EmbeddingManager (tier={tier.value}, cache={enable_cache})"
@@ -281,12 +204,11 @@ class EmbeddingManager:
                     instance._tier = tier
                     instance._enable_cache = enable_cache
 
-                    # Initialize tier-specific managers
+                    # These managers are created on first use.
                     instance._onnx_manager = None
                     instance._tfidf_manager = None
                     instance._lru_cache = None
 
-                    # Initialize cache if enabled
                     if enable_cache and CACHE_AVAILABLE:
                         instance._lru_cache = LRUEmbeddingCache(max_entries=10000)
                         logger.info("LRU embedding cache enabled (10k entries)")
@@ -296,17 +218,13 @@ class EmbeddingManager:
                     cls._instance = instance
                     return cls._instance
 
-        # Singleton already exists: warn loudly if the caller asked for a
-        # DIFFERENT tier than the locked one. Silently returning a STANDARD
-        # instance to an ONNX requester is the Phase 7c-4 silent-poisoning bug.
+        # Vectors of different tiers cannot be compared, so a conflict must be visible.
         existing = cls._instance
         locked_tier = getattr(existing, "_tier", None)
         if locked_tier is not None and locked_tier != tier:
             logger.critical(
-                "EmbeddingManager tier conflict: singleton is locked to "
-                "tier=%s but a new construction requested tier=%s. The locked "
-                "tier WINS — the requested tier is ignored. Set EMBEDDING_TIER "
-                "at process start to avoid silent tier poisoning.",
+                "EmbeddingManager already uses tier=%s, so the requested tier=%s is ignored. "
+                "Set EMBEDDING_TIER before the server starts to select the tier.",
                 locked_tier.value,
                 tier.value,
             )
@@ -314,12 +232,9 @@ class EmbeddingManager:
 
     @classmethod
     def reset_for_testing(cls) -> None:
-        """Clear the process-wide singleton so the next construction is fresh.
+        """Remove the shared instance so that the next call creates a new one.
 
-        Test-only helper. Lets a test exercise a specific tier without being
-        poisoned by a tier some earlier test (or import-time call) locked in.
-        Never call this in production code paths — it would orphan the model
-        cache held by the previous instance.
+        For tests only. Components that hold the previous instance keep its models in memory.
         """
         with cls._lock:
             cls._instance = None
@@ -331,7 +246,7 @@ class EmbeddingManager:
         normalize: bool = True,
     ) -> np.ndarray:
         """
-        Encode text(s) into embeddings using configured tier with automatic fallback.
+        Encode one or more texts.
 
         Args:
             texts: Single text or list of texts to encode
@@ -383,7 +298,6 @@ class EmbeddingManager:
         else:
             missing_texts = texts
 
-        # Compute missing embeddings using tier hierarchy
         try:
             if model is not None:
                 missing_embeddings = model.encode(missing_texts, show_progress_bar=False)
@@ -416,12 +330,12 @@ class EmbeddingManager:
         return np.asarray(cached)
 
     def _encode_standard(self, texts: List[str], normalize: bool) -> np.ndarray:
-        """Encode using standard SentenceTransformer."""
-        model = self.get_text_embedder()
+        """Encode with the SentenceTransformer model."""
+        model = self._get_or_create_model(DEFAULT_TEXT_MODEL, "text")
         return model.encode(texts, normalize_embeddings=normalize)
 
     def _encode_onnx(self, texts: List[str], normalize: bool) -> np.ndarray:
-        """Encode using ONNX-optimized model."""
+        """Encode with the ONNX model."""
         if not ONNX_AVAILABLE:
             raise ImportError("ONNX tier unavailable. Install gotcontext-server[onnx]")
 
@@ -431,7 +345,7 @@ class EmbeddingManager:
         return self._onnx_manager.encode(texts, normalize=normalize)
 
     def _encode_tfidf(self, texts: List[str], normalize: bool) -> np.ndarray:
-        """Encode using TF-IDF fallback."""
+        """Encode with TF-IDF."""
         if not TFIDF_AVAILABLE:
             raise ImportError("TF-IDF tier unavailable (missing sklearn)")
 
@@ -450,34 +364,18 @@ class EmbeddingManager:
         self, texts: List[str], tier: EmbeddingTier, normalize: bool
     ) -> np.ndarray:
         """
-        Encode with automatic tier fallback.
+        Encode with another tier after the requested one failed.
 
-        Try the other neural backend before an explicitly requested TF-IDF tier.
+        STANDARD and ONNX are tried first. TF-IDF is used only when it was requested, because its
+        vectors cannot be compared with those of a neural model.
 
-        CORRECTNESS (audit P1-6): TF-IDF vectors are vocabulary-order-dependent
-        and semantically meaningless when used as drop-in replacements for SBERT
-        / ONNX neural embeddings (cosine distances become garbage). We therefore
-        REFUSE to silently fall through to TF-IDF when the caller requested a
-        neural tier (STANDARD or ONNX) and both neural tiers failed. Silently
-        returning TF-IDF garbage corrupts every downstream cosine comparison.
-        Only an explicit TFIDF request is allowed to use TF-IDF here.
+        Raises:
+            RuntimeError: If no suitable tier can encode the texts
         """
         last_exc: Optional[Exception] = None
 
-        # Try STANDARD first (if not already attempted).
-        #
-        # INFINITE-RECURSION GUARD (offline/degraded path): when
-        # sentence-transformers is unavailable (``SentenceTransformer is None``),
-        # ``_encode_standard`` cannot load a real model — ``get_text_embedder``
-        # returns an ``_EmbeddingManagerAdapter`` whose ``.encode`` re-enters
-        # ``manager.encode(tier=ONNX)``. If ONNX also can't load, that bounces
-        # straight back into ``_encode_with_fallback(tier=ONNX)``, which would
-        # re-enter the STANDARD branch below, building an O(n²) nested error
-        # string ~330 frames deep (~14s CPU) before finally raising. The
-        # STANDARD fallback is structurally useless in this state, so skip it:
-        #   _encode_with_fallback(ONNX) → _encode_standard → adapter
-        #     → encode(ONNX) → _encode_onnx FAILS → _encode_with_fallback(ONNX) → …
-        # Only attempt STANDARD when a real SentenceTransformer can actually load.
+        # Without sentence-transformers, _encode_standard would return to the ONNX tier through
+        # _EmbeddingManagerAdapter and never end.
         if tier != EmbeddingTier.STANDARD and _sentence_transformer_cls() is not None:
             try:
                 logger.info("Falling back to STANDARD tier...")
@@ -486,7 +384,6 @@ class EmbeddingManager:
                 last_exc = e
                 logger.warning(f"STANDARD tier fallback failed: {e}")
 
-        # Try ONNX next (if not already attempted)
         if tier != EmbeddingTier.ONNX and ONNX_AVAILABLE:
             try:
                 logger.info("Falling back to ONNX tier...")
@@ -495,9 +392,6 @@ class EmbeddingManager:
                 last_exc = e
                 logger.warning(f"ONNX tier fallback failed: {e}")
 
-        # TF-IDF is only a legitimate result when it was explicitly requested.
-        # For a neural-tier request whose neural fallbacks failed, returning
-        # TF-IDF vectors would be silently-wrong, so we raise instead.
         if tier == EmbeddingTier.TFIDF and TFIDF_AVAILABLE:
             try:
                 logger.info("Using TF-IDF tier (explicitly requested)...")
@@ -506,14 +400,10 @@ class EmbeddingManager:
                 last_exc = e
                 logger.warning(f"TF-IDF tier fallback failed: {e}")
 
-        # Neural tier requested but SBERT + ONNX both failed: refuse to return
-        # garbage TF-IDF vectors. Surface the original failure at error level so
-        # it reaches Sentry rather than being swallowed as a warning.
         if last_exc is not None:
             logger.error(
-                "Embedding tier %s requested but SBERT/ONNX neural tiers failed; "
-                "refusing to fall back to semantically-meaningless TF-IDF vectors. "
-                "Original error: %s",
+                "Embedding tier %s and its replacement failed. TF-IDF is not used instead, because "
+                "its vectors cannot be compared with neural embeddings. Original error: %s",
                 tier.value,
                 last_exc,
                 exc_info=last_exc,
@@ -523,42 +413,39 @@ class EmbeddingManager:
                 f"a valid substitute for neural embeddings. Original error: {last_exc}"
             ) from last_exc
 
-        # No neural fallback attempted and no explicit TF-IDF: nothing worked.
         raise RuntimeError("All embedding tiers failed. Cannot encode texts.")
 
     def get_text_embedder(self, model_name: str = DEFAULT_TEXT_MODEL):
         """
-        Get or create text embedding model.
+        Return the text embedding model and load it if necessary.
 
-        In ONNX-only mode (no sentence-transformers), returns a lightweight
-        adapter that delegates to encode() with automatic ONNX/TF-IDF fallback.
+        With the ONNX tier, or without sentence-transformers, returns an adapter that
+        encodes with ONNX Runtime and the default model.
 
         Args:
             model_name: Name of the SentenceTransformer model
-                       (default: "all-MiniLM-L6-v2")
 
         Returns:
-            SentenceTransformer model, or _EmbeddingManagerAdapter in ONNX-only mode
+            SentenceTransformer model, or _EmbeddingManagerAdapter if sentence-transformers is
+            not installed
         """
+        if self._tier == EmbeddingTier.ONNX and ONNX_AVAILABLE:
+            return _EmbeddingManagerAdapter(self)
         try:
             return self._get_or_create_model(model_name, "text")
         except (ImportError, TypeError):
-            logger.info("SentenceTransformer unavailable — using ONNX/TF-IDF adapter")
+            logger.info("sentence-transformers is not installed, using the ONNX tier")
             return _EmbeddingManagerAdapter(self)
 
     def get_code_embedder(self, model_name: str = DEFAULT_CODE_MODEL) -> SentenceTransformer:
         """
-        Get or create code embedding model.
+        Return the code embedding model and load it if necessary.
 
         Args:
             model_name: Name of the SentenceTransformer model
-                       (default: "microsoft/codebert-base")
 
         Returns:
-            Cached or newly loaded SentenceTransformer model
-
-        Fallback behavior:
-            If codebert model unavailable, falls back to DEFAULT_TEXT_MODEL
+            The model, or the default text model if the code model cannot be loaded
         """
         try:
             return self._get_or_create_model(model_name, "code")
@@ -571,24 +458,19 @@ class EmbeddingManager:
 
     def get_image_embedder(self, model_name: str = DEFAULT_IMAGE_MODEL) -> SentenceTransformer:
         """
-        Get or create image-text embedding model (CLIP).
+        Return the CLIP model, which embeds texts and images, and load it if necessary.
 
         Args:
             model_name: Name of the CLIP model
-                       (default: "clip-ViT-B-32")
 
         Returns:
-            Cached or newly loaded CLIP model
-
-        Note:
-            CLIP models support both text and image inputs,
-            useful for multimodal compression.
+            The loaded model
         """
         return self._get_or_create_model(model_name, "image")
 
     def _get_or_create_model(self, model_name: str, model_type: str) -> SentenceTransformer:
         """
-        Thread-safe model retrieval or creation.
+        Return a cached model or load it.
 
         Args:
             model_name: Name of the SentenceTransformer model
@@ -597,35 +479,29 @@ class EmbeddingManager:
         Returns:
             Cached or newly loaded SentenceTransformer model
         """
-        # Fast path: check cache without lock
         if model_name in self._model_cache:
             logger.debug(f"Using cached {model_type} embedder: {model_name}")
             return self._model_cache[model_name]
 
-        # Slow path: acquire lock and load model
         with self._cache_lock:
-            # Double-check pattern: another thread may have loaded it
+            # Another thread may have loaded the model while this one waited.
             if model_name in self._model_cache:
                 logger.debug(f"Using cached {model_type} embedder: {model_name}")
                 return self._model_cache[model_name]
 
-            # Load model (this is the expensive operation).
-            # Guard: SentenceTransformer may be None in ONNX-only mode
-            # (e.g. Docker images that skip torch + sentence-transformers).
             _st_cls = _sentence_transformer_cls()
             if _st_cls is None:
                 raise ImportError(
-                    "sentence-transformers not installed — cannot load "
-                    f"STANDARD tier model '{model_name}'. "
-                    "Use EmbeddingTier.ONNX or EmbeddingTier.TFIDF instead."
+                    "sentence-transformers is not installed, so the model "
+                    f"'{model_name}' cannot be loaded. "
+                    "Set EMBEDDING_TIER to onnx or tfidf."
                 )
             logger.info(
                 f"Loading {model_type} embedding model: {model_name} "
-                f"(~80MB download if not cached)"
+                f"(downloaded if it is not in the local cache)"
             )
             model = _st_cls(model_name)
 
-            # Cache for future use
             self._model_cache[model_name] = model
             logger.info(
                 f"Cached {model_type} embedder: {model_name} "
@@ -636,14 +512,10 @@ class EmbeddingManager:
 
     def clear_cache(self) -> None:
         """
-        Clear all cached models from memory.
+        Release all loaded models and cached embeddings.
 
-        Use this to free memory if you're done with certain models.
-        The next request will reload the model.
-
-        Warning:
-            This will clear ALL cached models. Be careful in concurrent
-            environments where other threads may be using cached models.
+        The next request loads its model again. Threads that still use a model keep it until they
+        finish.
         """
         with self._cache_lock:
             num_models = len(self._model_cache)
@@ -673,7 +545,7 @@ class EmbeddingManager:
 
     def get_cache_stats(self) -> Dict[str, Any]:
         """
-        Get statistics about the embedding cache and tier usage (v0.6.0).
+        Return statistics about the loaded models and the caches.
 
         Returns:
             Dictionary with cache statistics:
@@ -690,12 +562,11 @@ class EmbeddingManager:
             "cache_enabled": self._enable_cache,
         }
 
-        # STANDARD tier model cache
         with self._cache_lock:
             model_names = list(self._model_cache.keys())
             num_models = len(model_names)
 
-            # Rough estimate: ~80MB per model (text/code), ~150MB for CLIP
+            # Rough estimate per model, because the library does not report its memory use.
             estimated_memory_mb = 0
             for name in model_names:
                 if "clip" in name.lower():
@@ -711,22 +582,18 @@ class EmbeddingManager:
                 }
             )
 
-        # LRU cache stats
         if self._lru_cache:
             stats["lru_cache"] = self._lru_cache.get_stats()
 
-        # ONNX manager stats
         if self._onnx_manager:
             stats["onnx_manager"] = self._onnx_manager.get_memory_usage()
 
-        # TF-IDF manager stats
         if self._tfidf_manager:
             stats["tfidf_manager"] = self._tfidf_manager.get_memory_usage()
 
         return stats
 
     def __repr__(self) -> str:
-        """String representation of EmbeddingManager (v0.6.0)."""
         stats = self.get_cache_stats()
         return (
             f"EmbeddingManager(tier={stats['tier']}, "
@@ -736,20 +603,12 @@ class EmbeddingManager:
         )
 
 
-# Convenience function for backward compatibility
 def get_embedding_manager() -> EmbeddingManager:
     """
     Get the singleton EmbeddingManager instance.
 
-    This is a convenience function for modules that prefer functional style.
-
     Returns:
         The singleton EmbeddingManager instance
-
-    Example:
-        >>> from src.embeddings import get_embedding_manager
-        >>> manager = get_embedding_manager()
-        >>> model = manager.get_text_embedder()
     """
     return EmbeddingManager()
 

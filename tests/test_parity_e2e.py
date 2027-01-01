@@ -1,4 +1,4 @@
-"""Phase 10 cross-surface launch-readiness tests."""
+"""A workflow across memory, prompts, experiments, connectors and models."""
 
 import json
 from types import SimpleNamespace

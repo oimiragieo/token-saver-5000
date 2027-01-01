@@ -1,4 +1,6 @@
-"""Account namespaces for in-memory engine records; authentication owns the context."""
+"""Separate in-memory registries for each account.
+
+The transport authenticates the account and sets it for the request."""
 
 from __future__ import annotations
 

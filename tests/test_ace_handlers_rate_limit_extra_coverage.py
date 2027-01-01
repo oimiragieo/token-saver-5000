@@ -1,7 +1,4 @@
-"""ace handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the rate limits of the ACE handlers."""
 
 from unittest.mock import AsyncMock, MagicMock
 import pytest
@@ -38,7 +35,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_execute_rate_limit(self):
-        """Cover lines 239-240."""
         from src.handlers.ace_handlers import handle_ace_generate, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -51,7 +47,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_reflect_rate_limit(self):
-        """Cover lines 305-306."""
         from src.handlers.ace_handlers import handle_ace_reflect, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -64,7 +59,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_update_context_rate_limit(self):
-        """Cover lines 364-365."""
         from src.handlers.ace_handlers import handle_ace_curate, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -77,7 +71,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_add_bullets_rate_limit(self):
-        """Cover lines 424-425."""
         from src.handlers.ace_handlers import handle_ace_grow_context, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -90,7 +83,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_update_confidence_rate_limit(self):
-        """Cover lines 479-480."""
         from src.handlers.ace_handlers import handle_ace_refine_context, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -103,7 +95,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_get_context_rate_limit(self):
-        """Cover lines 543-544."""
         from src.handlers.ace_handlers import handle_ace_get_playbook, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -116,7 +107,6 @@ class TestACEHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_ace_full_cycle_rate_limit(self):
-        """Cover lines 627-628."""
         from src.handlers.ace_handlers import handle_ace_execute_cycle, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 

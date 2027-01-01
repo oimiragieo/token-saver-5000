@@ -1,0 +1,585 @@
+"""Handlers that read, expand and search documents."""
+
+import asyncio
+import json
+from typing import Any, Dict
+
+from .compression_handlers_common import (
+    FidelityLevel,
+    HandlerContext,
+    chunks_for_file,
+    coerce_timestamp,
+    display_file_id,
+    extract_file_id_from_node,
+    format_timestamp,
+    logger,
+    resolve_anchored_node_ids,
+    run_read_skeleton_pipeline,
+    scope_matches,
+    validate_file_id,
+    validate_node_ids,
+    validate_token_count,
+    _call_explicit_optional_method,
+    _compressor_temporal_graph,
+    _scope_file_filter,
+    _scope_filtered_results,
+    _scope_kwargs,
+    _scoped_file_id,
+    _temporal_excluded_node_ids,
+    _temporal_filter_search_results,
+)
+from .token_optimization_handlers import selected_profile
+from .ingest_state import (
+    save_refreshed_documents,
+)
+
+
+def _search_ranking() -> str:
+    from ..constants import SEARCH_RANKING
+
+    return SEARCH_RANKING
+
+
+async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) -> str:
+    """Handle read_skeleton tool call.
+
+    Args:
+        context: Server context dict
+        args: Tool arguments containing file_id
+
+    Returns:
+        JSON string with skeleton data and optional staleness warning
+
+    Raises:
+        RuntimeError: If reading skeleton fails
+    """
+    file_id = args["file_id"]
+    scoped_file_id = _scoped_file_id(file_id, args)
+    selection_mode = args.get("selection_mode", "auto")
+    query = args.get("query")
+    top_k = args.get("top_k", 5)
+    min_similarity = args.get("min_similarity")
+    excluded_node_ids = _temporal_excluded_node_ids(context, args, scoped_file_id)
+
+    valid_modes = {"baseline", "query_guided", "evidence_aware", "auto"}
+    if selection_mode not in valid_modes:
+        raise ValueError(
+            f"Invalid selection_mode: '{selection_mode}'\n"
+            f"Tip: Valid modes: {sorted(valid_modes)}"
+        )
+    # "auto" derives a query from the document structure when none is given.
+    if selection_mode in {"query_guided", "evidence_aware"} and not query:
+        raise ValueError(
+            f"query is required when selection_mode='{selection_mode}'\n"
+            "Tip: Provide a natural-language query to guide anchor selection."
+        )
+
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
+
+    logger.info(f"Reading skeleton: {scoped_file_id}")
+
+    # Without a source file on this machine there is nothing to refresh from, for example
+    # when a remote client sends the path of its own file. In that case there is no warning.
+    staleness_warning = None
+    if scoped_file_id in context["sync_manager"].file_metadata:
+        status = context["sync_manager"].check_file_sync(scoped_file_id)
+        if not status["in_sync"] and status.get("has_source_file", False):
+            staleness_warning = {
+                "is_stale": True,
+                "reason": status["reason"],
+                "cached_time": status.get("cached_mtime"),
+                "current_time": status.get("current_mtime"),
+                "recommendation": f"Use refresh_document('{file_id}') to update or diff_cached_file('{file_id}') to see changes",
+            }
+
+    try:
+        compressor = context["compressor"]
+        anchored_keywords = args.get("anchored_keywords", [])
+        anchored_node_ids = (
+            resolve_anchored_node_ids(compressor.chunks, scoped_file_id, anchored_keywords)
+            if anchored_keywords
+            else set()
+        )
+
+        # The stored chunks are in insertion order, so joining them restores enough of the
+        # document structure for the heuristics of "auto". Without text, "auto" uses baseline.
+        raw_text_for_auto: str | None = None
+        if selection_mode == "auto":
+            try:
+                file_chunks = chunks_for_file(compressor.chunks, scoped_file_id)
+                raw_text_for_auto = "\n\n".join(node.text for _, node in file_chunks)
+            except (AttributeError, TypeError):
+                raw_text_for_auto = None
+
+        # The pipeline is CPU-bound. A worker thread keeps the event loop responsive.
+        pipeline = await asyncio.to_thread(
+            run_read_skeleton_pipeline,
+            compressor=compressor,
+            file_id=scoped_file_id,
+            selection_mode=selection_mode,
+            query=query,
+            top_k=top_k,
+            min_similarity=min_similarity,
+            anchor_node_ids=anchored_node_ids,
+            excluded_node_ids=excluded_node_ids,
+            raw_text=raw_text_for_auto,
+        )
+        skeleton_response = pipeline["final_skeleton"]
+        await save_refreshed_documents(context)
+
+        try:
+            await _call_explicit_optional_method(
+                compressor,
+                "_access_tracker",
+                "record_access",
+                scoped_file_id,
+                access_type="read_skeleton",
+            )
+            temporal_graph = _compressor_temporal_graph(compressor)
+            if temporal_graph is not None:
+                temporal_graph.record_access(
+                    scoped_file_id,
+                    access_type="read_skeleton",
+                    metadata={"query": query, "selection_mode": selection_mode},
+                )
+        except Exception as exc:
+            logger.warning(f"Access tracking failed for '{file_id}': {exc}")
+
+        # `cache_stable_prefix` must not depend on the query: callers use it as a stable
+        # prefix for prompt caching (arXiv 2607.15516). If the cached baseline is missing, for
+        # example after a restart, it is generated again from the graph. If that fails, the
+        # value is None instead of a query-dependent text.
+        cache_stable_prefix = skeleton_response.skeleton_text
+        if selection_mode != "baseline":
+            baseline_cache = getattr(compressor, "_baseline_skeleton_cache", None)
+            if isinstance(baseline_cache, dict) and scoped_file_id in baseline_cache:
+                cache_stable_prefix = baseline_cache[scoped_file_id]
+            elif isinstance(baseline_cache, dict):
+                try:
+                    baseline_response = await asyncio.to_thread(
+                        compressor._generate_skeleton, scoped_file_id
+                    )
+                    cache_stable_prefix = baseline_response.skeleton_text
+                    if isinstance(baseline_cache, dict):
+                        baseline_cache[scoped_file_id] = cache_stable_prefix
+                except Exception as exc:
+                    logger.warning(
+                        f"cache_stable_prefix baseline recompute failed for '{file_id}': {exc}",
+                        exc_info=True,
+                    )
+                    cache_stable_prefix = None
+
+        response = {
+            "file_id": file_id,
+            "total_nodes": skeleton_response.total_nodes,
+            "total_tokens": skeleton_response.total_tokens,
+            "skeleton_tokens": skeleton_response.skeleton_tokens,
+            "compression_ratio": skeleton_response.compression_ratio,
+            "skeleton_text": skeleton_response.skeleton_text,
+            "cache_stable_prefix": cache_stable_prefix,
+            "node_map": skeleton_response.node_map,
+            "selection_mode": args.get("selection_mode", "auto"),
+            "selection_mode_resolved": pipeline.get(
+                "selection_mode_resolved", pipeline["final_stage"]
+            ),
+            "temporal_filters": {
+                "as_of": (
+                    format_timestamp(coerce_timestamp(args["as_of"])) if args.get("as_of") else None
+                ),
+                "include_invalidated": args.get("include_invalidated", False),
+            },
+            "pipeline": {
+                "final_stage": pipeline["final_stage"],
+                "stage_count": pipeline["stage_count"],
+                "stages": pipeline["stages"],
+            },
+        }
+
+        if anchored_keywords:
+            response["anchored_nodes"] = sorted(anchored_node_ids)
+        if query:
+            response["query"] = query
+        evidence_info = pipeline["evidence"]
+        if evidence_info:
+            evidence_info["node_ids"] = [
+                node_id for node_id in evidence_info["node_ids"] if node_id not in excluded_node_ids
+            ]
+            response["evidence"] = evidence_info
+
+        if staleness_warning:
+            response["staleness_warning"] = staleness_warning
+
+        try:
+            from .token_optimization_handlers import _get_tracker
+
+            _sid = args.get("session_id") or "default"
+            _model = args.get("model") or None
+            _get_tracker(_sid, _model).record(
+                tool_name="read_skeleton",
+                original_tokens=skeleton_response.total_tokens,
+                compressed_tokens=skeleton_response.skeleton_tokens,
+                model=_model,
+                file_id=file_id,
+            )
+        except Exception as exc:
+            logger.warning(f"SavingsTracker.record failed for read_skeleton '{file_id}': {exc}")
+
+        return json.dumps(response, indent=2)
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to read skeleton for '{file_id}': {str(e)}\n"
+            f"Tip: Verify the document was ingested successfully with get_stats()"
+        ) from e
+
+
+async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) -> str:
+    """Handle modulate_region tool call.
+
+    Args:
+        context: Server context dict
+        args: Tool arguments containing node_ids and optional fidelity_level
+
+    Returns:
+        Modulated content with optional staleness warning
+
+    Raises:
+        ValueError: If validation fails
+        RuntimeError: If modulation fails
+    """
+    # `node_id` is a convenience for one region. `node_ids` takes precedence.
+    if "node_ids" in args:
+        node_ids = args["node_ids"]
+    elif "node_id" in args:
+        node_ids = [args["node_id"]]
+    else:
+        raise ValueError(
+            "modulate_region requires `node_ids` (list) or `node_id` (single string)\n"
+            '[TIP] For one region: node_id="<id>". For many: node_ids=["<id1>", "<id2>"]'
+        )
+    profile = selected_profile(context, args)
+    fidelity_str = args.get("fidelity_level") or (profile.fidelity if profile else "RAW")
+
+    # Check the tenant scope before existence, so that the error does not reveal
+    # identifiers of other tenants.
+    scope_kw = _scope_kwargs(args)
+    for nid in node_ids:
+        nid_file_id = extract_file_id_from_node(nid)
+        if not scope_matches(nid_file_id, **scope_kw):
+            raise ValueError(
+                f"Node ID '{nid}' not found.\n"
+                "Tip: Use read_skeleton() to see valid node IDs in your scope."
+            )
+
+    validate_node_ids(node_ids, context)
+
+    file_id = extract_file_id_from_node(node_ids[0]) if node_ids else None
+    warning = ""
+    if file_id and file_id in context["sync_manager"].file_metadata:
+        status = context["sync_manager"].check_file_sync(file_id)
+        if not status["in_sync"]:
+            visible_id = display_file_id(file_id)
+            warning = f"""
+Warning: The cached version of '{visible_id}' may be stale.
+
+{status['reason']}
+
+Tip: Use refresh_document('{visible_id}') to update it.
+
+The cached version is used.
+---
+"""
+
+    try:
+        fidelity = FidelityLevel[fidelity_str]
+    except KeyError:
+        valid_levels = [level.name for level in FidelityLevel]
+        raise ValueError(
+            f"Invalid fidelity_level: '{fidelity_str}'\n"
+            f"Tip: Valid levels: {valid_levels}\n"
+            f"   ABSTRACT: ~10 tokens (summary only)\n"
+            f"   OUTLINE: ~30 tokens (summary + section markers)\n"
+            f"   STRUCTURE: ~50 tokens (headers + entities)\n"
+            f"   DETAILED: ~100 tokens (summary + excerpts)\n"
+            f"   RAW: Full original text"
+        )
+
+    logger.info(f"Modulating {len(node_ids)} nodes at {fidelity_str} fidelity")
+
+    # Blind spot detection reads this history.
+    for node_id in node_ids:
+        file_id = extract_file_id_from_node(node_id)
+        if not scope_matches(file_id, **scope_kw):
+            raise ValueError(
+                f"Node ID '{node_id}' not found.\n"
+                "Tip: Use read_skeleton() to see valid node IDs in your scope."
+            )
+        if file_id not in context["retrieval_history"]:
+            context["retrieval_history"][file_id] = []
+        if node_id not in context["retrieval_history"][file_id]:
+            context["retrieval_history"][file_id].append(node_id)
+
+    try:
+        result = context["compressor"].modulate_region(node_ids, fidelity)
+        try:
+            from ..token_estimation import TokenEstimator
+            from .token_optimization_handlers import _get_tracker
+
+            _sid = args.get("session_id") or "default"
+            _model_for_savings = args.get("model") or None
+            _expanded_tokens = TokenEstimator().count_tokens(result) if result else 0
+            if _expanded_tokens > 0:
+                _get_tracker(_sid, _model_for_savings).record_expansion_debit(
+                    tool_name="modulate_region",
+                    expanded_tokens=_expanded_tokens,
+                    reason=f"fidelity={fidelity_str}",
+                    model=_model_for_savings,
+                )
+        except Exception as exc:
+            logger.warning(f"SavingsTracker.record_expansion_debit failed: {exc}")
+        return warning + result
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to modulate region: {str(e)}\n"
+            f"Tip: Verify node IDs are valid with read_skeleton()"
+        ) from e
+
+
+async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) -> str:
+    """Handle search_semantic tool call.
+
+    Each result has two scores:
+    - similarity: how well the node matches the query
+    - importance: how central the node is in the document graph (PageRank)
+
+    Args:
+        context: Server context dict
+        args: Tool arguments containing query, optional file_id and top_k
+
+    Returns:
+        JSON string with search results including similarity scores
+    """
+    query = args["query"]
+    file_id = args.get("file_id")
+    scoped_file_id = _scoped_file_id(file_id, args) if file_id else None
+    top_k = args.get("top_k", 5)
+    evidence_aware = args.get("evidence_aware", False)
+    min_similarity = args.get("min_similarity")
+    file_filter = _scope_file_filter(args)
+
+    logger.info(
+        "Semantic search: %d characters in %s", len(query), scoped_file_id or "scoped files"
+    )
+
+    # The retrieval is CPU-bound. A worker thread keeps the event loop responsive.
+    compressor = context["compressor"]
+    # Label for a compressor that does not report a score type. The ranking "hybrid" always uses
+    # reciprocal rank fusion (RRF).
+    _fallback_score_type = "rrf" if _search_ranking() == "hybrid" else "cosine"
+
+    def _valid_score_type(candidate: object) -> str:
+        # Accept only known labels, because a compressor can return any object here.
+        return candidate if candidate in ("cosine", "rrf") else _fallback_score_type
+
+    if evidence_aware:
+        evidence = await asyncio.to_thread(
+            compressor.retrieve_evidence,
+            query=query,
+            file_id=scoped_file_id,
+            top_k=top_k,
+            min_similarity=min_similarity,
+            file_filter=file_filter,
+        )
+        search_results = _scope_filtered_results(evidence.scores, args)
+        _ranker_score_type = _valid_score_type(getattr(evidence, "score_type", None))
+    else:
+        evidence = None
+        # The ranking "auto" decides for each query whether to fuse, so prefer the method that reports
+        # the score type together with the results.
+        typed_fn = getattr(compressor, "search_semantic_with_scores_typed", None)
+        raw_results = None
+        _ranker_score_type = _fallback_score_type
+        if callable(typed_fn):
+            typed_out = await asyncio.to_thread(
+                typed_fn, query, scoped_file_id, top_k, file_filter=file_filter
+            )
+            if (
+                isinstance(typed_out, tuple)
+                and len(typed_out) == 2
+                and typed_out[1] in ("cosine", "rrf")
+            ):
+                raw_results, _ranker_score_type = typed_out
+        if raw_results is None:
+            raw_results = await asyncio.to_thread(
+                compressor.search_semantic_with_scores,
+                query,
+                scoped_file_id,
+                top_k,
+            )
+            _ranker_score_type = _fallback_score_type
+        search_results = _scope_filtered_results(raw_results, args)
+
+    search_results = _temporal_filter_search_results(context, search_results, args)[:top_k]
+    await save_refreshed_documents(context)
+
+    # An RRF score is not a cosine similarity. The label tells callers which one they receive.
+    _score_type = _ranker_score_type
+
+    results = []
+    for node_id, similarity_score in search_results:
+        node = context["compressor"].chunks[node_id]
+        summary = context["compressor"]._generate_summary(node.text, max_length=100)
+        results.append(
+            {
+                "node_id": node_id,
+                "similarity": round(similarity_score, 3),
+                "score_type": _score_type,
+                "importance": round(node.importance, 3),
+                "summary": summary,
+                "tokens": node.metadata.get("tokens", 0),
+            }
+        )
+
+    response = {
+        "query": query,
+        "file_id": file_id,
+        "evidence_aware": evidence_aware,
+        "score_type": _score_type,
+        "total_results": len(results),
+        "results": results,
+        "tip": "Use modulate_region() with node_ids to retrieve full content",
+        "score_explanation": {
+            "similarity": (
+                "RRF score (rank-fusion, not cosine; higher = better match)"
+                if _score_type == "rrf"
+                else "Semantic match to query (higher = better match)"
+            ),
+            "importance": "PageRank centrality in document graph (higher = more central)",
+        },
+        "temporal_filters": {
+            "as_of": (
+                format_timestamp(coerce_timestamp(args["as_of"])) if args.get("as_of") else None
+            ),
+            "include_invalidated": args.get("include_invalidated", False),
+        },
+    }
+    if evidence is not None:
+        response["evidence"] = {
+            "sufficient": evidence.sufficient,
+            "best_score": round(evidence.best_score, 3),
+            "threshold": evidence.threshold,
+            "used_expanded_search": evidence.used_expanded_search,
+            "message": evidence.message,
+        }
+
+    try:
+        compressor = context["compressor"]
+        if hasattr(compressor, "_access_tracker"):
+            accessed_files = set()
+            for r in results:
+                fid = extract_file_id_from_node(r["node_id"])
+                if fid:
+                    accessed_files.add(fid)
+            for fid in accessed_files:
+                await _call_explicit_optional_method(
+                    compressor,
+                    "_access_tracker",
+                    "record_access",
+                    fid,
+                    access_type="search_semantic",
+                )
+                temporal_graph = _compressor_temporal_graph(compressor)
+                if temporal_graph is not None:
+                    temporal_graph.record_access(
+                        fid,
+                        access_type="search_semantic",
+                        metadata={"query": query},
+                    )
+    except Exception as exc:
+        logger.warning(f"Access tracking failed during semantic search: {exc}")
+
+    return json.dumps(response, indent=2)
+
+
+async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str, Any]) -> str:
+    """Handle adapt_to_context_window tool call.
+
+    Args:
+        context: Server context dict
+        args: Tool arguments containing file_id, available_tokens, optional max_tokens and query_priority
+
+    Returns:
+        Adapted skeleton text
+
+    Raises:
+        ValueError: If validation fails
+        RuntimeError: If adaptation fails
+    """
+    file_id = args["file_id"]
+    scoped_file_id = _scoped_file_id(file_id, args)
+    available_tokens = args["available_tokens"]
+    max_tokens = args.get("max_tokens", 100000)
+    query_priority = args.get("query_priority", 0.5)
+
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
+    validate_token_count(available_tokens, max_tokens)
+
+    if not 0.0 <= query_priority <= 1.0:
+        raise ValueError(
+            f"query_priority must be between 0.0 and 1.0, got {query_priority}\n"
+            "Tip: 0.0 = low priority, 0.5 = medium, 1.0 = high priority"
+        )
+
+    logger.info(
+        f"Adapting skeleton for {file_id}: {available_tokens}/{max_tokens} tokens available"
+    )
+
+    try:
+        result = context["context_window_adapter"].adapt_to_context_window(
+            file_id=scoped_file_id,
+            available_tokens=available_tokens,
+            max_tokens=max_tokens,
+            query_priority=query_priority,
+        )
+        return result
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to adapt to context window: {str(e)}\n"
+            "Tip: Check that the document exists and the token counts are valid."
+        ) from e
+
+
+async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]) -> str:
+    """Handle multilevel_encode tool call.
+
+    Args:
+        context: Server context dict
+        args: Tool arguments containing file_id and available_tokens
+
+    Returns:
+        Multi-level encoded skeleton
+
+    Raises:
+        ValueError: If validation fails
+        RuntimeError: If encoding fails
+    """
+    file_id = args["file_id"]
+    scoped_file_id = _scoped_file_id(file_id, args)
+    available_tokens = args["available_tokens"]
+
+    validate_file_id(scoped_file_id, context, must_exist=True, args=args)
+    validate_token_count(available_tokens)
+
+    logger.info(
+        f"Generating multi-level encoding for {file_id}: {available_tokens} tokens available"
+    )
+
+    try:
+        result = context["multilevel_encoder"].generate_adaptive_skeleton(
+            scoped_file_id, available_tokens
+        )
+        return result
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to generate multi-level encoding: {str(e)}\n"
+            "Tip: Try at least 1000 available tokens."
+        ) from e

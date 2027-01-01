@@ -1,4 +1,4 @@
-"""Phase 1 tenancy tests for scoped document identity and isolation."""
+"""Documents of different tenants have separate ids and are isolated from each other."""
 
 import json
 from pathlib import Path

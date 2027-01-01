@@ -1,8 +1,4 @@
-"""Module-level constants for the MCP core routing package.
-
-Moved verbatim from mcp_core.py (N2 slice 2). `CORE_STABLE_TOOL_NAMES` has
-exactly one owner in this package -- nowhere else redefines it.
-"""
+"""Constants that the modules of this package share."""
 
 from typing import Set
 

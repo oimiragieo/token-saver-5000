@@ -1,11 +1,4 @@
-"""
-Comprehensive tests for detection_handlers.py
-
-Coverage target: 80%+ (currently 25%)
-Tests blind spot detection and hallucination detection handlers.
-
-Version: 0.7.0 - Updated for async handlers with rate limiting
-"""
+"""Tests for the MCP handlers that detect blind spots and unsupported statements."""
 
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
@@ -62,7 +55,7 @@ def mock_context():
     mock_halo_detector = Mock()
     context["halo_detector"] = mock_halo_detector
 
-    # Mock compressor with graphs dict (v0.7.0 - required for file_id validation)
+    # Mock compressor with graphs dict
     # Note: SemanticCompressor uses 'graphs' not 'documents' as the dict name
     mock_compressor = Mock()
     mock_compressor.graphs = {
@@ -132,7 +125,7 @@ class TestHandleCheckBlindSpots:
             ["quantum_paper_n1", "quantum_paper_n5"],
         )
         mock_context["blind_spot_detector"].format_report.assert_called_once_with(report)
-        # Should NOT have auto-correction since auto_inject is empty
+        # auto_inject is empty.
         assert "AUTO-CORRECTION" not in result
 
     @pytest.mark.asyncio
@@ -311,7 +304,7 @@ class TestHandleDetectHallucination:
         assert "[OK]" in result
         assert "grounded" in result.lower()
         assert "No hallucination detected" in result
-        assert "[ALERT]" not in result  # Should NOT have alert emoji
+        assert "[ALERT]" not in result
         mock_context["halo_detector"].detect_hallucination.assert_called_once_with(
             "The quantum gate fidelity was measured at 99.2%", "quantum_paper"
         )
@@ -329,7 +322,7 @@ class TestHandleDetectHallucination:
 
         args = {
             "ai_response": "The paper discusses neural network architectures",
-            "file_id": "quantum_paper",  # Wrong topic!
+            "file_id": "quantum_paper",  # a document on another topic
         }
 
         # Execute
@@ -375,7 +368,7 @@ class TestHandleDetectHallucination:
         assert "low similarity" in result
         assert "not present in the source document" in result
         assert "Overconfident claims" in result
-        # Verify bullet formatting (uses dashes for enterprise-grade ASCII output)
+        # Lists use dashes.
         assert "  -" in result
 
     @pytest.mark.asyncio

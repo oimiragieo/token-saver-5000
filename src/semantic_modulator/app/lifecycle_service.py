@@ -107,7 +107,7 @@ class ServerLifecycleService:
             save_file_sync_metadata()
             logger.info("server_shutdown", phase="state_persisted")
         except Exception as e:  # pragma: no cover - exercised via server integration tests
-            logger.error("server_shutdown_error", error=str(e), exc_info=True)
+            logger.error("server_shutdown_error", error=e, exc_info=True)
 
         logger.info("server_shutdown", phase="complete")
         return False

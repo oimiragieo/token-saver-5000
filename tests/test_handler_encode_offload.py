@@ -1,15 +1,6 @@
-"""
-Receipts for roadmap A3: the read_skeleton + search_semantic MCP handlers run
-their synchronous CPU-bound work (query encode + skeleton/ranking) OFF the event
-loop via ``asyncio.to_thread``, not inline on the loop thread.
+"""read_skeleton and search_semantic run their computation outside the event loop.
 
-No output change — these tests only assert the sync work executed on a worker
-thread (different thread id than the running event loop) so a long compression
-cannot stall the loop / other concurrent MCP sessions.
-
-Run with:
-    cd token-saver-5000
-    PYTHONPATH=. pytest tests/test_handler_encode_offload.py -v
+The tests compare the thread of the computation with the thread of the event loop.
 """
 
 import threading
@@ -35,11 +26,11 @@ class _RecordingCompressor:
         self.thread_ids = {}
 
     # --- search_semantic path ------------------------------------------------
-    def search_semantic_with_scores(self, query, file_id, top_k):
+    def search_semantic_with_scores(self, query, file_id, top_k, file_filter=None):
         self.thread_ids["search_semantic_with_scores"] = threading.get_ident()
         return [("doc_n0", 0.9)]
 
-    def retrieve_evidence(self, query, file_id, top_k, min_similarity):
+    def retrieve_evidence(self, query, file_id, top_k, min_similarity, file_filter=None):
         self.thread_ids["retrieve_evidence"] = threading.get_ident()
         ev = MagicMock()
         ev.scores = [("doc_n0", 0.9)]
@@ -74,10 +65,7 @@ class TestSearchSemanticOffload:
 
         ran_on = comp.thread_ids.get("search_semantic_with_scores")
         assert ran_on is not None, "search_semantic_with_scores was never called"
-        assert ran_on != loop_tid, (
-            "search_semantic_with_scores ran on the EVENT-LOOP thread — A3 offload "
-            "missing (it must run via asyncio.to_thread on a worker thread)."
-        )
+        assert ran_on != loop_tid, "search_semantic_with_scores ran in the thread of the event loop"
 
     @pytest.mark.asyncio
     async def test_search_semantic_evidence_aware_runs_on_worker_thread(self):
@@ -90,9 +78,7 @@ class TestSearchSemanticOffload:
 
         ran_on = comp.thread_ids.get("retrieve_evidence")
         assert ran_on is not None, "retrieve_evidence was never called"
-        assert (
-            ran_on != loop_tid
-        ), "retrieve_evidence ran on the EVENT-LOOP thread — A3 offload missing."
+        assert ran_on != loop_tid, "retrieve_evidence ran in the thread of the event loop"
 
 
 class TestReadSkeletonOffload:
@@ -101,8 +87,7 @@ class TestReadSkeletonOffload:
         loop_tid = _loop_thread_id()
         captured = {}
 
-        # Replace the (synchronous) pipeline with a recorder so we can confirm
-        # WHICH thread it executes on — without needing a fully-wired compressor.
+        # A stand-in for the pipeline that records the thread in which it runs.
         def fake_pipeline(**kwargs):
             captured["thread_id"] = threading.get_ident()
             skel = MagicMock()
@@ -122,11 +107,11 @@ class TestReadSkeletonOffload:
             }
 
         monkeypatch.setattr(
-            "src.handlers.compression_handlers_ingest.run_read_skeleton_pipeline",
+            "src.handlers.compression_handlers_read.run_read_skeleton_pipeline",
             fake_pipeline,
         )
         monkeypatch.setattr(
-            "src.handlers.compression_handlers_ingest.validate_file_id",
+            "src.handlers.compression_handlers_read.validate_file_id",
             lambda *a, **k: None,
         )
 
@@ -140,7 +125,6 @@ class TestReadSkeletonOffload:
         await handle_read_skeleton(context, {"file_id": "doc", "selection_mode": "baseline"})
 
         assert "thread_id" in captured, "pipeline was never invoked"
-        assert captured["thread_id"] != loop_tid, (
-            "run_read_skeleton_pipeline ran on the EVENT-LOOP thread — A3 offload "
-            "missing (it must run via asyncio.to_thread on a worker thread)."
-        )
+        assert (
+            captured["thread_id"] != loop_tid
+        ), "run_read_skeleton_pipeline ran in the thread of the event loop"

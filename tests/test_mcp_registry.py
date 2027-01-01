@@ -90,7 +90,7 @@ def test_registry_build_rejects_an_unresolved_handler(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_registry_handler_proxy_observes_runtime_handler_patches():
-    """The refactor keeps the old patch/reload behavior of route dispatch."""
+    """A patched handler is used by the dispatcher."""
     with patch(
         "src.handlers.compression_handlers.handle_ingest",
         new_callable=AsyncMock,

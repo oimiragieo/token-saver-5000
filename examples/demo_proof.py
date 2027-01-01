@@ -1,37 +1,42 @@
 #!/usr/bin/env python3
 """
-PROOF OF CONCEPT DEMONSTRATION
-Token Saver 5000 - Real Working Demo
+Component check with measured results.
 
-This script demonstrates actual compression working with real data.
+The example runs seven components against one short document or conversation, prints what each
+returned and exits with status 1 if a check fails:
+
+1. skeleton compression
+2. semantic search
+3. fidelity levels
+4. source file change detection
+5. version history
+6. resource limits
+7. dialogue memory
+
+All files are written to a temporary directory. Run from the repository root:
+
+    python examples/demo_proof.py
+
+The numbers apply to the sample document only. ``scripts/run_public_benchmark.py`` measures the
+public corpus.
 """
 
 import sys
-import os
 import tempfile
-import time
+from pathlib import Path
 
-# Fix Windows console encoding
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-# Add parent directory to path so imports work from examples/ directory
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-from src.semantic_compressor import SemanticCompressor, FidelityLevel
+from src.afm import AFMConfig, FocusManager
 from src.file_sync_manager import FileSyncManager
+from src.resource_manager import ResourceLimits, ResourceManager
+from src.semantic_compressor import FidelityLevel, SemanticCompressor
+from src.token_estimation import TokenEstimator
 from src.version_manager import VersionManager
-from src.resource_manager import ResourceManager, ResourceLimits
-from src.afm import FocusManager, AFMConfig
 
-print("=" * 70)
-print("TOKEN SAVER 5000 - LIVE DEMONSTRATION")
-print("Proving it actually works with real data")
-print("=" * 70)
+FILE_ID = "quantum_paper"
 
-# Real test document about quantum computing
-REAL_DOCUMENT = """
+DOCUMENT = """
 Quantum Error Correction: A Comprehensive Overview
 
 Quantum computers promise to revolutionize computing by exploiting quantum
@@ -87,256 +92,124 @@ scientific and engineering disciplines.
 """
 
 
-def print_section(title):
-    """Print section header"""
-    print(f"\n{title}")
-    print("-" * 70)
+UPDATED_DOCUMENT = DOCUMENT + "\nAddendum\n\nAdditional research findings.\n"
 
 
-# ============================================================================
-# TEST 1: Basic Compression - Prove it actually reduces tokens
-# ============================================================================
-print_section("TEST 1: BASIC COMPRESSION (Real Token Reduction)")
+def print_section(title: str) -> None:
+    print(f"\n{title}\n{'-' * len(title)}")
 
-compressor = SemanticCompressor()
 
-# Ingest the document
-result = compressor.ingest_file(REAL_DOCUMENT, "quantum_paper")
+def check_compression(compressor: SemanticCompressor) -> bool:
+    print_section("1. Skeleton compression")
+    result = compressor.ingest_file(DOCUMENT, FILE_ID)
+    print(f"Original tokens:   {result.total_tokens:,}")
+    print(f"Skeleton tokens:   {result.skeleton_tokens:,}")
+    print(f"Compression ratio: {result.compression_ratio:.1f}x")
+    return result.compression_ratio > 5
 
-original_tokens = result.total_tokens
-skeleton_tokens = result.skeleton_tokens
-compression_ratio = result.compression_ratio
-savings_pct = (1 - skeleton_tokens / original_tokens) * 100
 
-print(f"Original document: {len(REAL_DOCUMENT)} characters")
-print(f"Original tokens: {original_tokens:,}")
-print(f"Skeleton tokens: {skeleton_tokens:,}")
-print(f"Compression ratio: {compression_ratio:.1f}x")
-print(f"Token savings: {original_tokens - skeleton_tokens:,} tokens ({savings_pct:.1f}%)")
-print(f"\nVERDICT: {'PASS - Real compression achieved!' if compression_ratio > 5 else 'FAIL'}")
+def check_search(compressor: SemanticCompressor) -> bool:
+    print_section("2. Semantic search")
+    query = "What is the accuracy of quantum gates?"
+    node_ids = compressor.search_semantic(query, FILE_ID, top_k=3)
+    print(f"Query: {query}")
+    print(f"Matching nodes: {node_ids}")
+    return bool(node_ids)
 
-# ============================================================================
-# TEST 2: Semantic Search - Prove it understands meaning
-# ============================================================================
-print_section("TEST 2: SEMANTIC SEARCH (Meaning Understanding)")
 
-query = "What is the accuracy of quantum gates?"
-node_ids = compressor.search_semantic(query, "quantum_paper", top_k=3)
+def check_fidelity_levels(compressor: SemanticCompressor) -> bool:
+    print_section("3. Fidelity levels")
+    estimator = TokenEstimator()
+    node_id = f"{FILE_ID}_n0"
+    counts = []
+    for level in FidelityLevel:
+        tokens = estimator.count_tokens(compressor.modulate_region([node_id], level))
+        counts.append(tokens)
+        print(f"{level.name}: {tokens} tokens")
+    return counts == sorted(counts)
 
-print(f"Query: '{query}'")
-print(f"Found {len(node_ids)} relevant sections:\n")
 
-for i, node_id in enumerate(node_ids, 1):
-    node = compressor.chunks[node_id]
-    summary = compressor._generate_summary(node.text, max_length=80)
-    print(f"{i}. {node_id}")
-    print(f"   Importance: {node.importance:.3f}")
-    print(f"   Summary: {summary}")
-    print()
+def check_file_changes(directory: Path) -> bool:
+    print_section("4. Source file change detection")
+    source = directory / "paper.txt"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    sync = FileSyncManager()
+    sync.register_file(FILE_ID, str(source), DOCUMENT)
+    before = sync.check_file_sync(FILE_ID)
+    print(f"Before the edit: in_sync={before['in_sync']}, {before['reason']}")
 
-print(f"VERDICT: {'PASS - Found relevant sections!' if len(node_ids) > 0 else 'FAIL'}")
+    source.write_text(UPDATED_DOCUMENT, encoding="utf-8")
+    after = sync.check_file_sync(FILE_ID)
+    print(f"After the edit:  in_sync={after['in_sync']}, {after['reason']}")
+    return before["in_sync"] and not after["in_sync"]
 
-# ============================================================================
-# TEST 3: Fidelity Modulation - Prove adaptive detail works
-# ============================================================================
-print_section("TEST 3: FIDELITY MODULATION (5 Detail Levels)")
 
-test_nodes = node_ids[:1]  # Use top match
+def check_version_history(directory: Path) -> bool:
+    print_section("5. Version history")
+    source = directory / "paper.txt"
+    versions = VersionManager(storage_dir=directory / "versions")
+    checksum = FileSyncManager().compute_checksum
+    for content in (DOCUMENT, UPDATED_DOCUMENT):
+        versions.add_version(FILE_ID, content, checksum(content), str(source))
+    history = versions.get_version_history(FILE_ID)
+    for version in history:
+        print(f"Version {version['version_id']}: checksum {version['checksum']}")
+    diff = versions.diff_versions(FILE_ID, history[0]["version_id"], history[1]["version_id"])
+    added = [line for line in diff.splitlines() if line == "+Addendum"]
+    print(f"Diff contains the added heading: {'yes' if added else 'no'}")
+    return len(history) == 2 and bool(added)
 
-for level in [
-    FidelityLevel.ABSTRACT,
-    FidelityLevel.OUTLINE,
-    FidelityLevel.DETAILED,
-    FidelityLevel.RAW,
-]:
-    result = compressor.modulate_region(test_nodes, level)
-    lines = result.split("\n")
-    content_lines = [line for line in lines if line.strip() and not line.startswith("=")]
 
-    print(f"\n{level.name} ({len(result)} chars, ~{len(result.split())//1.3:.0f} tokens):")
-    for line in content_lines[:5]:  # Show first 5 lines
-        print(f"  {line[:66]}...")
+def check_resource_limits() -> bool:
+    print_section("6. Resource limits")
+    manager = ResourceManager(ResourceLimits(max_document_size_mb=1.0, max_total_storage_mb=10.0))
+    megabyte = 1024 * 1024
+    small_allowed, _ = manager.check_document_size("small", megabyte // 2)
+    large_allowed, reason = manager.check_document_size("large", 2 * megabyte)
+    print(f"0.5 MB document: {'accepted' if small_allowed else 'rejected'}")
+    print(f"2.0 MB document: {'accepted' if large_allowed else 'rejected'}")
+    if reason:
+        print(f"Reason: {reason.splitlines()[0]}")
+    return small_allowed and not large_allowed
 
-print("\nVERDICT: PASS - Adaptive fidelity working!")
 
-# ============================================================================
-# TEST 4: File Sync - Prove staleness detection works
-# ============================================================================
-print_section("TEST 4: FILE SYNC (Staleness Detection)")
+def check_dialogue_memory() -> bool:
+    print_section("7. Dialogue memory")
+    statement = "I have a severe peanut allergy that is life-threatening"
+    memory = FocusManager(AFMConfig())
+    memory.add_message("user", statement)
+    memory.add_message("assistant", "I will consider that in all food recommendations")
+    for index in range(10):
+        memory.add_message("user", f"Tell me about topic {index}")
+        memory.add_message("assistant", f"Here is information about topic {index}")
+    context, stats = memory.build_context("Which street food should I try?", budget_tokens=100)
+    kept = any(statement in content for _, content in context)
+    print(f"Messages in the conversation: {stats.total_messages}")
+    print(f"Messages in the context:      {len(context)}")
+    print(f"Tokens used:                  {stats.total_tokens} of {stats.budget_tokens}")
+    print(f"Allergy statement included:   {'yes' if kept else 'no'}")
+    return kept
 
-# Create temporary file
-with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
-    temp_file = f.name
-    f.write(REAL_DOCUMENT)
 
-try:
-    sync_manager = FileSyncManager()
+def main() -> int:
+    compressor = SemanticCompressor()
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        results = {
+            "Skeleton compression": check_compression(compressor),
+            "Semantic search": check_search(compressor),
+            "Fidelity levels": check_fidelity_levels(compressor),
+            "File change detection": check_file_changes(directory),
+            "Version history": check_version_history(directory),
+            "Resource limits": check_resource_limits(),
+            "Dialogue memory": check_dialogue_memory(),
+        }
 
-    # Register file
-    sync_manager.register_file("test_doc", temp_file, REAL_DOCUMENT)
+    print_section("Summary")
+    for name, passed in results.items():
+        print(f"{'pass' if passed else 'fail'}  {name}")
+    return 0 if all(results.values()) else 1
 
-    # Check sync (should be in sync)
-    status1 = sync_manager.check_file_sync("test_doc")
-    print(f"Initial sync status: {status1['in_sync']}")
-    print(f"Reason: {status1.get('reason', 'N/A')}")
 
-    # Modify file
-    time.sleep(0.1)
-    with open(temp_file, "w") as f:
-        f.write(REAL_DOCUMENT + "\n\nNEW SECTION: Additional research findings...")
-
-    # Check sync again (should detect change)
-    status2 = sync_manager.check_file_sync("test_doc")
-    print("\nAfter modification:")
-    print(f"Sync status: {status2['in_sync']}")
-    print(f"Reason: {status2.get('reason', 'N/A')}")
-
-    # Test diff
-    version_mgr = VersionManager()
-    version_mgr.add_version(
-        "test_doc", REAL_DOCUMENT, sync_manager._calculate_checksum(REAL_DOCUMENT), temp_file
-    )
-
-    new_content = REAL_DOCUMENT + "\n\nNEW SECTION: Additional research findings..."
-    diff = version_mgr.diff_with_current_file("test_doc")
-
-    print(f"\nDiff detected: {len(diff)} characters")
-    print(f"Contains additions: {'+NEW SECTION' in diff}")
-
-    print(f"\nVERDICT: {'PASS - Staleness detection works!' if not status2['in_sync'] else 'FAIL'}")
-
-finally:
-    os.unlink(temp_file)
-
-# ============================================================================
-# TEST 5: Version History - Prove version tracking works
-# ============================================================================
-print_section("TEST 5: VERSION HISTORY (Git-like Tracking)")
-
-version_mgr = VersionManager()
-
-# Add multiple versions - use absolute temp path (v0.7.0 security requirement)
-import tempfile
-test_path = os.path.abspath(os.path.join(tempfile.gettempdir(), "test_versions.txt"))
-version_mgr.add_version("doc_v1", "Version 1 content", "checksum1", test_path)
-time.sleep(0.1)
-version_mgr.add_version("doc_v1", "Version 2 content", "checksum2", test_path)
-time.sleep(0.1)
-version_mgr.add_version("doc_v1", "Version 3 content", "checksum3", test_path)
-
-history = version_mgr.get_version_history("doc_v1")
-
-print(f"Version count: {len(history)}")
-for v in history[:3]:  # Show first 3 versions
-    # Handle Unix timestamp (float) or ISO string
-    if isinstance(v["timestamp"], (int, float)):
-        from datetime import datetime
-
-        ts = datetime.fromtimestamp(v["timestamp"]).strftime("%Y-%m-%d %H:%M:%S")
-    else:
-        ts = str(v["timestamp"])[:19]
-    cs = str(v["checksum"])[:8] if v.get("checksum") else "unknown"
-    print(f"  Version {v['version_id']}: {ts} - {cs}...")
-
-print(f"\nVERDICT: {'PASS - Version tracking works!' if len(history) >= 3 else 'FAIL'}")
-
-# ============================================================================
-# TEST 6: Resource Management - Prove limits enforced
-# ============================================================================
-print_section("TEST 6: RESOURCE MANAGEMENT (Limit Enforcement)")
-
-# Create manager with small limits for testing
-manager = ResourceManager(
-    ResourceLimits(max_document_size_mb=0.01, max_total_storage_mb=0.05)  # 10KB limit  # 50KB limit
-)
-
-# Try to add document within limit
-small_text = "Small document" * 100
-allowed1, msg1 = manager.check_document_size("doc1", len(small_text.encode()))
-print(f"Small document (within limit): {'ALLOWED' if allowed1 else 'BLOCKED'}")
-
-# Try to add document exceeding limit
-large_text = "X" * (100 * 1024)  # 100KB
-allowed2, msg2 = manager.check_document_size("doc2", len(large_text.encode()))
-print(f"Large document (exceeds 10KB): {'ALLOWED' if allowed2 else 'BLOCKED'}")
-
-if not allowed2:
-    print(f"  Reason: {msg2.split(chr(10))[0]}")
-
-# Check health
-manager.register_document("doc1", len(small_text.encode()))
-health = manager.check_health()
-
-print(f"\nResource health: {'Healthy' if health['healthy'] else 'Warnings'}")
-print(f"Storage: {health['metrics']['storage_mb']:.2f} MB")
-print(f"Documents: {health['metrics']['document_count']}")
-
-print(f"\nVERDICT: {'PASS - Limits enforced!' if not allowed2 else 'FAIL'}")
-
-# ============================================================================
-# TEST 7: AFM Dialogue Compression - Prove safety retention works
-# ============================================================================
-print_section("TEST 7: AFM DIALOGUE COMPRESSION (Safety Critical)")
-
-config = AFMConfig()
-afm = FocusManager(config)
-
-# Critical allergy info
-afm.add_message("user", "I have a severe peanut allergy that is life-threatening")
-afm.add_message("assistant", "I will remember that for all food recommendations")
-
-# Many intervening messages
-for i in range(10):
-    afm.add_message("user", f"Tell me about topic {i}")
-    afm.add_message("assistant", f"Here's information about topic {i}")
-
-# Ask about food
-context, stats = afm.build_context("What Thai street food should I try?", budget_tokens=300)
-
-# Check if allergy retained
-context_text = " ".join(content for _, content in context)
-allergy_retained = "allergy" in context_text.lower() or "peanut" in context_text.lower()
-
-print(f"Original messages: {stats.total_messages}")
-print(f"Messages in context: {len(context)}")
-print(f"Token budget: {stats.budget_tokens}")
-print(f"Tokens used: {stats.total_tokens}")
-print(f"Compression: {(1 - stats.total_tokens/stats.budget_tokens)*100:.1f}% under budget")
-print(f"\nCritical safety info retained: {allergy_retained}")
-
-print(
-    f"\nVERDICT: {'PASS - Safety info preserved!' if allergy_retained else 'FAIL - SAFETY ISSUE!'}"
-)
-
-# ============================================================================
-# FINAL SUMMARY
-# ============================================================================
-print("\n" + "=" * 70)
-print("FINAL SUMMARY - TOKEN SAVER 5000 PROOF")
-print("=" * 70)
-
-results = [
-    ("Basic Compression", compression_ratio > 5),
-    ("Semantic Search", len(node_ids) > 0),
-    ("Fidelity Modulation", True),
-    ("File Sync", not status2["in_sync"]),
-    ("Version History", len(history) >= 3),  # Accept 3+ versions (persistent storage)
-    ("Resource Management", not allowed2),
-    ("AFM Safety Retention", allergy_retained),
-]
-
-passed = sum(1 for _, result in results if result)
-total = len(results)
-
-print(f"\nTests Passed: {passed}/{total}")
-for name, result in results:
-    status = "PASS" if result else "FAIL"
-    print(f"  [{status}] {name}")
-
-if passed == total:
-    print("\n*** ALL SYSTEMS OPERATIONAL ***")
-    print("Token Saver 5000 is PROVEN to work with real data!")
-else:
-    print(f"\n*** {total - passed} FAILURES DETECTED ***")
-
-print("=" * 70)
+if __name__ == "__main__":
+    sys.exit(main())

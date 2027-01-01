@@ -1,15 +1,4 @@
-"""End-to-End Scenario Tests for Token Saver 5000 v0.7.0.
-
-This module contains comprehensive integration tests that simulate real user workflows
-from start to finish, validating that multiple features work together seamlessly.
-
-Test Coverage:
-- Research paper workflows (5 tests)
-- Codebase documentation workflows (5 tests)
-- Dialogue management workflows (5 tests)
-
-Each test represents a complete user journey with validation at every step.
-"""
+"""Workflows with research papers, code documentation and dialogue memory across several tools."""
 
 import asyncio
 import json
@@ -105,8 +94,6 @@ Surface codes provide a practical path to fault-tolerant quantum computing.
         # Stats handler returns formatted text with emoji
         assert "Total nodes:" in stats_str or "documents" in stats_str.lower()
 
-        print("Research paper workflow: ingestion and reading successful")
-
     @pytest.mark.asyncio
     async def test_research_paper_multi_fidelity_comparison(self, handler_context):
         """Test same paper compressed at different fidelity levels."""
@@ -138,8 +125,6 @@ local hidden variable theory can reproduce all predictions of quantum mechanics.
             result_str = await compression_handlers.handle_ingest(handler_context, ingest_args)
             result = json.loads(result_str)
             assert result.get("status") == "success" or "file_id" in result
-
-        print(f"Multi-fidelity comparison: {len(fidelity_levels)} levels tested")
 
     @pytest.mark.asyncio
     async def test_research_paper_version_tracking(self, handler_context, temp_dir):
@@ -195,8 +180,6 @@ Training took 6 hours on a single GPU with batch size 64.
         history = json.loads(history_result_str)
         assert "versions" in history
 
-        print(f"Version tracking: {len(history['versions'])} versions managed")
-
     @pytest.mark.asyncio
     async def test_research_paper_with_ace_enhancement(self, handler_context):
         """Test paper compression enhanced with ACE framework insights."""
@@ -229,8 +212,6 @@ a unified framework for interpreting predictions based on game theory principles
         ace_result = json.loads(ace_result_str)
         assert ace_result.get("status") == "success"
 
-        print("ACE enhancement: Insights generated")
-
     @pytest.mark.asyncio
     async def test_research_paper_batch_processing(self, handler_context):
         """Test batch processing of multiple related papers."""
@@ -255,8 +236,6 @@ and quantum approximate optimization algorithm (QAOA) with experiment {i+1}.
             result_str = await compression_handlers.handle_ingest(handler_context, paper)
             result = json.loads(result_str)
             assert result.get("status") == "success" or "file_id" in result
-
-        print(f"Batch processing: {len(papers)} papers ingested")
 
 
 # ============================================================================
@@ -309,8 +288,6 @@ class Database:
             result = json.loads(result_str)
             assert result.get("status") == "success" or "file_id" in result
 
-        print(f"Multi-file compression: {len(project_files)} files processed")
-
     @pytest.mark.asyncio
     async def test_codebase_code_and_comments_separation(self, handler_context, temp_dir):
         """Test code compression preserving docstrings."""
@@ -353,8 +330,6 @@ def calculate_fibonacci(n: int) -> int:
         result = json.loads(result_str)
         assert result.get("status") == "success" or "file_id" in result
 
-        print("Code/docs separation: Docstrings preserved, implementation compressed")
-
     @pytest.mark.asyncio
     async def test_codebase_file_sync_and_refresh(self, handler_context, temp_dir):
         """Test automatic staleness detection and selective refresh."""
@@ -385,8 +360,6 @@ def calculate_fibonacci(n: int) -> int:
         # Result is JSON with sync status
         sync_data = json.loads(sync_status_str)
         assert "in_sync" in sync_data or "status" in sync_data
-
-        print("File sync: Staleness detected")
 
     @pytest.mark.asyncio
     async def test_codebase_version_evolution(self, handler_context, temp_dir):
@@ -424,8 +397,6 @@ def calculate_fibonacci(n: int) -> int:
         history = json.loads(history_str)
         assert "versions" in history
 
-        print(f"Version evolution: {len(history['versions'])} versions tracked")
-
     @pytest.mark.asyncio
     async def test_codebase_multimodal_compression(self, handler_context, temp_dir):
         """Test compression of mixed content types."""
@@ -449,8 +420,6 @@ def calculate_fibonacci(n: int) -> int:
             )
             result = json.loads(result_str)
             assert result.get("status") == "success" or "file_id" in result
-
-        print(f"Multimodal compression: {len(files)} mixed content types processed")
 
 
 # ============================================================================
@@ -496,8 +465,6 @@ class TestDialogueWorkflow:
         stats_str = await afm_handlers.handle_afm_get_stats(handler_context, {})
         assert "Total messages: 4" in stats_str
 
-        print("Dialogue compression: 4 messages, critical facts preserved")
-
     @pytest.mark.asyncio
     async def test_dialogue_recency_vs_importance(self, handler_context):
         """Test recency weighting vs importance in context retrieval."""
@@ -522,8 +489,6 @@ class TestDialogueWorkflow:
         # Critical fact should be included
         assert "shellfish" in context_str.lower() or "allergy" in context_str.lower()
 
-        print("Recency vs importance: Critical old fact surfaced correctly")
-
     @pytest.mark.asyncio
     async def test_dialogue_budget_exhaustion_handling(self, handler_context):
         """Test graceful handling of budget exhaustion."""
@@ -541,8 +506,6 @@ class TestDialogueWorkflow:
         )
         # Should return something, not crash
         assert len(context_str) > 0
-
-        print("Budget exhaustion: Messages handled gracefully")
 
     @pytest.mark.asyncio
     async def test_dialogue_multi_session_persistence(self, handler_context):
@@ -568,8 +531,6 @@ class TestDialogueWorkflow:
             handler_context, {"current_query": "What do you know about me?", "budget_tokens": 500}
         )
         assert "alice" in context_str.lower() or "software" in context_str.lower()
-
-        print("Multi-session persistence: Messages persisted")
 
     @pytest.mark.asyncio
     async def test_dialogue_full_pipeline_integration(self, handler_context, temp_dir):
@@ -633,5 +594,3 @@ information from errors by encoding logical qubits into many physical qubits.
             handler_context, {"current_query": "quantum summary", "budget_tokens": 500}
         )
         assert len(afm_context_str) > 0
-
-        print("Full pipeline integration: ALL features working seamlessly")

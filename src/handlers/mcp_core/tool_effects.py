@@ -1,4 +1,4 @@
-"""Explicit effect classifications for registered tools."""
+"""Whether a tool reads or changes data."""
 
 # These are intentionally small, conservative policy tables.  Names not in a
 # table are explicitly treated as validation-only/unknown rather than inferred

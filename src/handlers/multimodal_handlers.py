@@ -1,4 +1,4 @@
-"""Stable handlers for production multimodal ingestion."""
+"""Handlers for documents with text, code, images and transcripts."""
 
 from __future__ import annotations
 

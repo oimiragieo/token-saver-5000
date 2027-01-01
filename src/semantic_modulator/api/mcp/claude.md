@@ -1,6 +1,6 @@
 # Folder guide: `src/semantic_modulator/api/mcp/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../../../CLAUDE.md).
 
 ## Contents
 
@@ -10,11 +10,11 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../../../CLAUDE.md)
 
 MCP API facade namespace.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `registry.py`
 
-MCP tool registry facade.
+Access to the MCP tool registry of ``src.handlers.mcp_core``.
 
 | Kind | Name |
 |------|------|
@@ -22,10 +22,10 @@ MCP tool registry facade.
 
 #### `router.py`
 
-MCP router facade.
+Makes the tool router available to the API package.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

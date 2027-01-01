@@ -1,36 +1,15 @@
-"""Independent, sealed-fixture utility oracle for compression-quality gating (MF1).
+"""Graders that check whether a compressed text keeps the information of its source.
 
-Callers can use the same graders as ``tests/test_quality_gate.py`` when
-comparing compression ratios, rerankers and output formats.
+The expected answers and tokens are written by hand in ``tests/fixtures/quality_gate_fixtures.py``.
+This makes the result independent of the ranking that is being tested. In contrast,
+``benchmark_harness.py::_quality_overlap_metrics`` takes the relevant nodes from the search of the
+engine itself, so it cannot detect that the search got worse.
 
-THE DEFECT THIS ROUTES AROUND: ``benchmark_harness.py::_quality_overlap_metrics``
-(``token-saver-5000/src/benchmark_harness.py:132-153``) defines "relevant"
-node ids by calling ``compressor.search_semantic_with_scores(query, ...)`` --
-the very ranker/embedder a compression change would modify. Precision/
-recall/F1 computed that way grades a ranker change against ITS OWN output: a
-reranker that gets systematically WORSE would still score perfectly as long
-as it reranks *consistently* with itself, because the "ground truth" moves
-whenever the ranker does. This oracle never asks the engine what is
-relevant. Every grader below reads FIXED labels hand-authored in
-``tests/fixtures/quality_gate_fixtures.py`` -- author-fixed ground truth,
-never engine-derived.
+The graders only search for text. They load no model and use no network or random numbers.
 
-Sealed + deterministic: no model load, no network, no randomness in this
-module. Every grader is a pure substring / ordering check over plain text.
-``compressor`` callables accepted by ``evaluate_compressor`` are plain
-``Callable[[str], str]`` -- the oracle only ever does string containment
-against them; it never inspects what produced the string (a real engine
-pipeline, a passthrough, a stub, or a partial/broken reference compressor
-all work identically as inputs).
-
-Bidirectional validation (compression-quality-eval skill, P6 -- "the
-broken-oracle trap"): see
-``tests/test_quality_gate.py::TestBidirectionalCompressorEvaluation`` for the
-proof that ``identity_compressor`` (passthrough) PASSES the whole sealed
-corpus, ``empty_compressor`` FAILS the whole corpus, and
-``first_paragraph_compressor`` (a deterministic partial compressor) scores
-STRICTLY BETWEEN 0 and 1 -- proving the oracle discriminates degrees of
-quality loss rather than only detecting the two extremes.
+``tests/test_quality_gate.py`` checks the graders with three reference compressors. One keeps
+everything and passes, one keeps nothing and fails, and one keeps the first paragraph and gets a
+score between 0 and 1.
 """
 
 from __future__ import annotations
@@ -40,27 +19,21 @@ from typing import Callable, List, Protocol, Sequence, Tuple
 
 from .semantic_compressor import FidelityLevel, SemanticCompressor
 
-# ===========================================================================
-# Grader result type
-# ===========================================================================
-
 
 @dataclass(frozen=True)
 class GradeResult:
-    """Pass/fail + score for one grader run against one compressed text."""
+    """Result of one grader for one compressed text."""
 
     passed: bool
     score: float
     missing: List[str] = field(default_factory=list)
 
 
-# ===========================================================================
-# Graders (pure functions -- no ranker/embedder involvement)
-# ===========================================================================
+# --- Graders ---
 
 
 def grade_answerability(compressed_text: str, answer_spans: Sequence[str]) -> GradeResult:
-    """Each fixed answer span must survive verbatim somewhere in the output."""
+    """Check that every answer appears unchanged in the output."""
     if not answer_spans:
         return GradeResult(passed=True, score=1.0, missing=[])
     missing = [span for span in answer_spans if span not in compressed_text]
@@ -73,7 +46,7 @@ def grade_answerability(compressed_text: str, answer_spans: Sequence[str]) -> Gr
 
 
 def grade_byte_identity(compressed_text: str, load_bearing_tokens: Sequence[str]) -> GradeResult:
-    """Numbers/identifiers/code tokens must appear BYTE-IDENTICAL in the output."""
+    """Check that numbers, identifiers and code tokens appear unchanged in the output."""
     if not load_bearing_tokens:
         return GradeResult(passed=True, score=1.0, missing=[])
     missing = [tok for tok in load_bearing_tokens if tok not in compressed_text]
@@ -86,11 +59,7 @@ def grade_byte_identity(compressed_text: str, load_bearing_tokens: Sequence[str]
 
 
 def grade_source_order(compressed_text: str, order_markers: Sequence[str]) -> GradeResult:
-    """Surviving order markers must appear in the SAME relative order as given.
-
-    A marker that is entirely missing means order cannot be verified for it,
-    so a missing marker fails the grader (it does not vacuously pass).
-    """
+    """Check that the markers appear in the given order. A missing marker fails the check."""
     if not order_markers:
         return GradeResult(passed=True, score=1.0, missing=[])
     positions: List[int] = []
@@ -112,7 +81,7 @@ def grade_modulate_region_roundtrip(
     node_id: str,
     expected_substring: str,
 ) -> GradeResult:
-    """A ``[HIDDEN]``/node_id marker must resolve back to real source content."""
+    """Check that a node ID from a skeleton returns the original text."""
     output = compressor.modulate_region([node_id], fidelity_level=FidelityLevel.RAW)
     passed = "[WARN] Node not found" not in output and expected_substring in output
     return GradeResult(
@@ -122,19 +91,13 @@ def grade_modulate_region_roundtrip(
     )
 
 
-# ===========================================================================
-# Corpus-level evaluation -- the entry point a future ratio/reranker/routing
-# flip must call before shipping (design doc §8 Wave 3 gate; MF1).
-# ===========================================================================
+# --- Evaluation of a compressor ---
 
 
 class UtilityFixtureLike(Protocol):
-    """Structural type for a sealed fixture.
+    """Attributes that a fixture needs.
 
-    Deliberately a ``Protocol`` (duck-typed), not an import of the concrete
-    ``QualityGateFixture`` dataclass -- this module lives in ``src/`` and must
-    not depend on ``tests/fixtures/...``. Any object with these four
-    attributes (the real ``QualityGateFixture`` included) works.
+    This is a protocol because ``src`` must not import the fixture class from ``tests``.
     """
 
     fixture_id: str
@@ -146,7 +109,7 @@ class UtilityFixtureLike(Protocol):
 
 @dataclass(frozen=True)
 class CorpusFixtureReport:
-    """Answerability + byte-identity verdict for one fixture."""
+    """Result for one fixture."""
 
     fixture_id: str
     doc_type: str
@@ -160,7 +123,7 @@ class CorpusFixtureReport:
 
 @dataclass(frozen=True)
 class CorpusReport:
-    """Aggregate verdict across the whole sealed fixture set for one compressor."""
+    """Result for all fixtures."""
 
     fixture_reports: Tuple[CorpusFixtureReport, ...]
 
@@ -177,14 +140,11 @@ def evaluate_compressor(
     compressor: Callable[[str], str],
     fixtures: Sequence[UtilityFixtureLike],
 ) -> CorpusReport:
-    """Run ``compressor`` over every sealed fixture's raw text and grade the result.
+    """Compress the text of every fixture and grade the results.
 
-    ``compressor`` is any ``Callable[[str], str]`` -- a real engine's
-    ``ingest_file`` + ``_generate_skeleton().skeleton_text`` pipeline, a
-    passthrough, an empty stub, or a deterministic partial reference
-    compressor. The oracle never inspects ``compressor`` internals; it only
-    checks whether each fixture's hand-labelled ground truth survives in
-    whatever text comes back.
+    Args:
+        compressor: Function that returns the compressed form of a text
+        fixtures: Fixtures with the expected answers and tokens
     """
     reports: List[CorpusFixtureReport] = []
     for fixture in fixtures:
@@ -200,31 +160,23 @@ def evaluate_compressor(
     return CorpusReport(fixture_reports=tuple(reports))
 
 
-# ===========================================================================
-# Reference compressors for bidirectional validation (P6) -- deterministic,
-# no model, no network. See TestBidirectionalCompressorEvaluation.
-# ===========================================================================
+# --- Reference compressors for the tests ---
 
 
 def identity_compressor(text: str) -> str:
-    """KNOWN-GOOD reference: passthrough. Must PASS every fixture."""
+    """Return the text unchanged. Passes every fixture."""
     return text
 
 
 def empty_compressor(text: str) -> str:
-    """KNOWN-BAD reference: returns nothing. Must FAIL every fixture."""
+    """Return an empty text. Fails every fixture."""
     return ""
 
 
 def first_paragraph_compressor(text: str) -> str:
-    r"""Deterministic MID-FIDELITY reference compressor.
+    """Return the first paragraph.
 
-    Keeps only the first ``\n\n``-delimited paragraph/section, drops the
-    rest. Every sealed fixture in ``quality_gate_fixtures.py`` is authored as
-    three ``\n\n``-separated sections with roughly a third of the ground
-    truth (answer spans / load-bearing tokens) in each section, so this
-    reference compressor deterministically lands at PARTIAL recall -- proving
-    the oracle reports a score strictly between 0 and 1 for a compressor that
-    is neither perfect nor empty, not just a binary pass/fail.
+    Each fixture has three paragraphs with about a third of the expected text in each, so this gets
+    a score between 0 and 1.
     """
     return text.split("\n\n", 1)[0]

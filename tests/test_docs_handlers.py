@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from src.bounded_registry import BoundedDict
 from src.handlers import docs_handlers as dh
 
 FIXTURE_LLMS = """
@@ -69,7 +70,7 @@ def docs_fixture():
         patch.object(dh, "_DOC_CHUNKS", chunks),
         patch.object(dh, "_DOC_BY_SLUG", by_slug),
         patch.object(dh, "_DOC_BY_URL", by_url),
-        patch.object(dh, "_SESSION_SEEN_URLS", {}),
+        patch.object(dh, "_SESSION_SEEN_URLS", BoundedDict(dh._MAX_SEEN_SESSIONS)),
     ):
         yield
 
@@ -103,22 +104,18 @@ async def test_read_doc_by_slug_returns_markdown():
 
 @pytest.mark.asyncio
 async def test_read_doc_unindexed_slug_returns_suggestions_not_noisy_blob():
-    """#99 (codex dogfood): a bare slug that is a SECTION anchor (not a
-    standalone indexed doc) must NOT fetch + truncate the full /docs page.
-    It returns actionable guidance — closest indexed docs + a gc_search_docs
-    nudge — instead of a noisy truncated markdown blob.
+    """A slug of a section, which has no document of its own, returns suggestions.
 
-    (Production parallel: gc_read_doc("mcp-server") misses because that is a
-    section anchor on the /docs page, not a standalone doc. We use a compound
-    anchor variant that is guaranteed absent from any fixture but still
-    BM25-matchable against the MCP docs for suggestions.)"""
+    The response names the closest documents and gc_search_docs instead of a truncated copy of
+    the whole page.
+    """
     unindexed = "mcp-server-configuration-deep-dive"
     assert unindexed not in dh._DOC_BY_SLUG  # precondition: truly unindexed
     response = await dh.handle_gc_read_doc({}, {"url_or_slug": unindexed})
     data = json.loads(response)
 
     assert data.get("error") == "no_exact_doc"
-    assert "markdown" not in data  # the noisy blob is NOT returned
+    assert "markdown" not in data
     assert "gc_search_docs" in data["message"]
     assert isinstance(data["suggestions"], list) and len(data["suggestions"]) >= 1
     top = data["suggestions"][0]
@@ -157,20 +154,11 @@ async def test_session_dedup_does_not_repeat_urls():
     assert first["results"][0]["url"] != second["results"][0]["url"]
 
 
-# v1.34.32 hotfix regression locks
-# ===
-# Bug 1: codex hardcoded apps/web/public/llms.txt which doesn't exist
-# in production (the /llms.txt route is served by Next.js, not static).
-# _DOC_CHUNKS was always [] → every search returned {results: []}.
-# Fix: _docs_root() returns None if the local path doesn't exist, and
-# _read_llms_txt() falls back to fetching DOCS_LLMS_TXT_URL via urllib.
+# Loading llms.txt: a local file if there is one, otherwise DOCS_LLMS_TXT_URL.
 
 
 def test_docs_root_returns_none_when_local_path_missing(monkeypatch, tmp_path):
-    """v1.34.32: if neither GOTCONTEXT_LLMS_TXT env var nor the local
-    apps/web/public/llms.txt is present, _docs_root must return None
-    so _read_llms_txt knows to fall back to the live URL.
-    """
+    """Without GOTCONTEXT_LLMS_TXT and a local llms.txt, _docs_root returns None."""
     monkeypatch.delenv("GOTCONTEXT_LLMS_TXT", raising=False)
     monkeypatch.setattr(
         dh,
@@ -181,10 +169,7 @@ def test_docs_root_returns_none_when_local_path_missing(monkeypatch, tmp_path):
 
 
 def test_read_llms_txt_falls_back_to_live_url_when_local_missing(monkeypatch):
-    """v1.34.32: when _docs_root returns None, _read_llms_txt must
-    invoke urllib against DOCS_LLMS_TXT_URL (or GOTCONTEXT_LLMS_TXT_URL
-    override) and return the response body.
-    """
+    """Without a local file the text is read from DOCS_LLMS_TXT_URL."""
     monkeypatch.setattr(dh, "_docs_root", lambda: None)
     monkeypatch.setenv("GOTCONTEXT_LLMS_TXT_URL", "https://example.invalid/llms.txt")
 
@@ -217,10 +202,7 @@ def test_read_llms_txt_falls_back_to_live_url_when_local_missing(monkeypatch):
 
 
 def test_read_llms_txt_returns_empty_on_url_fetch_failure(monkeypatch):
-    """v1.34.32: when the live URL fetch raises, _read_llms_txt must
-    return empty string so handlers continue gracefully (matches the
-    swallow-failure pattern in handle_filter_cli_output etc.).
-    """
+    """If the URL cannot be read, the result is an empty string and the handlers continue."""
     import urllib.error
     import urllib.request
 
@@ -233,38 +215,28 @@ def test_read_llms_txt_returns_empty_on_url_fetch_failure(monkeypatch):
     assert dh._read_llms_txt() == ""
 
 
-# Bug 2: gc_read_doc on a huge live /docs page returned 80KB markdown,
-# exceeding the orchestrator's tool-result size limit. _excerpt_around_anchor
-# did its job at the TOKEN level but the resulting markdown was still
-# 80KB of characters (long lines). Fix: defensive MAX_DOC_CHARS = 20K cap
-# AFTER token-level truncation.
+# A page with long lines can be much longer in characters than in tokens, so gc_read_doc also
+# limits the number of characters (MAX_DOC_CHARS).
 
 
-# v1.34.33 hotfix regression locks: prefix-match stemming for BM25.
-# Pre-fix `gc_search_docs("authentication")` returned 0 results because
-# the corpus contained "authenticate" / "auth" but no exact "authentication".
-# Fix: query terms ≥6 chars match doc tokens sharing the first 6 chars.
+# Search matches words that share a long prefix, so "authentication" finds "authenticate".
 
 
 @pytest.mark.asyncio
 async def test_search_stemming_matches_morphological_variants():
-    """v1.34.33: query 'authentication' must match docs containing
-    'authenticate' (shared 6-char prefix 'authen')."""
+    """The query 'authentication' finds documents that contain 'authenticate'."""
     args = {"query": "authentication", "top_k": 3, "session_id": "stem-1"}
     response = await dh.handle_gc_search_docs({}, args)
     data = json.loads(response)
     assert len(data["results"]) >= 1, (
-        "v1.34.33: 'authentication' should match 'authenticate' via prefix-match. "
+        "'authentication' should match 'authenticate' via prefix-match. "
         "Got 0 results — fixture contains 'authentication' related terms."
     )
 
 
 @pytest.mark.asyncio
 async def test_search_short_query_requires_exact_match():
-    """v1.34.33: query terms <6 chars use exact match (no prefix fuzzy).
-    'auth' (4 chars) must match docs with literal 'auth' token but NOT
-    longer words starting with 'auth' that aren't 'auth' themselves.
-    """
+    """Short query terms need an exact match: 'auth' does not find 'authentication'."""
     args = {"query": "auth", "top_k": 5, "session_id": "stem-2"}
     response = await dh.handle_gc_search_docs({}, args)
     data = json.loads(response)
@@ -275,35 +247,25 @@ async def test_search_short_query_requires_exact_match():
 
 
 def test_term_freq_with_stemming_short_term_exact_only():
-    """v1.34.33 unit: short terms (<6 chars) do exact match only."""
+    """Terms shorter than the prefix length match exactly."""
     doc = ["authenticate", "authorization", "auth", "config"]
-    # 'auth' is 4 chars → exact only → 1 match
+    # 'auth' is 4 chars -> exact only -> 1 match
     assert dh._term_freq_with_stemming("auth", doc) == 1
 
 
 def test_term_freq_with_stemming_long_term_prefix_match():
-    """Long terms (≥ _PREFIX_MATCH_MIN_LEN chars) match via prefix.
+    """Long terms match by their first _PREFIX_MATCH_MIN_LEN (8) characters.
 
-    Audit P2-5 (docs path): the threshold was raised from 6 → 8 to match the
-    shared bm25_utils fix. 'authentication'[:8] = 'authenti' still matches the
-    morphological variants 'authenticate' / 'authenticated' (both start with
-    'authenti'); 'authorization' starts with 'authoriz', no match.
+    'authentication' matches 'authenticate' and 'authenticated', but not 'authorization'.
     """
     doc = ["authenticate", "authenticated", "authorization", "config"]
     assert dh._term_freq_with_stemming("authentication", doc) == 2
 
 
 def test_term_freq_with_stemming_python_does_not_match_pythonic():
-    """Audit P2-5 (docs path): a 6-char common word must NOT prefix-match a
-    different word that merely shares the first 6 chars.
-
-    Pre-fix the docs BM25 copy used a 6-char prefix bar, so 'python'[:6]='python'
-    matched 'pythonic' (a different word). gc_search_docs / gc_lookup are SHIPPED
-    free MCP tools, so this false-match degrades live doc retrieval. Raising the
-    bar to 8 makes 'python' (6) require exact match.
-    """
+    """'python' has fewer than 8 characters, so it does not match 'pythonic'."""
     doc = ["pythonic", "pythonista", "configure", "important"]
-    # 'python' (6 chars) < 8-char threshold → exact match only → 0 matches.
+    # 'python' (6 chars) < 8-char threshold -> exact match only -> 0 matches.
     assert dh._term_freq_with_stemming("python", doc) == 0
     # 'config' (6) must not prefix-match 'configure'; 'import' (6) not 'important'.
     assert dh._term_freq_with_stemming("config", doc) == 0
@@ -314,14 +276,10 @@ def test_term_freq_with_stemming_python_does_not_match_pythonic():
 
 @pytest.mark.asyncio
 async def test_read_doc_enforces_character_cap_on_pathological_output(monkeypatch):
-    """v1.34.32: even when token-level truncation fires, the final
-    markdown must be ≤ MAX_DOC_CHARS to fit orchestrator limits.
-    Simulates the /docs HTML-as-markdown case where one logical line
-    is 80KB of HTML.
-    """
+    """The markdown stays within MAX_DOC_CHARS even if one line has 80 KB."""
     from unittest.mock import AsyncMock
 
-    # A single 80KB "line" — exactly the pathological live-fetch case
+    # One line with 80 KB
     pathological = "# Authentication\n\n" + ("auth-blob " * 8000)
     monkeypatch.setattr(dh, "_fetch_url_markdown", AsyncMock(return_value=pathological))
 
@@ -332,20 +290,18 @@ async def test_read_doc_enforces_character_cap_on_pathological_output(monkeypatc
     data = json.loads(response)
 
     assert len(data["markdown"]) <= dh.MAX_DOC_CHARS + 200, (
-        f"v1.34.32 hotfix: markdown should be capped at ~{dh.MAX_DOC_CHARS} chars, "
-        f"got {len(data['markdown'])}"
+        f"markdown should be capped at ~{dh.MAX_DOC_CHARS} chars, " f"got {len(data['markdown'])}"
     )
     assert data["truncated"] is True
     assert "truncated" in data["markdown"].lower()
 
 
-# --- SSRF hardening (2026-08-26 audit CRITICAL: gc_read_doc bare aiohttp fetch) ---
+# --- Blocked addresses (SSRF) ---
 
 
 @pytest.mark.asyncio
 async def test_fetch_url_markdown_rejects_metadata_host():
-    """_fetch_url_markdown must route through the SSRF-hardened url_fetcher, not a bare
-    aiohttp.get. The cloud-metadata endpoint (http, link-local IP) must be refused."""
+    """_fetch_url_markdown rejects the metadata address of cloud providers."""
     from src.url_fetcher import URLFetchError
 
     with pytest.raises(URLFetchError):
@@ -363,10 +319,19 @@ async def test_fetch_url_markdown_rejects_private_https_host():
 
 @pytest.mark.asyncio
 async def test_read_doc_ssrf_url_returns_error_not_fetch():
-    """handle_gc_read_doc must NOT fetch a blocked SSRF target — it returns an error JSON."""
+    """A blocked address is not fetched and returns an error."""
     response = await dh.handle_gc_read_doc(
         {}, {"url_or_slug": "http://169.254.169.254/latest/meta-data/"}
     )
     data = json.loads(response)
     assert "markdown" not in data or not data.get("markdown")
     assert "error" in data
+
+
+@pytest.mark.asyncio
+async def test_the_number_of_remembered_sessions_is_limited():
+    for index in range(dh._MAX_SEEN_SESSIONS + 5):
+        args = {"query": "mcp server", "session_id": f"session-{index}"}
+        await dh.handle_gc_search_docs({}, args)
+
+    assert len(dh._SESSION_SEEN_URLS) == dh._MAX_SEEN_SESSIONS

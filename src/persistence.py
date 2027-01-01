@@ -1,37 +1,22 @@
 """
-Persistent Storage Layer for Semantic Modulator
+Persistent storage for documents, AFM conversations and file sync metadata.
 
-Provides persistent storage for semantic graphs using ChromaDB.
-Automatically saves and loads document state across server restarts.
-
-Features:
-- Persistent vector storage with ChromaDB
-- Automatic save on document ingestion
-- Automatic load on server start
-- Metadata preservation
-- Node and edge persistence
-- Graceful degradation if ChromaDB unavailable
-
-Security Notes (v0.8.0):
-- Migrated from pickle to JSON + numpy for security (CWE-502 fix)
-- numpy.load(allow_pickle=False) used explicitly to prevent code execution
-- Legacy pickle files are loaded with warning but new saves use safe format
-- File format version tracking for backward compatibility
+Documents are stored in ChromaDB when it is installed and in JSON files otherwise. Files written
+by older versions as JSON with NumPy arrays can still be read. Pickle files are rejected because
+loading them can run arbitrary code.
 """
 
 import hashlib
 import json
 import logging
-import stat
 import threading
 from uuid import uuid4
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Dict, List, Optional, Any, Iterator
 
 import numpy as np
 
-from .account_registry import account_digest, registry_account
-from .atomic_io import read_json, replacing, write_json
+from .atomic_io import read_json, write_json
 from .data_dir import data_path
 from .document_codec import deserialize_chunks, serialize_chunks
 from .identity_scope import (
@@ -43,12 +28,12 @@ from .identity_scope import (
     scope_matches,
     storage_key_for_canonical_id,
 )
-from .persistence_messages import deserialize_message, serialize_message
-from .safe_identifier import validate_safe_storage_id
+from .persistence_afm import AFMHistoryFiles
+from .persistence_files import ConfinedFiles
+from .safe_identifier import validate_safe_storage_id, validate_scope_value
 
-# File format version for migration tracking
-PERSISTENCE_FORMAT_VERSION = 2  # v1 = pickle, v2 = JSON + numpy
-DOCUMENT_FORMAT_VERSION = 3  # Single atomic JSON snapshot with inline vectors
+# JSON documents: one file that contains the text, the graph and the vectors.
+DOCUMENT_FORMAT_VERSION = 3
 _CHROMA_LOCK = threading.Lock()
 _SIDECAR_SUFFIXES = ("_graph", "_chunks", "_chunks.ids", "_embeddings.ids")
 
@@ -59,32 +44,23 @@ try:
     CHROMADB_AVAILABLE = True
 except ImportError:
     CHROMADB_AVAILABLE = False
-    logging.warning("ChromaDB not available, using fallback JSON persistence")
+    logging.warning("ChromaDB is not installed. Documents are stored as JSON files.")
 
 
 logger = logging.getLogger("persistence")
 
 
-class PersistenceManager:
-    """
-    Manages persistent storage for semantic graphs and dialogue history.
-
-    Storage backends:
-    1. ChromaDB (preferred) - Vector database for embeddings
-    2. JSON/Pickle fallback - File-based storage if ChromaDB unavailable
-    """
+class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
+    """Stores documents in ChromaDB or JSON files, and conversations and metadata in JSON files."""
 
     def __init__(self, storage_dir: str | Path | None = None):
         """
-        Initialize persistence manager.
-
         Args:
             storage_dir: Directory for persistent storage (default: the data directory)
         """
         self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path()
         self.storage_dir.mkdir(parents=True, exist_ok=True)
 
-        # Initialize ChromaDB if available
         self.use_chromadb = CHROMADB_AVAILABLE
         self.chroma_client = None
 
@@ -96,11 +72,10 @@ class PersistenceManager:
                 )
                 logger.info(f"ChromaDB initialized at {self.storage_dir}/chromadb")
             except Exception as e:
-                logger.warning(f"Failed to initialize ChromaDB: {e}, using JSON fallback")
+                logger.warning(f"Could not initialize ChromaDB, using JSON files instead: {e}")
                 self.use_chromadb = False
                 self.chroma_client = None
 
-        # Fallback storage paths
         self.documents_dir = self.storage_dir / "documents"
         self.documents_dir.mkdir(exist_ok=True)
 
@@ -108,81 +83,6 @@ class PersistenceManager:
         self.afm_dir.mkdir(exist_ok=True)
 
         logger.info(f"Persistence manager initialized (ChromaDB: {self.use_chromadb})")
-
-    @staticmethod
-    def _is_reparse_or_symlink(path: Path) -> bool:
-        try:
-            st = path.lstat()
-        except FileNotFoundError:
-            return False
-        except OSError:
-            return True
-        if stat.S_ISLNK(st.st_mode):
-            return True
-        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-        file_attrs = getattr(st, "st_file_attributes", 0)
-        return bool(reparse_flag and (file_attrs & reparse_flag))
-
-    @staticmethod
-    def _confine_path_with_root(
-        base_dir: Path, relative_path: Path, root_dir: Optional[Path] = None
-    ) -> Path:
-        if not isinstance(relative_path, Path):
-            relative_path = Path(relative_path)
-        raw_rel = str(relative_path)
-        if not raw_rel or raw_rel == ".":
-            raise ValueError("Relative storage path must not be empty")
-        if relative_path.is_absolute() or PureWindowsPath(raw_rel).is_absolute():
-            raise ValueError("Storage path must be relative")
-        raw_segments = raw_rel.replace("\\", "/").split("/")
-        if any(seg in ("..", ".") for seg in raw_segments if seg != ""):
-            raise ValueError("Traversal segment not allowed in storage path")
-        if root_dir is not None:
-            if PersistenceManager._is_reparse_or_symlink(root_dir):
-                raise ValueError("Storage root directory cannot be a symlink or reparse point")
-            if base_dir.is_relative_to(root_dir):
-                current_root = root_dir
-                for part in base_dir.relative_to(root_dir).parts:
-                    current_root = current_root / part
-                    if PersistenceManager._is_reparse_or_symlink(current_root):
-                        raise ValueError("Symlink or reparse point detected in storage base path")
-        if PersistenceManager._is_reparse_or_symlink(base_dir):
-            raise ValueError("Storage base directory cannot be a symlink or reparse point")
-        current = base_dir
-        for part in relative_path.parts:
-            current = current / part
-            if PersistenceManager._is_reparse_or_symlink(current):
-                raise ValueError("Symlink or reparse point detected in storage path")
-        resolved_base = base_dir.resolve()
-        resolved_candidate = (base_dir / relative_path).resolve()
-        if (
-            not resolved_candidate.is_relative_to(resolved_base)
-            or resolved_candidate == resolved_base
-        ):
-            raise ValueError("Resolved path escapes storage base directory")
-        if root_dir is not None and not resolved_candidate.is_relative_to(root_dir.resolve()):
-            raise ValueError("Resolved path escapes storage root directory")
-        return resolved_candidate
-
-    def _confine_path(self, base_dir: Path, relative_path: Path) -> Path:
-        return self._confine_path_with_root(
-            base_dir, relative_path, root_dir=getattr(self, "storage_dir", None)
-        )
-
-    @staticmethod
-    def _confine_target_filepath(filepath: Path, base_dir: Optional[Path]) -> Path:
-        if base_dir is not None:
-            resolved_base = base_dir.resolve()
-            if filepath.is_relative_to(resolved_base):
-                rel = filepath.relative_to(resolved_base)
-            elif filepath.is_relative_to(base_dir):
-                rel = filepath.relative_to(base_dir)
-            else:
-                raise ValueError("Target filepath is outside storage base directory")
-            return PersistenceManager._confine_path_with_root(base_dir, rel)
-        if PersistenceManager._is_reparse_or_symlink(filepath):
-            raise ValueError("Target filepath cannot be a symlink or reparse point")
-        return filepath
 
     @staticmethod
     def _collection_name_for_key(canonical_id: str) -> str:
@@ -227,9 +127,7 @@ class PersistenceManager:
                 ("session_id", session_id),
             ):
                 if val is not None:
-                    scope_err = validate_safe_storage_id(
-                        val, field_name, allow_subdirs=False, allow_empty=False
-                    )
+                    scope_err = validate_scope_value(val, field_name)
                     if scope_err:
                         return None, scope_err
             canonical_id = compose_scoped_file_id(
@@ -241,203 +139,12 @@ class PersistenceManager:
             )
         return canonical_id, storage_key_for_canonical_id(canonical_id)
 
-    @staticmethod
-    def _atomic_write_json(filepath: Path, data: dict, *, base_dir: Optional[Path] = None) -> None:
-        """Write JSON atomically via temp file + rename to prevent corruption.
-
-        F8 (2026-05-23 dogfood Sentry GOTCONTEXT-API-G): ensure parent dir
-        exists before mkstemp. Without this, callers passing a file_id with
-        forward slashes (e.g. ``docs/audits/foo/bar.md`` — the canonical
-        relative-path pattern customers are told to use) hit ENOENT because
-        the segment subdirs under .semantic_modulator_data/documents/ don't
-        exist on first write. parents=True + exist_ok=True is idempotent +
-        safe under concurrent writes.
-        """
-        filepath = PersistenceManager._confine_target_filepath(filepath, base_dir)
-        write_json(filepath, data, indent=2, default=str)
-
-    @staticmethod
-    def _atomic_write_npz(filepath: Path, *, base_dir: Optional[Path] = None, **arrays) -> None:
-        """Write numpy arrays atomically via temp file + rename.
-
-        F8 (same root cause as _atomic_write_json): pre-create parent dir.
-        """
-        filepath = PersistenceManager._confine_target_filepath(filepath, base_dir)
-        with replacing(filepath) as stream:
-            np.savez(stream, **arrays)
-
-    # =========================================================================
-    # Safe Serialization Helpers (v0.8.0 - CWE-502 fix)
-    # =========================================================================
-
-    def _save_graph_data_safe(self, file_id: str, graph_data: Dict[str, Any]) -> bool:
-        """
-        Save graph data using safe JSON + numpy format (v0.8.0 security fix).
-
-        Uses JSON for structure and numpy.save for embeddings.
-        This prevents CWE-502 (Deserialization of Untrusted Data) vulnerabilities.
-
-        Args:
-            file_id: Document identifier
-            graph_data: NetworkX graph data (nodes, edges, metadata)
-
-        Returns:
-            True if saved successfully
-        """
-        storage_key = storage_key_for_canonical_id(file_id)
-
-        try:
-            graph_file = self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.json"))
-            embeddings_file = self._confine_path(
-                self.documents_dir, Path(f"{storage_key}_embeddings.npz")
-            )
-            graph_file.parent.mkdir(parents=True, exist_ok=True)
-            # Separate embeddings from graph structure
-            embeddings_dict = {}
-            safe_graph_data = {"nodes": [], "edges": [], "metadata": graph_data.get("metadata", {})}
-            for key in ("directed", "multigraph", "graph"):
-                if key in graph_data:
-                    safe_graph_data[key] = graph_data[key]
-
-            # Process nodes - extract embeddings separately
-            for node_data in graph_data.get("nodes", []):
-                node_copy = dict(node_data)
-                node_id = node_copy.get("id", node_copy.get("node_id", "unknown"))
-
-                # Extract embedding if present
-                if "embedding" in node_copy:
-                    emb = node_copy.pop("embedding")
-                    if isinstance(emb, np.ndarray):
-                        embeddings_dict[node_id] = emb
-                    elif isinstance(emb, list):
-                        embeddings_dict[node_id] = np.array(emb)
-
-                safe_graph_data["nodes"].append(node_copy)
-
-            # Copy edges (support both NetworkX "links" and legacy "edges")
-            edges = graph_data.get("links", graph_data.get("edges", []))
-            safe_graph_data["edges"] = edges
-            if "links" in graph_data:
-                safe_graph_data["links"] = edges
-
-            # Add format version marker
-            safe_graph_data["_format_version"] = PERSISTENCE_FORMAT_VERSION
-
-            # Save JSON structure
-            self._atomic_write_json(graph_file, safe_graph_data, base_dir=self.documents_dir)
-
-            # Save embeddings as numpy array (allow_pickle=False by default for .npy)
-            if embeddings_dict:
-                # Stack embeddings into single array with ID mapping
-                ids = list(embeddings_dict.keys())
-                embeddings = np.array([embeddings_dict[id_] for id_ in ids])
-                # Save both the embeddings array and ID mapping
-                self._atomic_write_npz(
-                    embeddings_file,
-                    base_dir=self.documents_dir,
-                    embeddings=embeddings,
-                    ids=np.array(ids, dtype=str),
-                )
-
-            logger.debug(f"Saved graph data safely for {storage_key}")
-            return True
-
-        except Exception as e:
-            logger.error(f"Failed to save graph data safely for {storage_key}: {e}")
-            return False
-
-    def _load_graph_data_safe(self, file_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Load graph data from safe JSON + numpy format (v0.8.0 security fix).
-
-        Falls back to legacy pickle with warning if new format not found.
-
-        Args:
-            file_id: Document identifier
-
-        Returns:
-            Graph data dictionary or None if not found
-        """
-        storage_key = storage_key_for_canonical_id(file_id)
-        try:
-            graph_file = self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.json"))
-            embeddings_file = self._confine_path(
-                self.documents_dir, Path(f"{storage_key}_embeddings.npz")
-            )
-            ids_file = self._confine_path(
-                self.documents_dir, Path(f"{storage_key}_embeddings.ids.json")
-            )
-            legacy_pickle = self._confine_path(self.documents_dir, Path(f"{storage_key}_graph.pkl"))
-        except ValueError as e:
-            logger.error(f"Rejected unsafe graph path for {storage_key}: {e}")
-            return None
-
-        try:
-            # Try new safe format first
-            if graph_file.exists():
-                graph_data = read_json(graph_file)
-                if (
-                    isinstance(graph_data, dict)
-                    and "chunks" in graph_data
-                    and "file_id" in graph_data
-                ):
-                    return None
-
-                # Load embeddings if available
-                if embeddings_file.exists():
-                    with np.load(embeddings_file, allow_pickle=False) as vectors:
-                        embeddings = vectors["embeddings"]
-                        if ids_file.exists():
-                            ids = read_json(ids_file)
-                        elif "ids" in vectors.files:
-                            ids = vectors["ids"].tolist()
-                        else:
-                            ids = [
-                                n.get("id", n.get("node_id")) for n in graph_data.get("nodes", [])
-                            ]
-
-                    # Reconstruct embedding mapping
-                    emb_map = {str(ids[i]): embeddings[i] for i in range(len(ids))}
-
-                    # Attach embeddings back to nodes
-                    for node_data in graph_data.get("nodes", []):
-                        node_id = node_data.get("id", node_data.get("node_id"))
-                        if node_id and str(node_id) in emb_map:
-                            node_data["embedding"] = emb_map[str(node_id)]
-
-                logger.debug(f"Loaded graph data (safe format) for {file_id}")
-                return graph_data
-
-            # v0.8.0 SECURITY FIX: Fail hard on legacy pickle files (CWE-502)
-            # pickle.load() can execute arbitrary code, so we refuse to load these
-            elif legacy_pickle.exists():
-                raise ValueError(
-                    f"SECURITY: Legacy pickle file detected for '{file_id}'.\n"
-                    f"  File: {legacy_pickle}\n"
-                    f"\n"
-                    f"Pickle files are a security risk (CWE-502: arbitrary code execution).\n"
-                    f"Please run the migration script to convert to safe format:\n"
-                    f"\n"
-                    f"  python scripts/migrate_pickle.py\n"
-                    f"\n"
-                    f"Or delete the legacy file and re-ingest the document."
-                )
-
-            return None
-
-        except ValueError:
-            # Re-raise security-related ValueError (legacy pickle rejection)
-            raise
-        except Exception as e:
-            logger.error(f"Failed to load graph data for {file_id}: {e}")
-            return None
+    # --- Graph files of the ChromaDB backend ---
 
     _serialize_chunks_safe = staticmethod(serialize_chunks)
     _deserialize_chunks_safe = staticmethod(deserialize_chunks)
 
-    # =========================================================================
-    # Document Persistence
-    # =========================================================================
+    # --- Documents ---
 
     def save_document(
         self,
@@ -462,13 +169,8 @@ class PersistenceManager:
         Returns:
             True if saved successfully
         """
-        # CWE-22 defense-in-depth: reject a file_id that could escape
-        # `documents_dir` BEFORE it is ever joined onto a storage Path.
-        # compose_scoped_file_id() percent-encodes file_id when a
-        # workspace/user/agent/session scope is present, but returns it
-        # UNCHANGED when no scope is given -- this check must not rely on
-        # that encoding, since the unscoped call path is the one that was
-        # exploitable.
+        # Check file_id before it becomes part of a path. Only scoped identifiers are
+        # percent-encoded. An identifier without a scope could otherwise leave documents_dir.
         canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
             workspace_id=workspace_id,
@@ -554,7 +256,7 @@ class PersistenceManager:
                 raise
         for path in paths:
             if path.suffix == ".json" and path.exists() and name.startswith("doc_"):
-                # A legacy graph filename can also be a complete JSON document.
+                # A graph file name can also be the name of a complete JSON document.
                 payload = read_json(path)
                 if isinstance(payload, dict) and "chunks" in payload and "file_id" in payload:
                     continue
@@ -586,7 +288,6 @@ class PersistenceManager:
             )
             cleanup = (name, name)
 
-            # Prepare data for ChromaDB
             node_ids = []
             embeddings = []
             documents = []
@@ -605,7 +306,6 @@ class PersistenceManager:
                     }
                 )
 
-            # Add to collection
             if node_ids:
                 collection.add(
                     ids=node_ids, embeddings=embeddings, documents=documents, metadatas=metadatas
@@ -617,7 +317,7 @@ class PersistenceManager:
                 manifest, {"file_id": file_id, "revision": revision}, base_dir=self.documents_dir
             )
             cleanup = previous
-            logger.info(f"[OK] Saved document {storage_key} to ChromaDB ({len(chunks)} nodes)")
+            logger.info(f"Saved document {storage_key} to ChromaDB ({len(chunks)} nodes)")
             return True
 
         except Exception as e:
@@ -631,6 +331,24 @@ class PersistenceManager:
                     logger.warning(
                         f"Could not remove inactive ChromaDB revision for {storage_key}: {exc}"
                     )
+
+    def _unhashed_scoped_files(self, file_id: str) -> list[Path]:
+        """Files of a scoped document whose names contain the full canonical ID, not its hash."""
+        if not file_id.startswith(SCOPE_PREFIX) or len(file_id) > 255 - len("_chunks.ids.json"):
+            return []
+        return [
+            self._confine_path(self.documents_dir, Path(f"{file_id}{suffix}"))
+            for suffix in (".json", "_chunks.npz", "_chunks.ids.json")
+        ]
+
+    def _json_read_key(self, file_id: str) -> str:
+        """Return the name a stored JSON document has on disk."""
+        storage_key = storage_key_for_canonical_id(file_id)
+        old_files = self._unhashed_scoped_files(file_id)
+        if old_files and old_files[0].exists():
+            if not self._json_document_path(storage_key).exists():
+                return file_id
+        return storage_key
 
     def _json_document_path(self, storage_key: str) -> Path:
         path = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
@@ -663,7 +381,9 @@ class PersistenceManager:
                 "metadata": metadata,
             }
             self._atomic_write_json(doc_file, data, base_dir=self.documents_dir)
-            logger.info(f"[OK] Saved document {storage_key} to JSON ({len(chunks)} nodes)")
+            for old_file in self._unhashed_scoped_files(file_id):
+                old_file.unlink(missing_ok=True)
+            logger.info(f"Saved document {storage_key} to JSON ({len(chunks)} nodes)")
             return True
 
         except Exception as e:
@@ -687,7 +407,7 @@ class PersistenceManager:
         Returns:
             Dictionary with chunks, graph_data, metadata, or None if not found
         """
-        # CWE-22 defense-in-depth -- see the matching check in save_document.
+        # Check file_id before it becomes part of a path, as in save_document.
         canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
             workspace_id=workspace_id,
@@ -720,7 +440,6 @@ class PersistenceManager:
 
             results = collection.get(include=["embeddings", "documents", "metadatas"])
 
-            # Reconstruct chunks
             from .semantic_compressor import SemanticNode
 
             chunks = {}
@@ -745,7 +464,7 @@ class PersistenceManager:
                 logger.warning(f"No graph data found for {storage_key}")
                 graph_data = {}
 
-            logger.info(f"[OK] Loaded document {storage_key} from ChromaDB ({len(chunks)} nodes)")
+            logger.info(f"Loaded document {storage_key} from ChromaDB ({len(chunks)} nodes)")
 
             return {
                 "chunks": chunks,
@@ -758,12 +477,13 @@ class PersistenceManager:
             return None
 
     def _load_document_json(self, file_id: str) -> Optional[Dict[str, Any]]:
-        """Load document from safe JSON format (v0.8.0 - CWE-502 fix).
+        """Load a document from its JSON file.
 
-        Tries new JSON format first, falls back to legacy pickle with warning.
+        Raises ValueError if only a pickle file exists for the document.
         """
         storage_key = storage_key_for_canonical_id(file_id)
         try:
+            storage_key = self._json_read_key(file_id)
             json_file = self._json_document_path(storage_key)
             embeddings_file = self._confine_path(
                 self.documents_dir, Path(f"{storage_key}_chunks.npz")
@@ -777,7 +497,6 @@ class PersistenceManager:
             return None
 
         try:
-            # Try new safe JSON format first
             if json_file.exists():
                 data = read_json(json_file)
 
@@ -787,8 +506,8 @@ class PersistenceManager:
                     logger.error(f"Scoped document identity mismatch for {storage_key}")
                     return None
 
-                # Only legacy documents use sidecars. A previous revision may have
-                # left them behind even when the new document has no vectors.
+                # Only older documents keep vectors in separate files. Such files can remain
+                # after the document was saved again, so the format version decides.
                 if (
                     data.get("_format_version", 2) < DOCUMENT_FORMAT_VERSION
                     and embeddings_file.exists()
@@ -811,29 +530,28 @@ class PersistenceManager:
                     data["chunks"] = self._deserialize_chunks_safe(data["chunks"])
 
                 logger.info(
-                    f"[OK] Loaded document {file_id} from JSON ({len(data.get('chunks', {}))} nodes)"
+                    f"Loaded document {file_id} from JSON ({len(data.get('chunks', {}))} nodes)"
                 )
                 return data
 
-            # v0.8.0 SECURITY FIX: Fail hard on legacy pickle files (CWE-502)
-            # pickle.load() can execute arbitrary code, so we refuse to load these
+            # Loading a pickle file can run arbitrary code (CWE-502), so it is rejected.
             elif legacy_pickle.exists():
                 raise ValueError(
-                    f"SECURITY: Legacy pickle file detected for document '{file_id}'.\n"
+                    f"The document '{file_id}' is stored as a pickle file.\n"
                     f"  File: {legacy_pickle}\n"
                     f"\n"
-                    f"Pickle files are a security risk (CWE-502: arbitrary code execution).\n"
-                    f"Please run the migration script to convert to safe format:\n"
+                    f"The server does not load pickle files, because they can run arbitrary code.\n"
+                    f"Convert the file to the current format:\n"
                     f"\n"
                     f"  python scripts/migrate_pickle.py\n"
                     f"\n"
-                    f"Or delete the legacy file and re-ingest the document."
+                    f"Or delete the file and ingest the document again."
                 )
 
             return None
 
         except ValueError:
-            # Re-raise security-related ValueError (legacy pickle rejection)
+            # The caller has to see why a file was rejected.
             raise
         except Exception as e:
             logger.error(f"JSON load failed for {file_id}: {e}")
@@ -859,7 +577,7 @@ class PersistenceManager:
         Returns:
             List of file_ids
         """
-        file_ids = self._list_all_internal_document_ids()
+        file_ids = sorted(self._list_all_internal_document_ids())
 
         if not has_scope(workspace_id, user_id, agent_id, session_id):
             return [file_id for file_id in file_ids if scope_matches(file_id)]
@@ -902,7 +620,7 @@ class PersistenceManager:
             return []
 
     def _list_documents_json(self) -> List[str]:
-        """List documents from JSON storage (v0.8.0 - supports both new and legacy formats)."""
+        """List the documents in the JSON and pickle files of the storage directory."""
         try:
             file_ids = set()
             if self._is_reparse_or_symlink(self.storage_dir) or self._is_reparse_or_symlink(
@@ -926,7 +644,6 @@ class PersistenceManager:
                 except (OSError, ValueError):
                     return None
 
-            # Find new JSON format files recursively
             for f in self.documents_dir.rglob("*.json"):
                 resolved_f = _confined_rel(f)
                 if resolved_f is None:
@@ -956,9 +673,16 @@ class PersistenceManager:
                     if f.stem.lower().endswith(_SIDECAR_SUFFIXES):
                         if payload.get("file_id") != key or "chunks" not in payload:
                             continue
+                    if key.startswith(SCOPE_PREFIX):
+                        try:
+                            parse_scoped_file_id_strict(key)
+                        except ValueError:
+                            continue
+                        if payload.get("file_id") != key:
+                            continue
                     file_ids.add(key)
 
-            # Find legacy pickle files (for backward compatibility)
+            # Pickle files are listed so that loading them reports how to convert them.
             for f in self.documents_dir.rglob("*.pkl"):
                 if f.stem.endswith("_graph"):
                     continue
@@ -981,7 +705,7 @@ class PersistenceManager:
                 return self._active_revision(canonical_id) is not None or any(
                     owner == canonical_id for _, owner in self._chroma_documents()
                 )
-        for path in self._json_document_files(key):
+        for path in self._json_document_files(key) + self._unhashed_scoped_files(canonical_id):
             try:
                 path.stat()
                 return True
@@ -998,7 +722,7 @@ class PersistenceManager:
         session_id: Optional[str] = None,
     ) -> bool:
         """Return true on deletion, false if absent or if cleanup failed."""
-        # CWE-22 defense-in-depth -- see the matching check in save_document.
+        # Check file_id before it becomes part of a path, as in save_document.
         canonical_id, storage_key_or_err = self._resolve_document_identity(
             file_id,
             workspace_id=workspace_id,
@@ -1021,12 +745,12 @@ class PersistenceManager:
             return False
 
     def _delete_document_chromadb(self, file_id: str) -> bool:
-        """Delete document from ChromaDB (v0.8.0 - cleans up all file formats)."""
+        """Delete every stored revision of a document from ChromaDB."""
         storage_key = storage_key_for_canonical_id(file_id)
         try:
             name, key = self._chroma_target(file_id)
             if name.startswith("rev_"):
-                # Retire leftovers before removing the manifest that hides them.
+                # Remove inactive revisions before the manifest that identifies them.
                 for other, owner in self._chroma_documents():
                     if owner == file_id and other != name:
                         self._remove_chroma_target(
@@ -1035,7 +759,7 @@ class PersistenceManager:
             self._remove_chroma_target(name, key)
             self._chroma_manifest(file_id).unlink(missing_ok=True)
 
-            logger.info(f"[OK] Deleted document {storage_key} from ChromaDB")
+            logger.info(f"Deleted document {storage_key} from ChromaDB")
             return True
 
         except Exception as e:
@@ -1049,19 +773,20 @@ class PersistenceManager:
             self._confine_path(self.documents_dir, Path(f"{storage_key}.pkl")),
             self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.npz")),
         ]
-        # A v2 IDs file is a list. An independent document can use exactly this name.
+        # The IDs file of an older document is a list. Another document can have the same name.
         ids = self._confine_path(self.documents_dir, Path(f"{storage_key}_chunks.ids.json"))
         if ids.exists() and isinstance(read_json(ids), list):
             paths.append(ids)
         return paths
 
     def _delete_document_json(self, file_id: str) -> bool:
-        """Delete document from JSON storage (v0.8.0 - cleans up all file formats)."""
+        """Delete a document from JSON storage, including files in older formats."""
         deleted = False
         storage_key = storage_key_for_canonical_id(file_id)
 
         try:
             files_to_delete = self._json_document_files(storage_key)
+            files_to_delete += self._unhashed_scoped_files(file_id)
             json_file = files_to_delete[0]
             if storage_key.startswith("sc_") and not file_id.startswith(SCOPE_PREFIX):
                 if json_file.exists():
@@ -1081,7 +806,7 @@ class PersistenceManager:
                     deleted = True
 
             if deleted:
-                logger.info(f"[OK] Deleted document {storage_key} from JSON storage")
+                logger.info(f"Deleted document {storage_key} from JSON storage")
 
             return deleted
 
@@ -1089,234 +814,9 @@ class PersistenceManager:
             logger.error(f"JSON delete failed for {storage_key}: {e}")
             return False
 
-    # =========================================================================
-    # AFM Dialogue History Persistence
-    # =========================================================================
+    # --- AFM conversations ---
 
-    def _serialize_message_safe(self, msg: Any) -> Dict[str, Any]:
-        return serialize_message(msg)
-
-    def _deserialize_message_safe(self, msg_data: Dict[str, Any]) -> Any:
-        return deserialize_message(msg_data)
-
-    def _afm_storage_dir(self) -> Path:
-        """Return AFM storage directory, isolated per active ``registry_account``."""
-        owner = registry_account.get()
-        if owner is None:
-            return self.afm_dir
-        acct_dir = self.afm_dir / "accounts" / account_digest(owner)
-        acct_dir.mkdir(parents=True, exist_ok=True)
-        return acct_dir
-
-    def save_afm_history(
-        self,
-        session_id: str,
-        messages: List[Any],
-        turn_counter: int,
-        metadata: Optional[Dict] = None,
-    ) -> bool:
-        """
-        Save AFM dialogue history using safe JSON format (v0.8.0 - CWE-502 fix).
-
-        Args:
-            session_id: Session identifier
-            messages: List of Message objects
-            turn_counter: Current turn counter
-            metadata: Optional session metadata
-
-        Returns:
-            True if saved successfully
-        """
-        if not session_id or not isinstance(session_id, str):
-            logger.error("Rejected empty or non-string session_id for save_afm_history")
-            return False
-        id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
-        if id_error:
-            logger.error(f"Rejected unsafe session_id for save_afm_history: {id_error}")
-            return False
-
-        try:
-            afm_dir = self._afm_storage_dir()
-            history_file = afm_dir / f"{session_id}.json"
-            embeddings_file = afm_dir / f"{session_id}_embeddings.npz"
-
-            # Serialize messages to JSON-safe format
-            safe_messages = [self._serialize_message_safe(msg) for msg in messages]
-
-            # Extract embeddings for numpy storage
-            embeddings_list = []
-            for i, msg_data in enumerate(safe_messages):
-                if "embedding" in msg_data and msg_data["embedding"]:
-                    embeddings_list.append((i, msg_data.pop("embedding")))
-
-            data = {
-                "_format_version": PERSISTENCE_FORMAT_VERSION,
-                "session_id": session_id,
-                "messages": safe_messages,
-                "turn_counter": turn_counter,
-                "metadata": metadata or {},
-            }
-
-            # Atomic save: JSON structure
-            self._atomic_write_json(history_file, data)
-
-            # Atomic save: embeddings
-            if embeddings_list:
-                indices = np.array([e[0] for e in embeddings_list])
-                embeddings = np.array([e[1] for e in embeddings_list])
-                self._atomic_write_npz(embeddings_file, indices=indices, embeddings=embeddings)
-
-            logger.info(f"[OK] Saved AFM history {session_id} ({len(messages)} messages)")
-            return True
-
-        except Exception as e:
-            logger.error(f"Failed to save AFM history {session_id}: {e}")
-            return False
-
-    def load_afm_history(self, session_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Load AFM dialogue history (v0.8.0 - supports safe JSON and legacy pickle).
-
-        Args:
-            session_id: Session identifier
-
-        Returns:
-            Dictionary with messages, turn_counter, metadata, or None
-        """
-        if not session_id or not isinstance(session_id, str):
-            logger.error("Rejected empty or non-string session_id for load_afm_history")
-            return None
-        id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
-        if id_error:
-            logger.error(f"Rejected unsafe session_id for load_afm_history: {id_error}")
-            return None
-
-        try:
-            afm_dir = self._afm_storage_dir()
-            json_file = afm_dir / f"{session_id}.json"
-            embeddings_file = afm_dir / f"{session_id}_embeddings.npz"
-            legacy_pickle = afm_dir / f"{session_id}.pkl"
-
-            # Try new safe JSON format first
-            if json_file.exists():
-                data = read_json(json_file)
-
-                # Load embeddings if available
-                if embeddings_file.exists():
-                    npz_data = np.load(embeddings_file, allow_pickle=False)
-                    indices = npz_data["indices"]
-                    embeddings = npz_data["embeddings"]
-
-                    # Attach embeddings back to messages
-                    for idx, emb in zip(indices, embeddings):
-                        if idx < len(data["messages"]):
-                            data["messages"][idx]["embedding"] = emb.tolist()
-
-                # Deserialize messages to Message objects
-                data["messages"] = [self._deserialize_message_safe(msg) for msg in data["messages"]]
-
-                logger.info(
-                    f"[OK] Loaded AFM history {session_id} ({len(data['messages'])} messages)"
-                )
-                return data
-
-            # v0.8.0 SECURITY FIX: Fail hard on legacy pickle files (CWE-502)
-            # pickle.load() can execute arbitrary code, so we refuse to load these
-            elif legacy_pickle.exists():
-                raise ValueError(
-                    f"SECURITY: Legacy pickle file detected for AFM session '{session_id}'.\n"
-                    f"  File: {legacy_pickle}\n"
-                    f"\n"
-                    f"Pickle files are a security risk (CWE-502: arbitrary code execution).\n"
-                    f"Please run the migration script to convert to safe format:\n"
-                    f"\n"
-                    f"  python scripts/migrate_pickle.py\n"
-                    f"\n"
-                    f"Or delete the legacy file and restart the session."
-                )
-
-            return None
-
-        except json.JSONDecodeError as e:
-            # Handle corrupted JSON files gracefully (not a security issue)
-            logger.warning(f"Corrupted JSON in AFM history {session_id}: {e}")
-            return None
-        except ValueError:
-            # Re-raise security-related ValueError (legacy pickle rejection)
-            raise
-        except Exception as e:
-            logger.error(f"Failed to load AFM history {session_id}: {e}")
-            return None
-
-    def list_afm_sessions(self) -> List[str]:
-        """
-        List all AFM session IDs (v0.8.0 - supports both new and legacy formats).
-
-        Returns:
-            List of session_ids
-        """
-        try:
-            afm_dir = self._afm_storage_dir()
-            session_ids = set()
-
-            # Find new JSON format files
-            for f in afm_dir.glob("*.json"):
-                session_ids.add(f.stem)
-
-            # Find legacy pickle files
-            for f in afm_dir.glob("*.pkl"):
-                session_ids.add(f.stem)
-
-            return list(session_ids)
-        except Exception as e:
-            logger.error(f"Failed to list AFM sessions: {e}")
-            return []
-
-    def delete_afm_history(self, session_id: str) -> bool:
-        """
-        Delete AFM dialogue history (v0.8.0 - cleans up all file formats).
-
-        Args:
-            session_id: Session identifier
-
-        Returns:
-            True if deleted successfully
-        """
-        if not session_id or not isinstance(session_id, str):
-            logger.error("Rejected empty or non-string session_id for delete_afm_history")
-            return False
-        id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
-        if id_error:
-            logger.error(f"Rejected unsafe session_id for delete_afm_history: {id_error}")
-            return False
-
-        deleted = False
-
-        try:
-            afm_dir = self._afm_storage_dir()
-            files_to_delete = [
-                afm_dir / f"{session_id}.json",
-                afm_dir / f"{session_id}.pkl",
-                afm_dir / f"{session_id}_embeddings.npz",
-            ]
-
-            for f in files_to_delete:
-                if f.exists():
-                    f.unlink()
-                    deleted = True
-
-            if deleted:
-                logger.info(f"[OK] Deleted AFM history {session_id}")
-
-            return deleted
-
-        except Exception as e:
-            logger.error(f"Failed to delete AFM history {session_id}: {e}")
-            return False
-
-    # =========================================================================
-    # File Sync Metadata Persistence (NEW in v0.4.0)
-    # =========================================================================
+    # --- File sync metadata ---
 
     def save_file_sync_metadata(self, metadata_dict: Dict[str, Dict]) -> bool:
         """
@@ -1332,7 +832,7 @@ class PersistenceManager:
 
         try:
             write_json(sync_file, metadata_dict, indent=2)
-            logger.info(f"[OK] Saved file sync metadata ({len(metadata_dict)} files)")
+            logger.info(f"Saved file sync metadata ({len(metadata_dict)} files)")
             return True
 
         except Exception as e:
@@ -1354,16 +854,14 @@ class PersistenceManager:
         try:
             data = read_json(sync_file)
 
-            logger.info(f"[OK] Loaded file sync metadata ({len(data)} files)")
+            logger.info(f"Loaded file sync metadata ({len(data)} files)")
             return data
 
         except Exception as e:
             logger.error(f"Failed to load file sync metadata: {e}")
             return None
 
-    # =========================================================================
-    # Utility Methods
-    # =========================================================================
+    # --- Maintenance ---
 
     def get_storage_stats(self) -> Dict[str, Any]:
         """
@@ -1374,13 +872,12 @@ class PersistenceManager:
         """
         stats: dict[str, Any] = {
             "storage_dir": str(self.storage_dir),
-            "backend": "ChromaDB" if self.use_chromadb else "JSON/Pickle",
+            "backend": "ChromaDB" if self.use_chromadb else "JSON",
             "chromadb_available": CHROMADB_AVAILABLE,
             "documents_count": len(self._list_all_internal_document_ids()),
             "afm_sessions_count": len(self.list_afm_sessions()),
         }
 
-        # Calculate disk usage
         try:
             total_size = sum(f.stat().st_size for f in self.storage_dir.rglob("*") if f.is_file())
             stats["disk_usage_mb"] = total_size / (1024 * 1024)
@@ -1392,9 +889,7 @@ class PersistenceManager:
 
     def clear_all(self) -> bool:
         """
-        Clear all persistent storage (DANGEROUS!).
-
-        v0.8.0: Updated to clean up all file formats (JSON, pickle, numpy).
+        Delete the stored documents and conversations. This cannot be undone.
 
         Returns:
             True if cleared successfully
@@ -1403,14 +898,13 @@ class PersistenceManager:
             if self.use_chromadb and self.chroma_client:
                 self.chroma_client.reset()
 
-            # Clear all document files (new and legacy formats)
             for pattern in ["*.pkl", "*.json", "*.npz", "*.chroma"]:
-                for f in self.documents_dir.glob(pattern):
-                    f.unlink()
-                for f in self.afm_dir.glob(pattern):
-                    f.unlink()
+                for directory in (self.documents_dir, self.afm_dir):
+                    for f in directory.rglob(pattern):
+                        f.unlink()
+            (self.storage_dir / "file_sync_metadata.json").unlink(missing_ok=True)
 
-            logger.warning("[WARN]  Cleared all persistent storage")
+            logger.warning("Cleared all persistent storage")
             return True
 
         except Exception as e:

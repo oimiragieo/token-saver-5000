@@ -1,8 +1,4 @@
-"""Tool schemas: Document Compression (ch). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the tools that ingest, read, search and delete documents."""
 
 from mcp.types import Tool, ToolAnnotations
 
@@ -12,39 +8,37 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="ingest_context",
         description=(
-            "Ingest and compress a document into a semantic graph. "
-            "This creates a fidelity-preserving encoding that reduces token usage by 80-95%. "
-            "The document is analyzed for structure, relationships, and importance. "
-            "Returns a compressed skeleton view. "
-            "Provide document content via 'text' (inline) or 'file_url' (fetched via HTTPS). "
-            "Optionally provide file_path to enable file sync tracking and version history."
+            "Ingest a document and return its skeleton: summaries of the most important sections "
+            "and a list of the other sections, which modulate_region can expand. Pass the content "
+            "as 'text', or pass 'file_url' to fetch it over HTTPS. Pass file_path as well to track "
+            "changes of the source file and keep a version history."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "The raw document text to ingest (mutually exclusive with file_url)",
+                    "description": "Text of the document (not together with file_url)",
                 },
                 "file_url": {
                     "type": "string",
                     "description": (
-                        "HTTPS URL to fetch document content from (mutually exclusive with text). "
-                        "Must use https:// scheme. Redirects are not followed. "
-                        "Maximum 10 MB. Only text/* and application/json/xml/yaml content types accepted."
+                        "HTTPS URL of the document (not together with text). Redirects are not "
+                        "followed. The maximum size is 10 MB. Accepted content types are text/* "
+                        "and JSON, XML or YAML."
                     ),
                 },
                 "file_id": {
                     "type": "string",
-                    "description": "Unique identifier for this document (e.g., 'paper_1', 'manual_v2')",
+                    "description": "Unique ID for the document, for example 'paper_1'",
                 },
                 "file_path": {
                     "type": "string",
-                    "description": "Optional: Path to source file on disk (enables file sync tracking and version history)",
+                    "description": "Optional path of the source file, to track its changes and keep a version history",
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional metadata (author, date, source, etc.)",
+                    "description": "Optional metadata of the document",
                     "properties": {
                         "author": {"type": "string"},
                         "date": {"type": "string"},
@@ -58,23 +52,29 @@ COMPRESSION_CORE_TOOLS: list = [
                 "skeleton_ratio": {
                     "type": ["number", "string"],
                     "description": (
-                        "Optional: override the skeleton ratio for THIS document — a "
-                        "number in (0.0, 1.0] (fraction of nodes kept as anchors), or "
-                        "the string 'auto' for adaptive sizing based on corpus size. "
-                        "When omitted, the server's adaptive default applies (~80% of "
-                        "nodes kept below 8K tokens, scaling down to ~10% above 100K). "
-                        "Applies to this file_id's later read_skeleton calls."
+                        "Optional fraction of the nodes that the skeleton of this document shows "
+                        "with a summary, from 0.0 (exclusive) to 1.0, or 'auto' to choose it by "
+                        "the size of the document. 'auto' shows 80% of the nodes below 8K tokens "
+                        "and 10% above 100K tokens. The value also applies to later calls of "
+                        "read_skeleton."
                     ),
                 },
                 "chunking_strategy": {
                     "type": "string",
                     "enum": ["auto", "fixed", "semantic"],
-                    "description": "Chunking strategy: 'auto' (auto-detects structured markdown and uses fixed; otherwise semantic), 'fixed' (paragraph/sentence boundaries), or 'semantic' (embedding-based boundaries). Default: auto",
+                    "description": (
+                        "How to split the document: 'fixed' at paragraphs and sentences, 'semantic' "
+                        "where the topic changes according to embeddings, or 'auto' to use 'fixed' "
+                        "for structured Markdown and 'semantic' for other text. Default: auto"
+                    ),
                     "default": "auto",
                 },
                 "query": {
                     "type": "string",
-                    "description": "Optional query string. When provided, runs ingest + query_guided read_skeleton in one call and returns a query_skeleton field alongside the normal ingest stats. Skipped for very small documents (< 3 nodes).",
+                    "description": (
+                        "Optional query. The response then also contains query_skeleton, a skeleton "
+                        "for this query. Documents with fewer than 3 nodes do not get one."
+                    ),
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -83,58 +83,51 @@ COMPRESSION_CORE_TOOLS: list = [
     ),
     Tool(
         name="read_skeleton",
-        # F4 (plan v2 §14.4) — readOnlyHint=True signals to MCP clients
-        # (e.g. Claude Code's isConcurrencySafe()) that this tool has no
-        # side effects and may be dispatched in parallel with other
-        # read-only tools.
+        # Clients can run read-only tools in parallel.
         annotations=ToolAnnotations(readOnlyHint=True),
         description=(
-            "Read the compressed skeleton view of a previously ingested document. "
-            "Shows high-importance 'anchor' concepts with summaries, and lists "
-            "other sections as expandable nodes. Achieves 80-95% token reduction. "
-            "Use this FIRST before requesting specific details. "
-            "Selection modes: auto (default, smart detection), baseline, "
-            "query_guided, evidence_aware. The response includes "
-            "'selection_mode_resolved' indicating which mode was actually used."
+            "Return the skeleton of an ingested document: summaries of the most important sections "
+            "(anchors) and a list of the other sections. Read it first, then expand sections with "
+            "modulate_region. The response names the mode that was used in "
+            "'selection_mode_resolved'."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "The document identifier",
+                    "description": "Document ID",
                 },
                 "selection_mode": {
                     "type": "string",
                     "enum": ["auto", "baseline", "query_guided", "evidence_aware"],
                     "description": (
-                        "Anchor selection strategy (default: auto). "
-                        "'auto' inspects the document structure and chooses "
-                        "'evidence_aware' for structured audit/report docs "
-                        "(3+ H2 headings + 3+ numbered findings + verdict keyword) "
-                        "or 'baseline' for plain prose. "
-                        "The resolved mode is reported in 'selection_mode_resolved'."
+                        "How to select the anchors (default: auto). 'baseline' uses the importance "
+                        "of the sections, 'query_guided' also uses the query, and 'evidence_aware' "
+                        "also checks whether the document answers it. 'auto' uses 'evidence_aware' "
+                        "for reports with at least 3 H2 headings, 3 numbered findings and a word "
+                        "such as 'verdict', 'query_guided' for other documents if you pass a query, "
+                        "and otherwise 'baseline'."
                     ),
                     "default": "auto",
                 },
                 "query": {
                     "type": "string",
-                    "description": "Optional query used for query_guided/evidence_aware selection",
+                    "description": "Query for the modes query_guided and evidence_aware, which require one",
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": "Evidence node count for evidence_aware mode",
+                    "description": "Number of sections to use as evidence in the mode evidence_aware",
                     "default": 5,
                 },
                 "min_similarity": {
                     "type": "number",
-                    "description": "Evidence sufficiency threshold for evidence_aware mode",
-                    "default": 0.35,
+                    "description": "Similarity from which evidence is sufficient in the mode evidence_aware (default: suited to the embedding model)",
                 },
                 "anchored_keywords": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Keywords that must be preserved in the skeleton output, even if they would otherwise be hidden",
+                    "description": "Keywords whose sections the skeleton must show",
                 },
                 "as_of": {
                     "type": "string",
@@ -142,7 +135,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "include_invalidated": {
                     "type": "boolean",
-                    "description": "Include invalidated facts in skeleton generation",
+                    "description": "Include invalidated facts in the skeleton",
                     "default": False,
                 },
                 **SCOPE_PROPERTIES,
@@ -153,15 +146,11 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="modulate_region",
         description=(
-            "Retrieve specific sections at a chosen fidelity level. "
-            "Use this to 'zoom in' on relevant parts after reading the skeleton. "
-            "5 Fidelity levels (JSCCM-inspired adaptive modulation): "
-            "'ABSTRACT' (~10 tokens/node) - Quick summary only, "
-            "'OUTLINE' (~30 tokens/node) - Summary + section context, "
-            "'STRUCTURE' (~50 tokens/node) - Summary + entities + metadata, "
-            "'DETAILED' (~100 tokens/node) - Summary + entities + key excerpts, "
-            "'RAW' (variable tokens) - Full original content. "
-            "This implements adaptive semantic fidelity - choose lower levels when context is tight."
+            "Return sections of an ingested document at the chosen level of detail. Use it after "
+            "read_skeleton. ABSTRACT returns a short summary. OUTLINE adds the position and key "
+            "terms. STRUCTURE returns a summary with entities, token count and importance. "
+            "DETAILED adds the first sentences. RAW returns the original text. Lower levels use "
+            "fewer tokens."
         ),
         inputSchema={
             "type": "object",
@@ -169,11 +158,11 @@ COMPRESSION_CORE_TOOLS: list = [
                 "node_ids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "List of node IDs to retrieve (from skeleton). Use this for multiple regions.",
+                    "description": "IDs of the nodes to return, as shown in the skeleton",
                 },
                 "node_id": {
                     "type": "string",
-                    "description": "Single node ID convenience (wraps to [node_id]). Use when expanding one region — alternative to node_ids.",
+                    "description": "ID of one node, instead of node_ids",
                 },
                 "fidelity_level": {
                     "type": "string",
@@ -184,9 +173,9 @@ COMPRESSION_CORE_TOOLS: list = [
                         "DETAILED",
                         "RAW",
                     ],
-                    "description": "Detail level to retrieve (default: RAW for maximum fidelity)",
-                    "default": "RAW",
+                    "description": "Level of detail (default: the level of the compression profile of the session, otherwise RAW, the original text)",
                 },
+                **SCOPE_PROPERTIES,
             },
             "anyOf": [
                 {"required": ["node_ids"]},
@@ -196,41 +185,36 @@ COMPRESSION_CORE_TOOLS: list = [
     ),
     Tool(
         name="search_semantic",
-        # F4 (plan v2 §14.4) — readOnlyHint=True; vector similarity
-        # lookup is pure read.
         annotations=ToolAnnotations(readOnlyHint=True),
         description=(
-            "Semantic search across ingested documents. "
-            "Uses vector similarity to find relevant sections, "
-            "even if exact keywords don't match. "
-            "Returns ranked node IDs. "
-            "Optionally enables evidence-aware insufficiency detection."
+            "Search the ingested documents by meaning. Finds sections that are similar to the "
+            "query, even if they use other words, and returns their node IDs, best first. Set "
+            "evidence_aware to check whether the results are sufficient to answer the query."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Natural language search query",
+                    "description": "Question or search text",
                 },
                 "file_id": {
                     "type": "string",
-                    "description": "Optional: limit search to specific document",
+                    "description": "Optional ID of the only document to search",
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": "Number of results to return",
+                    "description": "Maximum number of results",
                     "default": 5,
                 },
                 "evidence_aware": {
                     "type": "boolean",
-                    "description": "Use insufficiency detection and expanded retrieval when needed",
+                    "description": "Check whether the results are sufficient, and search more widely if they are not",
                     "default": False,
                 },
                 "min_similarity": {
                     "type": "number",
-                    "description": "Minimum best-match similarity for sufficient evidence",
-                    "default": 0.35,
+                    "description": "Similarity that the best result must have to be sufficient (default: suited to the embedding model)",
                 },
                 "as_of": {
                     "type": "string",
@@ -238,7 +222,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "include_invalidated": {
                     "type": "boolean",
-                    "description": "Include invalidated facts in semantic search results",
+                    "description": "Include invalidated facts in the results",
                     "default": False,
                 },
                 **SCOPE_PROPERTIES,
@@ -249,16 +233,15 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="get_stats",
         description=(
-            "Get statistics about ingested documents. "
-            "Shows token counts, compression ratios, and graph structure. "
-            "Useful for understanding the semantic compression efficiency."
+            "Return the token counts, compression ratio and graph size of one document, or the "
+            "totals of all documents."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Optional: specific file ID, or omit for global stats",
+                    "description": "Optional document ID. Without it, the totals of all documents are returned.",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -267,10 +250,8 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="list_documents",
         description=(
-            "[LIST] LIST DOCUMENTS: Get inventory of all ingested documents. "
-            "Returns structured information about each document including file_id, "
-            "metadata, node count, token counts, and ingestion time. "
-            "Use this to discover what documents are available for querying."
+            "List all ingested documents with their file_id, metadata, number of nodes, token "
+            "counts and time of ingestion."
         ),
         inputSchema={
             "type": "object",
@@ -282,21 +263,19 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="delete_document",
         description=(
-            "DELETE DOCUMENT: Permanently delete an ingested document. "
-            "Removes the document from memory and persistent storage. "
-            "This operation cannot be undone. Use with caution. "
-            "Useful for managing storage limits or removing outdated documents."
+            "Permanently delete an ingested document from memory and from storage. You cannot undo "
+            "this."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document identifier to delete",
+                    "description": "ID of the document to delete",
                 },
                 "confirm": {
                     "type": "boolean",
-                    "description": "Confirmation flag (must be true to proceed)",
+                    "description": "Must be true to delete the document",
                     "default": False,
                 },
                 **SCOPE_PROPERTIES,
@@ -307,34 +286,32 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="adapt_to_context_window",
         description=(
-            "ADAPTIVE CONTEXT ALLOCATION (JSCCM-inspired): "
-            "Dynamically adjust compression based on available context window. "
-            "Low availability (like low SNR in wireless) -> More compression. "
-            "High availability -> Less compression, more detail. "
-            "Uses learned rate allocator to determine optimal skeleton ratio. "
-            "Inspired by JSCCM paper's channel adaptation strategy."
+            "Return a skeleton that fits the free context window. "
+            "The share of nodes shown as anchors is 10% to 30%. It grows with the free share of "
+            "the window and the query priority, and is lowered until the skeleton fits."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document to generate adaptive skeleton for",
+                    "description": "Document ID",
                 },
                 "available_tokens": {
                     "type": "integer",
-                    "description": "How many tokens are currently available in context window",
+                    "description": "Number of free tokens in the context window",
                 },
                 "max_tokens": {
                     "type": "integer",
-                    "description": "Maximum context window size (default: 100000)",
+                    "description": "Size of the context window in tokens (default: 100000)",
                     "default": 100000,
                 },
                 "query_priority": {
                     "type": "number",
-                    "description": "Query importance (0-1, default: 0.5)",
+                    "description": "Importance of the query from 0 to 1 (default: 0.5)",
                     "default": 0.5,
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["file_id", "available_tokens"],
         },
@@ -342,25 +319,22 @@ COMPRESSION_CORE_TOOLS: list = [
     Tool(
         name="multilevel_encode",
         description=(
-            "MULTI-LEVEL ENCODING (JSCCM-inspired): "
-            "Generate skeleton with 3 priority levels: "
-            "- Main branch (top 15%, always included) - critical concepts "
-            "- Auxiliary branch (next 25%, include if space allows) - important details "
-            "- Detail branch (remaining, only if plenty of space) - supplementary content. "
-            "Progressively adds levels based on available context window. "
-            "Inspired by JSCCM's parallel encoder architecture."
+            "Return summaries of the sections of a document by importance. The most important 15% "
+            "are always included. The next 25% and then the rest are added if available_tokens is "
+            "large enough."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Document to encode",
+                    "description": "Document ID",
                 },
                 "available_tokens": {
                     "type": "integer",
-                    "description": "Available context window tokens",
+                    "description": "Number of free tokens in the context window",
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["file_id", "available_tokens"],
         },

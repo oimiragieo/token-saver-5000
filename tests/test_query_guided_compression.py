@@ -1,4 +1,4 @@
-"""TDD coverage for query-guided and evidence-aware compression paths."""
+"""Tests for the query_guided and evidence_aware modes."""
 
 import os
 import sys
@@ -36,10 +36,7 @@ def test_read_skeleton_query_guided_adds_selection_metadata():
 
 
 def test_query_guided_header_skeleton_count_matches_rendered_anchors():
-    """#287: the query_guided header must report the ACTUAL anchor count, which is
-    always <= total nodes. Previously it echoed the target `num_skeleton` sized off
-    the full node set while file_nodes was narrowed to the query subset, producing
-    impossible headers like 'Total nodes: 19 | Skeleton nodes: 30'."""
+    """The header shows the number of rendered anchors, which cannot exceed the nodes."""
     import re
 
     compressor = SemanticCompressor(skeleton_ratio=0.34)

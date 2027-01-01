@@ -1,22 +1,10 @@
-"""Recall-gated cross-encoder rerank stage (#187, WORLD-CLASS #1).
+"""Reranking of search results with a cross-encoder.
 
-Second-stage reranking for the retrieval path: an embedding first-pass returns a
-candidate pool, then a cross-encoder scores each ``(query, candidate)`` pair and
-re-orders by that relevance. Per the 2026 SOTA (see the ``compression-engine-sota``
-skill + LongLLMLingua coarse-to-fine): reranking only helps when the candidate
-pool's recall materially exceeds the top-k recall -- i.e. there is a *recall gap*
-to recover. When the first-stage retrieval is already confident (a well-separated
-top-1), reranking adds latency without quality.
+The first search step returns a pool of candidates. A cross-encoder then scores each pair of query
+and candidate, and the candidates are sorted by this score. The step is optional and disabled by
+default.
 
-This module owns the QUERY-TIME concern: the reorder + a cheap confidence-skip
-heuristic. The OFFLINE "should we enable reranking for this workload at all"
-decision is the #266-corpus Pareto verification (a labelled recall@pool-vs-recall@k
-measurement), not something computable per-query.
-
-The cross-encoder scorer is INJECTED as a plain callable ``(query, [docs]) ->
-[scores]`` so this pure logic is unit-tested model-free (mock scorer, no model
-load, no HF cache). The ONNX cross-encoder (e.g. granite-embedding-reranker-r2 or
-ms-marco-MiniLM) plugs in at wiring time behind a default-OFF flag.
+The scorer is passed as a function, so this module does not load a model.
 """
 
 from __future__ import annotations
@@ -28,9 +16,9 @@ T = TypeVar("T")
 
 
 class RerankScorer(Protocol):
-    """A cross-encoder relevance scorer: query + candidate texts -> per-pair scores.
+    """Scores documents for a query.
 
-    Contract: returns exactly one float per input document, higher = more relevant.
+    Returns one number for each document, in the same order. A higher number means more relevant.
     """
 
     def __call__(self, query: str, documents: Sequence[str]) -> Sequence[float]: ...
@@ -38,16 +26,13 @@ class RerankScorer(Protocol):
 
 @dataclass(frozen=True)
 class RerankConfig:
-    """Recall-gated rerank knobs. Ships default-OFF (enablement discipline)."""
+    """Settings for reranking."""
 
     enabled: bool = False
-    # Rerank at most the top-N retrieved candidates (cross-encoders cost one
-    # forward pass PER pair, so a bounded pool keeps CPU latency predictable).
+    # Number of candidates to rerank. The model runs once for each of them.
     pool_size: int = 50
-    # Confidence skip: if the top-1 retrieval score exceeds #2 by more than this
-    # margin, the first stage is already confident and reranking rarely helps
-    # (there is no recall gap to recover). 0.0 disables the skip (always rerank
-    # the pool when enabled).
+    # Skip reranking if the first candidate leads the second by more than this score. The first
+    # search step is then unlikely to be improved. 0.0 always reranks.
     confidence_skip_margin: float = 0.0
 
 
@@ -60,18 +45,24 @@ def rerank_candidates(
     scorer: RerankScorer,
     config: RerankConfig,
 ) -> tuple[list[T], bool]:
-    """Recall-gated cross-encoder reorder. Returns ``(ordered_candidates, did_rerank)``.
+    """Reorder candidates by the score of a cross-encoder.
 
-    ``candidates`` must be ordered best-first by the first-stage retrieval score.
-    ``text_of`` / ``score_of`` are accessors so this is agnostic to the engine's
-    candidate representation (node id / tuple / dataclass).
+    The first ``pool_size`` candidates are scored and sorted. Candidates with equal scores keep
+    their order, and the remaining candidates follow unchanged. The input is returned unchanged when
+    reranking is disabled, the query is empty, there are fewer than two candidates, the first
+    candidate leads by more than ``confidence_skip_margin``, or the scorer returns the wrong number
+    of scores.
 
-    No-op (returns the input unchanged + ``False``) when: reranking is disabled,
-    the query is empty, there are fewer than 2 candidates, or the confidence-skip
-    fires. Otherwise the top ``pool_size`` are scored by the injected cross-encoder
-    and reordered by that score (descending, stable on ties); any tail beyond the
-    pool is appended unchanged. A scorer that returns the wrong number of scores is
-    a contract violation and fails SAFE (no reorder) rather than corrupting order.
+    Args:
+        query: Search query
+        candidates: Candidates, best first
+        text_of: Returns the text of a candidate
+        score_of: Returns the score of a candidate from the first search step
+        scorer: Cross-encoder
+        config: Settings
+
+    Returns:
+        (ordered_candidates, did_rerank)
     """
     if not config.enabled or not query or len(candidates) < 2:
         return candidates, False
@@ -90,12 +81,9 @@ def rerank_candidates(
 
     scores = list(scorer(query, [text_of(c) for c in pool]))
     if len(scores) != len(pool):
-        # Fail safe: a broken scorer must never silently corrupt retrieval order.
         return candidates, False
 
-    # Sort indices by score so the candidate objects themselves are never compared
-    # (they may be unorderable); Python's sort is stable, preserving retrieval
-    # order among equal rerank scores.
+    # Sort indices, because the candidates themselves may not be comparable.
     order = sorted(range(len(pool)), key=lambda i: scores[i], reverse=True)
     reordered = [pool[i] for i in order]
     return reordered + tail, True

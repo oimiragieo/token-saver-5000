@@ -29,6 +29,7 @@ from .code_compression_adapter import CodeCompressionAdapter  # noqa: F401
 from .constants import MAX_ACE_CONTEXTS
 from .file_sync_manager import FileSyncManager  # noqa: F401
 from .mcp_http import McpHttpSettings, serve_mcp_http
+from .metrics import get_metrics
 from .path_validator import PathValidator
 from .persistence import PersistenceManager  # noqa: F401
 from .resource_manager import ResourceLimits, ResourceManager  # noqa: F401
@@ -65,6 +66,7 @@ class SemanticModulatorServer:
             class_overrides=build_server_class_overrides(globals()),
         )
         self.__dict__.update(components)
+        get_metrics().track_active_documents(lambda: len(self.compressor.graphs))
         if self.http_settings is not None:
             self.path_validator = PathValidator(self.http_settings.readable_dirs)
         configured_profile = os.environ.get("MCP_TOOL_PROFILE", "full")

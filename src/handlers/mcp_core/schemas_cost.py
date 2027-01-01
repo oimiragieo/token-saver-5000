@@ -1,4 +1,4 @@
-"""Savings, budget, and team export schemas."""
+"""Schemas of the tools for savings, budgets and team reports."""
 
 from mcp.types import Tool
 
@@ -8,21 +8,19 @@ COST_TOOLS: list = [
     Tool(
         name="discover_savings",
         description=(
-            "Discover missed token savings opportunities. "
-            "Scans a directory or list of text items to estimate what could be compressed. "
-            "Returns ranked opportunities with estimated savings per file. "
-            "Use before ingesting content to prioritize which files benefit most."
+            "Estimate how many tokens compression would save for the files of a directory or for a "
+            "list of texts. Returns the estimates, highest savings first."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "directory": {
                     "type": "string",
-                    "description": "Directory path to scan for compressible files",
+                    "description": "Directory to scan",
                 },
                 "items": {
                     "type": "array",
-                    "description": "List of text items to analyze. Each item may be a plain string or an object with a 'text' field.",
+                    "description": "Texts to analyze, as strings or as objects with a 'text' field",
                     "items": {
                         "oneOf": [
                             {"type": "string"},
@@ -40,7 +38,7 @@ COST_TOOLS: list = [
                 },
                 "max_files": {
                     "type": "integer",
-                    "description": "Max files to scan in directory mode (default 500)",
+                    "description": "Maximum number of files to scan (default: 500)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -49,9 +47,9 @@ COST_TOOLS: list = [
     Tool(
         name="calculate_roi",
         description=(
-            "Calculate ROI of using gotcontext compression vs raw token usage. "
-            "Shows monthly cost comparison: without vs with compression, Pro plan cost, "
-            "net savings, and ROI multiplier. Powers the website ROI calculator."
+            "Estimate the monthly cost of input tokens with and without compression, "
+            "and compare the savings with the price of the hosted Pro plan. "
+            "The estimate uses the numbers that you supply, not recorded usage."
         ),
         inputSchema={
             "type": "object",
@@ -72,7 +70,7 @@ COST_TOOLS: list = [
                 },
                 "compression_ratio": {
                     "type": "number",
-                    "description": "Expected compression ratio 0-1 (default 0.85 = 85%)",
+                    "description": "Assumed share of tokens that compression removes, 0 to 1 (default 0.85)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -81,12 +79,9 @@ COST_TOOLS: list = [
     Tool(
         name="check_budget",
         description=(
-            "Check token budget usage against configured limits. "
-            "Supports per-session, daily, and monthly budgets. "
-            "Returns usage status, alert level, and projected usage. "
-            "Schema rejects unknown fields (e.g. legacy 'period' arg) so "
-            "MCP agents get explicit validation errors instead of silent "
-            "argument-drops."
+            "Compare the recorded token usage with the limits for the session, the day and the "
+            "month. Returns the usage, an alert level for each limit and a projection for the day "
+            "and the month."
         ),
         inputSchema={
             "type": "object",
@@ -95,26 +90,26 @@ COST_TOOLS: list = [
                 "session_limit": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Session token budget limit (0 = unlimited)",
+                    "description": "Limit for the session in tokens (0 = unlimited)",
                 },
                 "daily_limit": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Daily token budget limit (UTC, 0 = unlimited)",
+                    "description": "Limit for the day (UTC) in tokens (0 = unlimited)",
                 },
                 "monthly_limit": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Monthly token budget limit (UTC, 0 = unlimited)",
+                    "description": "Limit for the month (UTC) in tokens (0 = unlimited)",
                 },
                 "record_tokens": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Record new token usage before checking budget",
+                    "description": "Number of used tokens to record before the check",
                 },
                 "tool_name": {
                     "type": "string",
-                    "description": "Name of tool that consumed the tokens (for tracking)",
+                    "description": "Name of the tool that used the tokens",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -123,16 +118,15 @@ COST_TOOLS: list = [
     Tool(
         name="export_team_data",
         description=(
-            "Export aggregated team savings data. "
-            "Supports JSON, CSV, and Prometheus exposition formats. "
-            "Use for team dashboards, monitoring, and cost reporting."
+            "Combine the savings of several team members and return them as JSON, CSV or "
+            "Prometheus metrics. Uses the numbers that you pass, not recorded usage."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "members": {
                     "type": "array",
-                    "description": "Team member stats to aggregate",
+                    "description": "Savings of each team member",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -147,7 +141,7 @@ COST_TOOLS: list = [
                 },
                 "format": {
                     "type": "string",
-                    "description": "Export format: json (default), csv, prometheus",
+                    "description": "Format of the result: json (default), csv or prometheus",
                     "enum": ["json", "csv", "prometheus"],
                 },
                 **SCOPE_PROPERTIES,

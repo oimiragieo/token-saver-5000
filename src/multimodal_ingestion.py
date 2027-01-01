@@ -1,4 +1,4 @@
-"""Stable multimodal ingestion and search service."""
+"""Ingest and search documents with text, code, images and transcripts."""
 
 from __future__ import annotations
 
@@ -203,9 +203,7 @@ def build_multimodal_request(
         manifest.extend(nested_manifest)
 
     if args.get("video_items"):
-        raise ValueError(
-            "Video ingestion is not production-ready yet; provide extracted transcripts/images instead"
-        )
+        raise ValueError("Video files are not supported. Provide a transcript or images instead.")
 
     if not content_items:
         raise ValueError(

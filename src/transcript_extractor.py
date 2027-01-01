@@ -1,10 +1,7 @@
-"""
-Transcript-to-memory extraction pipeline.
+"""Extract decisions, lessons and preferences from a conversation and store them as memories.
 
-Accepts raw conversation transcripts (text or file), splits them into
-candidate insights, classifies each via memory_classifier, and stores
-results through MemoryAPI.  Reuses existing history_compaction for
-optional pre-compression of long transcripts.
+The transcript is split into passages. ``memory_classifier`` assigns each passage a category, and
+``MemoryAPI`` stores the result.
 """
 
 from __future__ import annotations
@@ -78,7 +75,11 @@ def _has_signal(sentence: str) -> bool:
 def _strip_role_prefix(sentence: str) -> str:
     """Remove common role prefixes like '[user]', '[assistant]', 'Human:', etc."""
     return re.sub(
-        r"^\s*\[?\s*(?:user|assistant|human|ai|system)\s*\]?\s*:?\s*", "", sentence, flags=re.I
+        r"^\s*(?:\[\s*(?:user|assistant|human|ai|system)\s*\]\s*:?"
+        r"|(?:user|assistant|human|ai|system)\s*:)\s*",
+        "",
+        sentence,
+        flags=re.I,
     )
 
 

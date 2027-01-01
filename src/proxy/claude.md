@@ -1,6 +1,6 @@
 # Folder guide: `src/proxy/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 ## Contents
 
@@ -10,7 +10,7 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../../CLAUDE.md).
 
 Token Saver MCP Proxy: transparent compression for any MCP server.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `cache_router.py`
 
@@ -24,7 +24,7 @@ Dual-Path CacheRouter with 4-stage filtering, ISO/BM25 relevance, and state gati
 
 #### `proxy_server.py`
 
-MCP proxy server: wraps an upstream MCP server with transparent compression.
+Proxy for another MCP server that compresses its tool results.
 
 | Kind | Name |
 |------|------|
@@ -34,16 +34,18 @@ MCP proxy server: wraps an upstream MCP server with transparent compression.
 
 #### `response_interceptor.py`
 
-Applies Token Saver compression pipeline to MCP tool responses.
+Shortens the results of MCP tools.
 
 | Kind | Name |
 |------|------|
+| `def` | `_compact_json` |
+| `def` | `_refine_prose` |
 | `class` | `InterceptionStats` |
 | `class` | `ResponseInterceptor` |
 
 #### `schema_compressor.py`
 
-Schema compression (L0-L3) and <0.5ms pre-binding argument validation.
+Shorten the tool schemas of upstream MCP servers and validate tool arguments.
 
 | Kind | Name |
 |------|------|
@@ -86,4 +88,4 @@ Upstream MCP server client: connects to any MCP server as a child process.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

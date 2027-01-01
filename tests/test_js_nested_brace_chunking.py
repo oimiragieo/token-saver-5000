@@ -1,11 +1,7 @@
-"""#212(b) (backlog master-plan Wave 1, 2026-07-12): the JS/TS chunker captured a
-function body with the regex `\\{([^}]*)\\}`, whose `[^}]*` STOPS at the first inner
-`}`. So any JS/TS function containing a nested block (if/for/object-literal/nested-fn)
-had its body TRUNCATED and the tail SILENTLY LOST from the chunk. This locks a
-brace-depth-balanced, string/comment-aware scanner that keeps the full function body.
+"""JavaScript and TypeScript functions are extracted with their nested blocks.
 
-Model-free via object.__new__(CodeSemanticCompressor) -- chunk_javascript_code uses only
-`re` + the static brace matcher, no model/instance state.
+The end of a function is found by counting braces. Braces in strings, comments and regular
+expressions are not counted. No model is loaded.
 """
 
 from src.code_compressor import CodeSemanticCompressor
@@ -71,25 +67,24 @@ def test_two_top_level_functions_both_captured_full():
     assert "return 3;" in _body(code, "two")
 
 
-def test_simple_function_unchanged_regression():
+def test_simple_function_is_kept():
     code = "function add(a, b) {\n  return a + b;\n}\n"
     body = _body(code, "add")
     assert "return a + b;" in body
 
 
-# --- codex round-2 findings: regex literals must not truncate/drop the body ---
+# Braces in regular expressions
 
 
 def test_regex_char_class_brace_not_structural():
-    # `/[}]/` -- the `}` lives in a regex char class and must NOT close the function.
+    # `/[}]/` contains a brace that does not end the function.
     code = "function f() {\n  const r = /[}]/;\n  return 1;\n}\n"
     body = _body(code, "f")
     assert "return 1;" in body, f"regex-brace truncated body: {body!r}"
 
 
 def test_regex_looking_like_block_comment_not_dropped():
-    # `/\/*/` -- the `/*` is inside a regex, not a block comment; the old scanner jumped
-    # to EOF and DROPPED the whole function.
+    # `/\/*/` contains "/*" inside a regular expression, which does not start a comment.
     code = "function f() {\n  const r = /\\/*/;\n  return 1;\n}\n"
     body = _body(code, "f")
     assert "return 1;" in body, f"function dropped via regex-as-comment: {body!r}"

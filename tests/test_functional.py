@@ -1,15 +1,6 @@
-"""
-Functional Tests for Semantic Modulator
+"""Functional tests with the real embedding model.
 
-Tests that all core features work correctly:
-- Document ingestion
-- Skeleton generation
-- Semantic search
-- Fidelity modulation
-- Blind spot detection
-- SCAR enhancements
-
-Run with: pytest tests/test_functional.py -v
+They cover ingestion, skeletons, search, fidelity levels, blind spot detection and SCAR.
 """
 
 import sys
@@ -63,10 +54,10 @@ class TestBasicFunctionality:
         assert result.skeleton_tokens > 0
         assert result.compression_ratio > 1.0
 
-        print("\n✅ Document Ingestion:")
+        print("\nDocument Ingestion:")
         print(f"   File ID: {result.file_id}")
         print(f"   Nodes: {result.total_nodes}")
-        print(f"   Tokens: {result.total_tokens} → {result.skeleton_tokens}")
+        print(f"   Tokens: {result.total_tokens} -> {result.skeleton_tokens}")
         print(f"   Compression: {result.compression_ratio:.1f}x")
 
     def test_skeleton_generation(self):
@@ -79,7 +70,7 @@ class TestBasicFunctionality:
         assert "SEMANTIC SKELETON" in skeleton
         assert "ANCHOR" in skeleton or "[HIDDEN]" in skeleton
 
-        print("\n✅ Skeleton Generation:")
+        print("\nSkeleton Generation:")
         print(f"   Length: {len(skeleton)} characters")
         print(f"   Preview:\n{skeleton[:300]}...")
 
@@ -93,7 +84,7 @@ class TestBasicFunctionality:
         assert graph.number_of_nodes() > 0
         assert graph.number_of_edges() >= 0  # May have no edges if chunks too dissimilar
 
-        print("\n✅ Semantic Graph:")
+        print("\nSemantic Graph:")
         print(f"   Nodes: {graph.number_of_nodes()}")
         print(f"   Edges: {graph.number_of_edges()}")
 
@@ -117,7 +108,7 @@ class TestBasicFunctionality:
         assert len(results) > 0
         assert len(results) <= 3
 
-        print("\n✅ Semantic Search:")
+        print("\nSemantic Search:")
         print("   Query: 'error correction mechanisms'")
         print(f"   Results: {len(results)}")
 
@@ -132,7 +123,7 @@ class TestBasicFunctionality:
 
         nodes = list(self.compressor.chunks.keys())[:2]
 
-        print("\n✅ Fidelity Modulation:")
+        print("\nFidelity Modulation:")
 
         for fidelity in FidelityLevel:
             content = self.compressor.modulate_region(nodes, fidelity)
@@ -157,7 +148,7 @@ class TestBasicFunctionality:
 
         assert len(results) > 0
 
-        print("\n✅ Cross-File Search:")
+        print("\nCross-File Search:")
         print("   Query: 'quantum error correction'")
         print(f"   Total results: {len(results)}")
 
@@ -179,7 +170,7 @@ class TestBasicFunctionality:
         assert "total_tokens" in stats
         assert "compression_ratio" in stats
 
-        print("\n✅ Stats Retrieval:")
+        print("\nStats Retrieval:")
         for key, value in stats.items():
             if key != "metadata":
                 print(f"   {key}: {value}")
@@ -216,7 +207,7 @@ class TestBlindSpotDetection:
         assert "total_blind_spots" in blind_spots
         assert "critical_blind_spots" in blind_spots
 
-        print("\n✅ Blind Spot Detection:")
+        print("\nBlind Spot Detection:")
         print(f"   Total blind spots: {blind_spots['total_blind_spots']}")
         print(f"   Critical blind spots: {blind_spots['critical_blind_spots']}")
 
@@ -242,7 +233,7 @@ class TestBlindSpotDetection:
             ai_response=ai_response, file_id="complete_test", retrieved_nodes=all_nodes
         )
 
-        print("\n✅ Comprehensive Retrieval Check:")
+        print("\nComprehensive Retrieval Check:")
         print(f"   Total blind spots: {blind_spots['total_blind_spots']}")
         print(f"   Critical blind spots: {blind_spots['critical_blind_spots']}")
 
@@ -268,7 +259,7 @@ class TestBlindSpotDetection:
         assert "hallucination_score" in result
         assert "is_grounded" in result
 
-        print("\n✅ Hallucination Detection:")
+        print("\nHallucination Detection:")
         print(f"   Grounded: {result['is_grounded']}")
         print(f"   Hallucination score: {result['hallucination_score']:.3f}")
 
@@ -300,7 +291,7 @@ class TestSCARFunctionality:
         assert stats["learnable_compression_enabled"]
         assert stats["alignment_guidance_enabled"]
 
-        print("\n✅ SCAR Initialization:")
+        print("\nSCAR Initialization:")
         for key, value in stats.items():
             print(f"   {key}: {value}")
 
@@ -324,7 +315,7 @@ class TestSCARFunctionality:
 
         compression_ratio = original.shape[1] / compressed.shape[1]
 
-        print("\n✅ Embedding Compression:")
+        print("\nEmbedding Compression:")
         print(f"   Original: {original.shape}")
         print(f"   Compressed: {compressed.shape}")
         print(f"   Compression: {compression_ratio:.1f}x")
@@ -345,7 +336,7 @@ class TestSCARFunctionality:
         assert len(results) > 0
         assert len(results) <= 3
 
-        print("\n✅ Alignment-Guided Search:")
+        print("\nAlignment-Guided Search:")
         print(f"   Query: '{query}'")
 
         for i, (node_id, score) in enumerate(results, 1):
@@ -371,7 +362,7 @@ class TestSCARFunctionality:
         assert "SCAR ADAPTIVE MODULATION" in result
         assert query in result
 
-        print("\n✅ Adaptive Modulation:")
+        print("\nAdaptive Modulation:")
         print(f"   Query: '{query}'")
         print(f"   Result length: {len(result)} characters")
         print(f"   Preview:\n{result[:400]}...")
@@ -390,7 +381,7 @@ class TestEdgeCases:
         with pytest.raises(ValueError, match="empty|text"):
             self.compressor.ingest_file("", "empty_doc")
 
-        print("\n✅ Empty Document Handling: Correctly rejects empty input")
+        print("\nEmpty Document Handling: Correctly rejects empty input")
 
     def test_very_short_document(self):
         """Test handling of very short document"""
@@ -399,7 +390,7 @@ class TestEdgeCases:
         assert result is not None
         assert result.total_nodes >= 1
 
-        print("\n✅ Short Document Handling:")
+        print("\nShort Document Handling:")
         print(f"   Nodes: {result.total_nodes}")
         print(f"   Tokens: {result.total_tokens}")
 
@@ -409,7 +400,7 @@ class TestEdgeCases:
         with pytest.raises(ValueError, match="not found"):
             self.compressor.get_stats("nonexistent_file")
 
-        print("\n✅ Nonexistent File Handling: Correctly rejects missing file")
+        print("\nNonexistent File Handling: Correctly rejects missing file")
 
     def test_search_before_ingestion(self):
         """Test search when no documents ingested"""
@@ -419,7 +410,7 @@ class TestEdgeCases:
         assert isinstance(results, list)
         assert len(results) == 0
 
-        print("\n✅ Search Before Ingestion:")
+        print("\nSearch Before Ingestion:")
         print(f"   Results: {results}")
 
     def test_duplicate_file_id_ingestion(self):
@@ -435,84 +426,5 @@ class TestEdgeCases:
         graph = self.compressor.graphs.get("duplicate_test")
         assert graph is not None
 
-        print("\n✅ Duplicate File ID Handling:")
+        print("\nDuplicate File ID Handling:")
         print("   Graph updated successfully")
-
-
-def run_all_tests():
-    """Run all functional tests with detailed output"""
-    print("\n" + "=" * 80)
-    print("FUNCTIONAL TEST SUITE - SEMANTIC MODULATOR")
-    print("=" * 80)
-
-    # Basic functionality tests
-    print("\n" + "=" * 80)
-    print("BASIC FUNCTIONALITY TESTS")
-    print("=" * 80)
-
-    basic = TestBasicFunctionality()
-    basic.setup_method()
-    basic.test_document_ingestion()
-    basic.test_skeleton_generation()
-    basic.test_semantic_graph_creation()
-    basic.test_semantic_search()
-    basic.test_fidelity_modulation_levels()
-    basic.test_cross_file_search()
-    basic.test_stats_retrieval()
-
-    # Blind spot detection tests
-    print("\n" + "=" * 80)
-    print("BLIND SPOT DETECTION TESTS")
-    print("=" * 80)
-
-    blindspot = TestBlindSpotDetection()
-    blindspot.setup_method()
-    blindspot.test_blind_spot_detection_basic()
-    blindspot.test_no_blind_spots_when_comprehensive()
-    blindspot.test_hallucination_detection()
-
-    # SCAR functionality tests
-    print("\n" + "=" * 80)
-    print("SCAR ENHANCEMENT TESTS")
-    print("=" * 80)
-
-    scar = TestSCARFunctionality()
-    scar.setup_method()
-    scar.test_scar_initialization()
-    scar.test_embedding_compression()
-    scar.test_alignment_guided_search()
-    scar.test_adaptive_modulation()
-
-    # Edge case tests
-    print("\n" + "=" * 80)
-    print("EDGE CASE TESTS")
-    print("=" * 80)
-
-    edge = TestEdgeCases()
-    edge.setup_method()
-    edge.test_empty_document()
-    edge.test_very_short_document()
-    edge.test_nonexistent_file_stats()
-    edge.test_search_before_ingestion()
-    edge.test_duplicate_file_id_ingestion()
-
-    # Summary
-    print("\n" + "=" * 80)
-    print("✅ ALL FUNCTIONAL TESTS PASSED!")
-    print("=" * 80)
-    print("\nSemantic Modulator is working correctly!")
-    print("All core features validated:")
-    print("  ✓ Document ingestion and compression")
-    print("  ✓ Semantic graph construction")
-    print("  ✓ Skeleton generation")
-    print("  ✓ Semantic search")
-    print("  ✓ Fidelity modulation")
-    print("  ✓ Blind spot detection")
-    print("  ✓ Hallucination detection")
-    print("  ✓ SCAR enhancements")
-    print("  ✓ Edge case handling")
-    print("=" * 80 + "\n")
-
-
-if __name__ == "__main__":
-    run_all_tests()

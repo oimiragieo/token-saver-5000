@@ -1,14 +1,14 @@
-"""Schema compression (L0-L3) and <0.5ms pre-binding argument validation.
+"""Shorten the tool schemas of upstream MCP servers and validate tool arguments.
 
-Supports:
-- ``L0_LOSSLESS``: strip ``$schema``, ``$comment``, redundant ``title``, empty
-  descriptions, and normalize description whitespace.
-- ``L1_SUMMARY``: verbatim first sentence + up to 2 constraint sentences.
-- ``L2_LAZY``: 3 meta-tools (``search_tools``, ``get_tool_schema``, ``invoke_tool``).
-- ``L3_ADAPTIVE_PINNED``: freeze hot + core pinned tools in a prefix whose SHA-256
-  never shifts, appending newly unlocked tools strictly at the tail.
-- ``validate_tool_arguments``: fast structural JSON Schema validation without regex
-  evaluation (no ReDoS).
+Levels:
+- ``L0_LOSSLESS``: removes ``$schema``, ``$comment``, redundant titles, empty descriptions and
+  extra whitespace in descriptions.
+- ``L1_SUMMARY``: also shortens the description of a tool to its first sentence and at most two
+  sentences that contain a constraint.
+- ``L2_LAZY``: replaces the tools with ``search_tools``, ``get_tool_schema`` and ``invoke_tool``.
+- ``L3_ADAPTIVE_PINNED``: returns a fixed list of core and frequently used tools, followed by the
+  three tools of ``L2_LAZY``. Tools that are unlocked later are added at the end, so that the
+  start of the list stays the same and providers can cache it.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from typing import Any
 
 from .schema_levels import RouterPolicy, SchemaCompressionLevel
 
-# Number of search results returned by default
 _DEFAULT_TOP_K = 5
 _DEFAULT_PINNED_TOP_K = 5
 _MAX_VALIDATION_DEPTH = 16
@@ -77,7 +76,7 @@ _SCHEMA_MAP_KEYS: frozenset[str] = frozenset(
 
 
 def _clean_schema_node(node: Any, prop_name: str | None = None) -> Any:
-    """Recursively apply L0 lossless cleanup to a JSON Schema dict."""
+    """Return a copy of a JSON Schema without the parts that L0_LOSSLESS removes."""
     if isinstance(node, list):
         return [_clean_schema_node(item) for item in node]
     if not isinstance(node, dict):
@@ -110,7 +109,10 @@ def _clean_schema_node(node: Any, prop_name: str | None = None) -> Any:
 
 
 def tool_to_dict(tool) -> dict:
-    """Convert an MCP ``Tool`` object or dict, preserving precondition/effect metadata."""
+    """Convert an MCP ``Tool`` or dict to a dict.
+
+    ``x-preconditions`` and ``x-effects`` of the input schema are copied to the top level.
+    """
     if hasattr(tool, "model_dump"):
         tool = tool.model_dump(by_alias=True, exclude_unset=True)
     if isinstance(tool, dict):
@@ -136,7 +138,7 @@ def tool_to_dict(tool) -> dict:
 
 
 def compact_schema_l0(tool: dict[str, Any]) -> dict[str, Any]:
-    """Apply L0 lossless compaction to a single tool dict."""
+    """Return the tool dict at level L0_LOSSLESS."""
     compacted: dict[str, Any] = {"name": tool.get("name", "")}
     desc = tool.get("description")
     if isinstance(desc, str):
@@ -152,7 +154,7 @@ def compact_schema_l0(tool: dict[str, Any]) -> dict[str, Any]:
 
 
 def summarize_description_l1(description: str) -> str:
-    """Extract verbatim first sentence plus up to 2 constraint sentences."""
+    """Return the first sentence and at most two sentences that contain a constraint."""
     norm = _normalize_ws(description)
     if not norm:
         return ""
@@ -173,7 +175,7 @@ def summarize_description_l1(description: str) -> str:
 
 
 def compact_schema_l1(tool: dict[str, Any]) -> dict[str, Any]:
-    """Apply L1 verbatim-summary compaction to a single tool dict."""
+    """Return the tool dict at level L1_SUMMARY."""
     compacted = compact_schema_l0(tool)
     desc = compacted.get("description", "")
     if desc:
@@ -186,7 +188,7 @@ def _estimate_tool_tokens(tool: dict[str, Any]) -> int:
 
 
 def _matches_json_type(value: Any, expected_type: str) -> bool:
-    """Check JSON Schema primitive type with strict bool vs int distinction."""
+    """Return whether a value has a JSON Schema type. A bool is not a number."""
     if expected_type == "string":
         return isinstance(value, str)
     if expected_type == "boolean":
@@ -209,7 +211,7 @@ def _matches_json_type(value: Any, expected_type: str) -> bool:
 
 
 def _enum_contains(enum_values: list[Any], value: Any) -> bool:
-    """Exact enum membership check preserving bool vs int distinction."""
+    """Return whether an enum contains a value. ``True`` does not match ``1``."""
     val_is_bool = isinstance(value, bool)
     for candidate in enum_values:
         if val_is_bool != isinstance(candidate, bool):
@@ -345,15 +347,22 @@ def validate_tool_arguments(
     max_nodes: int = _MAX_VALIDATION_NODES,
     max_errors: int = _MAX_VALIDATION_ERRORS,
 ) -> dict[str, Any]:
-    """Perform fast (<0.5ms) structural pre-binding validation on tool arguments.
+    """Validate tool arguments against the input schema of a tool.
 
-    Checks required fields, JSON types (strictly distinguishing ``bool`` from
-    ``int``), enums, numeric/length bounds, and ``additionalProperties: false``.
-    Regex ``pattern`` matching is intentionally skipped to prevent ReDoS.
+    Checks required fields, types, enums, limits for numbers and lengths, and
+    ``additionalProperties: false``. Other keywords are ignored. ``pattern`` is not checked,
+    because some regular expressions take very long to evaluate.
+
+    Args:
+        tool_name: Name of the tool for the error messages
+        arguments: Arguments to validate
+        schema: JSON Schema of the arguments
+        max_depth: Maximum nesting depth. Deeper values are reported as errors
+        max_nodes: Maximum number of values to check. More values are reported as an error
+        max_errors: Maximum number of errors to collect
 
     Returns:
-        Dict with keys ``valid`` (bool), ``errors`` (list[str]), and
-        ``error_message`` (str).
+        Dict with the keys ``valid`` (bool), ``errors`` (list[str]) and ``error_message`` (str)
     """
     errors: list[str] = []
     if not isinstance(arguments, dict):
@@ -376,7 +385,7 @@ def validate_tool_arguments(
 
 @dataclass
 class ToolEntry:
-    """A single upstream tool entry."""
+    """Name, description and input schema of an upstream tool."""
 
     name: str
     description: str
@@ -384,7 +393,7 @@ class ToolEntry:
 
 
 class ToolIndex:
-    """Simple keyword search index over tool names and descriptions."""
+    """Keyword search over the names and descriptions of tools."""
 
     def __init__(self, tools: list[ToolEntry]) -> None:
         self._tools: dict[str, ToolEntry] = {t.name: t for t in tools}
@@ -392,7 +401,7 @@ class ToolIndex:
 
     @classmethod
     def from_tool_dicts(cls, tools: list[dict[str, Any]]) -> "ToolIndex":
-        """Build a :class:`ToolIndex` from raw tool dicts."""
+        """Create a :class:`ToolIndex` from MCP tool dicts."""
         entries = [
             ToolEntry(
                 name=t.get("name", ""),
@@ -404,7 +413,10 @@ class ToolIndex:
         return cls(entries)
 
     def search(self, query: str, top_k: int = _DEFAULT_TOP_K) -> list[dict[str, Any]]:
-        """Return the *top_k* most relevant tools for *query*."""
+        """Return at most *top_k* tools that contain the most words of *query*.
+
+        An empty query returns the first tools.
+        """
         if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k <= 0:
             return []
         query_lower = query.lower().strip()
@@ -429,7 +441,7 @@ class ToolIndex:
         ]
 
     def get_schema(self, tool_name: str) -> dict[str, Any] | None:
-        """Return the full tool dict for *tool_name*, or ``None`` if not found."""
+        """Return the tool dict of *tool_name*, or ``None`` if there is no such tool."""
         entry = self._tools.get(tool_name)
         if entry is None:
             return None
@@ -440,7 +452,7 @@ class ToolIndex:
         }
 
     def list_all(self) -> list[dict[str, Any]]:
-        """Return a compact list of all tools (name + first 100 chars of description)."""
+        """Return the name and the first 100 characters of the description of each tool."""
         return [{"name": e.name, "description": e.description[:100]} for e in self._entries]
 
     @property
@@ -450,9 +462,9 @@ class ToolIndex:
 
 
 class SchemaCompressor:
-    """Compacts upstream MCP tool schemas according to ``SchemaCompressionLevel``.
+    """Shorten the schemas of upstream MCP tools at a ``SchemaCompressionLevel``.
 
-    Defaults to ``L2_LAZY`` (the 3-meta-tool surface) for backward compatibility.
+    Tools that the policy does not allow are left out.
     """
 
     _META_NAMES: frozenset[str] = frozenset({"search_tools", "get_tool_schema", "invoke_tool"})
@@ -473,9 +485,10 @@ class SchemaCompressor:
         self._policy = policy or RouterPolicy()
         self._top_k_pinned = top_k_pinned
         allowed_tools = [t for t in self._raw_tools if self._is_tool_allowed(t.get("name", ""))]
+        self._allowed_count = len(allowed_tools)
         self._index = ToolIndex.from_tool_dicts(allowed_tools)
 
-        # L3 adaptive session state
+        # State of L3_ADAPTIVE_PINNED
         self._call_counts: Counter[str] = Counter()
         self._frozen_prefix: list[dict[str, Any]] | None = None
         self._frozen_prefix_names: set[str] = set()
@@ -484,7 +497,7 @@ class SchemaCompressor:
         self._tail_names: set[str] = set()
 
     def _is_tool_allowed(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is permitted by blacklist and whitelist."""
+        """Return whether the blacklist and the whitelist allow *tool_name*."""
         if not tool_name:
             return False
         if self._policy.is_blacklisted(tool_name):
@@ -493,32 +506,27 @@ class SchemaCompressor:
             return False
         return True
 
-    # ------------------------------------------------------------------
-    # Meta-tool definitions (L2 / L3 tail discovery)
-    # ------------------------------------------------------------------
-
     def meta_tool_schemas(self) -> list[dict[str, Any]]:
-        """Return the 3 meta-tool schema dicts."""
-        count = self._original_count
+        """Return the definitions of ``search_tools``, ``get_tool_schema`` and ``invoke_tool``."""
+        count = self._allowed_count
         return [
             {
                 "name": "search_tools",
                 "description": (
                     f"Search {count} available upstream tools by keyword. "
-                    "Returns top matches with names and descriptions. "
-                    "Use this to discover which tool to call."
+                    "Returns the names and descriptions of the best matches."
                 ),
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Search keywords",
+                            "description": "Keywords to search for",
                         },
                         "top_k": {
                             "type": "integer",
                             "default": _DEFAULT_TOP_K,
-                            "description": "Number of results to return",
+                            "description": "Maximum number of results",
                         },
                     },
                     "required": ["query"],
@@ -527,15 +535,15 @@ class SchemaCompressor:
             {
                 "name": "get_tool_schema",
                 "description": (
-                    "Get the full input schema for a specific upstream tool by exact name. "
-                    "Use search_tools first to find the right name."
+                    "Return the input schema of an upstream tool. "
+                    "Use search_tools to find the name of the tool."
                 ),
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "tool_name": {
                             "type": "string",
-                            "description": "Exact tool name",
+                            "description": "Exact name of the tool",
                         },
                     },
                     "required": ["tool_name"],
@@ -544,20 +552,19 @@ class SchemaCompressor:
             {
                 "name": "invoke_tool",
                 "description": (
-                    "Invoke an upstream tool by name with arguments. "
-                    "Use search_tools to find the right tool, then get_tool_schema to "
-                    "see its parameters, then call this to execute it."
+                    "Call an upstream tool. "
+                    "Use search_tools to find the tool and get_tool_schema to see its arguments."
                 ),
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "tool_name": {
                             "type": "string",
-                            "description": "Tool to invoke",
+                            "description": "Name of the tool to call",
                         },
                         "arguments": {
                             "type": "object",
-                            "description": "Tool arguments",
+                            "description": "Arguments of the tool",
                             "default": {},
                         },
                     },
@@ -566,20 +573,15 @@ class SchemaCompressor:
             },
         ]
 
-    # ------------------------------------------------------------------
-    # L0-L3 compaction & adaptive prefix pinning
-    # ------------------------------------------------------------------
-
     def record_tool_call(self, tool_name: str) -> None:
-        """Record a tool call for L3 adaptive frequency tracking."""
+        """Count a call of a tool. L3_ADAPTIVE_PINNED uses the counts when it builds its list."""
         if tool_name and tool_name not in self._META_NAMES:
             self._call_counts[tool_name] += 1
 
     def unlock_tool(self, tool_name: str) -> bool:
-        """Append a newly unlocked tool strictly at the tail of L3 tools.
+        """Add a tool at the end of the L3_ADAPTIVE_PINNED list.
 
-        Returns ``True`` if the tool was appended, ``False`` if it was already
-        present in the frozen prefix or tail, or unknown.
+        Returns ``False`` if the tool is already in the list, unknown or not allowed.
         """
         if tool_name in self._frozen_prefix_names or tool_name in self._tail_names:
             return False
@@ -591,13 +593,17 @@ class SchemaCompressor:
         return True
 
     def _build_l3_prefix(self) -> list[dict[str, Any]]:
-        """Freeze the turn-0 L3 prefix (core/whitelisted + top-K hot tools + meta-tools)."""
+        """Build the fixed part of the L3_ADAPTIVE_PINNED list.
+
+        It contains the core and whitelisted tools, the most frequently called tools and the three
+        tools of L2_LAZY.
+        """
         pinned: list[dict[str, Any]] = []
         pinned_names: set[str] = set()
         tokens_used = 0
         budget = self._policy.max_schema_tokens
 
-        # 1. Core execution tools & whitelisted tools first (core tools never stubbed)
+        # Core and whitelisted tools are always included, even above the token budget.
         for tool in self._raw_tools:
             name = tool.get("name", "")
             if not self._is_tool_allowed(name):
@@ -610,7 +616,7 @@ class SchemaCompressor:
                 pinned_names.add(name)
                 tokens_used += _estimate_tool_tokens(compacted)
 
-        # 2. Top-K hot tools by recorded frequency (within token budget)
+        # The most frequently called tools follow if they fit the token budget.
         hot_candidates = sorted(
             (t for t in self._raw_tools if t.get("name", "") not in pinned_names),
             key=lambda t: self._call_counts.get(t.get("name", ""), 0),
@@ -641,11 +647,11 @@ class SchemaCompressor:
 
     @property
     def prefix_sha256(self) -> str:
-        """SHA-256 hex digest of the frozen L3 prefix (empty until built)."""
+        """SHA-256 digest of the fixed L3 list, or an empty string before it is built."""
         return self._prefix_sha256
 
     def get_tools(self, level: SchemaCompressionLevel | None = None) -> list[dict[str, Any]]:
-        """Return compacted tool schemas for the requested compression level."""
+        """Return the tool dicts for a level, or for the level of this instance."""
         active = level or self._level
         if active == SchemaCompressionLevel.L0_LOSSLESS:
             return [
@@ -668,12 +674,12 @@ class SchemaCompressor:
             return list(self._frozen_prefix) + list(self._tail_tools)
         return self.meta_tool_schemas()
 
-    # ------------------------------------------------------------------
-    # Meta-tool dispatch
-    # ------------------------------------------------------------------
-
     def handle_meta_tool(self, name: str, arguments: dict[str, Any]) -> str:
-        """Handle a meta-tool call synchronously."""
+        """Handle a call of ``search_tools``, ``get_tool_schema`` or ``invoke_tool``.
+
+        ``invoke_tool`` does not call the tool. It returns a JSON object with ``_invoke_upstream``,
+        and the proxy sends the call to the upstream server.
+        """
         if not isinstance(arguments, dict):
             return json.dumps(
                 {
@@ -739,7 +745,7 @@ class SchemaCompressor:
                 {
                     "status": "success",
                     "results": results,
-                    "total_tools": self._original_count,
+                    "total_tools": self._allowed_count,
                 }
             )
 
@@ -829,16 +835,12 @@ class SchemaCompressor:
 
         return json.dumps({"status": "error", "message": f"Unknown meta-tool: {name}"})
 
-    # ------------------------------------------------------------------
-    # Properties
-    # ------------------------------------------------------------------
-
     @property
     def original_tool_count(self) -> int:
-        """Number of tools in the upstream index."""
+        """Number of upstream tools, including tools that are not allowed."""
         return self._original_count
 
     @property
     def index(self) -> ToolIndex:
-        """Direct access to the underlying :class:`ToolIndex`."""
+        """Search index of the allowed tools."""
         return self._index

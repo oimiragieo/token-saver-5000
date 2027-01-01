@@ -1,19 +1,7 @@
-"""
-Tests for src/client_config.py (ClientConfig class, SessionConfigStore).
+"""Tests for src/client_config.py.
 
-TDD test suite for v0.11.0 token optimization.
-
-ClientConfig:
-- from_model(model_id, context_window_tokens=None) factory method
-- Stores model_id, context_window_tokens, recommended_skeleton_ratio
-- Computes recommended ratio scaled to context window size
-- Explicit context_window_tokens overrides model lookup
-
-SessionConfigStore:
-- Dict-based store keyed by session_id
-- set_config(session_id, config) / get_config(session_id) -> ClientConfig
-- Unset sessions return the default (balanced) config
-- Isolated per session_id
+ClientConfig.from_model() computes the recommended skeleton ratio from the context window of the
+model. SessionConfigStore keeps one configuration per session and returns the default for others.
 """
 
 import pytest
@@ -187,7 +175,7 @@ def test_session_store_isolated_across_instances():
     store_a.set_config("shared", ClientConfig.from_model("gpt-4o"))
     cfg_b = store_b.get_config("shared")
 
-    # store_b doesn't have this session — should return default, not gpt-4o
+    # store_b has no such session and returns the default.
     assert cfg_b.model_id != "gpt-4o" or store_b.get_config("shared") is not store_a.get_config(
         "shared"
     )

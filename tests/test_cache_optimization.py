@@ -1,11 +1,9 @@
-"""
-Tests for Phase 1 cache optimization: cache-stable ordering and provider format hints.
+"""Stable order of cached content and format hints per provider.
 
-Covers:
-- cache_stable_format() key ordering for anthropic / google / openai / unknown providers
-- ResponseFormatter.format_response() with provider parameter
-- _detect_provider() helper
-- ClientConfig provider fields and format hints
+- key order of cache_stable_format() for Anthropic, Google, OpenAI and unknown providers
+- ResponseFormatter.format_response() with a provider
+- _detect_provider()
+- provider fields and format hints of ClientConfig
 """
 
 from src.response_formatter import ResponseFormatter, cache_stable_format
@@ -107,7 +105,7 @@ def test_cache_stable_empty_dict():
 
 
 def test_cache_stable_google_no_stable_summary():
-    """google provider does NOT append _stable_summary (only openai does)."""
+    """Only the openai provider appends _stable_summary."""
     data = {"status": "ok", "file_id": "f1", "result": "content"}
     result = cache_stable_format(data, "google")
     assert "_stable_summary" not in result

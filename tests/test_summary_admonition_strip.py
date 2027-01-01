@@ -1,14 +1,6 @@
-"""Dogfood 2026-07-11: a live compress of httpx's mkdocs docs surfaced
-`Summary: "!!!"`. A python-markdown/mkdocs admonition marker (`!!! note`)
-fragments on the sentence split into a bare "!!!" candidate, which
-``_generate_summary`` accepted as the summary (non-empty check only).
+"""Admonition markers of MkDocs, such as `!!! note`, do not become summaries.
 
-Fix: strip admonition markers before splitting + require the chosen summary
-sentence to contain a letter/digit (skip punctuation-only fragments).
-
-Model-free: ``_generate_summary`` uses only its argument + the ``re`` module,
-so ``object.__new__`` skips the model load (per the compression-engine-sota
-skill's model-free testing pattern).
+They are removed, and a summary must contain a letter or a digit. No model is loaded.
 """
 
 from __future__ import annotations

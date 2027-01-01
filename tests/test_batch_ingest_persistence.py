@@ -85,11 +85,8 @@ def _by_id(response):
 
 @pytest.mark.asyncio
 async def test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_delete(start_server):
-    from src.handlers.compression_handlers_ingest import (
-        handle_delete_document,
-        handle_read_skeleton,
-        handle_search_semantic,
-    )
+    from src.handlers.compression_handlers_ingest import handle_delete_document
+    from src.handlers.compression_handlers_read import handle_read_skeleton, handle_search_semantic
 
     context = start_server()
     adapter = context["compressor"]
@@ -386,3 +383,43 @@ async def test_directory_cap_is_stable_and_skips_unneeded_validation(
     assert [entry["file_id"] for entry in response["results"]] == ["alpha.py", "beta.py"]
     assert len(checked) == 2
     assert all(thread != loop_thread for _, thread in checked)
+
+
+@pytest.mark.asyncio
+async def test_incremental_update_keeps_the_link_to_the_source_file(tmp_path):
+    from unittest.mock import AsyncMock, Mock
+
+    import networkx as nx
+
+    from src.handlers.compression_handlers_extended import handle_diff_reingest
+    from src.handlers.file_sync_handlers import handle_diff_cached_file
+
+    source = tmp_path / "notes.txt"
+    source.write_text("First.")
+    compressor = Mock(
+        chunks={},
+        graphs={"notes": nx.Graph()},
+        file_metadata={},
+        diff_reingest_async=AsyncMock(
+            return_value=SimpleNamespace(
+                chunks_unchanged=0, chunks_updated=1, chunks_added=0, chunks_removed=0
+            )
+        ),
+    )
+    context = {
+        "compressor": compressor,
+        "sync_manager": FileSyncManager(),
+        "version_manager": VersionManager(storage_dir=str(tmp_path / "versions")),
+        "persistence": Mock(),
+        "resource_manager": ResourceManager(),
+    }
+    context["sync_manager"].register_file("notes", str(source), "First.")
+
+    source.write_text("First. Second.")
+    await handle_diff_reingest(context, {"file_id": "notes", "text": "First. Second."})
+    assert context["sync_manager"].check_file_sync("notes")["in_sync"]
+    context["persistence"].save_file_sync_metadata.assert_called()
+
+    source.write_text("First. Second. Third.")
+    diff = await handle_diff_cached_file(context, {"file_id": "notes"})
+    assert "+First. Second. Third." in diff

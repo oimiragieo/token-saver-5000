@@ -1,13 +1,7 @@
-"""Structured-content detection + record splitting for the JSON/table
-compression path (#190).
+"""Detects JSON, JSON Lines and CSV and splits them into records.
 
-Pure functions, no model load. These are the foundation of the structured-data
-compression fix: a raw JSON array otherwise collapses to ONE mega-node under the
-markdown/sentence chunker (dogfood 2026-07-11: a 100-record array -> 1 node,
-skeleton hides ~99% = DATA LOSS, unrecoverable by agents). Splitting on RECORD
-boundaries lets records become individually rankable / queryable nodes instead
-of one hidden blob. The chunker (next wiring step) groups the returned records
-by its existing size target.
+The sentence and Markdown chunkers would turn a JSON array into a single node. Splitting between
+records makes each part available to ranking, search and retrieval.
 """
 
 from __future__ import annotations
@@ -17,24 +11,20 @@ import io
 import json
 from typing import Optional
 
-# A 1-element array/collection is not worth the structured path (nothing to
-# split); require at least this many records.
+# A collection with fewer records has nothing to split.
 _MIN_RECORDS = 2
 
 
 def detect_structured_content(text: str) -> Optional[str]:
-    """Classify ``text`` as structured data.
+    """Return ``"json_array"``, ``"json_object"``, ``"jsonl"``, ``"csv"`` or ``None``.
 
-    Returns ``"json_array"`` | ``"json_object"`` | ``"jsonl"`` | ``"csv"`` |
-    ``None``. Conservative on purpose: prose and markdown return ``None`` so the
-    normal text path is unaffected.
+    Prose and Markdown return ``None`` and go to the text chunker.
     """
     if not text or not text.strip():
         return None
     stripped = text.strip()
 
-    # JSON array or object (parse the whole thing first — a pretty-printed array
-    # spanning many lines must resolve here, not fall through to JSONL).
+    # Check the whole text first, because a formatted array can also span many lines.
     if stripped[0] in "[{":
         try:
             parsed = json.loads(stripped)
@@ -47,7 +37,7 @@ def detect_structured_content(text: str) -> Optional[str]:
 
     lines = [ln for ln in stripped.splitlines() if ln.strip()]
 
-    # JSONL: >=2 non-empty lines, each a standalone JSON value.
+    # JSON Lines: each line is a JSON object or array.
     if len(lines) >= _MIN_RECORDS and all(ln.strip()[:1] in "[{" for ln in lines):
         ok = 0
         for ln in lines:
@@ -59,7 +49,7 @@ def detect_structured_content(text: str) -> Optional[str]:
         if ok == len(lines):
             return "jsonl"
 
-    # CSV: >=2 rows, first row has a delimiter, consistent column count >=2.
+    # CSV: every row has the same number of columns, and there are at least two columns.
     if len(lines) >= _MIN_RECORDS and "," in lines[0]:
         try:
             rows = list(_csv.reader(io.StringIO(stripped)))
@@ -75,21 +65,18 @@ def detect_structured_content(text: str) -> Optional[str]:
 
 
 def split_json_records(text: str) -> Optional[list[str]]:
-    """Split a JSON array into its top-level elements, PRESERVING each element's
-    ORIGINAL source substring.
+    """Split a JSON array into the source text of its elements.
 
-    Walks element boundaries with ``raw_decode`` and slices the source rather than
-    deserialize/reserialize — so duplicate keys, exact numeric literals (e.g.
-    ``1e400``), and formatting survive intact (fidelity is the whole point of the
-    structured path). Returns the record strings, or ``None`` when ``text`` is not
-    a JSON array of >=2 elements.
+    The elements are cut out of the source instead of being serialized again. This keeps duplicate
+    keys, exact numbers such as ``1e400`` and the formatting. Returns ``None`` if the text is not a
+    JSON array with at least two elements.
     """
     stripped = (text or "").strip()
     if not stripped or stripped[0] != "[":
         return None
     decoder = json.JSONDecoder()
     records: list[str] = []
-    i = 1  # past the opening '['
+    i = 1  # After the opening bracket
     n = len(stripped)
     try:
         while i < n:
@@ -108,17 +95,12 @@ def split_json_records(text: str) -> Optional[list[str]]:
 
 
 def split_jsonl_records(text: str) -> Optional[list[str]]:
-    """Split JSONL (one JSON object or array per line) into per-line record strings.
+    """Split JSON Lines into one string per line.
 
-    Each record's JSON value is preserved VERBATIM (duplicate keys and exact
-    numeric literals like ``1e400`` survive — no reserialization). Line framing is
-    normalized: leading/trailing whitespace per line is trimmed and blank lines are
-    dropped, so this is line-preserving, NOT byte-preserving. Returns ``None`` when
-    ``text`` is not >=2 non-empty lines each a standalone JSON object or array — one
-    non-JSON line poisons the whole split so the caller falls back to the text
-    chunker rather than mis-splitting prose. (Scalar-valued JSONL like ``1\\n2\\n3``
-    is intentionally excluded: a bare number/string per line is ambiguous with a
-    single-column CSV, so it stays on the safe text path.)
+    The JSON text of each line is kept as it is. Whitespace around it and empty lines are removed.
+    Returns ``None`` if there are fewer than two lines or if a line is not a JSON object or array,
+    so that the text chunker is used. Lines with a single number or string do not count as JSON
+    Lines, because they look like a CSV file with one column.
     """
     stripped = (text or "").strip()
     if not stripped:
@@ -137,19 +119,15 @@ def split_jsonl_records(text: str) -> Optional[list[str]]:
 
 
 def split_csv_records(text: str) -> "Optional[tuple[str, list[str]]]":
-    """Split a CSV table into ``(header_line, [data_row_lines])``, preserving each
-    row's ORIGINAL source line (no reserialization).
+    """Split a CSV table into the header line and the data lines.
 
-    The header is returned separately so the chunker can emit it as its own node
-    (labeling the columns once for the whole table) rather than duplicating it into
-    every row group. Line framing is normalized (blank lines dropped, line endings
-    become ``\\n``), so this is line-preserving, NOT byte-preserving.
+    The lines are kept as they are, except that empty lines are removed. The header is returned
+    separately so that the chunker can store it once.
 
-    MULTILINE GUARD (codex #280 HIGH-1): a quoted CSV field containing an embedded
-    newline makes one logical row span >1 physical line. ``csv.reader`` counts
-    LOGICAL rows; when that differs from the non-blank physical line count a naive
-    line split would corrupt a record, so we return ``None`` and fall back to the
-    text chunker instead. Returns ``None`` unless there is a header + >=1 data row.
+    A quoted field can contain a line break, so a row can span several lines. Splitting by line
+    would break such a row. The function therefore returns ``None`` if the number of rows differs
+    from the number of lines, and the text chunker is used. It also returns ``None`` without a data
+    row.
     """
     stripped = (text or "").strip()
     if not stripped:
@@ -170,29 +148,23 @@ def split_csv_records(text: str) -> "Optional[tuple[str, list[str]]]":
 
 
 def group_records_by_size(records, max_tokens, count_tokens):
-    """Greedily pack record strings into newline-joined chunks up to ``max_tokens``.
+    """Join records into chunks of up to ``max_tokens`` tokens.
 
-    Keeps records ATOMIC — an oversized single record becomes its own chunk
-    rather than being split mid-record. This is what lets a big JSON array become
-    N size-bounded, rankable nodes instead of one hidden mega-node.
-
-    KNOWN LIMITATION (#190, codex P1): a single record larger than the embedding
-    window (~512 tok) stays atomic, so its tail is present + readable in the
-    skeleton but not embedding-searchable (the encoder truncates). Data is
-    preserved; only dense retrieval-by-tail on a huge single record degrades.
-    Hierarchical sub-record chunking is deferred (splitting a record breaks it).
+    Records are never split. A record above the limit becomes a chunk of its own. If such a record
+    is longer than the input limit of the embedding model, semantic search does not cover its end,
+    but the node still contains the complete text.
 
     Args:
-        records: list of record strings (e.g. from ``split_json_records``).
-        max_tokens: soft ceiling per chunk (records are never split to fit).
-        count_tokens: callable ``str -> int`` token counter.
+        records: List of record strings (e.g. from ``split_json_records``).
+        max_tokens: Maximum size of a chunk with several records.
+        count_tokens: Function that returns the number of tokens of a string.
     """
     chunks: list[str] = []
     current: list[str] = []
     current_tokens = 0
     for record in records:
         record_tokens = count_tokens(record)
-        separator = 1 if current else 0  # the "\n" that joins records within a chunk
+        separator = 1 if current else 0  # The line break between records
         if current and current_tokens + separator + record_tokens > max_tokens:
             chunks.append("\n".join(current))
             current = [record]

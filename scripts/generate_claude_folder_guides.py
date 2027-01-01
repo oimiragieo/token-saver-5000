@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """
-Regenerate per-folder claude.md guides and print a manifest for CLAUDE.md.
+Regenerate the ``claude.md`` index of each code directory and list the files written.
 
-Output is deterministic across OSes: UTF-8, LF-only line endings on write
-(`Path.write_text` with `newline="\\n"`), sorted directory listings, and sorted
-`os.walk` branches so Linux CI matches Windows devs.
+The output is the same on every operating system: UTF-8, LF line endings and sorted names.
 
-Usage (from repo root):
-  python scripts/generate_claude_folder_guides.py
+Usage:
+    python scripts/generate_claude_folder_guides.py
 """
 
 from __future__ import annotations
@@ -79,10 +77,10 @@ def analyze_py(path: Path) -> tuple[str, list[tuple[str, str]]]:
         src = path.read_text(encoding="utf-8", errors="replace")
         tree = ast.parse(src)
     except (SyntaxError, OSError):
-        return ("(unparsed — syntax error or unreadable)", [])
+        return ("(The file could not be parsed.)", [])
     summ = module_summary(tree)
     if not summ:
-        summ = "(no module docstring — see symbols below)"
+        summ = "(No module docstring.)"
     return (summ, extract_symbols(tree))
 
 
@@ -113,13 +111,13 @@ def build_folder_markdown(folder: Path) -> str:
     lines: list[str] = [
         f"# Folder guide: `{rel}/`",
         "",
-        f"Breadcrumb for AI navigation. Master index: [`CLAUDE.md`]({root_claude}).",
+        f"Modules and top-level symbols. Repository guide: [`CLAUDE.md`]({root_claude}).",
         "",
         "## Contents",
         "",
     ]
     if not py_files and not other:
-        lines.append("_No tracked artifacts in this folder (or only non-documented file types)._")
+        lines.append("_This folder contains no documented file types._")
         lines.append("")
         return "\n".join(lines)
 
@@ -139,7 +137,7 @@ def build_folder_markdown(folder: Path) -> str:
                     lines.append(f"| `{kind}` | `{name}` |")
                 lines.append("")
             else:
-                lines.append("_No top-level classes or functions (may re-export only)._")
+                lines.append("_No top-level classes or functions._")
                 lines.append("")
 
     if other:
@@ -152,7 +150,7 @@ def build_folder_markdown(folder: Path) -> str:
     lines.append("---")
     lines.append("")
     lines.append(
-        "Symbols are **top-level only** (nested methods and inner functions are not listed). "
+        "Methods and nested functions are not listed. "
         "Regenerate: `python scripts/generate_claude_folder_guides.py`."
     )
     lines.append("")

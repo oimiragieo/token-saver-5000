@@ -36,17 +36,12 @@ def test_eviction_past_cap_drops_oldest_inserted():
 
 
 def test_fifo_position_proof_reassign_does_not_move_key():
-    """The load-bearing invariant: re-assigning an EXISTING key does NOT move
-    it to the "newest" slot. A buggy 'update moves the key to newest'
-    implementation would instead evict B here; only true FIFO-by-original-
-    insertion-order evicts A.
-    """
+    """Assigning an existing key again does not change its position, so A is evicted first."""
     d = BoundedDict(max_items=2)
     d["a"] = 1
     d["b"] = 2
     assert len(d) == 2
 
-    # Re-assign an existing key -- must NOT change its original insertion slot.
     d["a"] = "updated"
     assert len(d) == 2
     assert d["a"] == "updated"
@@ -80,8 +75,7 @@ def test_setdefault_enforces_cap():
     assert "a" not in d
     assert set(d.keys()) == {"b", "z"}
 
-    # setdefault on an EXISTING key returns the existing value and does not
-    # evict anything.
+    # setdefault with an existing key returns its value and evicts nothing.
     existing = d.setdefault("b", "should-not-be-used")
     assert existing == 2
     assert len(d) == 2

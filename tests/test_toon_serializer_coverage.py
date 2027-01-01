@@ -90,9 +90,6 @@ def test_format_response_variants_and_savings():
     fallback = format_response(123, OutputFormat.TOON, serializer)
     assert json.loads(fallback) == 123
 
-    toon_json = serializer.to_json("dummy")
-    assert "official TOON parser" in toon_json
-
     savings = estimate_token_savings("one two three", "one")
     assert savings["json_tokens"] > savings["toon_tokens"]
     assert savings["tokens_saved"] > 0

@@ -1,21 +1,24 @@
-"""Real-time token savings tracker for gotcontext.ai.
+"""Record of the tokens that compression saves, with estimates of their cost.
 
-Tracks every compression operation, computes cost savings based on the
-configured model's pricing, and provides cumulative ROI reports.
+Costs are estimates: the number of input tokens times the list price of the model, without
+prompt caching or discounts. A result with more tokens than its source counts as a loss.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .account_registry import account_digest, registry_account
-from .cli_benchmark.pricing import get_model_rates
+from .cli_benchmark.pricing import PRO_PLAN_PRICE, get_model_rates
 
 logger = logging.getLogger("semantic-modulator")
+
+_SECONDS_PER_DAY = 24 * 3600
 
 
 @dataclass
@@ -56,15 +59,23 @@ class SavingsReport:
     # Averages
     avg_compression_ratio: float = 0.0
     avg_savings_pct: float = 0.0
-    # ROI
-    monthly_projected_savings: float = 0.0  # extrapolated from usage rate
-    roi_vs_pro_plan: float = 0.0  # dollars_saved / $29 Pro price
-    breakeven_operations: int = 0  # how many ops to pay for Pro
+    # None when the recorded period is too short for a projection
+    monthly_projected_savings: float | None = None
+    roi_vs_pro_plan: float | None = None  # Projection divided by the plan price
+    # Operations whose savings cover the plan price, None without savings
+    breakeven_operations: int | None = None
     # Time range
     first_event_time: float | None = None
     last_event_time: float | None = None
     # Per-tool breakdown
     by_tool: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def project_month(dollars: float, first: float | None, last: float | None) -> float | None:
+    """Extrapolate savings to 30 days, or return None for a period shorter than a day."""
+    if first is None or last is None or last - first < _SECONDS_PER_DAY:
+        return None
+    return round(dollars * 30 * _SECONDS_PER_DAY / (last - first), 2)
 
 
 class SavingsTracker:
@@ -74,7 +85,7 @@ class SavingsTracker:
     Degrades gracefully if the journal fails to initialize or write.
     """
 
-    PRO_PLAN_PRICE = 29.0  # $/month
+    PRO_PLAN_PRICE = PRO_PLAN_PRICE
 
     def __init__(
         self,
@@ -140,19 +151,17 @@ class SavingsTracker:
         *,
         debit: bool = False,
     ) -> SavingsEvent:
-        """Use the same pricing, rounding and zero-savings rules for live and replayed calls."""
+        """Use the same pricing and rounding for live and replayed calls."""
         rate = get_model_rates(model)["input"]
         cost_without = original_tokens * rate / 1_000_000
         cost_with = compressed_tokens * rate / 1_000_000
-        dollars = round(-cost_with if debit else max(0.0, cost_without - cost_with), 6)
+        dollars = round(cost_without - cost_with, 6)
         return SavingsEvent(
             timestamp=timestamp,
             tool_name=tool_name,
             original_tokens=original_tokens,
             compressed_tokens=compressed_tokens,
-            tokens_saved=(
-                -compressed_tokens if debit else max(0, original_tokens - compressed_tokens)
-            ),
+            tokens_saved=original_tokens - compressed_tokens,
             model=model,
             cost_without_compression=round(cost_without, 6),
             cost_with_compression=round(cost_with, 6),
@@ -216,7 +225,7 @@ class SavingsTracker:
         reason: str = "expansion",
         model: str | None = None,
     ) -> SavingsEvent:
-        """Record an honest expansion debit when compressed content is re-expanded."""
+        """Record the tokens of compressed content that was expanded again as a loss."""
         model = model or self._model
         tokens = max(0, int(expanded_tokens))
         event = self._make_event(time.time(), tool_name, 0, tokens, model, debit=True)
@@ -272,29 +281,17 @@ class SavingsTracker:
         report.first_event_time = self._events[0].timestamp
         report.last_event_time = self._events[-1].timestamp
 
-        # Monthly projection based on usage rate
-        time_span = (report.last_event_time or 0) - (report.first_event_time or 0)
-        if time_span > 60:  # at least 1 minute of data
-            ops_per_second = report.total_operations / time_span
-            seconds_per_month = 30 * 24 * 3600
-            monthly_ops = ops_per_second * seconds_per_month
-            savings_per_op = report.total_dollars_saved / report.total_operations
-            report.monthly_projected_savings = round(monthly_ops * savings_per_op, 2)
-        else:
-            # Not enough data for projection; use simple scaling
-            report.monthly_projected_savings = round(report.total_dollars_saved * 100, 2)
-
-        # ROI calculation
-        if report.monthly_projected_savings > 0:
+        report.monthly_projected_savings = project_month(
+            report.total_dollars_saved, report.first_event_time, report.last_event_time
+        )
+        if report.monthly_projected_savings is not None:
             report.roi_vs_pro_plan = round(
                 report.monthly_projected_savings / self.PRO_PLAN_PRICE, 1
             )
-
-        # Breakeven: how many operations to save $29
-        if report.total_operations > 0:
-            savings_per_op = report.total_dollars_saved / report.total_operations
-            if savings_per_op > 0:
-                report.breakeven_operations = int(self.PRO_PLAN_PRICE / savings_per_op)
+        if report.total_dollars_saved > 0:
+            report.breakeven_operations = math.ceil(
+                self.PRO_PLAN_PRICE * report.total_operations / report.total_dollars_saved
+            )
 
         # Per-tool breakdown
         by_tool: dict[str, dict[str, Any]] = {}
@@ -315,19 +312,15 @@ class SavingsTracker:
         return report
 
     def get_inline_summary(self, event: SavingsEvent) -> str:
-        """Generate a one-line savings summary for embedding in tool responses.
+        """Return one line with the savings of an event and of the session.
 
-        Example: "Saved 3,400 tokens ($0.051) | Session total: $2.34 saved (8.1x ROI)"
+        Example: "Saved 3,400 tokens ($0.051) | Session total: $2.34 saved"
         """
         report = self.get_report()
-        parts = [
-            f"Saved {event.tokens_saved:,} tokens (${event.dollars_saved:.3f})",
-        ]
-        if report.total_dollars_saved > 0:
-            parts.append(f"Session total: ${report.total_dollars_saved:.2f} saved")
-        if report.roi_vs_pro_plan > 0:
-            parts.append(f"{report.roi_vs_pro_plan}x ROI vs Pro plan")
-        return " | ".join(parts)
+        return (
+            f"Saved {event.tokens_saved:,} tokens (${event.dollars_saved:.3f})"
+            f" | Session total: ${report.total_dollars_saved:.2f} saved"
+        )
 
     @property
     def session_id(self) -> str:

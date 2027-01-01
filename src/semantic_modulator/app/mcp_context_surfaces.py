@@ -1,4 +1,4 @@
-"""Prompt and resource surfaces for the Token Saver MCP server."""
+"""Prompts and resources of the Token Saver MCP server."""
 
 from __future__ import annotations
 
@@ -17,65 +17,65 @@ from mcp.types import (
 )
 
 from ...handlers.help_handlers import handle_tool_help
-from ...mcp_install import SERVER_KEY, WORKSPACE_FOLDER_VAR, inspect_mcp_installation
+from ...mcp_install import SERVER_KEY, inspect_mcp_installation
 
 
 def _prompt_catalog() -> list[dict[str, object]]:
     return [
         {
             "name": "document_compression_workflow",
-            "description": "Guide the model through Token Saver's preferred document compression workflow.",
+            "description": "Instructions to ingest a document, read its skeleton and find evidence for a goal.",
             "arguments": [
                 PromptArgument(
                     name="goal",
-                    description="What the user wants to accomplish with the document.",
+                    description="What the user wants to do with the document.",
                     required=True,
                 ),
                 PromptArgument(
                     name="file_id",
-                    description="Optional existing document identifier.",
+                    description="Optional ID of the document.",
                     required=False,
                 ),
                 PromptArgument(
                     name="query",
-                    description="Optional retrieval question to bias skeleton/search steps.",
+                    description="Optional question to use for the skeleton and the search.",
                     required=False,
                 ),
             ],
         },
         {
             "name": "prompt_cache_review",
-            "description": "Review prompt-cache stability, telemetry visibility, and likely cache-miss causes.",
+            "description": "Instructions to check whether providers can cache a prompt and to find causes of cache misses.",
             "arguments": [
                 PromptArgument(
                     name="user_prompt",
-                    description="Prompt or prompt section set to review.",
+                    description="Prompt or prompt sections to check.",
                     required=True,
                 ),
                 PromptArgument(
                     name="model",
-                    description="Optional model/provider family, such as claude or gpt-4.1.",
+                    description="Optional model or model family, such as claude or gpt-4.1.",
                     required=False,
                 ),
                 PromptArgument(
                     name="harness",
-                    description="Optional harness/client name, such as Claude Code or Codex.",
+                    description="Optional client, such as Claude Code or Codex.",
                     required=False,
                 ),
             ],
         },
         {
             "name": "mcp_setup_assistant",
-            "description": "Choose the right Token Saver MCP install mode and verify it with doctor output.",
+            "description": "Instructions to choose how to install the Token Saver MCP server and to check the result.",
             "arguments": [
                 PromptArgument(
                     name="target",
-                    description="Setup target: desktop, project, or portable_project.",
+                    description="Optional target: desktop, project or portable_project (default: desktop).",
                     required=False,
                 ),
                 PromptArgument(
                     name="environment",
-                    description="Optional environment note such as Windows, macOS, team repo, or local dev.",
+                    description="Optional description of the environment, such as Windows, macOS or a shared repository.",
                     required=False,
                 ),
             ],
@@ -116,16 +116,16 @@ def get_prompt(name: str, arguments: dict[str, object] | None) -> GetPromptResul
         query = _optional_argument(args, "query")
         prompt_text = "\n".join(
             [
-                "Use Token Saver 5000 with its preferred compression workflow.",
-                "Sequence: ingest_context -> read_skeleton -> search_semantic -> modulate_region -> check_blind_spots.",
+                "Use Token Saver 5000 to work with a document.",
+                "Use these tools in this order: ingest_context, read_skeleton, search_semantic, modulate_region, check_blind_spots.",
                 f"Goal: {goal}",
-                f"Preferred file_id: {file_id or 'choose a stable file_id if ingestion is needed'}",
-                f"Task query: {query or 'none provided; infer retrieval needs from the task'}",
-                "Read the skeleton before expanding details, and cite evidence from modulated/search results.",
+                f"file_id: {file_id or 'none given. Choose one that describes the document'}",
+                f"Query: {query or 'none given. Derive one from the goal'}",
+                "Read the skeleton before you read single nodes, and cite the nodes that support the answer.",
             ]
         )
         return GetPromptResult(
-            description="Token Saver document compression workflow",
+            description="Work with a compressed document",
             messages=[
                 PromptMessage(role="user", content=TextContent(type="text", text=prompt_text))
             ],
@@ -137,17 +137,17 @@ def get_prompt(name: str, arguments: dict[str, object] | None) -> GetPromptResul
         harness = _optional_argument(args, "harness") or "unspecified"
         prompt_text = "\n".join(
             [
-                "Audit this prompt for prompt-cache stability and telemetry observability.",
-                "Preferred sequence: audit_prompt_cacheability -> render_prompt_template (when relevant) -> assess_cache_compatibility -> capture_cache_telemetry -> diagnose_cache_miss.",
+                "Check whether providers can cache this prompt and whether cache hits can be measured.",
+                "Use these tools in this order: audit_prompt_cacheability, render_prompt_template (only for stored templates), assess_cache_compatibility, capture_cache_telemetry, diagnose_cache_miss.",
                 f"Model: {model}",
-                f"Harness: {harness}",
-                "Prompt to review:",
+                f"Client: {harness}",
+                "Prompt:",
                 user_prompt,
-                "Focus on stable-prefix ordering, hidden volatility, telemetry blind spots, and concrete fixes.",
+                "Report the order of the sections, content that changes between requests, missing usage data and specific fixes.",
             ]
         )
         return GetPromptResult(
-            description="Token Saver prompt cache review workflow",
+            description="Check a prompt for caching",
             messages=[
                 PromptMessage(role="user", content=TextContent(type="text", text=prompt_text))
             ],
@@ -158,17 +158,17 @@ def get_prompt(name: str, arguments: dict[str, object] | None) -> GetPromptResul
         environment = _optional_argument(args, "environment") or "unspecified"
         prompt_text = "\n".join(
             [
-                "Help the user set up Token Saver MCP using the supported installer commands.",
-                "Start with token-saver-setup for guided onboarding, then fall back to token-saver-install-mcp for advanced modes.",
-                "Choose between token-saver-setup, token-saver-install-mcp, --project-config, --portable-project-config, --uninstall, and --print-config.",
-                "Always recommend running token-saver-install-mcp --doctor after setup.",
+                "Help the user to install the Token Saver MCP server.",
+                "Start with token-saver-setup, which recommends a command. Use token-saver-install-mcp for the other modes.",
+                "Options of token-saver-install-mcp: --project-config, --portable-project-config, --uninstall, --print-config.",
+                "After the setup, ask the user to run token-saver-install-mcp --doctor.",
                 f"Target: {target}",
                 f"Environment: {environment}",
-                "Explain why the chosen mode fits the user's environment and keep the setup minimal.",
+                "Explain why the chosen mode fits the environment, and change only what is necessary.",
             ]
         )
         return GetPromptResult(
-            description="Token Saver MCP setup assistant",
+            description="Install the Token Saver MCP server",
             messages=[
                 PromptMessage(role="user", content=TextContent(type="text", text=prompt_text))
             ],
@@ -183,49 +183,49 @@ def list_resources(tooling: object, profile: str) -> list[Resource]:
         Resource(
             name="tool_catalog",
             uri="token-saver://catalog/tools",
-            description="Available Token Saver MCP tools for the active profile.",
+            description="Tools of the active profile.",
             mimeType="application/json",
         ),
         Resource(
             name="prompt_catalog",
             uri="token-saver://catalog/prompts",
-            description="Available Token Saver MCP prompts and their arguments.",
+            description="Prompts of the server with their arguments.",
             mimeType="application/json",
         ),
         Resource(
             name="server_instructions",
             uri="token-saver://instructions/server",
-            description="Preferred tool sequences and usage guidance for Token Saver MCP.",
+            description="Instructions for using the tools of the server.",
             mimeType="text/markdown",
         ),
         Resource(
             name="document_workflow",
             uri="token-saver://workflow/document-compression",
-            description="Recommended document compression workflow.",
+            description="Steps to compress and read a document.",
             mimeType="text/markdown",
         ),
         Resource(
             name="prompt_cache_workflow",
             uri="token-saver://workflow/prompt-caching",
-            description="Recommended prompt-cache audit workflow.",
+            description="Steps to check prompt caching.",
             mimeType="text/markdown",
         ),
         Resource(
             name="install_modes",
             uri="token-saver://config/install-modes",
-            description="Supported MCP installation and configuration modes.",
+            description="Commands that install, check and remove the server.",
             mimeType="text/markdown",
         ),
         Resource(
             name="installation_status",
             uri="token-saver://status/mcp-installation",
-            description="Current install health for desktop and project MCP configs.",
+            description="Whether the server is configured in Claude Desktop and in the project.",
             mimeType="application/json",
         ),
         Resource(
             name="tool_count",
             uri="token-saver://status/tool-count",
-            description="Active tool count for the current Token Saver MCP profile.",
+            description="Number of tools in the active profile.",
             mimeType="application/json",
             size=len(tools),
         ),
@@ -237,7 +237,7 @@ def list_resource_templates() -> list[ResourceTemplate]:
         ResourceTemplate(
             name="tool_help",
             uriTemplate="token-saver://tool/{name}/help",
-            description="Detailed help payload for a specific Token Saver tool.",
+            description="Help for one tool.",
             mimeType="application/json",
         )
     ]
@@ -289,10 +289,10 @@ async def read_resource(
             [
                 "# Token Saver server instructions",
                 "",
-                "- Prefer `read_skeleton` before `modulate_region` when a document is already ingested.",
-                "- Use `search_semantic` to narrow evidence before expanding nodes.",
-                "- Use `check_blind_spots` before final answers that summarize compressed content.",
-                "- For prompt-caching work, start with `audit_prompt_cacheability` and only then inspect telemetry/diagnostics.",
+                "- Call `read_skeleton` before `modulate_region`.",
+                "- Use `search_semantic` to find relevant nodes before you read them.",
+                "- Use `check_blind_spots` before you answer from compressed content.",
+                "- For prompt caching, call `audit_prompt_cacheability` before you look at cache data.",
                 f"- Active profile: `{profile}` with {len(tool_names)} tools.",
             ]
         )
@@ -303,11 +303,11 @@ async def read_resource(
             [
                 "# Document compression workflow",
                 "",
-                "1. `ingest_context` with a stable `file_id`.",
-                "2. `read_skeleton` to inspect anchors.",
-                "3. `search_semantic` for targeted evidence.",
-                "4. `modulate_region` for precise expansion.",
-                "5. `check_blind_spots` before the final answer.",
+                "1. `ingest_context` stores the document under a `file_id`.",
+                "2. `read_skeleton` shows its important nodes.",
+                "3. `search_semantic` finds nodes for a question.",
+                "4. `modulate_region` returns the content of the nodes.",
+                "5. `check_blind_spots` shows important nodes that the answer missed.",
             ]
         )
         return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]
@@ -317,11 +317,11 @@ async def read_resource(
             [
                 "# Prompt caching workflow",
                 "",
-                "1. `audit_prompt_cacheability` to check stable-prefix order.",
-                "2. `render_prompt_template` when prompts come from the registry.",
-                "3. `assess_cache_compatibility` for model and harness visibility.",
-                "4. `capture_cache_telemetry` after real provider calls.",
-                "5. `diagnose_cache_miss` when expected cached tokens are missing.",
+                "1. `audit_prompt_cacheability` checks the order of the prompt sections.",
+                "2. `render_prompt_template` fills in a stored template, if you use one.",
+                "3. `assess_cache_compatibility` shows which cache data the provider and client report.",
+                "4. `capture_cache_telemetry` reads the cache data in a provider response.",
+                "5. `diagnose_cache_miss` finds the cause of a cache miss.",
             ]
         )
         return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]
@@ -331,18 +331,17 @@ async def read_resource(
             [
                 "# Token Saver MCP install modes",
                 "",
-                "- `token-saver-setup`: guided setup command that recommends and applies the best install target.",
-                "- `token-saver-setup --auto`: apply the recommended target for the current workspace.",
-                "- `token-saver-setup --uninstall --desktop|--project|--portable-project`: remove a specific config target.",
-                "- `token-saver-setup --uninstall-all`: remove Token Saver from both desktop and current project configs.",
-                "- `token-saver-install-mcp`: install Claude Desktop config.",
-                "- `token-saver-install-mcp --project-config`: write project-scoped `.claude/.mcp.json` for the current working directory unless `--project-root` is provided.",
-                f"- `token-saver-install-mcp --portable-project-config`: write project-scoped `.claude/.mcp.json` using `{WORKSPACE_FOLDER_VAR}` for the current working directory unless `--project-root` is provided.",
-                "- `token-saver-install-mcp --uninstall`: remove Token Saver from Claude Desktop config.",
-                "- `token-saver-install-mcp --project-config --uninstall`: remove Token Saver from project config.",
-                "- `token-saver-install-mcp --print-config`: print raw JSON instead of writing files.",
-                "- `token-saver-install-mcp --doctor`: inspect command and config health.",
-                "- `token-saver-install-mcp --doctor --human`: print a concise setup summary with a recommended next command.",
+                "- `token-saver-setup`: show the current setup and the recommended next command.",
+                "- `token-saver-setup --auto`: apply the recommended setup to the current project.",
+                "- `token-saver-setup --uninstall --desktop|--project|--portable-project`: remove one entry.",
+                "- `token-saver-setup --uninstall-all`: remove the Claude Desktop and project entries.",
+                "- `token-saver-install-mcp`: add the server to Claude Desktop.",
+                "- `token-saver-install-mcp --project-config`: add it to `.mcp.json` in the current directory, or in `--project-root`.",
+                "- `token-saver-install-mcp --portable-project-config`: the same, without paths of this machine.",
+                "- `token-saver-install-mcp --uninstall`: remove it from Claude Desktop.",
+                "- `token-saver-install-mcp --project-config --uninstall`: remove it from the project file.",
+                "- `token-saver-install-mcp --print-config`: print the JSON and write nothing.",
+                "- `token-saver-install-mcp --doctor [--human]`: check the command and both entries.",
             ]
         )
         return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]

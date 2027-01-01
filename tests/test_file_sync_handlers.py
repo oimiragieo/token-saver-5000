@@ -1,14 +1,4 @@
-"""
-Comprehensive Tests for File Sync Handler Functions
-
-Tests all 4 file sync handler functions with full coverage of:
-- Success cases
-- Error handling
-- Edge cases
-- Integration with sync_manager and version_manager
-
-Target coverage: 80%+ for src/handlers/file_sync_handlers.py (currently 13%)
-"""
+"""Tests for the MCP handlers of file synchronization."""
 
 import os
 import pytest
@@ -248,7 +238,7 @@ class TestHandleDiffCachedFile:
     @pytest.mark.asyncio
     async def test_diff_cached_file_no_source_file(self, mock_context):
         """Test diff when no source file is registered"""
-        # Setup - file_id NOT in file_metadata
+        # file_id has no metadata.
         file_id = "test_doc"
 
         # Execute
@@ -382,7 +372,7 @@ class TestHandleRefreshDocument:
     @pytest.mark.asyncio
     async def test_refresh_document_no_source_file(self, mock_context):
         """Test refresh when no source file is registered"""
-        # Setup - file_id NOT in file_metadata
+        # file_id has no metadata.
         file_id = "test_doc"
 
         # Execute
@@ -740,7 +730,7 @@ class TestFileSyncHandlersIntegration:
 
     @pytest.mark.asyncio
     async def test_full_refresh_workflow(self, integrated_context, temp_file):
-        """Test complete refresh workflow: check → refresh → check → diff → history"""
+        """Test complete refresh workflow: check -> refresh -> check -> diff -> history"""
         import json
         from unittest.mock import AsyncMock
 

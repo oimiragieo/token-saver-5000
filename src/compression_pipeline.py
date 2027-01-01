@@ -1,4 +1,4 @@
-"""Composable multi-pass pipeline for read-skeleton compression flows."""
+"""Stages that produce the skeleton for the read_skeleton tool."""
 
 from __future__ import annotations
 
@@ -6,9 +6,7 @@ import inspect
 import re
 from typing import Any
 
-# F3: Heuristics for auto-detecting structured audit/report documents.
-# The auto selection_mode resolves to evidence_aware (using the H1 text as a
-# synthetic query) for structured docs, and falls back to baseline otherwise.
+# Patterns that identify a structured report, see _resolve_auto_mode.
 _AUTO_H2_RE = re.compile(r"^## ", re.MULTILINE)
 _AUTO_FINDING_RE = re.compile(r"^\d+\.", re.MULTILINE)
 _AUTO_VERDICT_RE = re.compile(
@@ -19,16 +17,11 @@ _AUTO_H1_RE = re.compile(r"^# (.+)", re.MULTILINE)
 
 
 def _resolve_auto_mode(text: str) -> tuple[str, str]:
-    """Return (resolved_mode, selection_mode_resolved_label) for selection_mode='auto'.
+    """Return the mode for selection_mode='auto' and a label that explains it.
 
-    Structured detection criteria (all three must pass):
-    - 3+ H2 headings  (## …)
-    - 3+ numbered findings  (1. …)
-    - At least one verdict-like keyword
-
-    When detected, resolves to evidence_aware and extracts the H1 heading as
-    the synthetic query.  Falls back to baseline when text is None/empty or the
-    criteria are not met.
+    A document counts as a structured report when it has at least 3 H2 headings, 3 numbered
+    items and one word such as "verdict" or "summary". Reports use evidence_aware, and all other
+    documents use baseline.
     """
     if not text:
         return "baseline", "auto-detected: baseline"
@@ -43,7 +36,7 @@ def _resolve_auto_mode(text: str) -> tuple[str, str]:
 
 
 def _extract_h1_query(text: str | None) -> str | None:
-    """Return the first H1 heading text, or None if not found."""
+    """Return the text of the first H1 heading, or None."""
     if not text:
         return None
     m = _AUTO_H1_RE.search(text)
@@ -98,34 +91,24 @@ def run_read_skeleton_pipeline(
     selection_mode: str,
     query: str | None,
     top_k: int,
-    min_similarity: float,
+    min_similarity: float | None,
     anchor_node_ids: set[str] | None = None,
     excluded_node_ids: set[str] | None = None,
     raw_text: str | None = None,
 ) -> dict[str, Any]:
-    """Run baseline/query/evidence stages and return the final skeleton plus trace.
+    """Run the stages up to the selected mode and return the last skeleton and all stages.
 
-    When selection_mode='auto', the pipeline inspects ``raw_text`` (the
-    original ingested document) to decide whether to use evidence_aware
-    (structured audit/report docs) or baseline (plain prose).  The resolved
-    mode is reported in the ``selection_mode_resolved`` key of the return dict.
+    With selection_mode='auto', ``raw_text`` (the original document) and the query decide the
+    mode. ``selection_mode_resolved`` in the result names the mode that was used.
     """
-    # F3: Resolve auto selection mode before any skeleton generation.
     selection_mode_resolved: str = selection_mode
     if selection_mode == "auto":
         resolved, selection_mode_resolved = _resolve_auto_mode(raw_text or "")
         selection_mode = resolved
-        # For evidence_aware, synthesise a query from the H1 heading when the
-        # caller didn't supply one explicitly.
         if selection_mode == "evidence_aware" and not query:
             query = _extract_h1_query(raw_text) or "key findings and verdict"
         elif selection_mode == "baseline" and query:
-            # A caller-supplied query is an explicit intent signal — honor it.
-            # Pre-fix, auto on PROSE docs (which fail the structured-detection
-            # criteria above) resolved to baseline and SILENTLY ignored the
-            # query, returning all nodes (#92; dogfood + codex production
-            # find, 2026-06-12). Structured docs already honor the query via
-            # the evidence_aware branch.
+            # The baseline ignores the query, so a query selects query_guided instead.
             selection_mode = "query_guided"
             selection_mode_resolved = "auto-resolved: query_guided (caller query honored)"
     else:

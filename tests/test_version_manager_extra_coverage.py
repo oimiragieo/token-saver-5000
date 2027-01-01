@@ -1,11 +1,10 @@
-"""version manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the version manager."""
 
 import os
 from unittest.mock import patch
 import pytest
+
+from src.version_manager import VersionManager
 
 
 class TestVersionManager:
@@ -100,3 +99,14 @@ class TestVersionManager:
         stats = vm.get_stats()
         assert stats["total_documents"] == 1
         assert stats["total_versions"] == 1
+
+
+def test_versions_are_found_by_number_after_old_ones_are_removed(tmp_path):
+    manager = VersionManager(storage_dir=str(tmp_path), max_versions=3)
+    for number in range(1, 7):
+        manager.add_version("doc", f"content {number}\n", checksum=f"{number:032d}")
+    assert [manager.get_version("doc", number) for number in (0, 1, 3, 7)] == [None] * 4
+    assert manager.get_version("doc", 5).content == "content 5\n"
+    diff = manager.diff_versions("doc", 4, 6)
+    assert "-content 4" in diff and "+content 6" in diff
+    assert "Available versions: 4, 5, 6" in manager.diff_with_current_file("doc", 2)

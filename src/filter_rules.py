@@ -18,6 +18,7 @@ Pipeline stages (applied in order):
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +31,8 @@ except ImportError:
         import tomli as tomllib  # type: ignore[no-redef]
     except ImportError:
         tomllib = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
 
 # ANSI escape code pattern
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07|\r")
@@ -229,7 +232,8 @@ class FilterRuleEngine:
 
         try:
             data = tomllib.loads(file_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError) as exc:
+            logger.warning("Filter rules in %s are not used: %s", path, exc)
             return FilterRuleSet(source_file=path)
 
         rule_set = FilterRuleSet(source_file=path)
@@ -273,6 +277,22 @@ class FilterRuleEngine:
                 )
             ):
                 rule_set.rules[name] = rule
+                for pattern in rule.strip_lines_matching + rule.keep_lines_matching:
+                    try:
+                        re.compile(pattern)
+                    except re.error as exc:
+                        logger.warning(
+                            "Filter rule '%s' in %s skips a stage: %r is not a valid regular "
+                            "expression (%s)",
+                            name,
+                            path,
+                            pattern,
+                            exc,
+                        )
+            else:
+                logger.warning(
+                    "Filter rule '%s' in %s is not used: a value has the wrong type", name, path
+                )
 
         # Parse [[tests.*]] sections
         tests_section = data.get("tests", {})

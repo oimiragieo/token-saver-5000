@@ -1,7 +1,4 @@
-"""persistence — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for persistence."""
 
 import json
 from pathlib import Path
@@ -111,10 +108,10 @@ class TestLoadGraphDataSafe:
 
     def test_legacy_pickle_raises_valueerror(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        # Create a fake legacy pickle file
+        # A pickle file of a version before 0.8
         pickle_file = pm.documents_dir / "legacy_graph.pkl"
         pickle_file.write_bytes(b"fake pickle data")
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm._load_graph_data_safe("legacy")
 
     def test_load_corrupted_json_raises(self, tmp_path):
@@ -301,7 +298,7 @@ class TestAfmHistory:
         pm = self._make_manager(tmp_path)
         pickle_file = pm.afm_dir / "legacy_sess.pkl"
         pickle_file.write_bytes(b"fake pickle")
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm.load_afm_history("legacy_sess")
 
     def test_load_afm_history_corrupted_json(self, tmp_path):
@@ -357,7 +354,7 @@ class TestClearAll:
 
     def test_clear_all_error(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        with patch.object(Path, "glob", side_effect=Exception("fail")):
+        with patch.object(Path, "rglob", side_effect=Exception("fail")):
             result = pm.clear_all()
         assert result is False
 
@@ -478,7 +475,7 @@ class TestPersistenceLoadGraphSafe:
         legacy = pm.documents_dir / "test_graph.pkl"
         legacy.write_bytes(b"fake pickle")
 
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm._load_graph_data_safe("test")
 
     def test_load_graph_ids_from_legacy_numpy(self, tmp_path):
@@ -514,7 +511,7 @@ class TestPersistenceLoadGraphSafe:
         graph_file.write_text('{"nodes": []}')
 
         # Cause a non-ValueError exception during processing
-        with patch("src.persistence.read_json", side_effect=OSError("read fail")):
+        with patch("src.persistence_files.read_json", side_effect=OSError("read fail")):
             result = pm._load_graph_data_safe("test")
         assert result is None
 
@@ -531,7 +528,7 @@ class TestPersistenceAFMHistory:
         legacy = pm.afm_dir / "sess1.pkl"
         legacy.write_bytes(b"fake")
 
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm.load_afm_history("sess1")
 
     def test_load_afm_corrupted_json(self, tmp_path):
@@ -575,7 +572,7 @@ class TestPersistenceLoadDocJSON:
         legacy = pm.documents_dir / "test.pkl"
         legacy.write_bytes(b"fake pickle data")
 
-        with pytest.raises(ValueError, match="SECURITY"):
+        with pytest.raises(ValueError, match="does not load pickle files"):
             pm._load_document_json("test")
 
     def test_load_document_json_with_ids_fallback(self, tmp_path):
@@ -602,13 +599,13 @@ class TestPersistence:
     """Cover persistence edge cases."""
 
     def test_chromadb_not_available(self):
-        """Cover lines 34-36 - ChromaDB import fallback."""
+        """ChromaDB import fallback."""
         from src.persistence import CHROMADB_AVAILABLE
 
         assert isinstance(CHROMADB_AVAILABLE, bool)
 
     def test_chromadb_init_failure(self, tmp_path):
-        """Cover line 74 - ChromaDB init failure falls back."""
+        """ChromaDB init failure falls back."""
         from src.persistence import PersistenceManager
 
         mock_chroma = MagicMock()
@@ -621,7 +618,7 @@ class TestPersistence:
                     assert mgr.use_chromadb is False
 
     def test_serialize_non_ndarray_embedding(self):
-        """Cover line 266 - embedding that's not ndarray."""
+        """Embedding that's not ndarray."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -644,7 +641,7 @@ class TestPersistence:
         assert result is None
 
     def test_load_document_json_legacy_ids(self, tmp_path):
-        """Cover lines 539-543 - legacy numpy IDs trigger warning."""
+        """Ids stored as a numpy array of strings are read."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))
@@ -658,13 +655,10 @@ class TestPersistence:
         emb_file = mgr.documents_dir / "doc1_chunks.npz"
         np.savez(emb_file, embeddings=np.random.rand(1, 384), ids=np.array(["n0"]))
 
-        # This triggers the legacy IDs warning path (line 539-543)
-        # It may fail on deserialization but the target lines are executed
         mgr._load_document_json("doc1")
-        # The legacy IDs path is hit even if full deserialization fails
 
     def test_delete_document_error(self, tmp_path):
-        """Cover line 654 - delete error."""
+        """Delete error."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -674,7 +668,6 @@ class TestPersistence:
             assert result is False
 
     def test_deserialize_message_safe(self):
-        """Cover lines 749, 758."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -694,7 +687,7 @@ class TestPersistence:
         assert result is not None
 
     def test_load_afm_state_with_embeddings(self, tmp_path):
-        """Cover lines 874-881 - AFM state with embeddings."""
+        """AFM state with embeddings."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))
@@ -725,3 +718,17 @@ class TestPersistence:
 
         result = mgr.load_afm_history("default")
         assert result is not None
+
+
+def test_lists_of_documents_and_sessions_are_sorted(tmp_path):
+    with patch("src.persistence.CHROMADB_AVAILABLE", False):
+        from src.persistence import PersistenceManager
+
+        store = PersistenceManager(storage_dir=str(tmp_path))
+    names = [f"item_{number}" for number in (7, 3, 9, 1, 5)]
+    for name in names:
+        assert store.save_document(name, {}, {"nodes": [], "edges": []}, {})
+        assert store.save_afm_history(name, [], 0)
+
+    assert store.list_documents() == sorted(names)
+    assert store.list_afm_sessions() == sorted(names)

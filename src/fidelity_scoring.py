@@ -1,10 +1,4 @@
-"""
-Compression fidelity scoring.
-
-Based on SCOPE and the Empirical Study on Prompt Compression (ICLR 2025) —
-measures compression quality by computing embedding similarity between
-original and compressed text, giving clients a fidelity score (0-1).
-"""
+"""Score a compression from 0 to 1 by the similarity of the embeddings before and after it."""
 
 from typing import Callable, List
 

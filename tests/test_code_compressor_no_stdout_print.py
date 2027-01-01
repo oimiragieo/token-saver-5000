@@ -28,12 +28,7 @@ class Greeter:
 
 @patch("src.code_compressor.EmbeddingManager")
 class TestIngestCodeFileNeverPrintsToStdout:
-    """LOAD-BEARING: a real ingest must produce ZERO stdout bytes.
-
-    ``capsys`` captures the real OS-level stdout stream, so this fails if ANY
-    ``print(...)`` fires anywhere inside ``ingest_code_file`` — including ones
-    added in the future.
-    """
+    """Ingesting a file writes nothing to stdout, which carries the MCP protocol."""
 
     def _make_compressor(self, mock_embedding_manager_class):
         mock_model = type(

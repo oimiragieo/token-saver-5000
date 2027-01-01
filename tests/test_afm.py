@@ -5,6 +5,10 @@ Tests the dialogue memory management system described in:
 "Adaptive Focus Memory for Language Models" (arXiv:2511.12712v1)
 """
 
+import os
+import subprocess
+import sys
+
 import pytest
 from src.afm import (
     FocusManager,
@@ -112,21 +116,51 @@ class TestImportanceClassifier:
 
         # Typos that should still be detected (80%+ similar to real keywords)
         typo_phrases = [
-            "I have a severe peanut alergy",  # "alergy" → "allergy" (92.3% similar)
-            "I am alergic to shellfish",  # "alergic" → "allergic" (93.3% similar)
-            "This is a sevear reaction",  # "sevear" → "severe" (83.3% similar)
-            "Life threatning condition",  # "threatning" → "threatening" (95.2% similar)
-            "Deadley poison",  # "deadley" → "deadly" (92.3% similar)
+            "I have a severe peanut alergy",  # "alergy" -> "allergy" (92.3% similar)
+            "I am alergic to shellfish",  # "alergic" -> "allergic" (93.3% similar)
+            "This is a sevear reaction",  # "sevear" -> "severe" (83.3% similar)
+            "Life threatning condition",  # "threatning" -> "threatening" (95.2% similar)
+            "Deadley poison",  # "deadley" -> "deadly" (92.3% similar)
         ]
 
         for phrase in typo_phrases:
             msg = Message(role="user", content=phrase, turn_index=0)
             importance = classifier.classify(msg)
-            assert importance == ImportanceLevel.CRITICAL, (
-                f"SAFETY FAILURE: Typo not detected as CRITICAL: '{phrase}'\n"
-                f"Got: {importance.value}, Expected: CRITICAL\n"
-                f"This could lead to medical information being lost!"
-            )
+            assert (
+                importance == ImportanceLevel.CRITICAL
+            ), f"the misspelled phrase '{phrase}' must be critical, got {importance.value}"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Tell me about topic 4",
+            "Restart the server every night",
+            "The function returns void",
+            "Use the newer version whenever possible",
+            "Life is good",
+            "Nevertheless, the gallery is open",
+            "This is a non-critical message",
+            "The paint is not toxic",
+        ],
+    )
+    def test_ordinary_words_are_not_critical(self, text):
+        classifier = ImportanceClassifier(use_llm=False)
+        message = Message(role="user", content=text, turn_index=0)
+        assert classifier.classify(message) != ImportanceLevel.CRITICAL
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Not critical, but I am allergic to nuts",
+            "Warning: (alergy), please note",
+            "The fumes are toxik",
+            "My son must not have milk",
+        ],
+    )
+    def test_critical_statements_are_found(self, text):
+        classifier = ImportanceClassifier(use_llm=False)
+        message = Message(role="user", content=text, turn_index=0)
+        assert (classifier.classify(message) == ImportanceLevel.CRITICAL) is True
 
 
 class TestHeuristicCompressor:
@@ -492,6 +526,31 @@ class TestScoring:
         assert score == 1.0, "Critical messages should always get score of 1.0"
 
 
-# Run tests if called directly
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+def test_half_life_changes_the_score_of_old_messages():
+    def score_of_first_message(half_life):
+        manager = FocusManager(AFMConfig(half_life=half_life))
+        first = manager.add_message("user", "The meeting room is on the second floor.")
+        for index in range(6):
+            manager.add_message("assistant", f"Note {index} about the printer.")
+        query = manager.embedder.encode(["Where is the meeting room?"])[0]
+        return manager._calculate_relevance_score(first, query, manager.turn_counter)
+
+    assert score_of_first_message(1) < score_of_first_message(50)
+
+
+def test_hashing_embedder_gives_the_same_vectors_in_every_process():
+    code = (
+        "from src.afm import HashingEmbedder; "
+        "print(HashingEmbedder(64).encode(['one two three'])[0].nonzero()[0].tolist())"
+    )
+    outputs = {
+        subprocess.run(
+            [sys.executable, "-c", code],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in ("1", "2")
+    }
+    assert len(outputs) == 1

@@ -1,13 +1,7 @@
-"""
-Unit tests for SemanticModulatorServer (src/server.py)
+"""Unit tests for SemanticModulatorServer.
 
-Tests critical server initialization, persistence loading, validation helpers,
-and ACEContextManager LRU eviction logic. Focuses on code paths not covered
-by integration tests.
-
-Coverage Target: 60%+ of server.py (164 lines)
-
-Run with: pytest tests/test_server_unit.py -v
+They cover the initialization, loading of documents, validation helpers and the eviction of ACE
+contexts.
 """
 
 import pytest
@@ -24,7 +18,7 @@ import numpy as np
 
 
 class TestACEContextManager:
-    """Tests for ACEContextManager LRU eviction (v0.4.2)"""
+    """Tests for ACEContextManager LRU eviction"""
 
     def test_initialization_with_default_limit(self):
         """Test ACEContextManager initializes with default max_contexts"""
@@ -159,8 +153,6 @@ class TestACEContextManager:
         manager["ctx9"] = {"bullets": ["bullet9"]}
         stats = manager.get_stats()
 
-        # Now at 100%, should warn (but also evict)
-        # Actually at limit, so let's test at 91%
         manager = ACEContextManager(max_contexts=100)
         for i in range(91):
             manager[f"ctx{i}"] = {"bullets": [f"bullet{i}"]}
@@ -203,7 +195,7 @@ class TestSemanticModulatorServerInitialization:
         mock_blind_spot,
         mock_compressor,
     ):
-        """Test successful server initialization with all components (v0.4.4 - lifespan management)"""
+        """Test successful server initialization with all components"""
         with patch.object(SemanticModulatorServer, "_load_persisted_documents") as mock_load_docs:
             with patch.object(
                 SemanticModulatorServer, "_load_file_sync_metadata"
@@ -225,8 +217,7 @@ class TestSemanticModulatorServerInitialization:
                     assert isinstance(server.ace_contexts, ACEContextManager)
                     assert server.ace_contexts.max_contexts == 100
 
-                    # Verify initialization calls (v0.4.4: loading moved to __aenter__)
-                    # Loading should NOT happen in __init__ anymore
+                    # Documents are loaded in __aenter__, not in __init__.
                     mock_load_docs.assert_not_called()
                     mock_load_sync.assert_not_called()
                     mock_setup.assert_called_once()
@@ -457,13 +448,13 @@ class TestSemanticModulatorServerInitialization:
 
 
 class TestLoadPersistedDocuments:
-    """Tests for _load_persisted_documents method (v0.4.4 - called in __aenter__)"""
+    """Tests for _load_persisted_documents method"""
 
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     async def test_load_documents_empty(self, mock_persistence_cls, mock_compressor_cls):
-        """Test loading when no persisted documents exist (v0.4.4 - async context manager)"""
+        """Test loading when no persisted documents exist"""
         mock_persistence = Mock()
         mock_persistence.list_documents.return_value = []
         mock_persistence_cls.return_value = mock_persistence
@@ -486,7 +477,7 @@ class TestLoadPersistedDocuments:
     async def test_load_documents_success(
         self, mock_resource_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test successful loading of persisted documents (v0.4.4 - async context manager)"""
+        """Test successful loading of persisted documents"""
         # Setup mocks
         mock_persistence = Mock()
         mock_persistence.list_documents.return_value = ["doc1", "doc2"]
@@ -554,7 +545,7 @@ class TestLoadPersistedDocuments:
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     async def test_load_documents_partial_failure(self, mock_persistence_cls, mock_compressor_cls):
-        """Test loading when some documents fail to load (v0.4.4 - async context manager)"""
+        """Test loading when some documents fail to load"""
         mock_persistence = Mock()
         mock_persistence.list_documents.return_value = ["doc1", "doc2", "doc3"]
 
@@ -618,7 +609,7 @@ class TestLoadPersistedDocuments:
     async def test_load_documents_exception_handling(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that exceptions during loading are caught and logged (v0.4.4 - async)"""
+        """Test that exceptions during loading are caught and logged"""
         mock_persistence = Mock()
         mock_persistence.list_documents.side_effect = Exception("Database error")
         mock_persistence_cls.return_value = mock_persistence
@@ -670,7 +661,7 @@ class TestLoadFileSyncMetadata:
     async def test_load_sync_metadata_success(
         self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test successful loading of file sync metadata (v0.4.4 - async context manager)"""
+        """Test successful loading of file sync metadata"""
         metadata = {
             "doc1": {
                 "file_path": "/path/to/doc1.txt",

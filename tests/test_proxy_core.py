@@ -1,10 +1,6 @@
-"""Tests for the MCP proxy core components.
+"""Tests for ResponseInterceptor, SchemaCompressor, ToolIndex, ProxyServer and ProxyConfig.
 
-All tests are fully offline — no real MCP server connections are made.
-Coverage targets:
-- ResponseInterceptor (all public methods)
-- SchemaCompressor + ToolIndex
-- ProxyServer + ProxyConfig
+They do not connect to MCP servers.
 """
 
 from __future__ import annotations
@@ -132,7 +128,7 @@ class TestResponseInterceptor:
 
     def test_intercept_text_pipeline_stages_non_empty_for_large_text(self) -> None:
         """At least one pipeline stage should fire on large text."""
-        interceptor = ResponseInterceptor()
+        interceptor = ResponseInterceptor(refiner_ratio=0.7)
         _, stats = interceptor.intercept_text(LONG_TEXT)
         assert stats.pipeline_stages == ["token_refiner", "meta_tokens"]
 
@@ -145,7 +141,7 @@ class TestResponseInterceptor:
 
     def test_intercept_tool_descriptions_compresses_long_descriptions(self) -> None:
         """Tools with long descriptions should get shorter descriptions."""
-        interceptor = ResponseInterceptor()
+        interceptor = ResponseInterceptor(refiner_ratio=0.6)
         long_desc_tools = [
             {
                 "name": "my_tool",
@@ -362,7 +358,7 @@ class TestProxyConfig:
         assert config.upstream_cwd is None
         assert config.provider == "unknown"
         assert config.enable_schema_compression is False
-        assert config.refiner_ratio == 0.7
+        assert config.refiner_ratio == 1.0
         assert config.enable_meta_tokens is True
 
     def test_custom_values(self) -> None:
@@ -416,7 +412,7 @@ class TestProxyServer:
         """If setup_schema_compression() was not called, fall back to description compression."""
         config = ProxyConfig(upstream_command="python", enable_schema_compression=True)
         proxy = ProxyServer(config)
-        # Do NOT call setup_schema_compression — _schema_compressor remains None
+        # Without setup_schema_compression, _schema_compressor is None.
         result = proxy.get_tools(SAMPLE_TOOLS)
         # Should fall back to description-compressed upstream tools
         assert len(result) == len(SAMPLE_TOOLS)
@@ -479,3 +475,14 @@ class TestProxyServer:
         proxy = ProxyServer(config)
         assert proxy.config is config
         assert proxy.config.provider == "google"
+
+
+def test_the_tool_count_leaves_out_blocked_tools():
+    from src.proxy.schema_levels import RouterPolicy
+
+    tools = [{"name": name, "description": name, "inputSchema": {}} for name in ("read", "drop")]
+    compressor = SchemaCompressor(tools, policy=RouterPolicy(blacklist=["drop"]))
+
+    assert "Search 1 available" in compressor.meta_tool_schemas()[0]["description"]
+    answer = json.loads(compressor.handle_meta_tool("search_tools", {"query": "read"}))
+    assert answer["total_tools"] == 1

@@ -1,7 +1,4 @@
-"""Tests for src/quality_predictor.py — PoC compression quality prediction.
-
-TDD test suite written before implementation.
-"""
+"""Tests for src/quality_predictor.py, which estimates the quality of a compression."""
 
 from __future__ import annotations
 

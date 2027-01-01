@@ -1,7 +1,4 @@
-"""MCP tool registry facade.
-
-Phase 1 compatibility layer: delegates to existing central registry.
-"""
+"""Access to the MCP tool registry of ``src.handlers.mcp_core``."""
 
 from typing import Set
 
@@ -16,5 +13,5 @@ __all__ = [
 
 
 def list_tool_names(profile: str = "full") -> Set[str]:
-    """Return active tool names for the selected profile."""
+    """Return the names of the tools in a profile."""
     return {tool.name for tool in setup_mcp_tools(profile)}

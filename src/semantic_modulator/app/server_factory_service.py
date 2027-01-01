@@ -1,9 +1,10 @@
-"""App-layer factory service for SemanticModulatorServer composition wiring."""
+"""Creation of the objects that SemanticModulatorServer uses."""
 
 from __future__ import annotations
 
 from typing import Any, TypedDict, cast
 
+from ...path_validator import local_access_rules
 from .contract_validation import (
     contract_key_mismatch_message as _contract_key_mismatch_message,
     validate_contract_keys as _validate_contract_keys,
@@ -14,7 +15,7 @@ ALLOWED_OVERRIDE_KEYS: frozenset[str] = ALLOWED_FACTORY_OVERRIDE_KEYS
 
 
 class FactoryClassMap(TypedDict):
-    """Class-alias map used by build_default/override resolution."""
+    """Classes of the server objects by class name."""
 
     CodeCompressionAdapter: Any
     BlindSpotDetector: Any
@@ -42,7 +43,7 @@ class FactoryClassMap(TypedDict):
 
 
 class BuildKwargsMap(TypedDict):
-    """Keyword arguments required by ServerFactoryService.build()."""
+    """Class arguments of ServerFactoryService.build()."""
 
     code_adapter_cls: Any
     blind_spot_cls: Any
@@ -70,7 +71,7 @@ class BuildKwargsMap(TypedDict):
 
 
 class CoreRuntimeArtifacts(TypedDict):
-    """Foundational runtime collaborators built outside the service layer."""
+    """Managers that build_core_runtime_layer creates."""
 
     focus_manager: Any
     persistence: Any
@@ -83,7 +84,7 @@ class CoreRuntimeArtifacts(TypedDict):
 
 
 class ServiceLayerArtifacts(TypedDict):
-    """Service-layer collaborators and adapter wiring."""
+    """Services that build_service_layer creates."""
 
     context_service: Any
     lifecycle_service: Any
@@ -95,7 +96,7 @@ class ServiceLayerArtifacts(TypedDict):
 
 
 class BuildArtifacts(CoreRuntimeArtifacts, ServiceLayerArtifacts):
-    """Complete artifact map returned by factory build methods."""
+    """All objects that the build methods return."""
 
     compressor: Any
     blind_spot_detector: Any
@@ -108,21 +109,21 @@ class BuildArtifacts(CoreRuntimeArtifacts, ServiceLayerArtifacts):
 
 
 class FactoryValidationResult(TypedDict):
-    """Validated class and build-kwargs maps used by build_default."""
+    """Checked classes and the class arguments for build()."""
 
     resolved_classes: FactoryClassMap
     build_kwargs: BuildKwargsMap
 
 
 class DefaultBuildInputs(TypedDict):
-    """Validated runtime and wiring inputs used by build_default orchestration."""
+    """Checked inputs of build_default()."""
 
     request: BuildDefaultRequest
     validation: FactoryValidationResult
 
 
 class BuildDefaultRequest(TypedDict):
-    """Default-build runtime parameters that are independent from class wiring."""
+    """Arguments of build_default() other than class_overrides."""
 
     preload_code_model: bool
     cwd: str
@@ -132,7 +133,7 @@ class BuildDefaultRequest(TypedDict):
 
 
 class BuildRequest(BuildKwargsMap, BuildDefaultRequest):
-    """Complete build request payload for ServerFactoryService.build(...)."""
+    """All arguments of ServerFactoryService.build()."""
 
 
 BUILD_DEFAULT_REQUEST_KEYS: frozenset[str] = frozenset(BuildDefaultRequest.__annotations__.keys())
@@ -145,7 +146,7 @@ BUILD_KWARGS_KEYS: frozenset[str] = frozenset(BuildKwargsMap.__annotations__.key
 
 
 class ServerFactoryService:
-    """Builds server collaborators and shared runtime state in one place."""
+    """Create the objects and the shared state of the server."""
 
     @staticmethod
     def contract_key_mismatch_message(
@@ -154,7 +155,7 @@ class ServerFactoryService:
         missing: list[str],
         extra: list[str],
     ) -> str:
-        """Build a canonical contract-drift message for key mismatches."""
+        """Return the error message for missing and unexpected keys."""
         return _contract_key_mismatch_message(
             contract_name=contract_name, missing=missing, extra=extra
         )
@@ -167,14 +168,14 @@ class ServerFactoryService:
         payload: dict[str, Any],
         expected_keys: frozenset[str],
     ) -> None:
-        """Fail fast when a payload keyset drifts from the expected contract."""
+        """Raise ValueError unless ``payload`` has exactly the expected keys."""
         _validate_contract_keys(
             contract_name=contract_name, payload=payload, expected_keys=expected_keys
         )
 
     @staticmethod
     def default_class_map() -> FactoryClassMap:
-        """Build production default class wiring map for build_default()."""
+        """Return the classes that build_default() uses without overrides."""
         from ...ace_framework import ACEFramework
         from ...adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder
         from ...afm import AFMConfig, FocusManager
@@ -223,7 +224,7 @@ class ServerFactoryService:
 
     @classmethod
     def validate_default_class_map(cls, default_map: dict[str, Any]) -> FactoryClassMap:
-        """Fail fast when default class map keys drift from allowed override aliases."""
+        """Raise ValueError unless the map has the keys that overrides can use."""
         cls.validate_contract_keys(
             contract_name="default_class_map",
             payload=default_map,
@@ -238,14 +239,14 @@ class ServerFactoryService:
         defaults: FactoryClassMap,
         overrides: dict[str, Any] | None,
     ) -> FactoryClassMap:
-        """Merge class overrides into defaults with strict unknown-key validation."""
+        """Replace default classes with overrides. An unknown key raises ValueError."""
         validate_override_keys(overrides=overrides, allowed_keys=ALLOWED_OVERRIDE_KEYS)
         active_overrides = overrides or {}
         return cast(FactoryClassMap, {**defaults, **active_overrides})
 
     @staticmethod
     def build_kwargs_from_resolved_classes(resolved_classes: FactoryClassMap) -> BuildKwargsMap:
-        """Translate resolved class alias map into build() keyword arguments."""
+        """Return the class arguments of build()."""
         return cast(
             BuildKwargsMap,
             {
@@ -277,7 +278,7 @@ class ServerFactoryService:
 
     @classmethod
     def validate_build_kwargs_map(cls, build_kwargs: dict[str, Any]) -> BuildKwargsMap:
-        """Fail fast when build-kwargs map drifts from constructor kwargs contract."""
+        """Raise ValueError unless the map has the class arguments of build()."""
         cls.validate_contract_keys(
             contract_name="build_kwargs_map",
             payload=build_kwargs,
@@ -288,7 +289,7 @@ class ServerFactoryService:
 
     @staticmethod
     def validate_build_request_map(build_request: dict[str, Any]) -> BuildRequest:
-        """Fail fast on required runtime-key drift or unknown keys in build request."""
+        """Raise ValueError for a missing runtime argument or an unknown argument."""
         actual_keys = set(build_request.keys())
         missing = sorted(BUILD_DEFAULT_REQUEST_KEYS - actual_keys)
         extra = sorted(actual_keys - BUILD_REQUEST_KEYS)
@@ -305,20 +306,11 @@ class ServerFactoryService:
 
     @staticmethod
     def code_adapter_config(*, preload_code_model: bool) -> dict[str, Any]:
-        """Default constructor kwargs for the code compression adapter.
+        """Return the arguments of the code compression adapter.
 
-        ``skeleton_ratio="auto"`` selects the engine's adaptive curve
-        (``compute_adaptive_ratio``): ~0.8 for <8k-token docs, scaling down to
-        0.1 for >=100k-token docs.  This keeps small/medium docs faithful
-        (a ~5-node prose doc surfaces ~4 nodes) while large docs stay
-        aggressively compressed.  The old fixed 0.2 floored any <=5-node doc to
-        a single node — an over-aggressive summary rather than "the compressed
-        version".  Aggressive 0.2 remains reachable as an explicit caller param.
+        ``skeleton_ratio="auto"`` keeps a larger share of short documents than of long ones, see
+        ``compute_adaptive_ratio``.
         """
-        # A1 (2026-06-08): the flagship text encoder default lives in
-        # ``src.constants.DEFAULT_TEXT_MODEL`` (bge-small-en-v1.5; env-overridable).
-        # Reference the constant so production wiring tracks the upgrade and any
-        # future ``DEFAULT_TEXT_MODEL`` env override.
         from ...constants import DEFAULT_TEXT_MODEL
 
         return {
@@ -331,7 +323,7 @@ class ServerFactoryService:
 
     @staticmethod
     def afm_config_kwargs() -> dict[str, Any]:
-        """Default AFM configuration used by production wiring."""
+        """Return the configuration of the dialogue memory (AFM)."""
         return {
             "tau_high": 0.45,
             "tau_mid": 0.25,
@@ -342,7 +334,7 @@ class ServerFactoryService:
 
     @staticmethod
     def resource_limits_kwargs() -> dict[str, Any]:
-        """Default resource limits for server runtime."""
+        """Return the resource limits."""
         return {
             "max_document_size_mb": 100.0,
             "max_total_storage_mb": 1024.0,
@@ -352,7 +344,7 @@ class ServerFactoryService:
 
     @staticmethod
     def ace_framework_kwargs() -> dict[str, Any]:
-        """Default ACE framework configuration for bullet extraction."""
+        """Return the configuration of the ACE framework."""
         return {
             "deduplication_threshold": 0.85,
             "max_bullets": 100,
@@ -360,17 +352,17 @@ class ServerFactoryService:
 
     @staticmethod
     def default_context_window_monitor() -> dict[str, Any]:
-        """Default context window monitor shape for session state."""
+        """Return the initial state of the context window monitor."""
         return {"max_tokens": 100000, "used_tokens": 0, "history": []}
 
     @staticmethod
     def file_sync_log_kwargs() -> dict[str, Any]:
-        """Structured log fields for file-sync initialization."""
+        """Return the log fields for the start of file synchronization."""
         return {"status": "enabled"}
 
     @staticmethod
     def path_validator_log_kwargs(*, allowed_base_dirs: list[str]) -> dict[str, Any]:
-        """Structured log fields for path-validator initialization."""
+        """Return the log fields for the start of the path validator."""
         return {
             "allowed_directories_count": len(allowed_base_dirs),
             "security_feature": "CWE-22 path traversal prevention",
@@ -378,7 +370,7 @@ class ServerFactoryService:
 
     @staticmethod
     def ace_framework_log_kwargs(*, max_ace_contexts: int) -> dict[str, Any]:
-        """Structured log fields for ACE framework initialization."""
+        """Return the log fields for the start of the ACE framework."""
         return {
             **ServerFactoryService.ace_framework_kwargs(),
             "max_contexts": max_ace_contexts,
@@ -403,7 +395,7 @@ class ServerFactoryService:
         ace_context_manager_cls,
         logger,
     ) -> CoreRuntimeArtifacts:
-        """Build foundational runtime collaborators outside the service layer."""
+        """Create the managers for dialogue memory, storage, limits, files and paths."""
         from ...handlers.token_optimization_handlers import get_context_visibility_manager
 
         context_visibility = get_context_visibility_manager()
@@ -419,10 +411,11 @@ class ServerFactoryService:
         version_manager = version_manager_cls()
         logger.info("file_sync_initialized", **cls.file_sync_log_kwargs())
 
-        path_validator = path_validator_cls(allowed_base_dirs=[cwd, home_dir])
+        access_rules = local_access_rules(cwd, home_dir)
+        path_validator = path_validator_cls(**access_rules)
         logger.info(
             "path_validator_initialized",
-            **cls.path_validator_log_kwargs(allowed_base_dirs=[cwd, home_dir]),
+            **cls.path_validator_log_kwargs(allowed_base_dirs=access_rules["allowed_base_dirs"]),
         )
 
         ace_framework = ace_framework_cls(**cls.ace_framework_kwargs())
@@ -456,7 +449,7 @@ class ServerFactoryService:
         server_service_adapter_cls,
         logger,
     ) -> ServiceLayerArtifacts:
-        """Build service-layer collaborators and wire the service adapter."""
+        """Create the services and the adapter that connects them."""
         context_service = context_service_cls()
         lifecycle_service = lifecycle_service_cls()
         progress_service = progress_service_cls()
@@ -486,7 +479,7 @@ class ServerFactoryService:
         *,
         class_overrides: dict[str, Any] | None,
     ) -> FactoryValidationResult:
-        """Run class-map and build-kwargs validations before factory build."""
+        """Return the checked classes and the class arguments for build()."""
         defaults = cls.validate_default_class_map(cls.default_class_map())
         resolved_classes = cls.resolve_class_overrides(
             defaults=defaults,
@@ -509,7 +502,7 @@ class ServerFactoryService:
         max_ace_contexts: int,
         logger,
     ) -> BuildDefaultRequest:
-        """Build a typed request payload for default factory orchestration."""
+        """Return the arguments as one dictionary."""
         return {
             "preload_code_model": preload_code_model,
             "cwd": cwd,
@@ -523,7 +516,7 @@ class ServerFactoryService:
         cls,
         request: dict[str, Any],
     ) -> BuildDefaultRequest:
-        """Fail fast when default runtime request keys drift from contract."""
+        """Raise ValueError unless the map has the keys of BuildDefaultRequest."""
         cls.validate_contract_keys(
             contract_name="build_default_request_map",
             payload=request,
@@ -536,7 +529,7 @@ class ServerFactoryService:
         cls,
         validation: dict[str, Any],
     ) -> FactoryValidationResult:
-        """Fail fast when factory validation payload drifts from contract."""
+        """Raise ValueError unless the map has the keys of FactoryValidationResult."""
         cls.validate_contract_keys(
             contract_name="factory_validation_result_map",
             payload=validation,
@@ -575,7 +568,7 @@ class ServerFactoryService:
         cls,
         inputs: dict[str, Any],
     ) -> DefaultBuildInputs:
-        """Fail fast when DefaultBuildInputs map drifts from contract."""
+        """Raise ValueError unless the map and its parts have the expected keys."""
         cls.validate_contract_keys(
             contract_name="default_build_inputs_map",
             payload=inputs,
@@ -600,7 +593,7 @@ class ServerFactoryService:
         logger,
         class_overrides: dict[str, Any] | None,
     ) -> DefaultBuildInputs:
-        """Validate runtime request and class-wiring contracts for build_default()."""
+        """Return the checked inputs of build_default()."""
         request = cls.build_default_request(
             preload_code_model=preload_code_model,
             cwd=cwd,
@@ -619,7 +612,7 @@ class ServerFactoryService:
         request: BuildDefaultRequest,
         validation: FactoryValidationResult,
     ) -> BuildArtifacts:
-        """Build default runtime artifacts from pre-validated class wiring contracts."""
+        """Create the server objects from checked inputs."""
         validated_request = cls.validate_build_default_request_map(request)
         validated_validation = cls.validate_factory_validation_result_map(validation)
         build_request = cls.build_request_from_default_validation(
@@ -634,7 +627,7 @@ class ServerFactoryService:
         request: BuildDefaultRequest,
         validation: FactoryValidationResult,
     ) -> BuildRequest:
-        """Merge runtime request parameters and validated class wiring into one payload."""
+        """Return all arguments of build() as one dictionary."""
         return cast(BuildRequest, {**request, **validation["build_kwargs"]})
 
     @classmethod
@@ -643,7 +636,7 @@ class ServerFactoryService:
         *,
         request: BuildRequest,
     ) -> BuildArtifacts:
-        """Dispatch full typed build request through the canonical build entrypoint."""
+        """Check the arguments and call build()."""
         validated_request = cls.validate_build_request_map(request)
         return cls.build(**validated_request)
 

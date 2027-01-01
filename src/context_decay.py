@@ -1,10 +1,4 @@
-"""
-Context decay and eviction for stale document management.
-
-Based on DynamicKV (ICLR 2025) and ACON (2025) — tracks document access
-recency and auto-decays relevance scores over time, enabling automatic
-eviction of stale context to keep the context budget tight.
-"""
+"""Track when documents were last used, and score them by age and frequency of use."""
 
 import math
 import time

@@ -1,14 +1,8 @@
-"""
-Tests for src/response_formatter.py (ResponseFormatter class).
+"""Tests for the ResponseFormatter class.
 
-TDD test suite for v0.11.0 token optimization.
-
-ResponseFormatter:
-- Measures response size against TOOL_RESULT_SOFT_LIMIT_CHARS / TOOL_RESULT_HARD_LIMIT_CHARS
-- Strips metadata keys (processing_time_ms, cache_stats, debug_info) when over soft limit
-- Paginates (returns preview + continuation token) when over hard limit
-- Adds _token_estimates and _truncated fields to every response
-- Continuation token is deterministic for the same input
+Responses above TOOL_RESULT_SOFT_LIMIT_CHARS lose optional metadata. Responses above
+TOOL_RESULT_HARD_LIMIT_CHARS are split into pages with a continuation token, which is the same
+for the same input. Every response contains _token_estimates and _truncated.
 """
 
 import json
@@ -24,7 +18,7 @@ from src.constants import TOOL_RESULT_SOFT_LIMIT_CHARS, TOOL_RESULT_HARD_LIMIT_C
 
 @pytest.fixture
 def formatter():
-    """Default ResponseFormatter with production limits."""
+    """ResponseFormatter with the default limits."""
     return ResponseFormatter()
 
 

@@ -1,15 +1,7 @@
-"""
-Comprehensive Edge Case and Error Handling Tests
+"""Errors and unusual input.
 
-Tests error conditions, edge cases, and validation logic:
-- Empty/invalid inputs
-- Resource limit violations
-- Invalid file IDs and node IDs
-- Invalid fidelity levels
-- Concurrent operations
-- Data corruption scenarios
-
-Run with: pytest tests/test_edge_cases.py -v
+The tests cover empty and invalid input, resource limits, unknown ids and fidelity levels,
+concurrent operations and corrupt data.
 """
 
 import sys
@@ -681,7 +673,7 @@ class TestVersionManagerEdgeCases:
         assert "doc1" not in vm2.versions
 
     def test_version_limit_enforcement(self):
-        """Test automatic LRU pruning with many versions (Week 3 feature)"""
+        """Test that old versions are removed when there are many"""
         # Add 100 versions
         for i in range(100):
             self.vm.add_version("doc2", f"Content version {i}", f"checksum{i}")

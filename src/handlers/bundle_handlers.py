@@ -1,4 +1,4 @@
-"""Stable handlers for structured handoff bundles."""
+"""Handlers for handoff bundles."""
 
 from __future__ import annotations
 

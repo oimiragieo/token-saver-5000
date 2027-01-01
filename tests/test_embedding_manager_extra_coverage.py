@@ -1,7 +1,4 @@
-"""embedding manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the embedding manager."""
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -59,12 +56,7 @@ class TestEmbeddingManager:
         self._reset_singleton()
 
     def test_encode_with_fallback_neural_request_refuses_silent_tfidf(self):
-        """Audit P1-6: a NEURAL tier request (ONNX) whose SBERT+ONNX fallbacks
-        both fail must RAISE RuntimeError, NOT silently return TF-IDF garbage.
-
-        (Previously this test asserted the silent TF-IDF fall-through that the
-        audit identified as a correctness bug — updated to lock the new
-        raise-instead-of-garbage contract.)"""
+        """If no neural backend works, an ONNX request raises instead of using TF-IDF."""
         self._reset_singleton()
         with patch("src.embeddings.SentenceTransformer"):
             from src.embeddings import EmbeddingManager, EmbeddingTier
@@ -74,8 +66,7 @@ class TestEmbeddingManager:
             mock_tfidf = MagicMock()
             mock_tfidf.encode.return_value = np.array([[0.1, 0.2]])
 
-            # Make standard fail; ONNX unavailable; TF-IDF "available" but must
-            # NOT be used as a substitute for the requested neural tier.
+            # TF-IDF is available but must not replace the requested tier.
             with patch.object(mgr, "_encode_standard", side_effect=Exception("fail")):
                 with patch("src.embeddings.ONNX_AVAILABLE", False):
                     with patch("src.embeddings.TFIDF_AVAILABLE", True):
@@ -130,9 +121,7 @@ class TestONNXEmbeddingManager:
     def test_init_defaults(self, tmp_path):
         from src.embeddings_onnx import ONNXEmbeddingManager
 
-        # A1 (2026-06-08): default ONNX model now tracks
-        # src.constants.DEFAULT_TEXT_MODEL (bge-small-en-v1.5; was
-        # sentence-transformers/all-MiniLM-L6-v2).
+        # The default model of the ONNX tier is the default text model.
         from src.constants import DEFAULT_TEXT_MODEL
 
         mgr = ONNXEmbeddingManager(cache_dir=str(tmp_path / "cache"))
@@ -201,7 +190,7 @@ class TestONNXEmbeddingManager:
         mgr._session = mock_session
 
         with patch.object(mgr, "_initialize"):
-            with patch.object(mgr, "_mean_pooling") as mock_pool:
+            with patch.object(mgr, "_cls_pooling") as mock_pool:
                 mock_tensor = MagicMock()
                 mock_tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array(
                     [[0.1, 0.2]]
@@ -218,7 +207,7 @@ class TestONNXEmbeddingManager:
         mgr._session = MagicMock()
 
         with patch.object(mgr, "_initialize"):
-            with patch.object(mgr, "_mean_pooling") as mock_pool:
+            with patch.object(mgr, "_cls_pooling") as mock_pool:
                 mock_tensor = MagicMock()
                 mock_tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array(
                     [[0.5]]
@@ -235,7 +224,7 @@ class TestONNXEmbeddingManager:
         mgr._session = MagicMock()
 
         with patch.object(mgr, "_initialize"):
-            with patch.object(mgr, "_mean_pooling") as mock_pool:
+            with patch.object(mgr, "_cls_pooling") as mock_pool:
                 mock_tensor = MagicMock()
                 mock_tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array(
                     [[3.0, 4.0]]
@@ -432,7 +421,7 @@ class TestEmbeddingsImports:
     """Cover import fallback paths in embeddings module."""
 
     def test_onnx_import_fallback(self):
-        """Cover lines 47-48 - ONNX not available."""
+        """ONNX not available."""
         # The module-level try/except is already evaluated; just verify the flag
         from src.embeddings import ONNX_AVAILABLE
 
@@ -440,19 +429,17 @@ class TestEmbeddingsImports:
         assert isinstance(ONNX_AVAILABLE, bool)
 
     def test_tfidf_import_fallback(self):
-        """Cover lines 54-55."""
         from src.embeddings import TFIDF_AVAILABLE
 
         assert isinstance(TFIDF_AVAILABLE, bool)
 
     def test_cache_import_fallback(self):
-        """Cover lines 61-62."""
         from src.embeddings import CACHE_AVAILABLE
 
         assert isinstance(CACHE_AVAILABLE, bool)
 
     def test_cache_warning_when_unavailable(self):
-        """Cover line 150 - cache requested but unavailable."""
+        """Cache requested but unavailable."""
         from src.embeddings import EmbeddingManager
 
         # Reset singleton for test
@@ -467,7 +454,7 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_encode_unknown_tier(self):
-        """Cover line 213 - unknown tier triggers fallback."""
+        """Unknown tier triggers fallback."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance
@@ -478,7 +465,7 @@ class TestEmbeddingsImports:
                 # Create a fake tier
                 fake_tier = MagicMock()
                 fake_tier.value = "fake"
-                # This triggers fallback path (line 213 -> 217-218)
+                # This uses the fallback
                 with patch.object(
                     mgr, "_encode_with_fallback", return_value=np.random.rand(1, 384)
                 ):
@@ -488,7 +475,7 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_encode_with_cache_partial_hit(self):
-        """Cover lines 190-197, 222, 235 - partial cache hit."""
+        """Partial cache hit."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance
@@ -515,7 +502,6 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_get_image_embedder(self):
-        """Cover line 352."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance
@@ -529,7 +515,6 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_encode_tfidf_fallback(self):
-        """Cover line 257."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance
@@ -544,7 +529,6 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_stats_with_lru_cache(self):
-        """Cover line 469."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance
@@ -565,7 +549,7 @@ class TestONNXEmbeddings_boost4b:
     """Cover ONNX embedding manager init paths."""
 
     def test_init_first_time_download(self):
-        """Cover lines 80-110 - ONNX initialization with download."""
+        """ONNX initialization with download."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
@@ -593,7 +577,7 @@ class TestONNXEmbeddings_boost4b:
                             pass  # May fail due to import mocking
 
     def test_init_import_error(self):
-        """Cover lines 118-120 - ONNX import error raises."""
+        """ONNX import error raises."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
@@ -621,7 +605,7 @@ class TestONNXEmbeddings_boost4b:
                 pass
 
     def test_double_checked_locking(self):
-        """Cover line 76 - already initialized returns early."""
+        """Already initialized returns early."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
@@ -630,7 +614,7 @@ class TestONNXEmbeddings_boost4b:
         mgr._initialize()  # Should return immediately
 
     def test_get_embedding_dim_fallback(self):
-        """Cover lines 218-219 - fallback to encoding dummy text."""
+        """Fallback to encoding dummy text."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
@@ -711,3 +695,11 @@ def test_incomplete_embedding_batch_does_not_populate_cache(monkeypatch):
     with pytest.raises(ValueError, match="Embedding count"):
         manager.encode(["a", "b"])
     assert manager.get_cache_stats()["lru_cache"]["entries"] == 0
+
+
+def test_tfidf_encodes_a_single_text():
+    from src.embeddings_tfidf import TFIDFEmbeddingManager
+
+    vectors = TFIDFEmbeddingManager().encode(["ships enter the harbour"])
+
+    assert vectors.shape[0] == 1 and vectors.any()

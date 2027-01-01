@@ -1,26 +1,10 @@
-"""
-ACE Framework for Token Saver 5000
+"""Playbooks of short guidelines that change with reported results.
 
-Implements Agentic Context Engineering (arXiv:2510.04618v1) for evolving
-contexts as playbooks through Generator/Reflector/Curator architecture.
+A generator selects the guidelines (bullets) that match a task, a reflector derives insights
+from the reported outcome, and a curator adds the insights to the playbook. All texts come from
+fixed templates. The module does not call a language model.
 
-Key Features:
-- Generator: Produces reasoning trajectories through semantic space
-- Reflector: Distills insights from successes/errors with iterative refinement
-- Curator: Integrates insights via delta updates with semantic deduplication
-- Grow-and-Refine: Balances expansion and deduplication to prevent context collapse
-- Delta Updates: Incremental, localized changes instead of monolithic rewrites
-
-Integration with Token Saver 5000:
-- ACE bullets provide meta-level guidance for semantic node selection
-- Delta updates complement fidelity modulation (both avoid monolithic rewrites)
-- Reflector enables self-correction alongside blind spot detection
-- Grow-and-refine prevents information loss during compression
-
-References:
-- Paper: Agentic Context Engineering (arXiv:2510.04618v1)
-- Section 3: Delta Updates and Semantic Deduplication
-- Section 4: Empirical Results (32% quality boost with 4x shorter contexts)
+The method is based on Agentic Context Engineering (arXiv:2510.04618v1).
 """
 
 import logging
@@ -38,51 +22,38 @@ from .embeddings import EmbeddingManager
 logger = logging.getLogger(__name__)
 
 
-# ============================================================================
-# Core Data Structures
-# ============================================================================
-
-
 class BulletType(Enum):
-    """Types of bullets in ACE playbook (Section 2.2 of paper)"""
+    """Types of bullets in a playbook."""
 
-    PRINCIPLE = "principle"  # High-level guidance (e.g., "Be concise")
-    STRATEGY = "strategy"  # Tactical approaches (e.g., "Use examples")
-    TACTIC = "tactic"  # Specific techniques (e.g., "List pros/cons")
-    CONSTRAINT = "constraint"  # Hard requirements (e.g., "No hallucinations")
-    PREFERENCE = "preference"  # Soft preferences (e.g., "Prefer bullet points")
-    LEARNED = "learned"  # Insights from reflection (e.g., "User prefers X")
+    PRINCIPLE = "principle"  # General guidance, such as "Be concise"
+    STRATEGY = "strategy"  # An approach, such as "Use examples"
+    TACTIC = "tactic"  # A specific technique, such as "List pros and cons"
+    CONSTRAINT = "constraint"  # A strict requirement, such as "Cite a source"
+    PREFERENCE = "preference"  # A preference, such as "Prefer bullet points"
+    LEARNED = "learned"  # An insight from a reported outcome
 
 
 @dataclass
 class ACEBullet:
-    """
-    Individual playbook entry with performance tracking.
-
-    Corresponds to a single bullet in the ACE context. Each bullet has:
-    - Text content and embedding for semantic operations
-    - Type classification (principle, strategy, etc.)
-    - Confidence score updated through successes/failures
-    - Performance tracking (usage count, success rate)
-    - Metadata for versioning and provenance
+    """A guideline in a playbook.
 
     Args:
-        text: The bullet content (e.g., "Be concise and direct")
-        bullet_type: Classification of this bullet
-        embedding: Vector representation for semantic operations
-        confidence: Belief in this bullet's utility (0.0 to 1.0)
-        success_count: Number of successful applications
-        failure_count: Number of failed applications
-        created_at: Timestamp of creation
-        updated_at: Timestamp of last update
-        source: Origin of this bullet (e.g., "reflection", "manual")
-        metadata: Additional context (e.g., {"domain": "code_review"})
+        text: The content of the bullet
+        bullet_type: The type of the bullet
+        embedding: Embedding of the text
+        confidence: Estimated usefulness from 0.0 to 1.0
+        success_count: Number of reported successes
+        failure_count: Number of reported failures
+        created_at: Time of creation
+        updated_at: Time of the last update
+        source: Origin of the bullet, such as "manual" or "seed"
+        metadata: Additional data
     """
 
     text: str
     bullet_type: BulletType
     embedding: np.ndarray
-    confidence: float = 0.5  # Default: neutral confidence
+    confidence: float = 0.5
     success_count: int = 0
     failure_count: int = 0
     created_at: float = field(default_factory=time.time)
@@ -92,14 +63,11 @@ class ACEBullet:
     bullet_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     def update_performance(self, success: bool, confidence_boost: float = 0.05):
-        """
-        Update bullet performance based on application result.
-
-        Implements confidence adjustment from Section 3.3 of paper.
+        """Record a success or a failure and change the confidence.
 
         Args:
-            success: Whether this bullet led to successful outcome
-            confidence_boost: Amount to adjust confidence (default: 0.05)
+            success: Whether the bullet helped
+            confidence_boost: Amount added to the confidence, or subtracted after a failure
         """
         if success:
             self.success_count += 1
@@ -112,17 +80,17 @@ class ACEBullet:
 
     @property
     def success_rate(self) -> float:
-        """Calculate success rate (0.0 to 1.0)"""
+        """Return the share of reported successes, or 0.5 without reports."""
         total = self.success_count + self.failure_count
         return self.success_count / total if total > 0 else 0.5
 
     @property
     def total_usage(self) -> int:
-        """Total number of times this bullet has been applied"""
+        """Return the number of reported successes and failures."""
         return self.success_count + self.failure_count
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize bullet to dictionary (includes all fields for persistence)."""
+        """Return all fields as a dictionary for storage."""
         return {
             "bullet_id": self.bullet_id,
             "text": self.text,
@@ -139,10 +107,9 @@ class ACEBullet:
         }
 
     def to_display_dict(self) -> Dict[str, Any]:
-        """Serialize bullet for display, excluding volatile fields that break prompt caching.
+        """Return the bullet as a dictionary for display.
 
-        Omits bullet_id (UUID), created_at, updated_at (timestamps), and embedding
-        (large array) to ensure stable, cache-friendly output for LLM consumers.
+        The IDs, timestamps and embedding are omitted. They would prevent prompt caching.
         """
         return {
             "text": self.text,
@@ -159,23 +126,15 @@ class ACEBullet:
 
 @dataclass
 class ACEContext:
-    """
-    Collection of bullets forming a playbook with versioning.
-
-    This is the core "context" in ACE that evolves over time through
-    delta updates. Maintains:
-    - Mapping of bullet IDs to ACEBullet objects
-    - Version counter for tracking evolution
-    - Delta history for auditability
-    - Performance statistics
+    """A playbook: bullets with a version number and a history of changes.
 
     Args:
-        bullets: Dictionary mapping bullet_id -> ACEBullet
-        version: Current version number
-        delta_history: List of delta update descriptions
-        created_at: Timestamp of context creation
-        updated_at: Timestamp of last update
-        metadata: Additional context-level metadata
+        bullets: Bullets by their ID
+        version: Version number, which increases with every change
+        delta_history: Descriptions of the changes
+        created_at: Time of creation
+        updated_at: Time of the last change
+        metadata: Additional data
     """
 
     bullets: Dict[str, ACEBullet] = field(default_factory=dict)
@@ -187,12 +146,11 @@ class ACEContext:
     context_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     def add_bullet(self, bullet: ACEBullet, delta_description: str = ""):
-        """
-        Add a new bullet to the context (grow operation).
+        """Add a bullet.
 
         Args:
-            bullet: ACEBullet to add
-            delta_description: Human-readable description of this change
+            bullet: Bullet to add
+            delta_description: Description of the change for the history
         """
         self.bullets[bullet.bullet_id] = bullet
         self.version += 1
@@ -209,13 +167,15 @@ class ACEContext:
         )
 
     def update_bullet(self, bullet_id: str, updated_bullet: ACEBullet, delta_description: str = ""):
-        """
-        Update an existing bullet (refine operation).
+        """Replace a bullet.
 
         Args:
-            bullet_id: ID of bullet to update
+            bullet_id: ID of the bullet
             updated_bullet: New version of the bullet
-            delta_description: Human-readable description of this change
+            delta_description: Description of the change for the history
+
+        Raises:
+            KeyError: If the playbook does not contain the bullet
         """
         if bullet_id not in self.bullets:
             raise KeyError(f"Bullet {bullet_id} not found in context")
@@ -239,12 +199,14 @@ class ACEContext:
         )
 
     def remove_bullet(self, bullet_id: str, delta_description: str = ""):
-        """
-        Remove a bullet from the context (prune operation).
+        """Remove a bullet.
 
         Args:
-            bullet_id: ID of bullet to remove
-            delta_description: Human-readable description of this change
+            bullet_id: ID of the bullet
+            delta_description: Description of the change for the history
+
+        Raises:
+            KeyError: If the playbook does not contain the bullet
         """
         if bullet_id not in self.bullets:
             raise KeyError(f"Bullet {bullet_id} not found in context")
@@ -265,25 +227,21 @@ class ACEContext:
         )
 
     def get_bullets_by_type(self, bullet_type: BulletType) -> List[ACEBullet]:
-        """Get all bullets of a specific type"""
+        """Return all bullets of a type."""
         return [b for b in self.bullets.values() if b.bullet_type == bullet_type]
 
     def get_top_bullets(self, k: int = 10, min_confidence: float = 0.3) -> List[ACEBullet]:
-        """
-        Get top-k bullets by confidence score.
+        """Return the bullets with the highest confidence.
 
         Args:
-            k: Number of bullets to return
-            min_confidence: Minimum confidence threshold
-
-        Returns:
-            List of top bullets sorted by confidence
+            k: Maximum number of bullets
+            min_confidence: Lowest confidence to include
         """
         filtered = [b for b in self.bullets.values() if b.confidence >= min_confidence]
         return sorted(filtered, key=lambda b: b.confidence, reverse=True)[:k]
 
     def get_performance_stats(self) -> Dict[str, Any]:
-        """Get aggregate performance statistics"""
+        """Return the number of bullets and averages of their confidence and success rate."""
         if not self.bullets:
             return {
                 "total_bullets": 0,
@@ -304,12 +262,12 @@ class ACEContext:
         }
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize context to dictionary (includes all fields for persistence)."""
+        """Return the playbook as a dictionary for storage."""
         return {
             "context_id": self.context_id,
             "version": self.version,
             "bullets": {bid: bullet.to_dict() for bid, bullet in self.bullets.items()},
-            "delta_history": self.delta_history[-10:],  # Last 10 deltas only
+            "delta_history": self.delta_history[-10:],
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "metadata": self.metadata,
@@ -317,10 +275,9 @@ class ACEContext:
         }
 
     def to_display_dict(self) -> Dict[str, Any]:
-        """Serialize context for display, excluding volatile fields that break prompt caching.
+        """Return the playbook as a dictionary for display.
 
-        Omits context_id (UUID), created_at, updated_at (timestamps), and strips
-        timestamps/bullet_ids from delta_history entries.
+        IDs and timestamps are omitted. They would prevent prompt caching.
         """
         clean_deltas = []
         for delta in self.delta_history[-10:]:
@@ -339,32 +296,19 @@ class ACEContext:
         }
 
 
-# ============================================================================
-# ACE Components: Generator, Reflector, Curator
-# ============================================================================
-
-
 class ACEGenerator:
-    """
-    Generates reasoning trajectories through semantic space.
+    """Selects the bullets for a task and fills a text template with them.
 
-    Implements the Generator component from Section 2.3 of the ACE paper.
-    Given a task and context, produces a step-by-step reasoning trajectory
-    that applies relevant bullets from the playbook.
+    The generator does not call a language model.
 
     Args:
-        embedding_manager: Shared embedding manager for semantic operations
+        embedding_manager: Provides the embedding model that compares tasks and bullets
     """
 
     def __init__(self, embedding_manager: Optional[EmbeddingManager] = None):
         self.embedding_manager = embedding_manager or EmbeddingManager()
         self.text_model = self.embedding_manager.get_text_embedder()
-        # v0.8.0 audit: Log simulation mode notice
-        logger.info(
-            "ACEGenerator initialized in SIMULATION MODE - "
-            "reasoning is templated, not LLM-generated. "
-            "See _generate_step_reasoning() for production integration."
-        )
+        logger.info("ACEGenerator fills text templates and does not call a language model.")
 
     def generate_trajectory(
         self,
@@ -373,31 +317,30 @@ class ACEGenerator:
         max_steps: int = 5,
         top_k_bullets: int = 5,
     ) -> List[Dict[str, Any]]:
-        """
-        Generate reasoning trajectory for a task using playbook bullets.
+        """Return steps that apply bullets to a task.
+
+        The same bullets are selected for every step, so the steps differ only in their number.
 
         Args:
-            task: The task or query to reason about
-            context: Current ACE playbook context
-            max_steps: Maximum trajectory steps
-            top_k_bullets: Number of relevant bullets to consider per step
+            task: The task or query
+            context: The playbook
+            max_steps: Maximum number of steps
+            top_k_bullets: Number of bullets per step
 
         Returns:
-            List of trajectory steps, each containing:
-            - step_number: Sequential step index
-            - relevant_bullets: Bullets applied in this step
-            - reasoning: Generated reasoning text
-            - confidence: Aggregate confidence for this step
+            Steps with these keys. The list is empty if the playbook has no bullets.
+            - step_number: Number of the step
+            - relevant_bullets: Bullets of the step
+            - reasoning: Text from the template
+            - confidence: Average confidence of the bullets
         """
         logger.info(f"Generating trajectory for task: {task[:100]}...")
 
-        # Embed the task
         task_embedding = self.text_model.encode(task, convert_to_numpy=True)
 
         trajectory = []
 
         for step in range(max_steps):
-            # Find most relevant bullets for current task
             relevant_bullets = self._find_relevant_bullets(
                 task_embedding, context, top_k=top_k_bullets
             )
@@ -406,10 +349,8 @@ class ACEGenerator:
                 logger.warning(f"No relevant bullets found at step {step}")
                 break
 
-            # Generate reasoning using these bullets
             reasoning = self._generate_step_reasoning(task, relevant_bullets, step)
 
-            # Calculate aggregate confidence
             avg_confidence = np.mean([b.confidence for b in relevant_bullets])
 
             trajectory.append(
@@ -427,42 +368,25 @@ class ACEGenerator:
     def _find_relevant_bullets(
         self, task_embedding: np.ndarray, context: ACEContext, top_k: int = 5
     ) -> List[ACEBullet]:
-        """Find most semantically relevant bullets for the task"""
+        """Return the bullets with the highest similarity to the task, weighted by confidence."""
         if not context.bullets:
             return []
 
         bullets_list = list(context.bullets.values())
 
-        # Calculate similarity between task and each bullet
         similarities = []
         for bullet in bullets_list:
             sim = cosine_similarity(task_embedding.reshape(1, -1), bullet.embedding.reshape(1, -1))[
                 0, 0
             ]
-            # Weight by confidence (high-confidence bullets prioritized)
             weighted_score = sim * (0.5 + 0.5 * bullet.confidence)
             similarities.append((bullet, weighted_score))
 
-        # Sort by weighted score and return top-k
         similarities.sort(key=lambda x: x[1], reverse=True)
         return [bullet for bullet, _ in similarities[:top_k]]
 
     def _generate_step_reasoning(self, task: str, bullets: List[ACEBullet], step: int) -> str:
-        """
-        Generate reasoning text for a trajectory step.
-
-        In a production implementation, this would invoke an LLM with the
-        task and bullets as context. For now, we generate a structured
-        description of the reasoning process.
-
-        Args:
-            task: The task being reasoned about
-            bullets: Relevant bullets for this step
-            step: Step number
-
-        Returns:
-            Reasoning text for this step
-        """
+        """Return the template text for a step, without calling a language model."""
         reasoning_parts = [f"Step {step + 1}: Applying {len(bullets)} relevant guidelines"]
 
         for i, bullet in enumerate(bullets, 1):
@@ -471,12 +395,7 @@ class ACEGenerator:
                 f"(confidence: {bullet.confidence:.2f})"
             )
 
-        # SIMULATION MODE: In production, this would be replaced with LLM call
-        # Log warning to clarify this is not real LLM reasoning (v0.8.0 audit fix)
-        logger.debug(
-            "[ACE SIMULATION MODE] Generating templated reasoning - "
-            "not invoking LLM. For production use, implement LLM integration."
-        )
+        logger.debug("Filling the text template of a step without calling a language model.")
         reasoning_parts.append(
             f"\nBased on these guidelines, approaching the task: {task[:100]}..."
         )
@@ -485,15 +404,12 @@ class ACEGenerator:
 
 
 class ACEReflector:
-    """
-    Distills insights from reasoning trajectories.
+    """Derives insights from the confidence of the steps and the reported outcome.
 
-    Implements the Reflector component from Section 2.4 of the ACE paper.
-    Analyzes trajectories to extract insights about what worked (successes)
-    and what didn't (errors), then formulates new bullets or updates.
+    The reflector does not call a language model. The texts of the insights are templates.
 
     Args:
-        embedding_manager: Shared embedding manager for semantic operations
+        embedding_manager: Provides the embedding model
     """
 
     def __init__(self, embedding_manager: Optional[EmbeddingManager] = None):
@@ -506,21 +422,21 @@ class ACEReflector:
         outcome: str,
         success: bool,
     ) -> List[Dict[str, Any]]:
-        """
-        Reflect on a trajectory to extract insights.
+        """Return the insights for a reported outcome.
 
         Args:
-            trajectory: Generated reasoning trajectory
-            outcome: Actual outcome (text describing what happened)
-            success: Whether the trajectory led to success
+            trajectory: Steps returned by the generator
+            outcome: Description of what happened
+            success: Whether the task succeeded
 
         Returns:
-            List of insights, each containing:
-            - text: The insight content
-            - bullet_type: Suggested type for this insight
-            - confidence: Initial confidence (0.0 to 1.0)
+            At most one insight with these keys. The list is empty if no step has a high
+            confidence after a success, or a low confidence after a failure.
+            - text: The content of the insight
+            - bullet_type: Type of the bullet for the playbook
+            - confidence: Initial confidence from 0.0 to 1.0
             - source: "reflection_success" or "reflection_failure"
-            - reasoning: Why this insight was extracted
+            - reasoning: Why the insight was created
         """
         logger.info(f"Reflecting on trajectory (success={success})")
 
@@ -537,18 +453,16 @@ class ACEReflector:
     def _extract_success_insights(
         self, trajectory: List[Dict[str, Any]], outcome: str
     ) -> List[Dict[str, Any]]:
-        """Extract insights from successful trajectories"""
+        """Return an insight if steps with a high confidence preceded a success."""
         insights = []
 
-        # Analyze which bullets were most relevant in successful steps
         high_confidence_steps = [s for s in trajectory if s["confidence"] > 0.7]
 
         if high_confidence_steps:
-            # Extract common patterns from successful steps
             insight = {
                 "text": f"High-confidence bullets ({len(high_confidence_steps)} steps) led to success: {outcome[:100]}",
                 "bullet_type": BulletType.LEARNED.value,
-                "confidence": 0.7,  # Start with moderate confidence
+                "confidence": 0.7,
                 "source": "reflection_success",
                 "reasoning": "Identified successful pattern in trajectory",
                 "metadata": {
@@ -563,17 +477,16 @@ class ACEReflector:
     def _extract_failure_insights(
         self, trajectory: List[Dict[str, Any]], outcome: str
     ) -> List[Dict[str, Any]]:
-        """Extract insights from failed trajectories"""
+        """Return an insight if steps with a low confidence preceded a failure."""
         insights = []
 
-        # Analyze which bullets may have led to failure
         low_confidence_steps = [s for s in trajectory if s["confidence"] < 0.4]
 
         if low_confidence_steps:
             insight = {
                 "text": f"Low-confidence bullets ({len(low_confidence_steps)} steps) may have caused failure: {outcome[:100]}",
                 "bullet_type": BulletType.LEARNED.value,
-                "confidence": 0.4,  # Lower confidence for failure insights
+                "confidence": 0.4,
                 "source": "reflection_failure",
                 "reasoning": "Identified potential failure pattern in trajectory",
                 "metadata": {
@@ -587,18 +500,11 @@ class ACEReflector:
 
 
 class ACECurator:
-    """
-    Integrates insights into playbook via delta updates with semantic deduplication.
-
-    Implements the Curator component from Section 3 of the ACE paper.
-    Core responsibilities:
-    - Delta Updates: Apply incremental changes (add/update/remove bullets)
-    - Semantic Deduplication: Merge similar bullets to prevent redundancy
-    - Grow-and-Refine: Balance expansion and consolidation
+    """Adds insights to a playbook and merges similar bullets.
 
     Args:
-        embedding_manager: Shared embedding manager for semantic operations
-        deduplication_threshold: Cosine similarity threshold for merging (default: 0.85)
+        embedding_manager: Provides the embedding model that compares the bullets
+        deduplication_threshold: Cosine similarity above which bullets are merged
     """
 
     def __init__(
@@ -616,26 +522,24 @@ class ACECurator:
         insights: List[Dict[str, Any]],
         max_bullets: Optional[int] = None,
     ) -> ACEContext:
-        """
-        Integrate insights into context via delta updates and deduplication.
+        """Add insights to a playbook and merge similar bullets.
 
         Args:
-            context: Current ACE context
-            insights: List of insights from reflection
-            max_bullets: Optional limit on total bullets (triggers pruning)
+            context: The playbook, which is changed in place
+            insights: Insights returned by the reflector
+            max_bullets: Optional maximum number of bullets. Bullets with the lowest confidence
+                are removed when there are more.
 
         Returns:
-            Updated ACEContext
+            The same playbook
         """
         logger.info(f"Curating {len(insights)} insights into context (v{context.version})")
 
         for insight in insights:
             self._integrate_insight(context, insight)
 
-        # Deduplicate after all insights are added
         self._deduplicate_bullets(context)
 
-        # Prune if over limit
         if max_bullets and len(context.bullets) > max_bullets:
             self._prune_low_confidence_bullets(context, target_count=max_bullets)
 
@@ -645,13 +549,10 @@ class ACECurator:
         return context
 
     def _integrate_insight(self, context: ACEContext, insight: Dict[str, Any]) -> None:
-        """Integrate a single insight into the context.
+        """Add an insight, or replace the bullet that is similar to it.
 
-        Insights originate from LLM-generated reflection output, so they may be
-        malformed — missing a required key, or carrying an unrecognized
-        ``bullet_type`` value. Skip a malformed insight with a warning instead of
-        raising: one bad insight must not crash the whole curation pass.
-        (Closes Sentry ``KeyError: 'bullet_type'`` first seen 2026-05-26.)
+        Insights come from the caller and can be incomplete. An insight without a text or with
+        an unknown type is skipped with a warning, so that the others are still added.
         """
         text = insight.get("text")
         raw_bullet_type = insight.get("bullet_type")
@@ -669,20 +570,17 @@ class ACECurator:
         confidence = insight.get("confidence", 0.5)
         source = insight.get("source", "reflection")
 
-        # Embed the insight
         embedding = self.text_model.encode(text, convert_to_numpy=True)
 
-        # Check if similar bullet already exists
         similar_bullet, similarity = self._find_similar_bullet(context, embedding)
 
         if similar_bullet and similarity > self.deduplication_threshold:
-            # Update existing bullet (refine operation)
             logger.info(f"Updating existing bullet (similarity: {similarity:.3f})")
             updated_bullet = ACEBullet(
-                text=text,  # Use new text
+                text=text,
                 bullet_type=bullet_type,
                 embedding=embedding,
-                confidence=max(similar_bullet.confidence, confidence),  # Keep higher confidence
+                confidence=max(similar_bullet.confidence, confidence),
                 success_count=similar_bullet.success_count,
                 failure_count=similar_bullet.failure_count,
                 created_at=similar_bullet.created_at,
@@ -697,7 +595,6 @@ class ACECurator:
                 delta_description=f"Refined bullet based on {source}",
             )
         else:
-            # Add new bullet (grow operation)
             logger.info("Adding new bullet to context")
             new_bullet = ACEBullet(
                 text=text,
@@ -712,7 +609,7 @@ class ACECurator:
     def _find_similar_bullet(
         self, context: ACEContext, embedding: np.ndarray
     ) -> Tuple[Optional[ACEBullet], float]:
-        """Find most similar existing bullet"""
+        """Return the most similar bullet and its similarity."""
         if not context.bullets:
             return None, 0.0
 
@@ -728,19 +625,13 @@ class ACECurator:
         return most_similar, max_similarity
 
     def _deduplicate_bullets(self, context: ACEContext) -> None:
-        """
-        Remove duplicate bullets based on semantic similarity.
-
-        Implements semantic deduplication from Section 3.2 of the paper.
-        Merges bullets that are semantically similar (above threshold).
-        """
+        """Remove the bullet with the lower confidence from each pair of similar bullets."""
         if len(context.bullets) < 2:
             return
 
         bullets_list = list(context.bullets.values())
         to_remove: Set[str] = set()
 
-        # Compare all pairs
         for i in range(len(bullets_list)):
             if bullets_list[i].bullet_id in to_remove:
                 continue
@@ -749,32 +640,28 @@ class ACECurator:
                 if bullets_list[j].bullet_id in to_remove:
                     continue
 
-                # Calculate similarity
                 sim = cosine_similarity(
                     bullets_list[i].embedding.reshape(1, -1),
                     bullets_list[j].embedding.reshape(1, -1),
                 )[0, 0]
 
                 if sim > self.deduplication_threshold:
-                    # Merge: keep higher confidence bullet, remove the other
                     if bullets_list[i].confidence >= bullets_list[j].confidence:
                         to_remove.add(bullets_list[j].bullet_id)
                         logger.info(f"Deduplicating: removing similar bullet (sim={sim:.3f})")
                     else:
                         to_remove.add(bullets_list[i].bullet_id)
                         logger.info(f"Deduplicating: removing similar bullet (sim={sim:.3f})")
-                        break  # Move to next i
+                        break
 
-        # Remove marked bullets
         for bullet_id in to_remove:
             context.remove_bullet(bullet_id, delta_description="Removed duplicate bullet")
 
     def _prune_low_confidence_bullets(self, context: ACEContext, target_count: int) -> None:
-        """Prune lowest confidence bullets to reach target count"""
+        """Remove the bullets with the lowest confidence until the target count is reached."""
         if len(context.bullets) <= target_count:
             return
 
-        # Sort by confidence ascending
         bullets_sorted = sorted(context.bullets.values(), key=lambda b: b.confidence)
         num_to_remove = len(context.bullets) - target_count
 
@@ -785,24 +672,15 @@ class ACECurator:
             )
 
 
-# ============================================================================
-# ACE Framework Facade
-# ============================================================================
-
-
 class ACEFramework:
-    """
-    Facade coordinating Generator, Reflector, and Curator.
+    """Combines the generator, the reflector and the curator.
 
-    Provides high-level interface for the complete ACE cycle:
-    1. Generate reasoning trajectory for a task
-    2. Reflect on trajectory to extract insights
-    3. Curate insights into playbook via delta updates
+    All texts come from templates. The framework does not call a language model.
 
     Args:
-        embedding_manager: Shared embedding manager
-        deduplication_threshold: Similarity threshold for merging bullets
-        max_bullets: Maximum bullets in context (triggers pruning)
+        embedding_manager: Provides the embedding model
+        deduplication_threshold: Cosine similarity above which bullets are merged
+        max_bullets: Maximum number of bullets in a playbook
     """
 
     def __init__(
@@ -826,50 +704,43 @@ class ACEFramework:
         success: bool,
         max_trajectory_steps: int = 5,
     ) -> Tuple[ACEContext, List[Dict[str, Any]]]:
-        """
-        Execute complete ACE cycle: Generate → Reflect → Curate.
+        """Select bullets, derive insights and add them to the playbook.
 
         Args:
             task: The task or query
-            context: Current ACE playbook context
-            outcome: What actually happened
+            context: The playbook, which is changed in place
+            outcome: Description of what happened
             success: Whether the task succeeded
-            max_trajectory_steps: Maximum steps in trajectory
+            max_trajectory_steps: Maximum number of steps
 
         Returns:
-            Tuple of (updated_context, trajectory)
+            The playbook and the steps
         """
         logger.info(f"Executing ACE cycle for task: {task[:100]}...")
+        previous_version = context.version
 
-        # Generate trajectory
         trajectory = self.generator.generate_trajectory(
             task=task, context=context, max_steps=max_trajectory_steps
         )
 
-        # Reflect on trajectory
         insights = self.reflector.reflect_on_trajectory(
             trajectory=trajectory, outcome=outcome, success=success
         )
 
-        # Curate insights into context
         updated_context = self.curator.curate_insights(
             context=context, insights=insights, max_bullets=self.max_bullets
         )
 
-        logger.info(f"ACE cycle complete: v{context.version} -> v{updated_context.version}")
+        logger.info(f"ACE cycle complete: v{previous_version} -> v{updated_context.version}")
         return updated_context, trajectory
 
     def create_initial_context(
         self, initial_bullets: Optional[List[Tuple[str, BulletType]]] = None
     ) -> ACEContext:
-        """
-        Create a new ACE context with optional seed bullets.
+        """Create a playbook.
 
         Args:
-            initial_bullets: List of (text, bullet_type) tuples for seed bullets
-
-        Returns:
-            New ACEContext
+            initial_bullets: Optional pairs of text and type for the first bullets
         """
         context = ACEContext()
 
@@ -880,7 +751,7 @@ class ACEFramework:
                     text=text,
                     bullet_type=bullet_type,
                     embedding=embedding,
-                    confidence=0.5,  # Neutral starting confidence
+                    confidence=0.5,
                     source="seed",
                 )
                 context.add_bullet(bullet, delta_description="Added seed bullet")

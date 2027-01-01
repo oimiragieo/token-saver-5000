@@ -1,9 +1,7 @@
-"""MCP proxy server: wraps an upstream MCP server with transparent compression.
+"""Proxy for another MCP server that compresses its tool results.
 
-The :class:`ProxyServer` class contains all proxy logic and is designed to be
-independently testable without starting any real MCP server.  The async run
-loop (stdio I/O, upstream subprocess management) lives in the entry-point
-script ``scripts/token_saver_proxy.py``.
+``ProxyServer`` handles the messages without any input or output, so tests need no real server.
+The command ``token-saver-proxy`` starts the upstream server and passes the messages on.
 """
 
 from __future__ import annotations
@@ -33,7 +31,7 @@ class ProxyConfig:
     upstream_cwd: str | None = None
     provider: str = "unknown"
     enable_schema_compression: bool = False
-    refiner_ratio: float = 0.7
+    refiner_ratio: float = 1.0
     enable_meta_tokens: bool = True
     preserve_identifiers: bool = False
     schema_level: SchemaCompressionLevel | None = None
@@ -145,7 +143,13 @@ class ProxyServer:
             return self._cache_router.get_resident_tools()
         if level is not None and self._schema_compressor is not None:
             return self._schema_compressor.get_tools(level)
-        return self._interceptor.intercept_tool_descriptions(upstream_tools)
+        allowed = [
+            tool
+            for tool in upstream_tools
+            if not self._policy.is_blacklisted(tool["name"])
+            and self._policy.is_whitelisted(tool["name"])
+        ]
+        return self._interceptor.intercept_tool_descriptions(allowed)
 
     # ------------------------------------------------------------------
     # Pre-binding validation & Result compression

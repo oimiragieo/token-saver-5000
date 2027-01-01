@@ -1,7 +1,4 @@
-"""Tests for MIG (Marginal Information Gain) scoring in src/token_refiner.py.
-
-Based on COMI arXiv 2602.01719 — tests written TDD-first.
-"""
+"""Tests for the scores by marginal information gain (COMI, arXiv 2602.01719)."""
 
 from __future__ import annotations
 
@@ -17,11 +14,6 @@ class TestMIGConfig:
         """MIGConfig() has lambda_redundancy=0.5 by default."""
         cfg = MIGConfig()
         assert cfg.lambda_redundancy == 0.5
-
-    def test_mig_config_min_corpus_tokens(self):
-        """MIGConfig() has min_corpus_tokens=10 by default."""
-        cfg = MIGConfig()
-        assert cfg.min_corpus_tokens == 10
 
     def test_mig_config_custom(self):
         """Custom lambda is respected."""
@@ -169,3 +161,11 @@ def test_zero_vectors_in_mig_do_not_trigger_uniform_fallback():
     with np.errstate(invalid="raise", divide="raise"):
         scores = scorer._score_tfidf_mig(["!", "cat", "cat", "other", "other"], "cat", {0})
     assert scores == [("!", 1), ("cat", 1), ("cat", 1), ("other", 0.5), ("other", 0.01)]
+
+
+def test_short_words_with_a_meaning_survive_without_a_query():
+    text = "There is no way to go on if we do it as an ox would."
+
+    refined = TokenRefiner(scoring_mode="mig").refine(text, target_ratio=0.1).refined_text
+
+    assert " no " in refined and " ox " in refined

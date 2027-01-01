@@ -1,4 +1,4 @@
-"""Stable-prefix-preserving conversation history compaction."""
+"""Shorten old turns of a conversation and keep its beginning and its recent turns unchanged."""
 
 from __future__ import annotations
 

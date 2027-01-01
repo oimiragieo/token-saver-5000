@@ -1,33 +1,29 @@
-"""Lossless meta-token compression inspired by arXiv 2506.00307.
+"""Reversible shortening of repetitive text, inspired by arXiv 2506.00307.
 
-Finds repeated token subsequences and replaces them with meta-token symbols
-(§1, §2, etc.) with a prepended dictionary. Fully reversible.
+Phrases that occur several times are replaced by symbols (§1, §2, ...) and a dictionary
+is put in front of the text:
 
-Algorithm:
-1. Replace newlines with a placeholder token so line structure is preserved.
-2. For n-gram lengths 2..min(20, len//2), count all occurrences.
-3. Filter by min_frequency; compute savings = freq*(len-1) - (len+1).
-4. Sort by savings descending.
-5. Greedily replace: scan tokens left-to-right, replace matched spans,
-   skip already-replaced positions.
-6. Build ``§N=expansion`` dictionary header + ``---`` separator + body.
-7. Decompress: parse dict from header, replace symbols with expansions.
+    §1=first repeated phrase | §2=second repeated phrase
+    ---
+    text that refers to §1 and §2
+
+``decompress`` restores the input exactly, including indentation and blank lines. Only
+words separated by single spaces form a phrase. Text that already contains the symbol
+prefix is returned unchanged.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-
-_NL_PLACEHOLDER = "__NL__"
-"""Sentinel token used in place of newline characters during processing."""
 
 SYMBOL_PREFIX = "\u00a7"  # §  (Unicode SECTION SIGN U+00A7)
 
 
 @dataclass
 class MetaTokenEntry:
-    """A single meta-token dictionary entry."""
+    """A symbol and the phrase that it replaces."""
 
     symbol: str
     expansion: list[str]
@@ -37,7 +33,7 @@ class MetaTokenEntry:
 
 @dataclass
 class MetaTokenResult:
-    """Result of a meta-token compression pass."""
+    """Output of :meth:`MetaTokenCompressor.compress`. Tokens are counted as words."""
 
     original_text: str
     compressed_text: str
@@ -49,13 +45,13 @@ class MetaTokenResult:
 
 
 class MetaTokenCompressor:
-    """Lossless meta-token compressor for repetitive text.
+    """Replace repeated phrases with symbols. The input can be restored exactly.
 
     Args:
-        min_length: Minimum n-gram length to consider (default 2).
-        min_frequency: Minimum occurrence count for substitution (default 2).
-        max_entries: Maximum dictionary entries (default 50).
-        symbol_prefix: Prefix for meta-token symbols (default '§').
+        min_length: Minimum number of words in a phrase.
+        min_frequency: Minimum number of occurrences of a phrase.
+        max_entries: Maximum number of phrases in the dictionary.
+        symbol_prefix: First character of the symbols.
     """
 
     def __init__(
@@ -70,22 +66,17 @@ class MetaTokenCompressor:
         self.max_entries = max_entries
         self.symbol_prefix = symbol_prefix
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     def find_repeated_subsequences(
         self, tokens: list[str], min_length: int | None = None
     ) -> dict[tuple[str, ...], list[int]]:
-        """Find repeated token n-grams using a sliding window.
+        """Return the phrases that occur at least ``self.min_frequency`` times.
 
         Args:
-            tokens: List of string tokens to scan.
-            min_length: Minimum n-gram length (overrides instance default).
+            tokens: The words of the text.
+            min_length: Minimum number of words, or None for the value of the instance.
 
         Returns:
-            Dict mapping ``tuple[str, ...]`` -> list of start indices.
-            Only entries with at least ``self.min_frequency`` occurrences.
+            Each phrase with the list of its start positions.
         """
         min_len = min_length if min_length is not None else self.min_length
         max_len = min(20, len(tokens) // 2 + 1)
@@ -97,7 +88,7 @@ class MetaTokenCompressor:
             for i in range(len(words) - length + 1):
                 starts[words[i : i + length]].append(i)
 
-            # Legacy negative slice bounds can produce the same key at different lengths.
+            # With a negative length, slices of different lengths can give the same phrase.
             if min_len < 0 and length < max_len:
                 continue
             matches = {
@@ -106,7 +97,7 @@ class MetaTokenCompressor:
                 if len(indices) >= self.min_frequency
             }
             if not matches:
-                break  # A longer match would have a matching prefix of this length.
+                break  # A longer repeated phrase would start with a phrase of this length.
             repeated.update(matches)
             starts.clear()
 
@@ -115,19 +106,17 @@ class MetaTokenCompressor:
     def rank_by_savings(
         self, subsequences: dict[tuple[str, ...], list[int]]
     ) -> list[tuple[tuple[str, ...], int, int]]:
-        """Rank subsequences by net token savings.
+        """Sort phrases by the number of words that they save.
 
-        Net savings = frequency * (length - 1) - length
-        where ``length`` is the dictionary overhead (expansion tokens only;
-        the symbol token itself replaces each occurrence so its cost is already
-        accounted for in the ``freq * 1`` replacement cost).
+        Each occurrence shrinks to one symbol, and the dictionary contains the phrase once:
+        savings = frequency * (length - 1) - length
 
         Args:
             subsequences: Output of :meth:`find_repeated_subsequences`.
 
         Returns:
-            List of ``(seq_tuple, frequency, savings)`` sorted descending by savings.
-            Entries with ``savings <= 0`` are excluded.
+            ``(phrase, frequency, savings)``, the highest savings first. Phrases that save
+            nothing are left out.
         """
         ranked = []
         for seq, indices in subsequences.items():
@@ -140,13 +129,10 @@ class MetaTokenCompressor:
         return ranked
 
     def compress(self, text: str) -> MetaTokenResult:
-        """Compress *text* by replacing repeated subsequences with meta-tokens.
-
-        Args:
-            text: Input text (may contain newlines).
+        """Replace the repeated phrases of *text* with symbols.
 
         Returns:
-            :class:`MetaTokenResult` with original, compressed text, and stats.
+            The compressed text, or the unchanged text when nothing can be saved.
         """
         if not text or not text.strip():
             return MetaTokenResult(
@@ -159,169 +145,91 @@ class MetaTokenCompressor:
                 compression_ratio=1.0,
             )
 
-        # Replace newlines with placeholder so we work on a flat token list
-        flat = text.replace("\n", f" {_NL_PLACEHOLDER} ")
-        tokens = flat.split()
-        original_count = sum(1 for t in tokens if t != _NL_PLACEHOLDER)
+        original_count = len(text.split())
+        unchanged = MetaTokenResult(
+            original_text=text,
+            compressed_text=text,
+            dictionary=[],
+            original_tokens=original_count,
+            compressed_tokens=original_count,
+            savings_tokens=0,
+            compression_ratio=1.0,
+        )
+        if self.symbol_prefix in text:
+            return unchanged
 
-        # Find repeated subsequences in content tokens only
-        content_tokens = [t for t in tokens if t != _NL_PLACEHOLDER]
-        subsequences = self.find_repeated_subsequences(content_tokens)
-        ranked = self.rank_by_savings(subsequences)
+        ranked = self.rank_by_savings(self.find_repeated_subsequences(self._phrase_words(text)))
 
-        if not ranked:
-            return MetaTokenResult(
-                original_text=text,
-                compressed_text=text,
-                dictionary=[],
-                original_tokens=original_count,
-                compressed_tokens=original_count,
-                savings_tokens=0,
-                compression_ratio=1.0,
-            )
-
-        # Greedily build entries, selecting non-overlapping occurrences
+        # Replace greedily. A later phrase may contain the symbol of an earlier one.
         entries: list[MetaTokenEntry] = []
-        # Work directly on content_tokens (mutable copy for replacement)
-        working = list(content_tokens)
-
+        body = text
         for seq, _freq, _savings in ranked[: self.max_entries]:
-            if len(entries) >= self.max_entries:
-                break
-            symbol = f"{self.symbol_prefix}{len(entries) + 1}"
             length = len(seq)
-
-            # Count how many non-overlapping replacements we can make
-            positions_replaced = 0
-            i = 0
-            new_working: list[str] = []
-            while i < len(working):
-                if i + length <= len(working) and tuple(working[i : i + length]) == seq:
-                    new_working.append(symbol)
-                    positions_replaced += 1
-                    i += length
-                else:
-                    new_working.append(working[i])
-                    i += 1
-
-            if positions_replaced >= self.min_frequency:
-                actual_savings = positions_replaced * (length - 1) - length
-                if actual_savings > 0:
-                    entries.append(
-                        MetaTokenEntry(
-                            symbol=symbol,
-                            expansion=list(seq),
-                            frequency=positions_replaced,
-                            savings=actual_savings,
-                        )
+            symbol = f"{self.symbol_prefix}{len(entries) + 1}"
+            phrase = rf"(?<!\S){re.escape(' '.join(seq))}(?!\S)"
+            replaced, count = re.subn(phrase, symbol, body)
+            savings = count * (length - 1) - length
+            if count >= self.min_frequency and savings > 0:
+                entries.append(
+                    MetaTokenEntry(
+                        symbol=symbol, expansion=list(seq), frequency=count, savings=savings
                     )
-                    working = new_working
-
+                )
+                body = replaced
         if not entries:
-            return MetaTokenResult(
-                original_text=text,
-                compressed_text=text,
-                dictionary=[],
-                original_tokens=original_count,
-                compressed_tokens=original_count,
-                savings_tokens=0,
-                compression_ratio=1.0,
-            )
+            return unchanged
 
-        # Rebuild substituted text.
-        # `working` is the substituted content-token list (no NL placeholders).
-        # Reconstruct newlines by noting that the original text was split on "\n"
-        # into lines; we join working tokens back to a single string and then
-        # restore the original newline structure by proportional reconstruction.
-        # Simpler: join working as space-separated, then re-split the original
-        # text on newlines and map line boundaries by content.
-        #
-        # The cleanest approach: rebuild using the original per-line token lists,
-        # applying the same substitutions that were already applied to `working`.
+        header = " | ".join(f"{e.symbol}={' '.join(e.expansion)}" for e in entries)
+        compressed_text = f"{header}\n---\n{body}"
+        if self.decompress(compressed_text) != text:
+            return unchanged
 
-        lines_orig = text.split("\n")
-        body_lines: list[str] = []
-
-        # Re-apply substitutions per-line to reconstruct body with newlines
-        for line in lines_orig:
-            line_tokens = line.split()
-            if not line_tokens:
-                body_lines.append("")
-                continue
-            # Apply all entries to this line's token list
-            line_w = list(line_tokens)
-            for entry in entries:
-                seq = tuple(entry.expansion)
-                length = len(seq)
-                i = 0
-                new_line_w: list[str] = []
-                while i < len(line_w):
-                    if i + length <= len(line_w) and tuple(line_w[i : i + length]) == seq:
-                        new_line_w.append(entry.symbol)
-                        i += length
-                    else:
-                        new_line_w.append(line_w[i])
-                        i += 1
-                line_w = new_line_w
-            body_lines.append(" ".join(line_w))
-
-        body = "\n".join(body_lines)
-
-        # Build dictionary header
-        dict_parts = [f"{e.symbol}={' '.join(e.expansion)}" for e in entries]
-        dict_header = " | ".join(dict_parts)
-        compressed_text = f"{dict_header}\n---\n{body}"
-
-        # Compute effective token count:
-        # - body tokens (after symbol substitution)
-        # - dict expansion tokens (the words in expansions, not the symbols/format chars)
-        body_tokens = sum(len(line.split()) for line in body_lines)
-        dict_expansion_tokens = sum(len(e.expansion) for e in entries)
-        compressed_count = body_tokens + dict_expansion_tokens
-        savings = max(0, original_count - compressed_count)
-
+        # The symbols in the dictionary itself are not counted, only the phrases.
+        compressed_count = len(body.split()) + sum(len(e.expansion) for e in entries)
         return MetaTokenResult(
             original_text=text,
             compressed_text=compressed_text,
             dictionary=entries,
             original_tokens=original_count,
             compressed_tokens=max(1, compressed_count),
-            savings_tokens=savings,
+            savings_tokens=max(0, original_count - compressed_count),
             compression_ratio=round(original_count / max(1, compressed_count), 2),
         )
 
+    def _phrase_words(self, text: str) -> list[str]:
+        """Return the words of *text* with a unique break where a phrase cannot continue."""
+        words: list[str] = []
+        end = None
+        for index, match in enumerate(re.finditer(r"\S+", text)):
+            word = match.group()
+            # A dictionary entry ends at " | ".
+            if (end is not None and text[end : match.start()] != " ") or word == "|":
+                words.append(f"\n{index}")
+            if word != "|":
+                words.append(word)
+            end = match.end()
+        return words
+
     def decompress(self, compressed_text: str) -> str:
-        """Decompress a meta-token compressed string.
+        """Restore the input of :meth:`compress`.
 
         Args:
             compressed_text: Output of :meth:`compress`.
 
         Returns:
-            Reconstructed original text (best-effort; whitespace may differ).
+            The original text. Text without a dictionary is returned unchanged.
         """
-        if not compressed_text:
-            return compressed_text
-        if "---" not in compressed_text:
-            return compressed_text
-
-        parts = compressed_text.split("\n---\n", 1)
-        if len(parts) != 2:
+        header, separator, body = compressed_text.partition("\n---\n")
+        if not separator or not header.startswith(f"{self.symbol_prefix}1="):
             return compressed_text
 
-        dict_header, body = parts
+        expansions = []
+        for number, entry in enumerate(header.split(" | "), start=1):
+            symbol, equals, expansion = entry.partition("=")
+            if not equals or symbol != f"{self.symbol_prefix}{number}":
+                return compressed_text
+            expansions.append((symbol, expansion))
 
-        # Parse dictionary: "§1=word1 word2 | §2=word3 word4"
-        expansions: dict[str, str] = {}
-        for entry_str in dict_header.split(" | "):
-            entry_str = entry_str.strip()
-            if "=" not in entry_str:
-                continue
-            symbol, expansion = entry_str.split("=", 1)
-            expansions[symbol.strip()] = expansion.strip()
-
-        # Replace symbols longest-first to avoid §1 matching inside §10
-        result = body
-        for symbol in sorted(expansions.keys(), key=lambda s: -len(s)):
-            result = result.replace(symbol, expansions[symbol])
-
-        return result
+        for symbol, expansion in reversed(expansions):
+            body = re.sub(rf"{re.escape(symbol)}(?!\d)", lambda _: expansion, body)
+        return body

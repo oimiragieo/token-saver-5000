@@ -1,11 +1,7 @@
-"""#92 (2026-06-12): estimated_ratio honesty locks.
+"""The estimated ratio follows the number of nodes that the engine keeps.
 
-The advisor's size bands must mirror the engine's REAL adaptive curve
-(semantic_compressor.compute_adaptive_ratio: keep 80% of nodes <8K tokens,
-50% to 32K, 20% to 100K, 10% above), anchored on the conservative end.
-The legacy bands promised 7-9x on <500-token docs while the engine delivered
-1.17x on the same document — a 6x overclaim inside a single live dogfood
-response (estimated_ratio=7.08 vs compression_ratio=1.17).
+compute_adaptive_ratio keeps 80% of the nodes below 8k tokens, 50% below 32k, 20% below 100k
+and 10% above. The estimate must not exceed what these values allow.
 """
 
 from src.compression_advisor import CompressionAdvisor
@@ -30,25 +26,21 @@ class TestEstimateMirrorsAdaptiveCurve:
         assert "as-is" in est.reasoning
 
     def test_sub_8k_doc_estimate_is_conservative_not_7x(self):
-        """Locks the dogfood regression: the engine keeps ~80% of nodes below
-        8K tokens, so estimates there must be modest (measured 1.17x), never
-        the legacy 7-9x."""
+        """Most nodes of a document below 8k tokens are kept, so the estimate is low."""
         est = self.advisor.estimate_compression(_prose(50))  # ~600 tokens
-        assert est.compression_ratio < 2.5, (
-            f"sub-8K estimate overclaims again: {est.compression_ratio:.2f}x "
-            "(engine keeps ~80% of nodes at this size)"
-        )
+        assert (
+            est.compression_ratio < 2.5
+        ), f"the estimate for a document below 8k tokens is too high: {est.compression_ratio:.2f}x"
         assert est.confidence == "low"
         assert "80%" in est.reasoning
 
     def test_band_estimates_are_monotonic_nondecreasing(self):
-        """Bigger docs never get a SMALLER estimate — the curve must be sane."""
+        """The estimate does not decrease for longer documents."""
         sizes = [50, 800, 3_200, 9_500]  # ~600 / ~9.6K / ~38K / ~114K tokens
         ratios = [self.advisor.estimate_compression(_prose(n)).compression_ratio for n in sizes]
         assert ratios == sorted(ratios), f"non-monotonic estimate curve: {ratios}"
 
     def test_largest_band_stays_below_measured_ceiling_plus_margin(self):
-        """100K+ band estimates ~6-10x — within sight of the 9.54x benchmark,
-        never the legacy 15-20x."""
+        """Above 100k tokens the estimate is about 6x to 10x."""
         est = self.advisor.estimate_compression(_prose(9_500))  # ~114K tokens
         assert 5.0 <= est.compression_ratio <= 12.0

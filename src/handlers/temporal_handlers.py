@@ -1,4 +1,4 @@
-"""Handlers for temporal context, timelines, and fact lifecycle management."""
+"""Handlers for facts with a period of validity and for the history of a document."""
 
 from __future__ import annotations
 

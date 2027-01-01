@@ -1,15 +1,7 @@
-"""Audit 2026-06-24 CRITICAL regression lock.
+"""Anchored nodes stay in the skeleton for a query.
 
-The COMI coarse pass (triggered by a query on a document with >3 nodes) keeps
-only the top ~50% of nodes by query relevance and reassigns ``file_nodes`` to
-that subset. Anchors are merged into ``skeleton_nodes`` separately, but that set
-only controls [ANCHOR]/[HIDDEN] *labelling* — the render loop iterates
-``file_nodes``. So an explicitly-anchored node that COMI dropped from
-``file_nodes`` was absent from the rendered skeleton entirely, silently
-violating the evidence-aware / "always keep this region" anchor contract.
-
-Fix: ``semantic_compressor.py`` unions dropped anchors back into the COMI-kept
-set before rebuilding ``file_nodes`` (~line 1326).
+With a query, only the more relevant half of the nodes is considered for the skeleton. Anchored
+nodes must be added to them, because nodes outside this set are not rendered.
 """
 
 import os
@@ -20,10 +12,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.semantic_compressor import SemanticCompressor
 
 
-# H2 section boundaries force one node per section regardless of embedding tier
-# (TF-IDF in CI merges plain paragraphs aggressively, which would make node
-# count tier-dependent and the test flaky). Mirrors _build_multi_node_doc in
-# test_read_skeleton_auto_fidelity.py. 5 sections + H1 => ~6 nodes, ~1.4k tokens.
+# The headings define the nodes, so their number does not depend on the embedding model.
+# Five sections and a title give about six nodes and 1,400 tokens.
 def _build_sectioned_doc() -> str:
     sections = []
     for topic in ("Authentication", "Billing", "Resilience", "Caching", "Webhooks"):
@@ -53,14 +43,10 @@ def test_comi_coarse_pass_never_drops_explicit_anchor():
     compressor.ingest_file(SECTIONED_DOC, "anchor_comi_doc")
 
     node_ids = list(compressor.graphs["anchor_comi_doc"].nodes())
-    # COMI only runs with >3 nodes; assert the precondition so a chunking change
-    # that merged nodes below the threshold fails loudly instead of silently
-    # not exercising the bug.
+    # The relevance filter only runs with more than three nodes.
     assert len(node_ids) > 3, f"expected >3 nodes for the COMI path, got {len(node_ids)}"
 
-    # The lowest-relevance node to the quantum query is guaranteed to fall in
-    # the COMI bottom 50% (coarse_keep == max(2, n // 2) keeps only the top
-    # half), so anchoring it exercises exactly the dropped-anchor path.
+    # The node with the lowest relevance is not in the half that the filter keeps.
     ranked = compressor.search_semantic_with_scores(
         QUERY, file_id="anchor_comi_doc", top_k=len(node_ids)
     )

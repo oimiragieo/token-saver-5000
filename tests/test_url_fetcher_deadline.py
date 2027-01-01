@@ -1,4 +1,4 @@
-"""Overall fetch deadline, cancellation and bounded daemon-DNS lifecycle regressions."""
+"""Deadline and cancellation of a fetch, and the limited number of DNS threads."""
 
 import asyncio
 import gc

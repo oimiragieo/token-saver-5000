@@ -1,26 +1,18 @@
-"""
-Token Optimization Handlers (v0.11.0)
-
-MCP tool handlers for token estimation, client configuration,
-and compression profile management. These tools help MCP clients
-optimize token usage by configuring compression parameters for
-their specific model and context window.
-
-All handlers are model-agnostic -- they benefit any MCP client,
-not just Claude Code.
-"""
+"""Handlers for the tools that estimate tokens, choose compression settings and report savings."""
 
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict
+import math
+from typing import Any, Dict, Optional
 
 from ..token_estimation import TokenEstimator
 from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
 from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
+    CompressionProfile,
     ProfileManager,
     auto_select_profile,
     get_profile,
@@ -33,15 +25,13 @@ from ..savings_tracker import SavingsTracker
 
 logger = logging.getLogger(__name__)
 
-# Module-level singletons for session state
 _session_config_store = SessionConfigStore()
 _profile_manager = ProfileManager()
 _token_estimator = TokenEstimator()
 
-# Module-level journal cache (keyed by session_id, isolated per account)
+# The following registries are separate for each account and use the session ID as key.
 _session_journals: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
-# Module-level savings tracker cache (keyed by session_id, isolated per account)
 _savings_trackers: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
@@ -59,20 +49,32 @@ def _get_journal(session_id: str) -> Any:
 
 
 def get_session_config_store() -> SessionConfigStore:
-    """Get the module-level session config store."""
+    """Return the store of client configurations."""
     return _session_config_store
 
 
 def get_profile_manager() -> ProfileManager:
-    """Get the module-level profile manager."""
+    """Return the manager of compression profiles."""
     return _profile_manager
 
 
-async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle estimate_tokens tool call.
+def selected_profile(context: Dict[str, Any], args: Dict[str, Any]) -> Optional[CompressionProfile]:
+    """Return the compression profile that the session of a tool call has set, or None."""
+    with account_scope(context):
+        return _profile_manager.selected_profile(args.get("session_id") or "default")
 
-    Returns multi-method token estimates for the given text.
-    """
+
+def _describe_profile(profile: CompressionProfile) -> Dict[str, Any]:
+    return {
+        "name": profile.name,
+        "skeleton_ratio": profile.skeleton_ratio,
+        "fidelity": profile.fidelity,
+        "description": profile.description,
+    }
+
+
+async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+    """Handle estimate_tokens tool call. Returns the estimates of several methods."""
     text = args.get("text", "")
     if not isinstance(text, str):
         return json.dumps({"error": "text must be a string"})
@@ -84,20 +86,17 @@ async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) 
             "text_length": len(text),
             "estimates": estimates,
             "methods": {
-                "accurate": "tiktoken cl100k_base (or fallback to bytes/4)",
-                "estimated": "len(text) // 4 (matches Claude Code fast estimation)",
-                "json_estimated": "len(text) // 2 (for JSON-heavy content)",
-                "bytes": "exact UTF-8 byte count",
+                "accurate": "tiktoken cl100k_base, or len(text) // 4 if it is not available",
+                "estimated": "len(text) // 4",
+                "json_estimated": "len(text) // 2, for text that is mostly JSON",
+                "bytes": "Number of UTF-8 bytes",
             },
         }
     )
 
 
 async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle configure_for_client tool call.
-
-    Configures compression parameters for a specific LLM model.
-    """
+    """Handle configure_for_client tool call. Stores the model that the session uses."""
     model_id = args.get("model_id", "default")
     context_window_tokens = args.get("context_window_tokens")
     session_id = args.get("session_id", "default")
@@ -113,7 +112,7 @@ async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, A
     with account_scope(context):
         _session_config_store.set_config(session_id, config)
 
-        # Journal the configuration for session recovery
+        # recover_session returns this event.
         _get_journal(session_id).write_event(
             "configure",
             {
@@ -145,10 +144,7 @@ async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, A
 
 
 async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle set_compression_profile tool call.
-
-    Sets a named compression profile for the session.
-    """
+    """Handle set_compression_profile tool call. Stores the profile of the session."""
     profile_name = args.get("profile_name")
     session_id = args.get("session_id", "default")
 
@@ -167,46 +163,37 @@ async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str
         except ValueError as e:
             return json.dumps({"error": str(e), "available_profiles": list_profiles()})
 
-        # Journal the profile change for session recovery
+        # recover_session returns this event.
         _get_journal(session_id).write_event("profile", {"profile_name": profile_name})
 
     return json.dumps(
         {
             "status": "success",
-            "active_profile": {
-                "name": profile.name,
-                "skeleton_ratio": profile.skeleton_ratio,
-                "fidelity": profile.fidelity,
-                "chunk_size": profile.chunk_size,
-                "description": profile.description,
-            },
+            "active_profile": _describe_profile(profile),
             "message": (
                 f"Compression profile set to '{profile.name}': {profile.description}. "
-                f"Explicit parameters in subsequent tool calls will override these defaults."
+                f"Documents ingested in this session from now on use the ratio "
+                f"{profile.skeleton_ratio}, and modulate_region returns {profile.fidelity}. "
+                f"Parameters of a call take priority."
             ),
         }
     )
 
 
 async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_compression_profile tool call.
-
-    Returns the active compression profile for the session.
-    """
-    session_id = args.get("session_id", "default")
-    with account_scope(context):
-        profile = _profile_manager.get_profile(session_id)
+    """Handle get_compression_profile tool call. Returns the profile of the session, or null."""
+    profile = selected_profile(context, args)
 
     return json.dumps(
         {
             "status": "success",
-            "active_profile": {
-                "name": profile.name,
-                "skeleton_ratio": profile.skeleton_ratio,
-                "fidelity": profile.fidelity,
-                "chunk_size": profile.chunk_size,
-                "description": profile.description,
-            },
+            "active_profile": _describe_profile(profile) if profile else None,
+            "message": (
+                f"The profile '{profile.name}' is active."
+                if profile
+                else "No profile is set. The skeleton ratio depends on the length of a document, "
+                "and modulate_region returns RAW."
+            ),
             "available_profiles": list_profiles(),
         }
     )
@@ -215,8 +202,7 @@ async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str
 async def handle_compress_meta_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle compress_meta_tokens tool call.
 
-    Applies lossless meta-token compression to the given text, replacing
-    repeated token subsequences with compact dictionary symbols (§1, §2, …).
+    Replaces repeated phrases with symbols (§1, §2, …) and adds a dictionary to the text.
     """
     text = args.get("text", "")
     if not isinstance(text, str):
@@ -258,8 +244,8 @@ async def handle_compress_meta_tokens(context: Dict[str, Any], args: Dict[str, A
 async def handle_recommend_compression(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle recommend_compression tool call.
 
-    Predicts the quality of each compression profile for the given text and
-    recommends the most compressed profile that meets the quality floor.
+    Predicts the quality of each compression profile for the text and recommends the smallest one
+    that meets the quality floor.
     """
     text = args.get("text", "")
     if not isinstance(text, str):
@@ -291,9 +277,8 @@ async def handle_recommend_compression(context: Dict[str, Any], args: Dict[str, 
 async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle recover_session tool call.
 
-    Returns a compact summary of all prior ingestions, configurations, and tool
-    calls for the given session, enabling a new conversation to resume where a
-    compacted one left off.
+    Returns the ingested files, settings and tool calls of a session, so that a new conversation can
+    continue it.
     """
     session_id = args.get("session_id", "default")
     with account_scope(context):
@@ -316,9 +301,8 @@ async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) 
 async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle filter_cli_output tool call.
 
-    Auto-detects CLI command type and applies an appropriate filtering strategy
-    to reduce token usage. Strips ANSI codes, summarizes git diffs, focuses on
-    test failures, groups lint errors, removes progress bars, etc.
+    Detects the type of the command and shortens its output. The original output is saved for
+    get_original_output.
     """
     from ..cli_output_optimizer import CLIOutputOptimizer
 
@@ -330,13 +314,7 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
     optimizer = CLIOutputOptimizer()
     result = optimizer.filter(text, command_hint=hint)
 
-    # v1.34.28 (F12 class-completion): filter_cli_output is a real
-    # savings-producing tool. Record via the SavingsTracker so agents querying
-    # get_savings_report mid-session see CLI filtering activity. Tokens are
-    # estimated via len()//4 (matches "fast" method in TokenEstimator —
-    # accuracy is fine for tracker aggregation, exact bills go through the
-    # /v1/usage/by-model REST surface). Same lazy-import + swallow pattern
-    # as handle_ingest / handle_read_skeleton.
+    # A failure to record the savings must not discard the filtered output.
     _sid = args.get("session_id") or "default"
     _ws = args.get("workspace_id") or "default"
     with account_scope(context):
@@ -352,6 +330,19 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
             )
         except Exception as exc:
             logger.warning(f"SavingsTracker.record failed for filter_cli_output: {exc}")
+        entry_id = None
+        try:
+            entry_id = _get_tee_store().store(
+                original_text=text,
+                compressed_text=result.filtered_text,
+                compression_pct=result.compression_pct,
+                source="cli_optimizer",
+                command_hint=result.command_detected,
+                workspace_id=_ws,
+                session_id=_sid,
+            )
+        except OSError as exc:
+            logger.warning(f"Original output was not saved: {exc}")
 
     tool_key: str | None = None
     if text:
@@ -387,16 +378,16 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
     }
     if tool_key is not None:
         payload["tool_key"] = tool_key
+    if entry_id is not None:
+        payload["entry_id"] = entry_id
     return json.dumps(payload)
 
 
-# ---------------------------------------------------------------------------
-# Savings Tracker helpers and handlers (v0.14.0)
-# ---------------------------------------------------------------------------
+# --- Savings ---
 
 
 def _get_tracker(session_id: str, model: str | None = None) -> SavingsTracker:
-    """Return (or create) the SavingsTracker for *session_id*."""
+    """Return the SavingsTracker for *session_id*, creating it on first access."""
     if session_id not in _savings_trackers:
         _savings_trackers[session_id] = SavingsTracker(session_id, model or "claude-sonnet-4-6")
     tracker = _savings_trackers[session_id]
@@ -406,10 +397,7 @@ def _get_tracker(session_id: str, model: str | None = None) -> SavingsTracker:
 
 
 async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_savings_report tool call.
-
-    Returns a detailed report of token savings and ROI for the session.
-    """
+    """Handle get_savings_report tool call. Returns the token savings of the session."""
     session_id = args.get("session_id", "default")
     model = args.get("model")
     with account_scope(context):
@@ -434,18 +422,18 @@ async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any
             "message": (
                 f"Session savings: {report.total_tokens_saved:,} tokens "
                 f"(${report.total_dollars_saved:.2f}). "
-                f"Projected monthly: ${report.monthly_projected_savings:.2f} "
-                f"({report.roi_vs_pro_plan}x ROI vs $29/mo Pro plan)."
+                + (
+                    "A monthly projection needs at least 24 hours of data."
+                    if report.monthly_projected_savings is None
+                    else f"Projected for 30 days: ${report.monthly_projected_savings:.2f}."
+                )
             ),
         }
     )
 
 
 async def handle_advise_cache_strategy(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle advise_cache_strategy tool call.
-
-    Returns provider-specific caching recommendations for the given model.
-    """
+    """Handle advise_cache_strategy tool call. Returns advice on prompt caching for a model."""
     from ..cache_strategy_advisor import advise_cache_strategy
 
     model_id = args.get("model_id", "default")
@@ -469,8 +457,7 @@ async def handle_advise_cache_strategy(context: Dict[str, Any], args: Dict[str, 
 async def handle_generate_structural_summary(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle generate_structural_summary tool call.
 
-    Returns a compact structural outline of the provided source code, preserving
-    imports, class definitions, and function signatures while omitting bodies.
+    Returns the imports, classes and function signatures of source code without the bodies.
     """
     from ..structural_summary import generate_structural_summary
 
@@ -495,11 +482,7 @@ async def handle_generate_structural_summary(context: Dict[str, Any], args: Dict
 
 
 async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle detect_dead_code tool call.
-
-    Scans a directory for Python files that are never imported by other files,
-    returning a dead file list with estimated token savings.
-    """
+    """Handle detect_dead_code tool call. Lists Python files that no other file imports."""
     from ..dead_code_detector import detect_dead_files
 
     directory = args.get("directory", ".")
@@ -532,10 +515,7 @@ async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any])
 
 
 async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_savings_inline tool call.
-
-    Returns a compact one-line savings summary for embedding in tool responses.
-    """
+    """Handle get_savings_inline tool call. Returns the savings of the session in one line."""
     session_id = args.get("session_id", "default")
     with account_scope(context):
         config = _session_config_store.get_config(session_id)
@@ -543,38 +523,32 @@ async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any
         report = tracker.get_report()
 
     if report.total_operations == 0:
-        return json.dumps(
-            {"status": "success", "summary": "No compression operations recorded yet."}
-        )
+        return json.dumps({"status": "success", "summary": "This session has no recorded savings."})
 
     summary = (
         f"Saved {report.total_tokens_saved:,} tokens "
         f"(${report.total_dollars_saved:.2f}) across {report.total_operations} operations"
     )
-    if report.roi_vs_pro_plan > 0:
-        summary += f" | {report.roi_vs_pro_plan}x ROI vs Pro plan"
 
     return json.dumps({"status": "success", "summary": summary})
 
 
-# Module-level tee store cache (keyed by session_id, isolated per account)
+# One store for each account and directory. Entries record their session.
 _tee_stores: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
-def _get_tee_store(session_id: str = "default") -> Any:
-    """Return the TeeStore for *session_id*, creating it on first access."""
-    from ..tee_recovery import create_tee_store
+def _get_tee_store() -> Any:
+    """Return the store of original output for the current account."""
+    from ..tee_recovery import create_tee_store, get_default_tee_dir
 
-    if session_id not in _tee_stores:
-        _tee_stores[session_id] = create_tee_store(persist=True)
-    return _tee_stores[session_id]
+    directory = get_default_tee_dir()
+    if directory not in _tee_stores:
+        _tee_stores[directory] = create_tee_store()
+    return _tee_stores[directory]
 
 
 async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_original_output tool call.
-
-    Retrieves the original (pre-compression) content for a tee entry ID.
-    """
+    """Handle get_original_output tool call. Returns a saved original."""
     entry_id = args.get("entry_id", "")
     if not entry_id:
         return json.dumps({"status": "error", "error": "entry_id is required"})
@@ -582,7 +556,7 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     with account_scope(context):
-        store = _get_tee_store(session_id)
+        store = _get_tee_store()
         try:
             entry = store.get(entry_id, workspace_id=workspace_id, session_id=session_id)
         except PermissionError as exc:
@@ -591,7 +565,7 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
             return json.dumps(
                 {
                     "status": "error",
-                    "error": f"No tee entry found with id '{entry_id}'",
+                    "error": f"No saved original found with id '{entry_id}'",
                 }
             )
 
@@ -623,17 +597,14 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
 
 
 async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle list_tee_entries tool call.
-
-    Lists recent tee entries with metadata (no full text).
-    """
+    """Handle list_tee_entries tool call. Lists the saved originals without their text."""
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     limit = args.get("limit", 20)
     source = args.get("source")
 
     with account_scope(context):
-        store = _get_tee_store(session_id)
+        store = _get_tee_store()
         entries = store.list_entries(
             limit=limit, source=source, workspace_id=workspace_id, session_id=session_id
         )
@@ -648,14 +619,11 @@ async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any])
 
 
 async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle tee_store_stats tool call.
-
-    Returns tee store statistics.
-    """
+    """Handle tee_store_stats tool call. Returns statistics about the saved originals."""
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     with account_scope(context):
-        store = _get_tee_store(session_id)
+        store = _get_tee_store()
         return json.dumps(
             {"status": "success", **store.stats(workspace_id=workspace_id, session_id=session_id)}
         )
@@ -664,8 +632,7 @@ async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) 
 async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle discover_savings tool call.
 
-    Analyzes files or text items to discover compression opportunities.
-    Accepts either a directory path or a list of text items.
+    Estimates how much compression would save for a directory or a list of texts.
     """
     from ..savings_discover import ContextAnalyzer, format_report
 
@@ -675,7 +642,6 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
     items = args.get("items")
 
     if directory:
-        # Validate path through PathValidator if available
         path_validator = context.get("path_validator")
         if path_validator:
             try:
@@ -686,14 +652,14 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
         max_files = args.get("max_files", 500)
         report = analyzer.scan_directory(directory, max_files=max_files)
     elif items:
-        # BUG-E-01 fix: auto-wrap plain strings as {"text": s} dicts
+        # Items can be plain strings or objects with a "text" field.
         wrapped = [i if isinstance(i, dict) else {"text": str(i)} for i in items]
         report = analyzer.analyze_items(wrapped)
     else:
         return json.dumps(
             {
                 "status": "error",
-                "error": "Provide either 'directory' (path) or 'items' (list of text blobs)",
+                "error": "Provide either 'directory' (path) or 'items' (list of texts)",
             }
         )
 
@@ -706,32 +672,29 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
     )
 
 
-# Default compression ratio for ROI calculations (conservative)
+# Share of tokens that the ROI estimate assumes compression removes, unless the caller supplies it
 _DEFAULT_COMPRESSION_RATIO = 0.85
 
-# Pro plan price per user per month — matches the live Polar / pricing-page Pro ($49/mo).
-# Was $29 (the original GTM anchor); raised to reflect hosting-cost reality so the ROI
-# calculator users see does not OVERSTATE savings against a stale, cheaper plan price.
-_PRO_PLAN_PRICE = 49.0
+
+def _number(args: Dict[str, Any], name: str, default: float, low: float, high: float) -> Any:
+    value = args.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        raise ValueError(f"{name} must be a number from {low:g} to {high:g}")
+    return value
 
 
 async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle calculate_roi tool call.
-
-    Calculates ROI of using gotcontext compression vs raw token usage.
-    Shows monthly cost comparison and payback analysis.
-    """
-    from ..cli_benchmark.pricing import PRICING, get_model_rates
+    """Estimate the monthly cost of input tokens with and without compression."""
+    from ..cli_benchmark.pricing import PRICING, PRO_PLAN_PRICE, get_model_rates
 
     model = args.get("model", "claude-sonnet-4-6")
-    tokens_per_day = args.get("tokens_per_day", 500_000)
-    team_size = args.get("team_size", 1)
-    compression_ratio = args.get("compression_ratio", _DEFAULT_COMPRESSION_RATIO)
+    tokens_per_day = _number(args, "tokens_per_day", 500_000, 0, 1e15)
+    team_size = _number(args, "team_size", 1, 1, 1e9)
+    compression_ratio = _number(args, "compression_ratio", _DEFAULT_COMPRESSION_RATIO, 0, 1)
 
     rates = get_model_rates(model)
     input_rate = rates.get("input", 0)  # per million tokens
 
-    # Monthly calculations (22 working days)
     working_days = 22
     monthly_tokens = tokens_per_day * working_days * team_size
     monthly_compressed = int(monthly_tokens * (1 - compression_ratio))
@@ -741,21 +704,25 @@ async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) ->
     tokens_saved = monthly_tokens - monthly_compressed
     dollars_saved = cost_without - cost_with
 
-    pro_plan_cost = _PRO_PLAN_PRICE * team_size
+    pro_plan_cost = PRO_PLAN_PRICE * team_size
     net_savings = dollars_saved - pro_plan_cost
-    roi_multiplier = dollars_saved / pro_plan_cost if pro_plan_cost > 0 else 0
+    roi_multiplier = dollars_saved / pro_plan_cost
+    payback_days = None
+    payback = "The savings do not cover the price of the plan."
+    if net_savings >= 0:
+        payback_days = math.ceil(pro_plan_cost / (dollars_saved / working_days))
+        payback = f"The savings cover the price of the plan after {payback_days} working days."
 
     available_models = sorted(PRICING.keys() - {"default"})
 
     comparison = (
-        f"Without gotcontext: ${cost_without:,.2f}/mo\n"
-        f"With gotcontext:    ${cost_with:,.2f}/mo "
-        f"({compression_ratio * 100:.0f}% savings)\n"
-        f"Pro plan cost:      ${pro_plan_cost:,.2f}/mo "
-        f"(${_PRO_PLAN_PRICE:.0f}/user × {team_size} users)\n"
-        f"Net savings:        ${net_savings:,.2f}/mo "
-        f"({roi_multiplier:.1f}x ROI)\n"
-        f"Payback period:     Day 1"
+        f"Without compression: ${cost_without:,.2f} per month\n"
+        f"With compression:    ${cost_with:,.2f} per month "
+        f"(assumes {compression_ratio * 100:.0f}% fewer tokens)\n"
+        f"Pro plan:            ${pro_plan_cost:,.2f} per month "
+        f"(${PRO_PLAN_PRICE:.0f} for each of {team_size} users)\n"
+        f"Net savings:         ${net_savings:,.2f} per month\n"
+        f"{payback}"
     )
 
     return json.dumps(
@@ -773,21 +740,21 @@ async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) ->
             "pro_plan_cost_monthly": round(pro_plan_cost, 2),
             "net_savings_monthly": round(net_savings, 2),
             "roi_multiplier": round(roi_multiplier, 1),
+            "payback_working_days": payback_days,
             "comparison": comparison,
             "available_models": available_models,
         }
     )
 
 
-# Module-level budget monitors keyed by scope (isolated per account)
+# Budget monitors by scope, separate for each account
 _budget_monitors: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
 async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle check_budget tool call.
 
-    Returns token budget status across all configured limits
-    (session, daily, monthly) with projections and alert levels.
+    Returns the token usage compared with the session, daily and monthly limits.
     """
     from ..budget_monitor import create_budget_monitor
 
@@ -820,13 +787,12 @@ async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> 
 async def handle_export_team_data(context: Dict[str, Any], args: Dict[str, Any]) -> str:
     """Handle export_team_data tool call.
 
-    Exports aggregated team savings data in JSON, CSV, or Prometheus format.
+    Returns the combined savings of several team members as JSON, CSV or Prometheus metrics.
     """
     from ..team_export import TeamExporter
 
     exporter = TeamExporter()
 
-    # Accept member stats from args
     members = args.get("members", [])
     for m in members:
         if not isinstance(m, dict):
@@ -863,7 +829,7 @@ _context_visibility_manager: Any = None
 
 
 def get_context_visibility_manager() -> Any:
-    """Return the shared ContextVisibilityManager singleton."""
+    """Return the shared ContextVisibilityManager."""
     global _context_visibility_manager
     if _context_visibility_manager is None:
         from ..context_visibility import ContextVisibilityManager
@@ -906,7 +872,7 @@ _ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", "workspace_id", "
 
 
 async def handle_manage_context(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle manage_context (DTOC) tool call."""
+    """Handle manage_context tool call. Hides or restores tool outputs."""
     from ..context_visibility import ManageContextRequest
 
     try:

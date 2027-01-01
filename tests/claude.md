@@ -1,6 +1,6 @@
 # Folder guide: `tests/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../CLAUDE.md).
 
 ## Contents
 
@@ -8,13 +8,13 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../CLAUDE.md).
 
 #### `__init__.py`
 
-Test suite for Semantic Modulator
+Test suite of gotcontext-server.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `conftest.py`
 
-Shared pytest fixtures for Token Saver 5000 test suite.
+Shared fixtures: compressors, handler contexts, sample documents and temporary files.
 
 | Kind | Name |
 |------|------|
@@ -47,14 +47,13 @@ Shared pytest fixtures for Token Saver 5000 test suite.
 | `def` | `assert_valid_skeleton` |
 | `def` | `assert_valid_embedding` |
 
-#### `f11_fixture_harness.py`
+#### `retrieval_fixture_harness.py`
 
-Reusable A-vs-C comparison harness for the #250 multi-node fixture corpus.
+Compare the rankers on the documents in ``tests/fixtures/retrieval_fixtures.py``.
 
 | Kind | Name |
 |------|------|
 | `def` | `probe_model_load` |
-| `def` | `set_ranker_path` |
 | `def` | `node_section_marker` |
 | `class` | `PerQueryResult` |
 | `def` | `_rank_metrics` |
@@ -66,42 +65,32 @@ Reusable A-vs-C comparison harness for the #250 multi-node fixture corpus.
 | `def` | `format_report` |
 | `def` | `main` |
 | `class` | `ThreeWayClassSummary` |
-| `def` | `per_class_summary_gac` |
-| `def` | `format_report_gac` |
-| `def` | `main_gac` |
+| `def` | `per_class_summary_all` |
+| `def` | `format_report_all` |
+| `def` | `main_all` |
 
-#### `f11_ranker_path_helpers.py`
+#### `search_ranking_helpers.py`
 
-Shared helpers for patching F11_RANKER_PATH across constants + facade modules.
-
-| Kind | Name |
-|------|------|
-| `def` | `f11_ranker_path_orig` |
-| `def` | `set_f11_ranker_path` |
-| `def` | `restore_f11_ranker_path` |
-
-#### `test_420_bare_prefix_collision_sweep.py`
-
-#420 sweep of remaining bare-prefix node-id collision sites.
+Shared helpers for setting the search ranking in all modules that import it.
 
 | Kind | Name |
 |------|------|
-| `class` | `_Node` |
-| `async def` | `test_handle_ingest_persists_only_own_chunks_not_prefix_sibling` |
-| `async def` | `test_handle_diff_reingest_persists_only_own_chunks_not_prefix_sibling` |
-| `def` | `test_resolve_anchored_node_ids_excludes_prefix_sibling` |
-| `def` | `_plain_semantic_compressor` |
-| `def` | `_doc_graph` |
-| `async def` | `test_delete_confirmation_count_excludes_prefix_sibling` |
-| `async def` | `test_delete_document_removes_only_own_chunks_from_plain_compressor` |
-| `async def` | `test_connector_sync_persists_only_own_chunks_not_prefix_sibling` |
-| `async def` | `test_refresh_document_persists_only_own_chunks_not_prefix_sibling` |
-| `class` | `_FakeCodeModel` |
-| `def` | `_code_chunk` |
-| `def` | `test_search_code_file_id_filter_excludes_prefix_sibling` |
-| `class` | `_FakeScarModel` |
-| `def` | `_scar_node` |
-| `def` | `test_search_with_alignment_file_id_filter_excludes_prefix_sibling` |
+| `def` | `current_search_ranking` |
+| `def` | `set_search_ranking` |
+| `def` | `restore_search_ranking` |
+
+#### `test_access_controls.py`
+
+Operator restrictions: proxied tools, readable paths, documentation hosts and log content.
+
+| Kind | Name |
+|------|------|
+| `def` | `_tool` |
+| `class` | `TestProxyPolicy` |
+| `class` | `TestReadablePaths` |
+| `class` | `TestDocumentationReader` |
+| `def` | `test_html_is_converted_without_a_copyleft_package` |
+| `class` | `TestLogContent` |
 
 #### `test_account_registries.py`
 
@@ -140,7 +129,7 @@ Contract tests for ACE context manager module extraction.
 
 #### `test_ace_framework.py`
 
-Unit tests for ACE Framework
+Unit tests for the ACE framework.
 
 | Kind | Name |
 |------|------|
@@ -187,7 +176,7 @@ Unit tests for ACE Framework
 
 #### `test_ace_handlers.py`
 
-Comprehensive tests for ace_handlers.py
+Tests for the MCP handlers of ACE (agentic context engineering).
 
 | Kind | Name |
 |------|------|
@@ -205,12 +194,21 @@ Comprehensive tests for ace_handlers.py
 
 #### `test_ace_handlers_rate_limit_extra_coverage.py`
 
-ace handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the rate limits of the ACE handlers.
 
 | Kind | Name |
 |------|------|
 | `def` | `_make_mock_context` |
 | `class` | `TestACEHandlersRateLimit` |
+
+#### `test_acon_rule_optimizer.py`
+
+Tests for the rule optimizer that learns from failed compressions.
+
+| Kind | Name |
+|------|------|
+| `def` | `_sample_fixtures` |
+| `class` | `TestAconRuleOptimizer` |
 
 #### `test_adapter_restart_durability.py`
 
@@ -227,7 +225,7 @@ Restart durability, VersionManager scoping, and truthful persistence reporting t
 
 #### `test_adaptive_compression.py`
 
-Tests for adaptive compression ratio and cost telemetry features.
+Tests for the adaptive skeleton ratio and for cost savings by model price.
 
 | Kind | Name |
 |------|------|
@@ -239,7 +237,7 @@ Tests for adaptive compression ratio and cost telemetry features.
 
 #### `test_adaptive_rate_allocator_coverage.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -247,10 +245,13 @@ Tests for adaptive compression ratio and cost telemetry features.
 | `class` | `_DummyCompressor` |
 | `def` | `test_adaptive_allocator_complexity_and_selection` |
 | `def` | `test_context_window_adapter_and_multilevel_encoder` |
+| `def` | `_encoder` |
+| `def` | `test_each_node_is_labelled_with_its_own_level` |
+| `def` | `test_a_short_document_shows_its_most_important_node` |
 
 #### `test_adaptive_rate_allocator_extra_coverage.py`
 
-adaptive rate allocator — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the adaptive rate allocator.
 
 | Kind | Name |
 |------|------|
@@ -271,10 +272,12 @@ Tests for Adaptive Focus Memory (AFM) module
 | `class` | `TestFocusManager` |
 | `class` | `TestRecencyWeighting` |
 | `class` | `TestScoring` |
+| `def` | `test_half_life_changes_the_score_of_old_messages` |
+| `def` | `test_hashing_embedder_gives_the_same_vectors_in_every_process` |
 
 #### `test_afm_components_extra_coverage.py`
 
-afm components — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for AFM components.
 
 | Kind | Name |
 |------|------|
@@ -282,7 +285,7 @@ afm components — consolidated from coverage_boost1-4/4b (backlog N10 re-filing
 
 #### `test_afm_handlers.py`
 
-Comprehensive tests for afm_handlers.py
+Tests for the MCP handlers of the dialogue memory (AFM).
 
 | Kind | Name |
 |------|------|
@@ -298,7 +301,7 @@ Comprehensive tests for afm_handlers.py
 
 #### `test_afm_handlers_rate_limit_extra_coverage.py`
 
-afm handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the rate limits of the AFM handlers.
 
 | Kind | Name |
 |------|------|
@@ -316,7 +319,7 @@ Verify every registered MCP tool has a dispatch handler.
 
 #### `test_anchor_comi_survival.py`
 
-Audit 2026-06-24 CRITICAL regression lock.
+Anchored nodes stay in the skeleton for a query.
 
 | Kind | Name |
 |------|------|
@@ -326,7 +329,7 @@ Audit 2026-06-24 CRITICAL regression lock.
 
 #### `test_assessment_handlers.py`
 
-Tests for should_compress assessment handler (v0.9.2+).
+Tests for the should_compress handler.
 
 | Kind | Name |
 |------|------|
@@ -336,9 +339,19 @@ Tests for should_compress assessment handler (v0.9.2+).
 | `class` | `TestShouldCompressPathSecurity` |
 | `class` | `TestShouldCompressEdgeCases` |
 
+#### `test_async_function_chunking.py`
+
+Async functions and methods become chunks like other functions.
+
+| Kind | Name |
+|------|------|
+| `def` | `_bare` |
+| `def` | `test_top_level_async_def_is_chunked` |
+| `def` | `test_async_method_counted_in_class_methods` |
+
 #### `test_async_operations.py`
 
-Tests for async operations in semantic compressor and handlers.
+Tests for asynchronous encoding, concurrent operations and timeouts.
 
 | Kind | Name |
 |------|------|
@@ -362,45 +375,6 @@ An interrupted save must leave the previous state file readable.
 | `def` | `test_interrupted_version_save_keeps_the_earlier_history` |
 | `def` | `test_interrupted_sync_save_keeps_the_earlier_metadata` |
 | `def` | `test_interrupted_graph_save_keeps_the_earlier_graph` |
-
-#### `test_audit_194_async_chunking.py`
-
-Audit #194 regression lock: async def functions/methods must be chunked.
-
-| Kind | Name |
-|------|------|
-| `def` | `_bare` |
-| `def` | `test_top_level_async_def_is_chunked` |
-| `def` | `test_async_method_counted_in_class_methods` |
-
-#### `test_audit_compression_correctness.py`
-
-Enterprise audit — compression-engine correctness regression locks.
-
-| Kind | Name |
-|------|------|
-| `class` | `_FakeEmbedder` |
-| `def` | `fake_embedder` |
-| `def` | `_make_compressor_with_chunks` |
-| `class` | `TestRrfSufficiencyReachable` |
-| `class` | `TestMigDoesNotMutateImportance` |
-| `class` | `TestFileIdPrefixIsolation` |
-| `class` | `TestTfidfSilentFallbackRaises` |
-| `class` | `TestEmbeddingManagerSingletonTier` |
-| `class` | `TestScoreTypeUnderPathC` |
-| `class` | `TestGetStatsNoSkeletonSideEffect` |
-| `class` | `TestBm25PrefixMatch` |
-
-#### `test_audit_followups_134.py`
-
-Audit follow-up #134 regression locks (2026-06-24).
-
-| Kind | Name |
-|------|------|
-| `def` | `_node` |
-| `def` | `test_find_duplicates_same_file_code_nodes_not_compared` |
-| `def` | `test_max_dense_cosine_nan_query_returns_zero` |
-| `def` | `test_select_skeleton_ordered_nan_query_falls_back_to_importance` |
 
 #### `test_batch_ingest_persistence.py`
 
@@ -428,10 +402,11 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `async def` | `test_cancelled_ingest_gives_its_capacity_back` |
 | `async def` | `test_batch_works_with_a_minimal_context` |
 | `async def` | `test_directory_cap_is_stable_and_skips_unneeded_validation` |
+| `async def` | `test_incremental_update_keeps_the_link_to_the_source_file` |
 
 #### `test_batch_manager_extra_coverage.py`
 
-batch manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the batch manager.
 
 | Kind | Name |
 |------|------|
@@ -439,7 +414,7 @@ batch manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 #### `test_batch_processing.py`
 
-Tests for batch processing functionality (v0.6.0)
+Tests for BatchCompressionManager and the batch_ingest_documents tool.
 
 | Kind | Name |
 |------|------|
@@ -470,7 +445,7 @@ Tests for benchmark guard threshold checks.
 
 #### `test_benchmark_guard_extra_coverage.py`
 
-benchmark guard — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the benchmark guard.
 
 | Kind | Name |
 |------|------|
@@ -493,7 +468,7 @@ Tests for fixed-corpus benchmark harness.
 
 #### `test_blind_spot_detector_coverage.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -505,7 +480,7 @@ Tests for fixed-corpus benchmark harness.
 
 #### `test_blind_spot_detector_extra_coverage.py`
 
-blind spot detector — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the blind spot detector.
 
 | Kind | Name |
 |------|------|
@@ -521,6 +496,18 @@ Contract tests for app bootstrap entrypoints.
 | `def` | `test_bootstrap_create_server_returns_server_instance` |
 | `async def` | `test_bootstrap_async_main_uses_lifespan_and_run` |
 | `def` | `test_bootstrap_main_delegates_to_run_function` |
+| `def` | `test_bootstrap_main_applies_the_trace_settings` |
+
+#### `test_bounded_evidence_and_replay_stores.py`
+
+Check FIFO eviction in EvidenceStore and CompressionReplayLog.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_bundle` |
+| `class` | `TestEvidenceStoreEvictsOldestBeyondCap` |
+| `class` | `TestVerifyChainValidAfterEviction` |
+| `class` | `TestReplayLogBounded` |
 
 #### `test_bounded_registry.py`
 
@@ -540,7 +527,7 @@ Test FIFO eviction and bulk writes in src.bounded_registry.BoundedDict.
 
 #### `test_bounded_registry_connector_registry.py`
 
-Regression lock: ConnectorRegistry._feeds is bounded via BoundedDict (A1).
+The number of feeds in ConnectorRegistry is limited.
 
 | Kind | Name |
 |------|------|
@@ -548,7 +535,7 @@ Regression lock: ConnectorRegistry._feeds is bounded via BoundedDict (A1).
 
 #### `test_bounded_registry_dataset_registry.py`
 
-Bounded-registry eviction proof for DatasetRegistry (A1).
+The number of datasets in DatasetRegistry is limited.
 
 | Kind | Name |
 |------|------|
@@ -557,7 +544,7 @@ Bounded-registry eviction proof for DatasetRegistry (A1).
 
 #### `test_bounded_registry_experiment_tracker.py`
 
-BoundedDict cap enforcement for ExperimentTracker._runs (A1).
+The number of runs in ExperimentTracker is limited.
 
 | Kind | Name |
 |------|------|
@@ -566,7 +553,7 @@ BoundedDict cap enforcement for ExperimentTracker._runs (A1).
 
 #### `test_bounded_registry_memory_api.py`
 
-BoundedDict cap regression test for MemoryAPI (A1 bounded registries).
+The number of entries in MemoryAPI is limited.
 
 | Kind | Name |
 |------|------|
@@ -581,41 +568,37 @@ Check that PromptRegistry evicts the oldest template when it exceeds the cap.
 | `def` | `_make_registry` |
 | `def` | `test_prompt_registry_evicts_oldest_template_past_cap` |
 
-#### `test_bounded_store_b5.py`
+#### `test_budget_roi_and_team_export.py`
 
-Check FIFO eviction in EvidenceStore and CompressionReplayLog.
-
-| Kind | Name |
-|------|------|
-| `def` | `_make_bundle` |
-| `class` | `TestEvidenceStoreEvictsOldestBeyondCap` |
-| `class` | `TestVerifyChainValidAfterEviction` |
-| `class` | `TestReplayLogBounded` |
-
-#### `test_bugfixes.py`
-
-Tests for bug fixes discovered during deep audit.
+Tests for the ROI calculator, the budget monitor and the team export.
 
 | Kind | Name |
 |------|------|
-| `class` | `TestComputeAdaptiveRatioValidation` |
-| `class` | `TestComputeCostSavingsNegative` |
-| `class` | `TestFindDuplicatesNullGuard` |
-| `class` | `TestDiffReingestNullGuard` |
-| `class` | `TestHandleIngestProtection` |
-| `class` | `TestAtomicPersistence` |
-| `class` | `TestNewMCPHandlers` |
-| `class` | `TestToolRegistration` |
-| `class` | `TestFindDuplicatesTimeout` |
-| `class` | `TestFindDuplicatesTenantScoping` |
-| `def` | `_batch_context` |
-| `class` | `TestHandleBatchIngestTenantScoping` |
-| `class` | `TestValidationHooksDestructive` |
-| `class` | `TestMetricsWiring` |
+| `async def` | `test_calculate_roi_defaults` |
+| `async def` | `test_calculate_roi_custom_params` |
+| `async def` | `test_calculate_roi_reports_when_savings_cover_the_price` |
+| `async def` | `test_calculate_roi_rejects_values_out_of_range` |
+| `async def` | `test_calculate_roi_unknown_model_uses_default` |
+| `async def` | `test_calculate_roi_zero_compression` |
+| `async def` | `test_calculate_roi_full_compression` |
+| `async def` | `test_calculate_roi_comparison_format` |
+| `class` | `TestBudgetLimit` |
+| `class` | `TestTokenBudgetMonitor` |
+| `class` | `TestCreateBudgetMonitor` |
+| `async def` | `test_check_budget_handler_no_limits` |
+| `async def` | `test_check_budget_handler_with_recording` |
+| `class` | `TestTeamMemberStats` |
+| `class` | `TestTeamExporter` |
+| `async def` | `test_export_team_data_json` |
+| `async def` | `test_export_team_data_csv` |
+| `async def` | `test_export_team_data_prometheus` |
+| `async def` | `test_export_team_data_empty` |
+| `def` | `test_daily_and_monthly_rollover_use_utc_on_reads_and_writes` |
+| `async def` | `test_budget_handler_defaults_reconfiguration_and_scopes` |
 
 #### `test_bundle_golden_outputs.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -627,7 +610,7 @@ Tests for bug fixes discovered during deep audit.
 
 #### `test_bundle_handlers.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -642,9 +625,23 @@ Tests for bug fixes discovered during deep audit.
 | `async def` | `test_bundle_never_resolves_a_document_outside_the_callers_scope` |
 | `async def` | `test_scoped_caller_does_not_fall_back_to_an_unscoped_document` |
 
+#### `test_cache_alignment.py`
+
+Unit tests for cache_align_sections and advise_with_cache_economics.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_cache_align_sections_sorts_by_volatility_and_pins_anchors` |
+| `def` | `test_cache_align_sections_respects_max_reorder_moves` |
+| `def` | `test_advise_with_cache_economics_abstains_when_tier_would_break` |
+| `def` | `test_advise_with_cache_economics_caps_ratio_to_preserve_tier` |
+| `def` | `test_advise_with_cache_economics_abstains_above_crossover_hit_rate` |
+| `def` | `test_advise_with_cache_economics_uses_capc_net_savings_formula` |
+| `def` | `test_cache_align_sections_detects_volatile_prefix_leak_and_suppresses_breakpoints` |
+
 #### `test_cache_compatibility.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -653,7 +650,7 @@ Tests for bug fixes discovered during deep audit.
 
 #### `test_cache_comprehensive.py`
 
-Comprehensive Cache Tests (v1.0.0 - Phase 1)
+Tests for the embedding cache: expiry, eviction, errors on disk, edge cases and the singleton.
 
 | Kind | Name |
 |------|------|
@@ -667,7 +664,7 @@ Comprehensive Cache Tests (v1.0.0 - Phase 1)
 
 #### `test_cache_diagnostics.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -684,9 +681,51 @@ Comprehensive Cache Tests (v1.0.0 - Phase 1)
 | `async def` | `test_diagnose_cache_miss_handler_returns_actionable_diagnostic` |
 | `async def` | `test_route_tool_call_dispatches_diagnose_cache_miss` |
 
+#### `test_cache_economics.py`
+
+Unit tests for src/cache_economics.py.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_presets_have_expected_parameters` |
+| `def` | `test_compute_crossover_hit_rate_capc_formula` |
+| `def` | `test_compute_tier_preserving_max_ratio` |
+| `def` | `test_bill_prefix_turn_lcp_reads_and_writes` |
+| `def` | `test_bill_prefix_turn_enforces_persistent_tier_and_token_lcp` |
+| `def` | `test_bill_prefix_turn_full_miss` |
+| `def` | `test_explain_analyze_trace_dataclass` |
+| `def` | `test_cache_economics_requires_tiktoken_and_exposes_tokenizer_name` |
+
+#### `test_cache_economics_baseline.py`
+
+Basic behavior of SavingsTracker, CompressionAdvisor and evaluate_prompt_stability.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_isolated_tracker` |
+| `def` | `test_savings_tracker_baseline_record_and_report` |
+| `def` | `test_compression_advisor_baseline_estimate` |
+| `def` | `test_evaluate_prompt_stability_baseline` |
+
+#### `test_cache_economics_handlers.py`
+
+Tests for the handlers that report cache economics.
+
+| Kind | Name |
+|------|------|
+| `async def` | `test_modulate_region_records_expansion_debit` |
+| `async def` | `test_get_original_output_records_expansion_debit` |
+| `async def` | `test_handle_advise_context_with_explain_true` |
+| `def` | `test_get_tracker_does_not_overwrite_existing_model_when_omitted` |
+| `def` | `test_prompt_registry_wires_cache_align_sections` |
+| `def` | `test_file_sync_manager_wires_session_diff_tracker` |
+| `def` | `test_advise_context_schema_declares_explain_properties` |
+| `async def` | `test_check_file_sync_wires_track_or_diff_reread` |
+| `async def` | `test_check_file_sync_preserves_crlf_on_reread` |
+
 #### `test_cache_optimization.py`
 
-Tests for Phase 1 cache optimization: cache-stable ordering and provider format hints.
+Stable order of cached content and format hints per provider.
 
 | Kind | Name |
 |------|------|
@@ -720,9 +759,21 @@ Tests for Phase 1 cache optimization: cache-stable ordering and provider format 
 | `def` | `test_client_config_cache_stable_ordering_default_true` |
 | `def` | `test_client_config_backward_compatible` |
 
+#### `test_cache_router.py`
+
+CacheRouter: selection of tools in four stages, state and a stable prefix.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_80_tools` |
+| `class` | `TestCacheRouterFourStageFilter` |
+| `class` | `TestStatePreconditionsAndHallucinationGate` |
+| `class` | `TestResidentPrefixStability20Turns` |
+| `class` | `TestStateAndArguments` |
+
 #### `test_cache_stable_prefix_contract.py`
 
-N5 contract test: cache_stable_prefix must never silently return
+cache_stable_prefix never depends on the query.
 
 | Kind | Name |
 |------|------|
@@ -735,7 +786,7 @@ N5 contract test: cache_stable_prefix must never silently return
 
 #### `test_cache_telemetry.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -750,7 +801,7 @@ N5 contract test: cache_stable_prefix must never silently return
 
 #### `test_cache_telemetry_contracts.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -761,7 +812,7 @@ N5 contract test: cache_stable_prefix must never silently return
 
 #### `test_chaos_engineering.py`
 
-Chaos Engineering Tests for Token Saver 5000 v0.7.0
+Behavior when disks, models or the network fail or data is corrupt.
 
 | Kind | Name |
 |------|------|
@@ -769,6 +820,26 @@ Chaos Engineering Tests for Token Saver 5000 v0.7.0
 | `class` | `TestModelCrashes` |
 | `class` | `TestNetworkIssues` |
 | `class` | `TestDataCorruption` |
+
+#### `test_chunking_and_dedup_bounds.py`
+
+Limits of chunking and deduplication for unusual documents.
+
+| Kind | Name |
+|------|------|
+| `def` | `_bare_semantic_compressor` |
+| `def` | `test_dense_cjk_oversized_paragraph_splits_into_multiple_chunks` |
+| `def` | `test_dense_cjk_semantic_strategy_also_splits` |
+| `def` | `test_ascii_oversized_paragraph_splits_at_sentences` |
+| `def` | `test_find_intra_duplicates_respects_max_nodes_cap` |
+| `def` | `test_intra_dedup_bounded_time_on_large_near_duplicate_corpus` |
+| `def` | `test_minified_single_line_js_multiple_functions_bounded` |
+| `def` | `test_rust_generic_signature_never_bisected_mid_line` |
+| `def` | `test_go_generic_signature_never_bisected_mid_line` |
+| `def` | `test_split_json_records_preserves_ambiguous_leaf_types_byte_identical` |
+| `def` | `test_detect_structured_content_whitespace_variants_return_none` |
+| `def` | `test_needle_in_long_table_survives_at_any_position` |
+| `def` | `test_fact_in_the_middle_ranks_first` |
 
 #### `test_ci_workflows.py`
 
@@ -816,7 +887,7 @@ Contracts for per-folder claude.md guides (determinism, line endings).
 
 #### `test_cli_benchmark.py`
 
-Comprehensive tests for the cli_benchmark package.
+Tests for the cli_benchmark package. They make no API calls.
 
 | Kind | Name |
 |------|------|
@@ -839,7 +910,7 @@ Comprehensive tests for the cli_benchmark package.
 
 #### `test_cli_output_optimizer.py`
 
-Tests for CLIOutputOptimizer (TDD — written before implementation).
+Tests for CLIOutputOptimizer.
 
 | Kind | Name |
 |------|------|
@@ -856,10 +927,12 @@ Tests for CLIOutputOptimizer (TDD — written before implementation).
 | `class` | `TestTreeCompress` |
 | `class` | `TestFilterIntegration` |
 | `def` | `test_mixed_json_lint_output_preserves_unrecognized_entries` |
+| `def` | `test_eslint_json_counts_every_message` |
+| `def` | `test_verbose_pytest_output_is_recognized` |
 
 #### `test_client_config.py`
 
-Tests for src/client_config.py (ClientConfig class, SessionConfigStore).
+Tests for src/client_config.py.
 
 | Kind | Name |
 |------|------|
@@ -883,9 +956,26 @@ Tests for src/client_config.py (ClientConfig class, SessionConfigStore).
 | `def` | `test_session_config_overwrite` |
 | `def` | `test_session_store_isolated_across_instances` |
 
+#### `test_code_budget_knapsack.py`
+
+Tests for the selection of code blocks with a token budget (0/1 knapsack).
+
+| Kind | Name |
+|------|------|
+| `def` | `_brute_force_best_value` |
+| `def` | `test_knapsack_exact_matches_brute_force` |
+| `def` | `test_knapsack_handles_zero_budget_negative_budget_and_zero_cost_items` |
+| `def` | `test_partition_ast_blocks_covers_kinds_and_query_boost` |
+| `def` | `test_compress_code_with_knapsack_respects_budget` |
+| `def` | `test_knapsack_trims_when_joined_tokens_exceed_budget` |
+| `async def` | `test_mcp_compress_codebase_respects_budget_tokens` |
+| `def` | `test_code_compressor_wires_optional_budget_tokens` |
+| `def` | `test_solve_knapsack_exact_unit_blocks_budget_5` |
+| `async def` | `test_mcp_compress_codebase_rejects_invalid_max_files` |
+
 #### `test_code_compression_adapter.py`
 
-Tests for CodeCompressionAdapter v0.9.0 fixes.
+Tests for CodeCompressionAdapter: skeletons and their node map, fidelity levels, search, file
 
 | Kind | Name |
 |------|------|
@@ -898,11 +988,11 @@ Tests for CodeCompressionAdapter v0.9.0 fixes.
 | `class` | `TestSkeletonTokensDocumentation` |
 | `class` | `TestFidelityLevelBalancedDoesNotExist` |
 | `class` | `TestDeletionDoesNotOverreach` |
-| `class` | `TestDeleteDocumentFromMemoryPropertyCopy` |
+| `class` | `TestDeleteDocumentFromMemory` |
 
 #### `test_code_compression_adapter_extra_coverage.py`
 
-code compression adapter — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the code compression adapter.
 
 | Kind | Name |
 |------|------|
@@ -914,7 +1004,7 @@ code compression adapter — consolidated from coverage_boost1-4/4b (backlog N10
 
 #### `test_code_compressor.py`
 
-Comprehensive tests for code_compressor.py (AST-based code compression)
+Tests for the AST-based compression of code. The embedding model is a mock.
 
 | Kind | Name |
 |------|------|
@@ -928,6 +1018,17 @@ Comprehensive tests for code_compressor.py (AST-based code compression)
 | `class` | `TestCodeChunkRetrieval` |
 | `class` | `TestCodeCompressorEdgeCases` |
 
+#### `test_code_compressor_baseline.py`
+
+Basic behavior of CodeSemanticCompressor and TOONSerializer.
+
+| Kind | Name |
+|------|------|
+| `def` | `_mock_code_compressor` |
+| `def` | `test_code_compressor_baseline_language_and_chunking` |
+| `def` | `test_code_compressor_baseline_ingest_and_skeleton` |
+| `def` | `test_toon_serializer_baseline_roundtrip_and_savings` |
+
 #### `test_code_compressor_no_stdout_print.py`
 
 Keep code ingestion from writing to stdout.
@@ -939,7 +1040,7 @@ Keep code ingestion from writing to stdout.
 
 #### `test_code_dependency_edges.py`
 
-Task #236 rank11 — dependency-edge building must be indexed, not quadratic.
+Dependency edges are built with an index of names instead of a scan for every call.
 
 | Kind | Name |
 |------|------|
@@ -950,9 +1051,26 @@ Task #236 rank11 — dependency-edge building must be indexed, not quadratic.
 | `class` | `TestDependencyEdgeComplexity` |
 | `class` | `TestIngestIntegrationModelFree` |
 
-#### `test_code_graph_oom_fix.py`
+#### `test_code_flow.py`
 
-Block-wise code-graph edge-building OOM fix (task #236 rank11).
+Tests for the control-flow and data-flow summary of a function and the check of changes.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_extract_code_flow_captures_cfg_dfg_and_latency` |
+| `def` | `test_verify_code_flow_delta_detects_missing_branch_removed_return_dropped_call` |
+| `def` | `test_verify_code_flow_delta_detects_unreached_edits` |
+| `def` | `test_verify_code_flow_delta_with_expected_changes_and_syntax_error` |
+| `async def` | `test_mcp_verify_code_flow_delta_and_budget_tokens_wiring` |
+| `def` | `test_extract_code_flow_does_not_recurse_into_nested_scopes` |
+| `def` | `test_exhaustive_branch_termination_and_preexisting_unreachable_lines` |
+| `def` | `test_branch_swap_and_dfg_expression_swap_detected_within_latency_budget` |
+| `def` | `test_verify_code_flow_delta_strict_expected_changes_validation` |
+| `def` | `test_multiline_unreachable_edit_and_unknown_constraint_key` |
+
+#### `test_code_graph_memory_bound.py`
+
+Tests for building the code similarity graph in blocks.
 
 | Kind | Name |
 |------|------|
@@ -962,9 +1080,22 @@ Block-wise code-graph edge-building OOM fix (task #236 rank11).
 | `class` | `TestCodeBlockWiseEdgeEquivalence` |
 | `class` | `TestCodeGraphBuildingMemoryBound` |
 
-#### `test_codex_enhancements.py`
+#### `test_code_outline.py`
 
-Tests for Codex CLI token optimization enhancements (v0.11.0).
+Every line of a source file must stay available after ingestion.
+
+| Kind | Name |
+|------|------|
+| `class` | `_Model` |
+| `def` | `compressor` |
+| `def` | `test_every_line_is_part_of_a_chunk` |
+| `def` | `test_imports_contain_import_statements_only` |
+| `def` | `test_skeleton_shows_complete_signatures_and_counts` |
+| `def` | `test_a_code_skeleton_reports_the_size_of_the_source` |
+
+#### `test_codex_support.py`
+
+Support for the Codex CLI.
 
 | Kind | Name |
 |------|------|
@@ -975,10 +1106,11 @@ Tests for Codex CLI token optimization enhancements (v0.11.0).
 | `class` | `TestCodexIsAvailable` |
 | `class` | `TestCodexBuildCommand` |
 | `class` | `TestCodexDryRun` |
+| `def` | `test_codex_cost_counts_cached_tokens_once_and_uses_the_model` |
 
 #### `test_compress_manifest_handler.py`
 
-Tests for the gc_compress_manifest handler (v1.8.0 A2b).
+Tests for the gc_compress_manifest handler.
 
 | Kind | Name |
 |------|------|
@@ -989,27 +1121,45 @@ Tests for the gc_compress_manifest handler (v1.8.0 A2b).
 
 #### `test_compression_advisor_honesty.py`
 
-#92 (2026-06-12): estimated_ratio honesty locks.
+The estimated ratio follows the number of nodes that the engine keeps.
 
 | Kind | Name |
 |------|------|
 | `def` | `_prose` |
 | `class` | `TestEstimateMirrorsAdaptiveCurve` |
 
+#### `test_compression_correctness.py`
+
+Correctness of ingestion, retrieval, statistics and the embedding fallback.
+
+| Kind | Name |
+|------|------|
+| `class` | `_FakeEmbedder` |
+| `def` | `fake_embedder` |
+| `def` | `_make_compressor_with_chunks` |
+| `class` | `TestRrfSufficiencyReachable` |
+| `class` | `TestMigDoesNotMutateImportance` |
+| `class` | `TestFileIdPrefixIsolation` |
+| `class` | `TestTfidfSilentFallbackRaises` |
+| `class` | `TestEmbeddingManagerSingletonTier` |
+| `class` | `TestScoreTypeOfTheHybridRanking` |
+| `class` | `TestGetStatsNoSkeletonSideEffect` |
+| `class` | `TestBm25PrefixMatch` |
+
 #### `test_compression_handlers.py`
 
-Comprehensive tests for compression_handlers.py (v0.4.3).
+Tests for the MCP handlers of the compression tools.
 
 | Kind | Name |
 |------|------|
 | `class` | `TestHandleIngest` |
 | `def` | `_make_async_return` |
 | `class` | `TestHandleIngestF4ChunkingStrategy` |
-| `class` | `TestHandleIngestF12SavingsTrackerWired` |
+| `class` | `TestHandleIngestRecordsSavings` |
 | `class` | `TestHandleIngestF6InlineQuery` |
-| `class` | `TestHandleReadSkeletonF12ClassCompletion` |
+| `class` | `TestHandleReadSkeletonRecordsSavings` |
 | `class` | `TestHandleReadSkeleton` |
-| `class` | `TestHandleModulateRegionF10SingularNodeId` |
+| `class` | `TestHandleModulateRegionSingularNodeId` |
 | `class` | `TestHandleModulateRegion` |
 | `class` | `TestHandleSearchSemantic` |
 | `class` | `TestSearchSemanticOutputFields` |
@@ -1025,13 +1175,13 @@ Comprehensive tests for compression_handlers.py (v0.4.3).
 | `class` | `TestValidationHelpers` |
 | `async def` | `test_compress_codebase_rejects_out_of_tree_directory` |
 | `async def` | `test_search_code_rejects_out_of_tree_directory` |
-| `async def` | `test_compress_codebase_FAILS_CLOSED_without_a_path_validator` |
-| `async def` | `test_search_code_FAILS_CLOSED_without_a_path_validator` |
-| `async def` | `test_a_PRESENT_validator_still_admits_an_in_tree_directory` |
+| `async def` | `test_compress_codebase_requires_a_path_validator` |
+| `async def` | `test_search_code_requires_a_path_validator` |
+| `async def` | `test_a_present_validator_still_admits_an_in_tree_directory` |
 
 #### `test_compression_handlers_extra_coverage.py`
 
-compression handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the compression handlers.
 
 | Kind | Name |
 |------|------|
@@ -1078,7 +1228,7 @@ Tests for the composable read-skeleton compression pipeline.
 
 #### `test_compression_profiles.py`
 
-Tests for src/compression_profiles.py module.
+Tests for src/compression_profiles.py.
 
 | Kind | Name |
 |------|------|
@@ -1129,7 +1279,7 @@ Tests for Compression Rewards System
 
 #### `test_compression_rewards_extra_coverage.py`
 
-compression rewards — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the compression rewards.
 
 | Kind | Name |
 |------|------|
@@ -1148,6 +1298,15 @@ Tests for Compression Verifier
 | `class` | `TestBatchVerifier` |
 | `class` | `TestVerificationResult` |
 | `class` | `TestContractViolation` |
+
+#### `test_configuration_examples.py`
+
+The example settings must describe what the server does without them.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_every_example_setting_is_read` |
+| `def` | `test_example_values_do_not_change_the_constants` |
 
 #### `test_connector_handlers.py`
 
@@ -1179,6 +1338,33 @@ Full source identities survive readable-prefix normalization.
 | `def` | `test_github_component_boundaries_and_refs_do_not_collide` |
 | `def` | `test_sync_rejects_duplicate_source_identity` |
 
+#### `test_content_retention.py`
+
+Deleted documents leave no copies, and stores for original output stay within their limits.
+
+| Kind | Name |
+|------|------|
+| `def` | `server` |
+| `def` | `_call` |
+| `def` | `_evidence` |
+| `def` | `_create` |
+| `def` | `test_deleted_document_leaves_no_copy` |
+| `def` | `test_bundles_of_other_documents_are_kept` |
+| `def` | `test_bundle_id_of_another_scope_is_not_replaced` |
+| `def` | `test_number_of_bundles_is_limited` |
+| `def` | `test_filtered_output_can_be_recovered` |
+| `def` | `test_sessions_share_the_limit_for_saved_output` |
+| `def` | `_store` |
+| `def` | `_save` |
+| `def` | `_list` |
+| `def` | `test_saved_output_can_be_listed_and_deleted_after_a_restart` |
+| `def` | `test_limits_apply_to_files_of_earlier_processes` |
+| `def` | `test_failed_write_keeps_the_previous_file` |
+| `def` | `test_damaged_file_is_ignored` |
+| `def` | `test_saved_output_is_readable_only_by_its_owner` |
+| `def` | `test_registered_outputs_are_limited` |
+| `def` | `test_registered_outputs_are_limited_by_size` |
+
 #### `test_context_blocks.py`
 
 Tests for lifecycle-aware context block assembly.
@@ -1186,6 +1372,17 @@ Tests for lifecycle-aware context block assembly.
 | Kind | Name |
 |------|------|
 | `def` | `test_build_context_block_summarizes_access_and_compression` |
+
+#### `test_context_components_baseline.py`
+
+Basic behavior of the components that manage_context uses.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestTeeStoreBaseline` |
+| `class` | `TestFocusManagerBaseline` |
+| `class` | `TestCompressionReplayAndACEBaseline` |
+| `class` | `TestAFMMessagePositionalAndPersistence` |
 
 #### `test_context_service.py`
 
@@ -1202,9 +1399,28 @@ Contract tests for app-layer server context service.
 | `def` | `test_context_service_validate_file_id_not_found_has_helpful_message` |
 | `def` | `test_context_service_extract_file_id` |
 
+#### `test_core_optimization_equivalence.py`
+
+Optimized code paths return the same results as straightforward reference code.
+
+| Kind | Name |
+|------|------|
+| `def` | `_ref_sequential_gemini` |
+| `def` | `_ref_bill_prefix_turn` |
+| `def` | `_make_node` |
+| `def` | `test_cold_boot_server_skips_heavy_ml_imports` |
+| `def` | `test_similarity_matches_sklearn_within_1e12` |
+| `def` | `test_similarity_sparse_delegates_to_sklearn` |
+| `def` | `test_estimate_gemini_matches_sequential_reference` |
+| `def` | `test_token_estimator_shared_encoder_and_bounded_cache` |
+| `def` | `test_bill_prefix_turn_matches_direct_concatenation_lcp` |
+| `def` | `test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged` |
+| `def` | `test_chunked_retrieval_multiblock_exact_ties_and_nan_row` |
+| `def` | `test_afm_and_embeddings_broken_optional_package_fallback` |
+
 #### `test_cross_encoder_raw_ort.py`
 
-The cross-encoder rerank scorer must run torch-free on a cached model.
+The cross-encoder scorer works without torch when its model is cached.
 
 | Kind | Name |
 |------|------|
@@ -1224,7 +1440,7 @@ The cross-encoder rerank scorer must run torch-free on a cached model.
 
 #### `test_cross_encoder_scorer.py`
 
-Tests for CrossEncoderScorer (#187 rerank model-wire).
+Tests for CrossEncoderScorer.
 
 | Kind | Name |
 |------|------|
@@ -1234,7 +1450,7 @@ Tests for CrossEncoderScorer (#187 rerank model-wire).
 
 #### `test_cujs.py`
 
-Tests for Critical User Journey (CUJ) baselines.
+The user journeys of scripts/benchmark_cujs.py run and return serializable results.
 
 | Kind | Name |
 |------|------|
@@ -1273,9 +1489,8 @@ Tests for Critical User Journey (CUJ) baselines.
 | `def` | `cuj6` |
 | `def` | `test_cuj_6_passes` |
 | `def` | `test_cuj_6_dollars_saved_positive` |
-| `def` | `test_cuj_6_roi_computed` |
-| `def` | `test_cuj_6_breakeven_reasonable` |
-| `def` | `test_cuj_6_monthly_savings_exceeds_pro_plan` |
+| `def` | `test_cuj_6_has_no_projection_from_seconds_of_data` |
+| `def` | `test_cuj_6_breakeven_covers_the_plan_price` |
 | `def` | `test_cuj_6_compression_ratio_above_10x` |
 | `def` | `cuj13` |
 | `def` | `test_cuj_13_passes` |
@@ -1346,7 +1561,7 @@ Tests for dead_code_detector.py -- import-graph-based dead file detection.
 
 #### `test_dead_code_detector_perf.py`
 
-`detect_dead_files` must not be quadratic in realpath syscalls.
+`detect_dead_files` resolves each path only a few times.
 
 | Kind | Name |
 |------|------|
@@ -1355,9 +1570,19 @@ Tests for dead_code_detector.py -- import-graph-based dead file detection.
 | `def` | `test_the_import_graph_is_still_correct` |
 | `def` | `test_a_broken_symlink_does_not_abort_the_scan` |
 
+#### `test_declared_dependencies.py`
+
+The package must declare what it imports, and nothing that it does not use.
+
+| Kind | Name |
+|------|------|
+| `def` | `canonical` |
+| `def` | `imported_packages` |
+| `def` | `test_imports_and_declared_dependencies_agree` |
+
 #### `test_delete_document_cache_purge.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -1366,19 +1591,19 @@ Tests for dead_code_detector.py -- import-graph-based dead file detection.
 
 #### `test_dependency_major_caps.py`
 
-Dependencies whose API we CALL must carry a major-version cap.
+Dependencies whose API this package calls directly have an upper version limit.
 
 | Kind | Name |
 |------|------|
 | `def` | `_requirement_lines` |
 | `def` | `test_the_pin_carries_a_major_cap` |
 | `def` | `test_both_manifests_agree_on_every_capped_package` |
-| `def` | `test_the_guard_can_actually_fail` |
+| `def` | `test_the_parser_finds_requirements` |
 | `def` | `_requirement_lines_from_text` |
 
 #### `test_detection_handlers.py`
 
-Comprehensive tests for detection_handlers.py
+Tests for the MCP handlers that detect blind spots and unsupported statements.
 
 | Kind | Name |
 |------|------|
@@ -1389,6 +1614,21 @@ Comprehensive tests for detection_handlers.py
 | `class` | `TestHandleCheckBlindSpots` |
 | `class` | `TestHandleDetectHallucination` |
 | `class` | `TestDetectionHandlersIntegration` |
+
+#### `test_dialogue_memory_budget.py`
+
+The token budget of dialogue memory goes to the latest and the critical messages.
+
+| Kind | Name |
+|------|------|
+| `def` | `_message` |
+| `def` | `manager` |
+| `def` | `_filler` |
+| `def` | `test_small_budget_keeps_the_latest_and_critical_messages` |
+| `def` | `test_relevant_messages_come_before_older_irrelevant_ones` |
+| `def` | `test_messages_stay_in_dialogue_order` |
+| `def` | `test_message_with_an_unknown_tool_key_keeps_its_text` |
+| `def` | `test_timeline_accepts_updates_after_a_fact_was_invalidated` |
 
 #### `test_distribution.py`
 
@@ -1413,7 +1653,7 @@ Documentation and help-surface contract tests for launch readiness.
 
 #### `test_docs_handlers.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -1436,10 +1676,11 @@ Documentation and help-surface contract tests for launch readiness.
 | `async def` | `test_fetch_url_markdown_rejects_metadata_host` |
 | `async def` | `test_fetch_url_markdown_rejects_private_https_host` |
 | `async def` | `test_read_doc_ssrf_url_returns_error_not_fetch` |
+| `async def` | `test_the_number_of_remembered_sessions_is_limited` |
 
 #### `test_document_handlers_extra_coverage.py`
 
-document handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the document handlers.
 
 | Kind | Name |
 |------|------|
@@ -1454,9 +1695,20 @@ document handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-fil
 | `class` | `TestBatchIngestRateLimit` |
 | `class` | `TestIngestDirectory` |
 
+#### `test_duplicate_scope_and_nan_queries.py`
+
+Scope of the duplicate search, and query embeddings with NaN or infinite values.
+
+| Kind | Name |
+|------|------|
+| `def` | `_node` |
+| `def` | `test_find_duplicates_same_file_code_nodes_not_compared` |
+| `def` | `test_max_dense_cosine_nan_query_returns_zero` |
+| `def` | `test_select_skeleton_ordered_nan_query_falls_back_to_importance` |
+
 #### `test_e2e_scenarios.py`
 
-End-to-End Scenario Tests for Token Saver 5000 v0.7.0.
+Workflows with research papers, code documentation and dialogue memory across several tools.
 
 | Kind | Name |
 |------|------|
@@ -1466,7 +1718,7 @@ End-to-End Scenario Tests for Token Saver 5000 v0.7.0.
 
 #### `test_edge_cases.py`
 
-Comprehensive Edge Case and Error Handling Tests
+Errors and unusual input.
 
 | Kind | Name |
 |------|------|
@@ -1482,39 +1734,19 @@ Comprehensive Edge Case and Error Handling Tests
 | `class` | `TestFileSyncEdgeCases` |
 | `class` | `TestVersionManagerEdgeCases` |
 
-#### `test_edgecase_hardening_212.py`
-
-Task #212 edge-case hardening (2026-07-12 gotcontext.ai engine audit).
-
-| Kind | Name |
-|------|------|
-| `def` | `_bare_semantic_compressor` |
-| `def` | `test_dense_cjk_oversized_paragraph_splits_into_multiple_chunks` |
-| `def` | `test_dense_cjk_semantic_strategy_also_splits` |
-| `def` | `test_ascii_oversized_paragraph_regression_unchanged` |
-| `def` | `test_find_intra_duplicates_respects_max_nodes_cap` |
-| `def` | `test_intra_dedup_bounded_time_on_large_near_duplicate_corpus` |
-| `def` | `test_minified_single_line_js_multiple_functions_bounded` |
-| `def` | `test_rust_generic_signature_never_bisected_mid_line` |
-| `def` | `test_go_generic_signature_never_bisected_mid_line` |
-| `def` | `test_split_json_records_preserves_ambiguous_leaf_types_byte_identical` |
-| `def` | `test_detect_structured_content_whitespace_variants_return_none` |
-| `def` | `manual_case6_needle_in_long_table_survives_at_any_position` |
-| `def` | `manual_case12_fact_at_midpoint_vs_boundary_recall_parity` |
-
 #### `test_embedding_determinism.py`
 
-Prove the compression path's embedding bytes are DETERMINISTIC, run to run.
+The same text gives the same embedding bytes, also in another process.
 
 | Kind | Name |
 |------|------|
-| `def` | `_assert_non_vacuous_embedding` |
+| `def` | `_assert_valid_embedding` |
 | `def` | `test_same_process_embedding_is_byte_identical` |
 | `def` | `test_cross_process_embedding_is_byte_identical` |
 
 #### `test_embedding_manager_extra_coverage.py`
 
-embedding manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the embedding manager.
 
 | Kind | Name |
 |------|------|
@@ -1528,10 +1760,11 @@ embedding manager — consolidated from coverage_boost1-4/4b (backlog N10 re-fil
 | `def` | `test_partial_cache_fallback_does_not_mix_backends_or_persist_fallback` |
 | `def` | `test_tfidf_refit_does_not_reuse_vectors_from_an_old_vocabulary` |
 | `def` | `test_incomplete_embedding_batch_does_not_populate_cache` |
+| `def` | `test_tfidf_encodes_a_single_text` |
 
 #### `test_embeddings_hf_import.py`
 
-Regression tests for src/embeddings.py import hygiene.
+src/embeddings.py imports enable_progress_bars from huggingface_hub.utils.tqdm.
 
 | Kind | Name |
 |------|------|
@@ -1541,7 +1774,7 @@ Regression tests for src/embeddings.py import hygiene.
 
 #### `test_embeddings_offline_recursion.py`
 
-Regression tests for the offline/degraded embedding infinite-recursion bug.
+Encoding without any neural backend raises one clear error.
 
 | Kind | Name |
 |------|------|
@@ -1553,21 +1786,20 @@ Regression tests for the offline/degraded embedding infinite-recursion bug.
 | `def` | `test_adapter_raises_immediately_when_onnx_unavailable` |
 | `def` | `test_adapter_exposes_get_sentence_embedding_dimension` |
 
-#### `test_enterprise_layout.py`
+#### `test_entity_extraction_and_summary.py`
 
-Contract tests for enterprise package layout scaffolding.
+Tests for the key entities and the summary line of a node.
 
 | Kind | Name |
 |------|------|
-| `def` | `test_semantic_modulator_package_exposes_version` |
-| `def` | `test_mcp_registry_wrapper_matches_legacy_setup` |
-| `async def` | `test_mcp_router_wrapper_exposes_route_tool_call` |
-| `def` | `test_bootstrap_wrapper_exposes_server_factory` |
-| `def` | `test_server_uses_enterprise_tooling_gateway` |
+| `def` | `_bare_compressor` |
+| `class` | `TestEntityStopwordFilter` |
+| `class` | `TestEntityMarkdownLinkStrip` |
+| `class` | `TestSummaryMarkdownStrip` |
 
 #### `test_error_helpers_extra_coverage.py`
 
-error helpers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the error helpers.
 
 | Kind | Name |
 |------|------|
@@ -1576,19 +1808,19 @@ error helpers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 #### `test_estimate_accuracy_relative.py`
 
-`estimate_accuracy` must grade RELATIVE error, not absolute ratio points.
+`estimate_accuracy` depends on the relative error of the estimate.
 
 | Kind | Name |
 |------|------|
-| `class` | `TestLiveDogfoodCases` |
+| `class` | `TestMeasuredDocuments` |
 | `class` | `TestScaleInvariance` |
 | `class` | `TestBandsAreOrdered` |
 | `class` | `TestDegenerateInputs` |
-| `class` | `TestCodexReviewFindings` |
+| `class` | `TestZeroAndInfiniteRatios` |
 
 #### `test_estimate_positive_ratio.py`
 
-#142 regression: the ingest estimate ratio must stay POSITIVE for high skeleton
+The estimated compression ratio is positive for every skeleton ratio.
 
 | Kind | Name |
 |------|------|
@@ -1598,7 +1830,7 @@ error helpers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 #### `test_evidence_bundle.py`
 
-Tests for Evidence Bundle System
+Tests for evidence bundles, contract checks and the hash chain of EvidenceStore.
 
 | Kind | Name |
 |------|------|
@@ -1611,7 +1843,7 @@ Tests for Evidence Bundle System
 
 #### `test_evidence_bundle_extra_coverage.py`
 
-evidence bundle — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the evidence bundle.
 
 | Kind | Name |
 |------|------|
@@ -1635,10 +1867,11 @@ Tests for Experience Synthesis Module
 | `class` | `TestStressTestInfrastructure` |
 | `class` | `TestMixedLanguageDocument` |
 | `class` | `TestDeepNestedStructure` |
+| `def` | `test_stress_and_edge_case_tests_work_with_the_real_compressor` |
 
 #### `test_experiment_golden_reports.py`
 
-Golden regression tests for experiment report shapes.
+Experiment reports compared with stored results.
 
 | Kind | Name |
 |------|------|
@@ -1672,7 +1905,6 @@ Tests for experimental handlers.
 | Kind | Name |
 |------|------|
 | `def` | `mock_handler_context` |
-| `def` | `mock_handler_context_no_validator` |
 | `class` | `TestTOONEncode` |
 | `class` | `TestTOONDecode` |
 | `class` | `TestSCARCompress` |
@@ -1684,7 +1916,7 @@ Tests for experimental handlers.
 
 #### `test_experimental_handlers_extra_coverage.py`
 
-experimental handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the experimental handlers.
 
 | Kind | Name |
 |------|------|
@@ -1709,7 +1941,7 @@ Graph exports may only create new files inside the export directory (CWE-22, CWE
 
 #### `test_extractive_anchor.py`
 
-Model-free unit tests for `_extractive_anchor_content` (world-class audit #1).
+Tests for `_extractive_anchor_content`.
 
 | Kind | Name |
 |------|------|
@@ -1724,76 +1956,58 @@ Model-free unit tests for `_extractive_anchor_content` (world-class audit #1).
 
 #### `test_extractive_baseline.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
 | `def` | `test_extractive_compressor_prioritizes_query_relevant_sentences` |
 
-#### `test_f11_fixture_corpus.py`
+#### `test_extractive_lora.py`
 
-Regression locks + measurement smoke for the #250 F11 multi-node fixture
-
-| Kind | Name |
-|------|------|
-| `class` | `TestParaphraseQueriesHaveZeroContentOverlap` |
-| `class` | `TestLexicalTrapConstructionIsValid` |
-| `class` | `TestQueryClassCoverage` |
-| `class` | `TestChunkCountEngagesF11` |
-| `class` | `TestHarnessRunsEndToEndOnBothPaths` |
-
-#### `test_f11_gated_fusion.py`
-
-F11 Path G — gated fusion (design memo idea #1) — TDD unit tests.
+Tests for the optional extractive model that runs as a local HTTP server.
 
 | Kind | Name |
 |------|------|
-| `class` | `TestQueryHasLexicalShape` |
-| `class` | `TestBlocker1QuotedPhraseSignalIsDoubleQuoteOnly` |
-| `class` | `TestBm25Top1IsDiscriminative` |
-| `class` | `TestBlocker2GateUsesPrefixStemLikeBm25Scorer` |
-| `class` | `TestGateShouldFuseGCombinator` |
-| `class` | `_FakeEmbedder` |
-| `def` | `fake_embedder` |
-| `def` | `_make_compressor_with_chunks` |
-| `def` | `_set_path` |
-| `class` | `TestPathGMatchesPathAWhenGateClosed` |
-| `class` | `TestPathGMatchesPathCWhenGateOpen` |
-| `class` | `TestPathAAndPathCRemainUntouched` |
-| `class` | `TestBlocker3ScoreTypeLabelReflectsWhatRan` |
+| `class` | `TestLoopbackUrlValidation` |
+| `class` | `TestIntentBudgetAndExtractiveness` |
+| `class` | `TestExtractiveLoRAAdapter` |
+| `class` | `TestExtractiveLoraSecurityAndTokenEstimator` |
 
-#### `test_f11_header_aware_chunking.py`
+#### `test_feature_checks.py`
 
-tests/test_f11_header_aware_chunking.py
+Tests for scripts/benchmarks/run_feature_checks.py.
 
 | Kind | Name |
 |------|------|
-| `def` | `compressor` |
-| `def` | `test_header_section_surfaces_at_top_with_matching_query` |
-| `def` | `test_structured_gate_triggers_on_headings_without_list_items` |
-| `def` | `test_oversized_section_retains_heading_prefix` |
-| `def` | `test_list_structured_doc_still_splits` |
-| `def` | `test_heading_metadata_stored_on_nodes` |
+| `def` | `test_offline_checks_pass` |
+| `def` | `test_live_mode_fails_closed_without_budget_or_provider` |
 
-#### `test_f11_path_c.py`
+#### `test_file_id_prefix_isolation.py`
 
-F11 Path C — BM25 + Reciprocal Rank Fusion hybrid retrieval tests.
+Operations on one document must not include documents whose id starts with the same text.
 
 | Kind | Name |
 |------|------|
-| `class` | `_FakeEmbedder` |
-| `def` | `fake_embedder` |
-| `def` | `_make_compressor_with_chunks` |
-| `class` | `TestBM25Utils` |
-| `class` | `TestBM25ScoresForNodes` |
-| `class` | `TestIdfPollutionRegression` |
-| `class` | `TestRRFFuse` |
-| `class` | `TestSearchSemanticWithScoresPathDispatch` |
-| `class` | `TestScoreTypeInHandlerResponse` |
+| `class` | `_Node` |
+| `async def` | `test_handle_ingest_persists_only_own_chunks_not_prefix_sibling` |
+| `async def` | `test_handle_diff_reingest_persists_only_own_chunks_not_prefix_sibling` |
+| `def` | `test_resolve_anchored_node_ids_excludes_prefix_sibling` |
+| `def` | `_plain_semantic_compressor` |
+| `def` | `_doc_graph` |
+| `async def` | `test_delete_confirmation_count_excludes_prefix_sibling` |
+| `async def` | `test_delete_document_removes_only_own_chunks_from_plain_compressor` |
+| `async def` | `test_connector_sync_persists_only_own_chunks_not_prefix_sibling` |
+| `async def` | `test_refresh_document_persists_only_own_chunks_not_prefix_sibling` |
+| `class` | `_FakeCodeModel` |
+| `def` | `_code_chunk` |
+| `def` | `test_search_code_file_id_filter_excludes_prefix_sibling` |
+| `class` | `_FakeScarModel` |
+| `def` | `_scar_node` |
+| `def` | `test_search_with_alignment_file_id_filter_excludes_prefix_sibling` |
 
 #### `test_file_size_ratchet.py`
 
-Ratchet for the adopted file-size threshold in the engine — it may only tighten.
+Limits on the size of files and functions.
 
 | Kind | Name |
 |------|------|
@@ -1801,6 +2015,7 @@ Ratchet for the adopted file-size threshold in the engine — it may only tighte
 | `def` | `_over` |
 | `def` | `test_the_walk_sees_a_real_population` |
 | `def` | `test_oversized_file_count_only_ever_shrinks` |
+| `def` | `test_functions_are_not_longer_than_the_limit` |
 
 #### `test_file_sync.py`
 
@@ -1813,10 +2028,11 @@ Test File Sync and Version Management Systems
 | `class` | `TestACEContextManager` |
 | `class` | `TestIntegration` |
 | `class` | `TestThreadSafety` |
+| `def` | `test_checksums_work_where_md5_is_blocked_for_security_purposes` |
 
 #### `test_file_sync_handlers.py`
 
-Comprehensive Tests for File Sync Handler Functions
+Tests for the MCP handlers of file synchronization.
 
 | Kind | Name |
 |------|------|
@@ -1828,7 +2044,7 @@ Comprehensive Tests for File Sync Handler Functions
 
 #### `test_file_sync_manager_extra_coverage.py`
 
-file sync manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the file sync manager.
 
 | Kind | Name |
 |------|------|
@@ -1852,7 +2068,7 @@ Tests for the custom filter rules DSL engine.
 
 #### `test_functional.py`
 
-Functional Tests for Semantic Modulator
+Functional tests with the real embedding model.
 
 | Kind | Name |
 |------|------|
@@ -1860,11 +2076,30 @@ Functional Tests for Semantic Modulator
 | `class` | `TestBlindSpotDetection` |
 | `class` | `TestSCARFunctionality` |
 | `class` | `TestEdgeCases` |
-| `def` | `run_all_tests` |
 
-#### `test_gemini_enhancements.py`
+#### `test_gated_rank_fusion.py`
 
-Tests for Gemini CLI token optimization enhancements (v0.12.0).
+Tests for gated rank fusion, ``GOTCONTEXT_SEARCH_RANKING=auto`` (experimental).
+
+| Kind | Name |
+|------|------|
+| `class` | `TestQueryHasLexicalShape` |
+| `class` | `TestOnlyDoubleQuotesMarkAPhrase` |
+| `class` | `TestBm25Top1IsDiscriminative` |
+| `class` | `TestGateUsesPrefixMatchingOfBm25Scorer` |
+| `class` | `TestGateShouldFuseGCombinator` |
+| `class` | `_FakeEmbedder` |
+| `def` | `fake_embedder` |
+| `def` | `_make_compressor_with_chunks` |
+| `def` | `_set_ranking` |
+| `class` | `TestAutoEqualsVectorWhenGateClosed` |
+| `class` | `TestAutoEqualsHybridWhenGateOpen` |
+| `class` | `TestRankingsWithoutAGate` |
+| `class` | `TestScoreTypeNamesTheRankerThatRan` |
+
+#### `test_gemini_support.py`
+
+Support for the Gemini CLI.
 
 | Kind | Name |
 |------|------|
@@ -1928,7 +2163,7 @@ Tests for Gemini CLI token optimization enhancements (v0.12.0).
 
 #### `test_generic_conservative_strategy.py`
 
-Tests for the #137 generic conservative fallback strategy in
+Tests for the generic fallback strategy of CLIOutputOptimizer.
 
 | Kind | Name |
 |------|------|
@@ -1950,7 +2185,7 @@ Tests for the #137 generic conservative fallback strategy in
 | `class` | `TestBlankRunCollapse` |
 | `class` | `TestTimestampOnlyLineDrop` |
 | `class` | `TestRetryStormFixture` |
-| `class` | `TestUniqueProseHonestFloor` |
+| `class` | `TestUniqueProse` |
 
 #### `test_github_connector.py`
 
@@ -1960,9 +2195,17 @@ Tests for GitHub connector normalization.
 |------|------|
 | `def` | `test_collects_repo_files_into_documents` |
 
-#### `test_graph_oom_fix.py`
+#### `test_graceful_shutdown.py`
 
-Tests for the block-wise graph edge-building OOM fix.
+The server must end when it is asked to, and save its state first.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_stdio_server_saves_its_state_and_ends` |
+
+#### `test_graph_memory_bound.py`
+
+Tests for building the similarity graph in blocks.
 
 | Kind | Name |
 |------|------|
@@ -1974,7 +2217,7 @@ Tests for the block-wise graph edge-building OOM fix.
 
 #### `test_graph_visualizer_extra_coverage.py`
 
-graph visualizer — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the graph visualizer.
 
 | Kind | Name |
 |------|------|
@@ -1990,23 +2233,9 @@ graph visualizer — consolidated from coverage_boost1-4/4b (backlog N10 re-fili
 | `class` | `TestGraphVisualizer` |
 | `class` | `TestGraphVisualizer_boost4` |
 
-#### `test_gtm_benchmarks.py`
-
-GTM claim reproduction suite.
-
-| Kind | Name |
-|------|------|
-| `class` | `TestDocumentCompressionClaims` |
-| `class` | `TestMeasuredCompressionRegressionLocks` |
-| `class` | `TestCLIOutputOptimizerClaims` |
-| `class` | `TestSchemaCompressionClaims` |
-| `class` | `TestROIClaims` |
-| `class` | `TestToolCountClaims` |
-| `class` | `TestFeatureExistence` |
-
 #### `test_handler_chunk_selection_boundary.py`
 
-Handler-side chunk selection must be boundary-safe (#420).
+The handlers select the chunks of exactly one document.
 
 | Kind | Name |
 |------|------|
@@ -2019,7 +2248,7 @@ Handler-side chunk selection must be boundary-safe (#420).
 
 #### `test_handler_encode_offload.py`
 
-Receipts for roadmap A3: the read_skeleton + search_semantic MCP handlers run
+read_skeleton and search_semantic run their computation outside the event loop.
 
 | Kind | Name |
 |------|------|
@@ -2028,6 +2257,19 @@ Receipts for roadmap A3: the read_skeleton + search_semantic MCP handlers run
 | `def` | `_search_context` |
 | `class` | `TestSearchSemanticOffload` |
 | `class` | `TestReadSkeletonOffload` |
+
+#### `test_header_aware_chunking.py`
+
+Markdown documents with headings are split into one chunk per section.
+
+| Kind | Name |
+|------|------|
+| `def` | `compressor` |
+| `def` | `test_header_section_surfaces_at_top_with_matching_query` |
+| `def` | `test_structured_gate_triggers_on_headings_without_list_items` |
+| `def` | `test_oversized_section_retains_heading_prefix` |
+| `def` | `test_list_structured_doc_still_splits` |
+| `def` | `test_heading_metadata_stored_on_nodes` |
 
 #### `test_health.py`
 
@@ -2069,10 +2311,11 @@ Tests for help handler documentation registry and responses.
 | `async def` | `test_recommend_fidelity_help_output_fields_cover_runtime_keys` |
 | `async def` | `test_high_value_tools_have_help_entries` |
 | `async def` | `test_tool_list_response_mentions_real_workflow_tools` |
+| `async def` | `test_check_environment_names_the_configured_models` |
 
 #### `test_history_compaction.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2080,7 +2323,7 @@ Tests for help handler documentation registry and responses.
 
 #### `test_http_server.py`
 
-Tests for HTTP Server Module
+Tests for the HTTP server: endpoints, status codes, configuration, start and shutdown.
 
 | Kind | Name |
 |------|------|
@@ -2095,17 +2338,33 @@ Tests for HTTP Server Module
 | `async def` | `test_handlers_accept_request_parameter` |
 | `class` | `TestHTTPEdgeCases` |
 
+#### `test_hybrid_retrieval.py`
+
+Tests for hybrid retrieval, ``GOTCONTEXT_SEARCH_RANKING=hybrid``: BM25 and reciprocal rank fusion (RRF).
+
+| Kind | Name |
+|------|------|
+| `class` | `_FakeEmbedder` |
+| `def` | `fake_embedder` |
+| `def` | `_make_compressor_with_chunks` |
+| `class` | `TestBM25Utils` |
+| `class` | `TestBM25ScoresForNodes` |
+| `class` | `TestIdfScope` |
+| `class` | `TestRRFFuse` |
+| `class` | `TestSearchSemanticWithScoresPathDispatch` |
+| `class` | `TestScoreTypeInHandlerResponse` |
+
 #### `test_identifier_preservation.py`
 
-Tests for engine identifier-preservation + the proxy ResponseInterceptor wiring.
+Tests for the preservation of identifiers in compressed text.
 
 | Kind | Name |
 |------|------|
 | `class` | `TestExtractCriticalIdentifiers` |
 | `class` | `TestApplyIdentifierGuard` |
 | `class` | `TestInterceptorIdentifierPreservation` |
-| `class` | `TestHardeningBounds` |
-| `class` | `TestNumericLiteralOrderingFix` |
+| `class` | `TestBounds` |
+| `class` | `TestIdentifierClassesShareTheFooter` |
 
 #### `test_ingest_content_preservation.py`
 
@@ -2140,9 +2399,48 @@ Ingest must keep every word of a document, and nothing of its previous version.
 | `async def` | `test_prune_uses_the_document_encoder_for_code_and_text` |
 | `async def` | `test_prune_explains_incompatible_restored_vectors` |
 
+#### `test_ingest_estimate_response.py`
+
+The ingest_context response contains the estimate of the compression advisor.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_context` |
+| `def` | `_make_skeleton` |
+| `def` | `_make_estimate` |
+| `async def` | `test_ingest_surfaces_reasoning_confidence_and_estimated_compressed` |
+| `async def` | `test_ingest_small_doc_returns_note` |
+| `def` | `test_hidden_boilerplate_hoisted_to_header_once` |
+
+#### `test_installer_files.py`
+
+The installer writes files that clients read and leaves everything else as it was.
+
+| Kind | Name |
+|------|------|
+| `def` | `launcher` |
+| `def` | `test_agents_file_keeps_text_around_the_section` |
+| `def` | `test_section_of_earlier_releases_is_replaced_without_other_text` |
+| `def` | `test_edited_section_without_markers_is_left_to_the_user` |
+| `def` | `test_agents_section_names_existing_tools` |
+| `def` | `test_changed_files_keep_other_entries_and_their_permissions` |
+| `def` | `test_failed_write_leaves_the_file_intact` |
+| `def` | `test_linked_configuration_stays_a_link` |
+| `def` | `test_project_server_goes_to_the_file_claude_code_reads` |
+| `def` | `test_uninstall_also_finds_the_earlier_project_file` |
+| `def` | `test_vs_code_uses_its_own_key` |
+| `def` | `test_vs_code_entry_of_earlier_releases_is_moved` |
+| `def` | `test_project_code_cannot_replace_the_server` |
+| `def` | `test_portable_entry_contains_no_machine_or_editor_specific_values` |
+| `def` | `test_invalid_configuration_is_reported_and_kept` |
+| `def` | `test_server_key_applies_to_installation` |
+| `def` | `test_codex_output_explains_how_to_register_the_server` |
+| `def` | `test_server_command_belongs_to_the_python_that_runs_the_installer` |
+| `def` | `test_python_3_10_gets_no_option_that_it_does_not_know` |
+
 #### `test_integration_workflows.py`
 
-Integration Workflow Tests for Token Saver 5000 v0.7.0
+Workflows across several features, with real components instead of mocks.
 
 | Kind | Name |
 |------|------|
@@ -2156,7 +2454,7 @@ Integration Workflow Tests for Token Saver 5000 v0.7.0
 
 #### `test_js_nested_brace_chunking.py`
 
-#212(b) (backlog master-plan Wave 1, 2026-07-12): the JS/TS chunker captured a
+JavaScript and TypeScript functions are extracted with their nested blocks.
 
 | Kind | Name |
 |------|------|
@@ -2168,7 +2466,7 @@ Integration Workflow Tests for Token Saver 5000 v0.7.0
 | `def` | `test_brace_inside_comment_does_not_close_early` |
 | `def` | `test_unbalanced_function_does_not_crash` |
 | `def` | `test_two_top_level_functions_both_captured_full` |
-| `def` | `test_simple_function_unchanged_regression` |
+| `def` | `test_simple_function_is_kept` |
 | `def` | `test_regex_char_class_brace_not_structural` |
 | `def` | `test_regex_looking_like_block_comment_not_dropped` |
 | `def` | `test_return_regex_with_brace_not_truncated` |
@@ -2244,21 +2542,32 @@ The Kubernetes manifests must run a server that MCP clients can use, and keep it
 | `def` | `test_node_maintenance_is_not_blocked` |
 | `def` | `test_the_network_policy_names_every_source` |
 | `def` | `test_kustomization_applies_everything_that_any_cluster_accepts` |
+| `def` | `alert_rules` |
+| `def` | `test_alerts_use_metrics_that_exist` |
+| `def` | `test_alerts_link_to_instructions_that_exist` |
+| `def` | `test_manifests_make_no_promises_about_savings` |
 
-#### `test_launch_readiness.py`
+#### `test_lazy_docs_and_runtime_defaults.py`
 
-Launch-readiness documentation tests for Phase 10.
+Download of the documentation, working directories, HTTP defaults and cache cleanup.
 
 | Kind | Name |
 |------|------|
-| `def` | `_read` |
-| `def` | `test_github_displays_the_product_readme` |
-| `def` | `test_readme_and_docs_index_link_to_existing_files` |
-| `def` | `test_readme_mentions_multi_tenant_and_web_api_positioning` |
-| `def` | `test_saas_multi_tenant_guide_exists_and_covers_scope_fields` |
-| `def` | `test_workflow_orchestration_guide_exists_and_covers_core_sequences` |
-| `def` | `test_gitignore_separates_workspaces_from_public_inputs` |
-| `def` | `test_public_checkout_has_no_tracked_ignored_files` |
+| `def` | `test_docs_handlers_cold_import_zero_network_and_fast` |
+| `class` | `_FakeUrllibResponse` |
+| `async def` | `test_docs_handlers_lazy_fetch_single_flight_and_ttl_cache` |
+| `async def` | `test_docs_handlers_transient_failure_backoff_and_retry` |
+| `async def` | `test_docs_handlers_local_fast_path_and_bounded_read` |
+| `def` | `test_read_bounded_bytes_rejects_zero_arg_read_without_unbounded_fallback` |
+| `async def` | `test_upstream_client_passes_cwd_to_stdio_server_parameters` |
+| `async def` | `test_upstream_client_real_subprocess_cwd_smoke` |
+| `def` | `test_proxy_cli_exposes_upstream_cwd` |
+| `def` | `test_proxy_cli_forwards_upstream_cwd_to_stdio_params` |
+| `def` | `test_http_server_default_host_is_localhost` |
+| `async def` | `test_http_metrics_bearer_auth_matrix` |
+| `def` | `test_dockerfile_pins_python_digest_and_sets_http_host` |
+| `def` | `test_embedding_cache_del_does_not_swallow_base_exceptions` |
+| `def` | `test_embedding_cache_del_handles_os_error_cleanly` |
 
 #### `test_lifecycle_service.py`
 
@@ -2271,9 +2580,21 @@ Contract tests for app-layer server lifecycle service.
 | `def` | `test_lifecycle_service_request_contracts_declared` |
 | `def` | `test_lifecycle_service_validate_startup_request_map_rejects_extra_key` |
 
+#### `test_manage_context.py`
+
+Tests for manage_context, and for redaction and scope isolation in TeeStore.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestTeeStoreSecurityAndTokens` |
+| `class` | `TestContextVisibilityManager` |
+| `class` | `TestManageContextMCPTool` |
+| `class` | `TestScopesAndPersistence` |
+| `def` | `test_mixed_manage_rollback_on_tee_persist_failure` |
+
 #### `test_mcp_chain_imports_without_torch.py`
 
-The MCP handler chain must import without torch.
+The MCP handlers work without torch.
 
 | Kind | Name |
 |------|------|
@@ -2282,7 +2603,7 @@ The MCP handler chain must import without torch.
 | `def` | `test_adaptive_rate_allocator_imports_without_torch` |
 | `def` | `test_the_mcp_handler_chain_imports_without_torch` |
 | `def` | `test_the_server_context_builds_without_torch` |
-| `def` | `test_the_allocator_DEGRADES_without_torch_it_does_not_raise` |
+| `def` | `test_the_allocator_works_without_torch` |
 | `def` | `test_the_symbol_still_resolves_without_torch_and_says_which_path` |
 
 #### `test_mcp_context_surfaces.py`
@@ -2303,7 +2624,7 @@ Tests for MCP prompt and resource surfaces.
 
 #### `test_mcp_contracts_extended.py`
 
-Phase 0 MCP contract tests for core stable runtime surfaces.
+Contracts of the MCP tools of the core profile.
 
 | Kind | Name |
 |------|------|
@@ -2336,7 +2657,7 @@ MCP over HTTP: who may connect, what they can reach, and that the server keeps a
 
 #### `test_mcp_packaging.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2354,16 +2675,13 @@ MCP over HTTP: who may connect, what they can reach, and that the server keeps a
 | `def` | `test_remove_mcp_server_cleans_empty_mcp_servers_block` |
 | `def` | `test_install_mcp_writes_token_saver_entry` |
 | `def` | `test_uninstall_mcp_removes_token_saver_and_preserves_other_servers` |
-| `def` | `test_build_server_config_sets_pythonpath` |
-| `def` | `test_build_server_config_portable_uses_workspace_folder` |
-| `def` | `test_detect_project_mcp_config_path_uses_dot_claude` |
+| `def` | `test_project_config_is_in_the_project_root` |
 | `def` | `test_render_mcp_config_returns_full_mcp_payload` |
 | `def` | `test_render_mcp_config_supports_custom_server_key` |
-| `def` | `test_render_mcp_config_portable_uses_workspace_folder` |
+| `def` | `test_render_mcp_config_portable_contains_no_paths` |
 | `def` | `test_install_project_mcp_writes_repo_scoped_config` |
 | `def` | `test_uninstall_project_mcp_deletes_empty_config_file` |
 | `def` | `test_install_project_mcp_preserves_existing_servers` |
-| `def` | `test_install_portable_project_mcp_uses_workspace_folder` |
 | `def` | `test_install_portable_project_mcp_preserves_existing_servers` |
 | `def` | `test_inspect_mcp_installation_reports_missing_configs` |
 | `def` | `test_inspect_mcp_installation_reports_portable_project_config` |
@@ -2390,15 +2708,26 @@ Parity and characterization tests for the typed MCP engine registry.
 | `def` | `test_registered_tool_rejects_non_callable_handler` |
 | `def` | `test_registered_tool_rejects_non_coroutine_handler` |
 
+#### `test_mcp_resources_protocol.py`
+
+Every resource the server lists can be read through the protocol.
+
+| Kind | Name |
+|------|------|
+| `def` | `contents` |
+| `def` | `test_listed_resources_are_readable` |
+| `def` | `test_resource_template_is_readable` |
+
 #### `test_mcp_routing.py`
 
-Unit tests for MCP Core Routing (mcp_core package)
+Tests for the tool schemas of setup_mcp_tools() and the dispatch of route_tool_call().
 
 | Kind | Name |
 |------|------|
 | `class` | `TestSetupMCPTools` |
 | `class` | `TestRouteToolCall` |
 | `class` | `TestRouterIntegrity` |
+| `def` | `test_schemas_list_the_scope_fields` |
 
 #### `test_mcp_scope_properties.py`
 
@@ -2414,7 +2743,7 @@ MCP tool schemas must advertise tenant scope properties on all tools.
 
 #### `test_mcp_tooling_gateway.py`
 
-Contract tests for MCP tooling gateway in enterprise app layer.
+Tests for the gateway that selects the tools of a profile.
 
 | Kind | Name |
 |------|------|
@@ -2427,7 +2756,7 @@ Contract tests for MCP tooling gateway in enterprise app layer.
 
 #### `test_media_metadata.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2451,7 +2780,7 @@ Contract tests for explicit memory MCP tools.
 
 #### `test_memory_golden_profiles.py`
 
-Golden regression tests for explicit memory profile synthesis.
+Memory profiles compared with stored results.
 
 | Kind | Name |
 |------|------|
@@ -2466,10 +2795,11 @@ Tests for explicit memory MCP handlers.
 | `def` | `memory_context` |
 | `async def` | `test_add_search_list_and_delete_memory` |
 | `async def` | `test_summarize_and_profile_handlers` |
+| `async def` | `test_a_memory_with_invalid_metadata_is_not_stored` |
 
 #### `test_memory_optimization.py`
 
-Tests for Memory Optimization (v0.6.0)
+Tests for the ONNX and TF-IDF embeddings, the embedding cache and the choice of a tier.
 
 | Kind | Name |
 |------|------|
@@ -2491,7 +2821,7 @@ Tests for explicit memory service behavior.
 
 #### `test_meta_tokens.py`
 
-Tests for src/meta_tokens.py — lossless meta-token compression (arXiv 2506.00307).
+Tests for src/meta_tokens.py: lossless compression with meta tokens (arXiv 2506.00307).
 
 | Kind | Name |
 |------|------|
@@ -2504,7 +2834,7 @@ Tests for src/meta_tokens.py — lossless meta-token compression (arXiv 2506.003
 
 #### `test_metrics.py`
 
-Comprehensive Metrics Tests (v1.0.0 - v0.6.1)
+Tests for the Prometheus metrics: recording, label limits, output format and reset.
 
 | Kind | Name |
 |------|------|
@@ -2519,7 +2849,7 @@ Comprehensive Metrics Tests (v1.0.0 - v0.6.1)
 
 #### `test_mig_lambda_routing.py`
 
-B1 (modernization roadmap 2026-06-08): COMI/MIG lambda_redundancy routing.
+The selection of skeleton nodes uses the redundancy weight of MIGScorer (COMI).
 
 | Kind | Name |
 |------|------|
@@ -2530,7 +2860,7 @@ B1 (modernization roadmap 2026-06-08): COMI/MIG lambda_redundancy routing.
 
 #### `test_mig_scoring.py`
 
-Tests for MIG (Marginal Information Gain) scoring in src/token_refiner.py.
+Tests for the scores by marginal information gain (COMI, arXiv 2602.01719).
 
 | Kind | Name |
 |------|------|
@@ -2538,10 +2868,26 @@ Tests for MIG (Marginal Information Gain) scoring in src/token_refiner.py.
 | `class` | `TestMIGScorer` |
 | `class` | `TestTokenRefinerMIG` |
 | `def` | `test_zero_vectors_in_mig_do_not_trigger_uniform_fallback` |
+| `def` | `test_short_words_with_a_meaning_survive_without_a_query` |
+
+#### `test_migrate_pickle.py`
+
+Conversion of pickle storage files to the current format.
+
+| Kind | Name |
+|------|------|
+| `def` | `storage` |
+| `def` | `_document` |
+| `def` | `_run` |
+| `def` | `test_converts_documents_graphs_and_dialogues` |
+| `def` | `test_keeps_a_newer_document` |
+| `class` | `_Payload` |
+| `def` | `test_rejects_other_classes_and_keeps_the_file` |
+| `def` | `test_dry_run_changes_nothing` |
 
 #### `test_mmr_vectorization_equivalence.py`
 
-Output-equivalence + speedup receipts for the vectorized MMR skeleton selector
+The vectorized MMR selection returns the same nodes in the same order as a simple loop.
 
 | Kind | Name |
 |------|------|
@@ -2556,15 +2902,15 @@ Output-equivalence + speedup receipts for the vectorized MMR skeleton selector
 
 #### `test_model_accounting_hypothesis.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
-| `def` | `test_cost_savings_never_negative_for_expansion` |
+| `def` | `test_cost_savings_match_the_token_counts` |
 
 #### `test_model_handlers.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2591,7 +2937,7 @@ Output-equivalence + speedup receipts for the vectorized MMR skeleton selector
 
 #### `test_model_optimizer.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2619,7 +2965,7 @@ Tests for multi-agent MCP configuration (install/uninstall/inspect).
 
 #### `test_multimodal_compressor_coverage.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2628,10 +2974,15 @@ Tests for multi-agent MCP configuration (install/uninstall/inspect).
 | `def` | `test_multimodal_node_defaults` |
 | `def` | `test_ingest_search_get_content_and_summary` |
 | `def` | `test_search_image_query_returns_empty_when_encoder_absent` |
+| `def` | `_compressor` |
+| `def` | `test_image_can_be_passed_as_a_path` |
+| `def` | `test_projects_with_similar_ids_stay_separate` |
+| `def` | `test_embeddings_of_different_sizes_are_not_compared` |
+| `def` | `test_a_project_without_items_is_empty` |
 
 #### `test_multimodal_compressor_extra_coverage.py`
 
-multimodal compressor — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the multimodal compressor.
 
 | Kind | Name |
 |------|------|
@@ -2641,7 +2992,7 @@ multimodal compressor — consolidated from coverage_boost1-4/4b (backlog N10 re
 
 #### `test_multimodal_handlers.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2652,7 +3003,7 @@ multimodal compressor — consolidated from coverage_boost1-4/4b (backlog N10 re
 
 #### `test_multimodal_ingestion.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -2675,13 +3026,13 @@ Unit tests for shared node identity parsing helpers.
 
 #### `test_nonlatin_and_code_entity_edgecases.py`
 
-Dogfood 2026-07-12 (#212 non-English + code edge cases): two perceived-quality
+Summaries and key entities for non-Latin text and for code.
 
 | Kind | Name |
 |------|------|
 | `def` | `_c` |
 | `def` | `test_nonlatin_summary_strips_markdown_heading` |
-| `def` | `test_latin_summary_still_strips_heading_regression` |
+| `def` | `test_latin_summary_still_strips_heading` |
 | `def` | `test_summary_strips_blockquote_markers` |
 | `def` | `test_summary_keeps_midline_greater_than_comparison` |
 | `def` | `test_punctuation_only_fragment_still_skipped` |
@@ -2694,12 +3045,12 @@ Dogfood 2026-07-12 (#212 non-English + code edge cases): two perceived-quality
 | `def` | `test_cjk_summary_selects_first_sentence_not_whole_paragraph` |
 | `def` | `test_japanese_summary_selects_first_sentence` |
 | `def` | `test_fullwidth_question_exclamation_terminators_split` |
-| `def` | `test_cjk_split_does_not_regress_latin_first_sentence` |
+| `def` | `test_cjk_split_keeps_latin_first_sentence` |
 | `def` | `test_extractive_anchor_respects_cjk_sentence_boundary` |
 
 #### `test_observability.py`
 
-Tests for OpenTelemetry distributed tracing.
+Tests for tracing with OpenTelemetry.
 
 | Kind | Name |
 |------|------|
@@ -2722,7 +3073,7 @@ Tests for OpenTelemetry distributed tracing.
 
 #### `test_observability_contracts.py`
 
-Phase 0 observability validation for handler-side metrics and warnings.
+Metrics and warnings that the handlers record.
 
 | Kind | Name |
 |------|------|
@@ -2734,7 +3085,7 @@ Phase 0 observability validation for handler-side metrics and warnings.
 
 #### `test_observability_coverage.py`
 
-Coverage tests for handler-level observability spans.
+The handlers create spans.
 
 | Kind | Name |
 |------|------|
@@ -2753,7 +3104,7 @@ Coverage tests for handler-level observability spans.
 
 #### `test_observability_extra_coverage.py`
 
-observability — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for observability.
 
 | Kind | Name |
 |------|------|
@@ -2766,7 +3117,7 @@ observability — consolidated from coverage_boost1-4/4b (backlog N10 re-filing)
 
 #### `test_onnx_torch_free_path.py`
 
-The ONNX embedder must serve without torch, and must not change its vectors.
+The ONNX embedder works without torch and returns the same vectors.
 
 | Kind | Name |
 |------|------|
@@ -2780,7 +3131,7 @@ The ONNX embedder must serve without torch, and must not change its vectors.
 | `def` | `test_a_cold_model_routes_to_the_export_path` |
 | `def` | `test_a_real_encode_does_not_load_torch` |
 
-#### `test_opencode_enhancements.py`
+#### `test_opencode_support.py`
 
 Tests for OpenCode enhancements: model database, cache strategy advisor, pricing, providers.
 
@@ -2804,7 +3155,7 @@ Public-only address policy exercised through the real engine fetch adapter.
 
 #### `test_output_determinism.py`
 
-Cross-process output determinism regression gate.
+The output does not depend on the hash seed of the process.
 
 | Kind | Name |
 |------|------|
@@ -2813,6 +3164,18 @@ Cross-process output determinism regression gate.
 | `def` | `test_skeleton_deterministic_same_process` |
 | `def` | `_run_worker` |
 | `def` | `test_skeleton_deterministic_across_hashseed` |
+
+#### `test_package_layout.py`
+
+Tests for the modules of the package ``semantic_modulator``.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_semantic_modulator_package_exposes_version` |
+| `def` | `test_mcp_registry_wrapper_matches_legacy_setup` |
+| `async def` | `test_mcp_router_wrapper_exposes_route_tool_call` |
+| `def` | `test_bootstrap_wrapper_exposes_server_factory` |
+| `def` | `test_server_uses_the_tooling_gateway` |
 
 #### `test_pagerank_numpy_fallback.py`
 
@@ -2826,7 +3189,7 @@ Tests for PageRank SciPy fallback (Docker ONNX runtime has no scipy).
 
 #### `test_parity_characterization.py`
 
-Phase 0 characterization tests for core MCP compression flows.
+Results of the main MCP tools for a small document.
 
 | Kind | Name |
 |------|------|
@@ -2835,7 +3198,7 @@ Phase 0 characterization tests for core MCP compression flows.
 
 #### `test_parity_e2e.py`
 
-Phase 10 cross-surface launch-readiness tests.
+A workflow across memory, prompts, experiments, connectors and models.
 
 | Kind | Name |
 |------|------|
@@ -2843,22 +3206,22 @@ Phase 10 cross-surface launch-readiness tests.
 | `async def` | `test_platform_workflow_spans_memory_prompt_experiment_connector_and_model` |
 | `async def` | `test_workspace_scopes_isolate_memory_and_connector_outputs` |
 
-#### `test_path_escape_hardening_508.py`
+#### `test_path_patterns.py`
 
-Regression lock: file_id / session_id must not escape their storage dir.
+Include and exclude patterns apply to paths inside the scanned directory.
 
 | Kind | Name |
 |------|------|
-| `class` | `TestValidateSafeStorageId` |
-| `class` | `TestIngestFileIdEscapeRejected` |
-| `class` | `TestDeleteDocumentFileIdEscapeRejected` |
-| `class` | `TestBatchIngestDocumentsFileIdEscapeRejected` |
-| `class` | `TestPersistenceManagerRejectsEscapingFileId` |
-| `class` | `TestSessionJournalRejectsUnsafeSessionId` |
+| `def` | `test_matches` |
+| `def` | `test_many_wildcards_are_matched_quickly` |
+| `def` | `_tree` |
+| `def` | `test_excluded_directories_are_not_entered` |
+| `def` | `test_ingest_directory_leaves_out_dependencies_by_default` |
+| `def` | `test_schema_lists_the_exclusions_that_apply` |
 
 #### `test_path_validator.py`
 
-Comprehensive tests for PathValidator (path traversal prevention).
+Tests for PathValidator, which prevents path traversal (CWE-22).
 
 | Kind | Name |
 |------|------|
@@ -2874,10 +3237,11 @@ Comprehensive tests for PathValidator (path traversal prevention).
 | `class` | `TestMultipleAllowedDirectories` |
 | `class` | `TestIntegration` |
 | `class` | `TestValidateS3Bucket` |
+| `def` | `test_a_symbolic_link_can_be_an_allowed_directory` |
 
 #### `test_performance.py`
 
-Performance tests for Token Saver 5000 v0.7.0.
+Throughput, latency, memory use, cache effectiveness and bursts of requests.
 
 | Kind | Name |
 |------|------|
@@ -2889,7 +3253,7 @@ Performance tests for Token Saver 5000 v0.7.0.
 
 #### `test_persistence_comprehensive.py`
 
-Comprehensive Persistence Tests (v1.0.0 - Phase 1)
+Tests for the persistence layer.
 
 | Kind | Name |
 |------|------|
@@ -2902,11 +3266,11 @@ Comprehensive Persistence Tests (v1.0.0 - Phase 1)
 | `class` | `TestErrorHandlingAndRecovery` |
 | `class` | `TestConcurrentAccess` |
 | `class` | `TestStorageStatsAndUtilities` |
-| `class` | `TestF8AtomicWriteParentDirAutoCreate` |
+| `class` | `TestAtomicWriteCreatesParentDirectories` |
 
 #### `test_persistence_extra_coverage.py`
 
-persistence — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for persistence.
 
 | Kind | Name |
 |------|------|
@@ -2921,6 +3285,7 @@ persistence — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
 | `class` | `TestPersistenceAFMHistory` |
 | `class` | `TestPersistenceLoadDocJSON` |
 | `class` | `TestPersistence` |
+| `def` | `test_lists_of_documents_and_sessions_are_sorted` |
 
 #### `test_persistence_orchestration_service.py`
 
@@ -2943,35 +3308,26 @@ Tests for personalization synthesis from explicit memories.
 | `def` | `test_build_user_profile_extracts_preferences_and_topics` |
 | `def` | `test_summarize_user_memories_returns_compact_summary_view` |
 
-#### `test_phase3_bcd.py`
+#### `test_prepare_raw_chunks.py`
 
-Tests for ROI calculator, budget monitor, and team export (Phase 3B-3D).
+JSON arrays are split into records, and other text goes to the normal chunker.
 
 | Kind | Name |
 |------|------|
-| `async def` | `test_calculate_roi_defaults` |
-| `async def` | `test_calculate_roi_custom_params` |
-| `async def` | `test_calculate_roi_unknown_model_uses_default` |
-| `async def` | `test_calculate_roi_zero_compression` |
-| `async def` | `test_calculate_roi_full_compression` |
-| `async def` | `test_calculate_roi_comparison_format` |
-| `class` | `TestBudgetLimit` |
-| `class` | `TestTokenBudgetMonitor` |
-| `class` | `TestCreateBudgetMonitor` |
-| `async def` | `test_check_budget_handler_no_limits` |
-| `async def` | `test_check_budget_handler_with_recording` |
-| `class` | `TestTeamMemberStats` |
-| `class` | `TestTeamExporter` |
-| `async def` | `test_export_team_data_json` |
-| `async def` | `test_export_team_data_csv` |
-| `async def` | `test_export_team_data_prometheus` |
-| `async def` | `test_export_team_data_empty` |
-| `def` | `test_daily_and_monthly_rollover_use_utc_on_reads_and_writes` |
-| `async def` | `test_budget_handler_defaults_reconfiguration_and_scopes` |
+| `def` | `_bare_compressor` |
+| `def` | `test_json_array_uses_record_chunking_not_text_chunker` |
+| `def` | `test_prose_falls_through_to_text_chunker` |
+| `def` | `test_json_array_kind_but_unsplittable_falls_back` |
+| `def` | `test_jsonl_uses_record_chunking_not_text_chunker` |
+| `def` | `test_jsonl_kind_but_unsplittable_falls_back` |
+| `def` | `test_csv_uses_record_chunking_header_as_own_node` |
+| `def` | `test_csv_multiline_quoted_falls_through` |
+| `def` | `test_ingest_applies_chunk_target_before_embedding` |
+| `def` | `test_custom_jsonl_group_budget_keeps_oversized_records_atomic` |
 
-#### `test_phase4_features.py`
+#### `test_presets_citations_and_streaming.py`
 
-Tests for Phase 4 features: Citation tags, auto ratio exposure, validation hooks,
+Tests for presets, citations, validation hooks, streaming and related features.
 
 | Kind | Name |
 |------|------|
@@ -2987,41 +3343,6 @@ Tests for Phase 4 features: Citation tags, auto ratio exposure, validation hooks
 | `class` | `TestSCARTrainingPipeline` |
 | `class` | `TestCrossDocumentDedup` |
 
-#### `test_phase5_features.py`
-
-Tests for Phase 5 features - 11 new capabilities based on 2025 research papers.
-
-| Kind | Name |
-|------|------|
-| `class` | `TestAttentionPruning` |
-| `class` | `TestSemanticChunking` |
-| `class` | `TestIntraDocDedup` |
-| `class` | `TestContextDecay` |
-| `class` | `TestFidelityScoring` |
-| `class` | `TestMultiLevelSkeleton` |
-| `class` | `TestQueryAdaptiveCompression` |
-| `class` | `TestContextAdvisor` |
-| `class` | `TestCompressionReplay` |
-| `class` | `TestGenerativeRewrite` |
-| `class` | `TestPhase5MCPWiring` |
-
-#### `test_prepare_raw_chunks.py`
-
-#190 unit 2: SemanticCompressor._prepare_raw_chunks routes a structured JSON
-
-| Kind | Name |
-|------|------|
-| `def` | `_bare_compressor` |
-| `def` | `test_json_array_uses_record_chunking_not_text_chunker` |
-| `def` | `test_prose_falls_through_to_text_chunker` |
-| `def` | `test_json_array_kind_but_unsplittable_falls_back` |
-| `def` | `test_jsonl_uses_record_chunking_not_text_chunker` |
-| `def` | `test_jsonl_kind_but_unsplittable_falls_back` |
-| `def` | `test_csv_uses_record_chunking_header_as_own_node` |
-| `def` | `test_csv_multiline_quoted_falls_through` |
-| `def` | `test_ingest_applies_chunk_target_before_embedding` |
-| `def` | `test_custom_jsonl_group_budget_keeps_oversized_records_atomic` |
-
 #### `test_progress_service.py`
 
 Contract tests for app-layer progress rendering service.
@@ -3035,7 +3356,7 @@ Contract tests for app-layer progress rendering service.
 
 #### `test_prompt_cache_audit.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -3048,7 +3369,7 @@ Contract tests for app-layer progress rendering service.
 
 #### `test_prompt_cache_audit_contracts.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -3089,7 +3410,7 @@ Tests for prompt cache expectation tracking and validation.
 
 #### `test_prompt_caching.py`
 
-Tests for prompt caching optimization improvements.
+Responses are structured so that providers can cache the prompt prefix.
 
 | Kind | Name |
 |------|------|
@@ -3146,7 +3467,7 @@ Tests for prompt registry service behavior.
 
 #### `test_prompt_versioning_golden.py`
 
-Golden-ish regression tests for prompt version comparison output.
+Comparison of prompt versions, compared with stored results.
 
 | Kind | Name |
 |------|------|
@@ -3155,7 +3476,7 @@ Golden-ish regression tests for prompt version comparison output.
 
 #### `test_provider_profiles.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -3180,6 +3501,17 @@ Golden-ish regression tests for prompt version comparison output.
 | `def` | `test_minimum_cacheable_tokens_matches_verified_provider_docs` |
 | `def` | `test_claude_mythos_5_minimum_cacheable_tokens_is_unverified_placeholder` |
 | `def` | `test_gpt_5_5_instant_profile` |
+| `def` | `test_both_price_tables_agree` |
+
+#### `test_proxy_baseline.py`
+
+Basic behavior of the proxy components.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestBaselineSchemaCompressor` |
+| `class` | `TestBaselineResponseInterceptor` |
+| `class` | `TestBaselineProxyServer` |
 
 #### `test_proxy_cli.py`
 
@@ -3194,7 +3526,7 @@ Tests for the MCP proxy CLI with savings tracking.
 
 #### `test_proxy_core.py`
 
-Tests for the MCP proxy core components.
+Tests for ResponseInterceptor, SchemaCompressor, ToolIndex, ProxyServer and ProxyConfig.
 
 | Kind | Name |
 |------|------|
@@ -3203,10 +3535,70 @@ Tests for the MCP proxy core components.
 | `class` | `TestSchemaCompressor` |
 | `class` | `TestProxyConfig` |
 | `class` | `TestProxyServer` |
+| `def` | `test_the_tool_count_leaves_out_blocked_tools` |
+
+#### `test_proxy_fidelity.py`
+
+The proxy returns tool results unchanged in meaning and starts any upstream command.
+
+| Kind | Name |
+|------|------|
+| `def` | `_expand` |
+| `def` | `test_default_proxy_result_can_be_restored_exactly` |
+| `def` | `test_json_stays_json_with_every_setting` |
+| `def` | `test_word_removal_keeps_code_and_layout` |
+| `def` | `test_repeated_phrases_round_trip_for_random_layouts` |
+| `def` | `test_ordinary_text_with_a_rule_is_not_mistaken_for_a_dictionary` |
+| `def` | `test_tool_list_without_schema_compression_hides_refused_tools` |
+| `class` | `TestCommandLine` |
+| `def` | `test_proxy_forwards_environment_and_ends_slow_calls` |
+
+#### `test_proxy_read_guard.py`
+
+File reads pass through the proxy unchanged, and the options of ProxyServer are applied.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestByteExactReadGuard` |
+| `class` | `TestProxyServerOptions` |
+| `class` | `TestProxyCliOptions` |
+| `class` | `TestDualPathBoundaryAndCallToolResult` |
+
+#### `test_pruning_decay_and_replay.py`
+
+Tests for the optional compression features that follow published methods.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestAttentionPruning` |
+| `class` | `TestSemanticChunking` |
+| `class` | `TestIntraDocDedup` |
+| `class` | `TestContextDecay` |
+| `class` | `TestFidelityScoring` |
+| `class` | `TestMultiLevelSkeleton` |
+| `class` | `TestQueryAdaptiveCompression` |
+| `class` | `TestContextAdvisor` |
+| `class` | `TestCompressionReplay` |
+| `class` | `TestGenerativeRewrite` |
+| `class` | `TestMcpToolsUseTheFeatures` |
+
+#### `test_public_benchmark.py`
+
+Thresholds for the public benchmark and the features it covers.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestDocumentCompression` |
+| `class` | `TestMeasuredCompressionRatios` |
+| `class` | `TestCLIOutputOptimizer` |
+| `class` | `TestSchemaCompression` |
+| `class` | `TestROICalculator` |
+| `class` | `TestToolProfiles` |
+| `class` | `TestFeatureImports` |
 
 #### `test_quality_gate.py`
 
-Deterministic, INDEPENDENT-oracle compression quality gate (Phase 0).
+Tests for the graders in ``src/quality_gate.py``.
 
 | Kind | Name |
 |------|------|
@@ -3225,7 +3617,7 @@ Deterministic, INDEPENDENT-oracle compression quality gate (Phase 0).
 
 #### `test_quality_predictor.py`
 
-Tests for src/quality_predictor.py — PoC compression quality prediction.
+Tests for src/quality_predictor.py, which estimates the quality of a compression.
 
 | Kind | Name |
 |------|------|
@@ -3240,7 +3632,7 @@ Tests for src/quality_predictor.py — PoC compression quality prediction.
 
 #### `test_query_adaptive_budget_floor.py`
 
-Regression lock: query-adaptive skeleton budget must never collapse below
+A query does not reduce the skeleton below the requested ratio.
 
 | Kind | Name |
 |------|------|
@@ -3250,7 +3642,7 @@ Regression lock: query-adaptive skeleton budget must never collapse below
 
 #### `test_query_guided_compression.py`
 
-TDD coverage for query-guided and evidence-aware compression paths.
+Tests for the query_guided and evidence_aware modes.
 
 | Kind | Name |
 |------|------|
@@ -3261,9 +3653,23 @@ TDD coverage for query-guided and evidence-aware compression paths.
 | `def` | `test_retrieve_evidence_detects_insufficient_query_signal` |
 | `def` | `test_read_skeleton_evidence_aware_includes_status_and_skeleton` |
 
+#### `test_rate_limiter_concurrency.py`
+
+The configured rate holds for concurrent callers.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_concurrent_calls_wait_for_their_own_token` |
+| `def` | `test_call_larger_than_the_burst_waits_and_completes` |
+| `def` | `test_non_blocking_call_is_refused_while_others_wait` |
+| `def` | `test_cancelled_call_returns_its_token` |
+| `def` | `test_wall_clock_changes_do_not_matter` |
+| `def` | `test_rates_come_from_the_environment` |
+| `def` | `test_invalid_rate_names_the_setting` |
+
 #### `test_rate_limiter_extra_coverage.py`
 
-rate limiter — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the rate limiter.
 
 | Kind | Name |
 |------|------|
@@ -3287,7 +3693,7 @@ Tools that read caller-supplied paths must stay inside the allowed directories (
 
 #### `test_read_skeleton_auto_fidelity.py`
 
-Regression locks for the read_skeleton production-default fidelity fix.
+read_skeleton uses the adaptive skeleton ratio unless the caller sets one.
 
 | Kind | Name |
 |------|------|
@@ -3298,6 +3704,56 @@ Regression locks for the read_skeleton production-default fidelity fix.
 | `class` | `TestExplicitAggressiveModePreserved` |
 | `class` | `TestHiddenLineCarriesSummary` |
 | `class` | `TestAdaptiveCurveHasNoCliff` |
+
+#### `test_readme_and_public_guides.py`
+
+The README and the guides describe the current interface.
+
+| Kind | Name |
+|------|------|
+| `def` | `_read` |
+| `def` | `test_github_displays_the_product_readme` |
+| `def` | `test_readme_and_docs_index_link_to_existing_files` |
+| `def` | `test_readme_mentions_multi_tenant_and_web_api_positioning` |
+| `def` | `test_saas_multi_tenant_guide_exists_and_covers_scope_fields` |
+| `def` | `test_workflow_orchestration_guide_exists_and_covers_core_sequences` |
+| `def` | `test_gitignore_separates_workspaces_from_public_inputs` |
+| `def` | `test_public_checkout_has_no_tracked_ignored_files` |
+
+#### `test_regex_runtime.py`
+
+Regular expressions take time proportional to their input, whatever it contains.
+
+| Kind | Name |
+|------|------|
+| `def` | `_blob` |
+| `def` | `_patterns` |
+| `def` | `test_patterns_are_linear` |
+| `def` | `test_large_unbroken_output_is_processed_quickly` |
+| `def` | `test_paths_with_positions_are_kept` |
+| `def` | `test_deeply_nested_json_is_returned_unchanged` |
+| `def` | `test_json_structure_shows_booleans_as_json` |
+
+#### `test_reingest_and_duplicate_handlers.py`
+
+Tests for re-ingestion, duplicate detection and related handlers.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestComputeAdaptiveRatioValidation` |
+| `class` | `TestComputeCostSavingsNegative` |
+| `class` | `TestFindDuplicatesNullGuard` |
+| `class` | `TestDiffReingestNullGuard` |
+| `class` | `TestHandleIngestProtection` |
+| `class` | `TestAtomicPersistence` |
+| `class` | `TestNewMCPHandlers` |
+| `class` | `TestToolRegistration` |
+| `class` | `TestFindDuplicatesTimeout` |
+| `class` | `TestFindDuplicatesTenantScoping` |
+| `def` | `_batch_context` |
+| `class` | `TestHandleBatchIngestTenantScoping` |
+| `class` | `TestValidationHooksDestructive` |
+| `class` | `TestMetricsWiring` |
 
 #### `test_release_contract.py`
 
@@ -3311,7 +3767,7 @@ Check the deployment contract without pushing images or contacting a cluster.
 
 #### `test_reliability.py`
 
-Comprehensive Tests for Reliability Infrastructure
+Tests for TimeoutManager, CircuitBreaker, RetryPolicy and RateLimiter.
 
 | Kind | Name |
 |------|------|
@@ -3344,7 +3800,7 @@ Comprehensive Tests for Reliability Infrastructure
 
 #### `test_rerank_wire.py`
 
-#187 rerank wire: the rerank stage reorders / fails safe (model-free).
+The rerank stage sorts the candidates by the scores of the scorer and keeps them on errors.
 
 | Kind | Name |
 |------|------|
@@ -3356,7 +3812,7 @@ Comprehensive Tests for Reliability Infrastructure
 
 #### `test_reranker_gate.py`
 
-Model-free unit tests for the recall-gated rerank stage (#187).
+Tests for the rerank stage and the condition under which it runs.
 
 | Kind | Name |
 |------|------|
@@ -3375,7 +3831,7 @@ Model-free unit tests for the recall-gated rerank stage (#187).
 
 #### `test_resource_handlers.py`
 
-Comprehensive tests for resource_handlers.py
+Tests for the health and metrics resources and for the should_compress tool.
 
 | Kind | Name |
 |------|------|
@@ -3391,7 +3847,7 @@ Comprehensive tests for resource_handlers.py
 
 #### `test_resource_manager_coverage.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -3407,7 +3863,7 @@ Comprehensive tests for resource_handlers.py
 
 #### `test_resource_manager_extra_coverage.py`
 
-resource manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the resource manager.
 
 | Kind | Name |
 |------|------|
@@ -3418,7 +3874,7 @@ resource manager — consolidated from coverage_boost1-4/4b (backlog N10 re-fili
 
 #### `test_resource_reservation_contract.py`
 
-Tests for atomic resource reservation in token-saver-5000 (ARCH-AUDIT-07).
+Reservation of resources before a document is ingested.
 
 | Kind | Name |
 |------|------|
@@ -3430,7 +3886,7 @@ Tests for atomic resource reservation in token-saver-5000 (ARCH-AUDIT-07).
 
 #### `test_response_formatter.py`
 
-Tests for src/response_formatter.py (ResponseFormatter class).
+Tests for the ResponseFormatter class.
 
 | Kind | Name |
 |------|------|
@@ -3457,6 +3913,19 @@ Tests for src/response_formatter.py (ResponseFormatter class).
 | `def` | `test_format_response_does_not_mutate_input` |
 | `def` | `test_response_with_list_value` |
 
+#### `test_retrieval_fixture_corpus.py`
+
+Tests for ``tests/fixtures/retrieval_fixtures.py`` and its comparison harness.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestParaphraseQueriesHaveZeroContentOverlap` |
+| `class` | `TestLexicalTrapConstructionIsValid` |
+| `class` | `TestQueryClassCoverage` |
+| `class` | `TestChunkCountEngagesRanker` |
+| `def` | `by_path` |
+| `class` | `TestHarnessRunsEndToEndOnBothPaths` |
+
 #### `test_router_binding.py`
 
 Contract tests for app-layer MCP router binding helper.
@@ -3470,28 +3939,9 @@ Contract tests for app-layer MCP router binding helper.
 | `def` | `test_router_binding_request_contract_declared` |
 | `def` | `test_router_binding_validate_bind_request_map_rejects_extra_key` |
 
-#### `test_rsi2_core_perf.py`
+#### `test_runtime_optimization_equivalence.py`
 
-Round 1 RSI-2 performance & byte-identical / <1e-12 equivalence tests.
-
-| Kind | Name |
-|------|------|
-| `def` | `_ref_sequential_gemini` |
-| `def` | `_ref_bill_prefix_turn` |
-| `def` | `_make_node` |
-| `def` | `test_cold_boot_server_skips_heavy_ml_imports` |
-| `def` | `test_similarity_matches_sklearn_within_1e12` |
-| `def` | `test_similarity_sparse_delegates_to_sklearn` |
-| `def` | `test_estimate_gemini_matches_sequential_reference` |
-| `def` | `test_token_estimator_shared_encoder_and_bounded_cache` |
-| `def` | `test_bill_prefix_turn_matches_direct_concatenation_lcp` |
-| `def` | `test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged` |
-| `def` | `test_chunked_retrieval_multiblock_exact_ties_and_nan_row` |
-| `def` | `test_afm_and_embeddings_broken_optional_package_fallback` |
-
-#### `test_rsi2_runtime_perf.py`
-
-Differential and regression tests for Round 1 runtime optimizations.
+Optimized runtime functions give the same results as simple reference implementations.
 
 | Kind | Name |
 |------|------|
@@ -3561,6 +4011,26 @@ Tests for the savings discovery module.
 | `class` | `TestFormatReport` |
 | `class` | `TestConstants` |
 
+#### `test_savings_expansion_debit.py`
+
+SavingsTracker subtracts the tokens of expanded content from the savings.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_tracker` |
+| `def` | `test_savings_event_backward_compatible_defaults` |
+| `def` | `test_record_expansion_debit_reduces_cumulative_savings` |
+| `def` | `test_record_expansion_debit_clamps_negative_input` |
+| `def` | `test_expansion_debit_persists_across_journal_recovery` |
+| `def` | `test_savings_only_journal_recovers_net_tokens_without_ingest` |
+| `def` | `test_mixed_legacy_ingest_savings_and_debit_recovery` |
+| `def` | `test_savings_dashboard_includes_expansion_debits` |
+| `def` | `test_distinct_file_ids_with_identical_tokens_do_not_collide` |
+| `def` | `test_read_skeleton_and_doc_id_alias_do_not_suppress_legacy_ingest` |
+| `def` | `test_replay_keeps_order_and_zero_savings_across_restarts` |
+| `async def` | `test_recover_session_reports_real_ingests_only_once` |
+| `def` | `test_later_revision_of_same_file_is_not_a_duplicate` |
+
 #### `test_savings_tracker.py`
 
 Tests for the SavingsTracker module.
@@ -3590,16 +4060,35 @@ Targeted tests for SCAR alignment score behavior.
 
 #### `test_scar_compressor_extra_coverage.py`
 
-scar compressor — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the SCAR compressor.
 
 | Kind | Name |
 |------|------|
 | `class` | `TestScarCompressor` |
 | `class` | `TestSCAREnhancedCompressor` |
 
+#### `test_schema_compactor.py`
+
+Tests for the schema compactor (levels L0 to L3) and the validator of tool arguments.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestL0AndL1Compaction` |
+| `class` | `TestL3AdaptivePinned` |
+| `class` | `TestPreBindingValidator` |
+
+#### `test_schema_levels.py`
+
+Tests for SchemaCompressionLevel and RouterPolicy.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestSchemaCompressionLevel` |
+| `class` | `TestRouterPolicy` |
+
 #### `test_schema_stability.py`
 
-Tests for schema stability in src/handlers/mcp_core.py.
+The tool schemas are the same for every call and contain no changing values.
 
 | Kind | Name |
 |------|------|
@@ -3616,6 +4105,39 @@ Tests for schema stability in src/handlers/mcp_core.py.
 | `def` | `test_core_stable_profile_contains_required_tools` |
 | `def` | `test_core_stable_is_subset_of_full` |
 | `def` | `test_full_profile_has_more_tools_than_core_stable` |
+
+#### `test_scope_isolation_and_onnx_batching.py`
+
+Isolation between tenants, limits of the URL fetcher and batching of the ONNX embedder.
+
+| Kind | Name |
+|------|------|
+| `async def` | `test_advise_context_isolates_tenant_docs_and_explain_text` |
+| `async def` | `test_generate_rewrite_prompt_blocks_cross_tenant_doc_read` |
+| `async def` | `test_modulate_region_and_validate_node_ids_block_cross_tenant_nodes` |
+| `async def` | `test_temporal_fact_history_and_invalidate_fact_enforce_scope` |
+| `async def` | `test_check_environment_filters_counts_and_stale_documents_by_scope` |
+| `def` | `test_persistence_afm_history_rejects_path_traversal_and_isolates_accounts` |
+| `async def` | `test_afm_handlers_isolate_focus_manager_and_disk_across_accounts` |
+| `async def` | `test_ace_contexts_and_handlers_isolate_accounts` |
+| `async def` | `test_experiment_tracker_isolates_runs_across_accounts` |
+| `async def` | `test_token_optimization_stores_isolate_accounts` |
+| `def` | `test_is_private_ip_blocks_non_global_and_site_local` |
+| `def` | `test_is_blocked_hostname_normalizes_trailing_dot` |
+| `async def` | `test_fetch_url_rejects_userinfo_and_fragments` |
+| `async def` | `test_fetch_url_bounds_dns_resolution_timeout` |
+| `async def` | `test_fetch_url_passes_trust_env_false_and_accept_encoding_identity` |
+| `async def` | `test_fetch_url_rejects_compressed_content_encoding_and_uses_aiter_raw` |
+| `def` | `_build_heterogeneous_raw_manager` |
+| `def` | `test_onnx_raw_ort_microbatches_length_sorts_and_preserves_order_and_parity` |
+| `def` | `test_onnx_optimum_fallback_microbatches_length_sorts_and_preserves_order` |
+| `async def` | `test_fetch_url_uses_dedicated_dns_workers_and_catches_asyncio_timeout` |
+| `async def` | `test_fetch_url_enforces_single_total_wall_clock_deadline_on_slow_drip` |
+| `async def` | `test_afm_owner_ignores_untrusted_user_id_argument` |
+| `async def` | `test_validate_file_id_and_detection_never_enumerate_foreign_tenants` |
+| `async def` | `test_evict_stale_check_env_and_replay_insights_isolate_tenants` |
+| `def` | `test_persistence_afm_history_handles_storage_dir_oserror` |
+| `def` | `test_onnx_encode_batched_empty_input_derives_embedding_dim` |
 
 #### `test_scoped_persistence_security.py`
 
@@ -3637,6 +4159,23 @@ Security and functional tests for scoped document persistence and CWE-22 confine
 | `def` | `test_chroma_interrupted_replacement_keeps_entire_previous_revision` |
 | `def` | `test_chroma_old_collection_upgrade_and_delete` |
 | `def` | `test_chroma_retirement_retry_preserves_json_names_and_prevents_resurrection` |
+
+#### `test_scoped_storage_upgrade.py`
+
+Scoped documents survive a restart for every identity format, and an upgrade from 0.11.0.
+
+| Kind | Name |
+|------|------|
+| `def` | `_chunks` |
+| `def` | `_json_manager` |
+| `def` | `_write_0_11_0_document` |
+| `def` | `test_every_accepted_identity_is_saved_and_restored` |
+| `def` | `test_unusable_identities_are_still_rejected` |
+| `def` | `test_0_11_0_document_is_listed_loaded_and_deleted` |
+| `def` | `test_saving_replaces_the_0_11_0_files` |
+| `def` | `test_a_failed_save_keeps_the_0_11_0_files` |
+| `def` | `test_0_11_0_file_with_another_owner_is_not_served` |
+| `def` | `test_0_11_0_version_history_is_loaded_and_moved` |
 
 #### `test_search_compress_pipeline.py`
 
@@ -3663,9 +4202,33 @@ Tests for the search-then-compress pipeline.
 | `def` | `test_files_scanned_matches_directory` |
 | `def` | `test_run_benchmark_function` |
 
+#### `test_search_scope_and_vector_upgrade.py`
+
+Search ranks only documents in scope, and only vectors of the active embedding model.
+
+| Kind | Name |
+|------|------|
+| `def` | `adapter` |
+| `def` | `_restore` |
+| `class` | `_Persistence` |
+| `def` | `_context` |
+| `def` | `_search` |
+| `def` | `test_vectors_of_another_model_are_replaced_before_ranking` |
+| `def` | `test_query_guided_skeleton_replaces_only_the_vectors_it_ranks` |
+| `def` | `test_current_vectors_are_kept` |
+| `def` | `test_an_update_does_not_reuse_vectors_of_another_model` |
+| `def` | `test_pruning_replaces_vectors_of_another_model` |
+| `def` | `test_scar_counts_only_the_vectors_of_the_named_document` |
+| `def` | `test_other_scopes_cannot_crowd_out_results` |
+| `def` | `test_find_duplicates_never_reports_other_scopes` |
+| `def` | `test_plain_search_uses_the_configured_ranking` |
+| `def` | `test_unknown_ranking_is_reported_and_replaced_by_the_default` |
+| `def` | `test_onnx_pooling_matches_the_published_model_configuration` |
+| `def` | `test_a_query_skeleton_compares_vectors_of_one_model` |
+
 #### `test_search_without_sklearn.py`
 
-Searching must work in the Docker image, which leaves out scikit-learn to stay small.
+Searching works in the Docker image, which does not contain scikit-learn.
 
 | Kind | Name |
 |------|------|
@@ -3677,7 +4240,7 @@ Searching must work in the Docker image, which leaves out scikit-learn to stay s
 
 #### `test_segment_compression_cache.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -3685,7 +4248,7 @@ Searching must work in the Docker image, which leaves out scikit-learn to stay s
 
 #### `test_selection_strategy_toggle.py`
 
-TDD tests for H1 of v1.11.0: selection_strategy parameter on read_skeleton/_generate_skeleton.
+Tests for the selection_strategy parameter of read_skeleton.
 
 | Kind | Name |
 |------|------|
@@ -3694,7 +4257,7 @@ TDD tests for H1 of v1.11.0: selection_strategy parameter on read_skeleton/_gene
 
 #### `test_semantic_compressor_unit.py`
 
-Unit Tests for SemanticCompressor
+Unit tests for SemanticCompressor.
 
 | Kind | Name |
 |------|------|
@@ -3714,11 +4277,10 @@ Unit Tests for SemanticCompressor
 | `class` | `TestEdgeCasesAndRobustness` |
 | `class` | `TestIntegrationScenarios` |
 | `class` | `TestPageRankCaching` |
-| `def` | `run_coverage_report` |
 
 #### `test_semantic_fidelity.py`
 
-Compression Validation Tests (formerly "Semantic Fidelity Benchmark Tests").
+Token counts and format of the skeletons of short documents.
 
 | Kind | Name |
 |------|------|
@@ -3741,7 +4303,7 @@ Contract tests for server alias mapping helpers.
 
 #### `test_server_factory_service.py`
 
-Contract tests for app-layer server factory service, part 1/3.
+Server factory service: core components, class overrides and wiring of the layers.
 
 | Kind | Name |
 |------|------|
@@ -3766,7 +4328,7 @@ Contract tests for app-layer server factory service, part 1/3.
 
 #### `test_server_factory_service_contracts.py`
 
-Contract tests for app-layer server factory service, part 2/3.
+Server factory service: declared contracts and the order of their validation.
 
 | Kind | Name |
 |------|------|
@@ -3792,7 +4354,7 @@ Contract tests for app-layer server factory service, part 2/3.
 
 #### `test_server_factory_service_validation_chain.py`
 
-Contract tests for app-layer server factory service, part 3/3.
+Server factory service: validation of the default build inputs and of contract keys.
 
 | Kind | Name |
 |------|------|
@@ -3819,7 +4381,7 @@ Contract tests for app-layer server factory service, part 3/3.
 
 #### `test_server_lifecycle.py`
 
-Tests for server lifespan management (v0.4.4)
+The server saves its state when it shuts down, also after an error.
 
 | Kind | Name |
 |------|------|
@@ -3845,7 +4407,7 @@ Contract tests for app-layer server service adapter.
 
 #### `test_server_unit.py`
 
-Unit tests for SemanticModulatorServer (src/server.py)
+Unit tests for SemanticModulatorServer.
 
 | Kind | Name |
 |------|------|
@@ -3870,7 +4432,7 @@ Integration contract tests for server wiring from factory output.
 
 #### `test_session_continuity.py`
 
-Tests for session continuity — validates skeleton survival across context compaction.
+Skeletons can still be used after the context of a client was compacted.
 
 | Kind | Name |
 |------|------|
@@ -3879,6 +4441,22 @@ Tests for session continuity — validates skeleton survival across context comp
 | `class` | `TestSkeletonSurvivesTruncation` |
 | `class` | `TestSkeletonSelfContained` |
 | `class` | `TestCompressionPreservesKeyInformation` |
+
+#### `test_session_diff_tracker.py`
+
+Unit tests for SessionDiffTracker.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_first_read_returns_full_and_reread_unchanged_returns_marker` |
+| `def` | `test_small_edit_returns_unified_diff` |
+| `def` | `test_large_edit_returns_full_content` |
+| `def` | `test_force_full_bypasses_unchanged_and_diff` |
+| `def` | `test_lru_eviction_at_max_entries` |
+| `def` | `test_adding_final_newline_reconstructs_byte_exact` |
+| `def` | `test_lf_to_crlf_conversion_preserves_exact_sha256` |
+| `def` | `test_long_single_line_patch_falls_back_to_full` |
+| `def` | `test_diff_mode_reconstruction_matches_bytes_and_sha256` |
 
 #### `test_session_journal.py`
 
@@ -3896,7 +4474,7 @@ Tests for SessionJournal (src/session_journal.py).
 
 #### `test_skeleton_ratio_knob.py`
 
-Regression lock: `ingest_context`'s `skeleton_ratio` param must actually
+The skeleton_ratio argument of ingest_context changes the result.
 
 | Kind | Name |
 |------|------|
@@ -3962,7 +4540,7 @@ Tests for structured segment controls in skill compression engine.
 
 #### `test_source_order_render_surfaces.py`
 
-Source-order render locks for the code skeleton + multi-level skeleton surfaces.
+Code skeletons and multi-level skeletons keep the order of the document.
 
 | Kind | Name |
 |------|------|
@@ -3979,6 +4557,19 @@ End-to-end tests against the real server process and its real handler context.
 | `def` | `test_handlers_only_subscript_context_keys_the_server_supplies` |
 | `def` | `test_document_lifecycle_over_stdio` |
 | `def` | `test_document_lifecycle_over_http` |
+
+#### `test_storage_id_path_escape.py`
+
+file_id and session_id cannot point outside their storage directory.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestValidateSafeStorageId` |
+| `class` | `TestIngestFileIdEscapeRejected` |
+| `class` | `TestDeleteDocumentFileIdEscapeRejected` |
+| `class` | `TestBatchIngestDocumentsFileIdEscapeRejected` |
+| `class` | `TestPersistenceManagerRejectsEscapingFileId` |
+| `class` | `TestSessionJournalRejectsUnsafeSessionId` |
 
 #### `test_structural_summary.py`
 
@@ -4009,7 +4600,7 @@ Tests for structural_summary.py -- AST-based code outline generator.
 
 #### `test_structured_bundles.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -4022,7 +4613,7 @@ Tests for structural_summary.py -- AST-based code outline generator.
 
 #### `test_structured_content.py`
 
-#190 structured-content detection + record splitting (model-free).
+Detection of structured content and splitting into records.
 
 | Kind | Name |
 |------|------|
@@ -4034,7 +4625,7 @@ Tests for structural_summary.py -- AST-based code outline generator.
 
 #### `test_structured_logging.py`
 
-Tests for structured logging with async context propagation.
+Tests for structured logging.
 
 | Kind | Name |
 |------|------|
@@ -4056,7 +4647,7 @@ Tests for structured logging with async context propagation.
 
 #### `test_summary_admonition_strip.py`
 
-Dogfood 2026-07-11: a live compress of httpx's mkdocs docs surfaced
+Admonition markers of MkDocs, such as `!!! note`, do not become summaries.
 
 | Kind | Name |
 |------|------|
@@ -4121,7 +4712,7 @@ Property-based tests for scope identity normalization and isolation.
 
 #### `test_tenancy_scoping.py`
 
-Phase 1 tenancy tests for scoped document identity and isolation.
+Documents of different tenants have separate ids and are isolated from each other.
 
 | Kind | Name |
 |------|------|
@@ -4146,7 +4737,7 @@ Tests for tensor_grep_integration.py
 
 #### `test_token_estimation.py`
 
-Tests for src/token_estimation.py (TokenEstimator class).
+Tests for the TokenEstimator class of src/token_estimation.py.
 
 | Kind | Name |
 |------|------|
@@ -4195,14 +4786,43 @@ Tests for src/token_refiner.py.
 
 #### `test_token_savings.py`
 
-Token Savings Benchmark Tests
+Token counts of skeletons, fidelity levels and searches on small synthetic documents.
 
 | Kind | Name |
 |------|------|
 | `class` | `TestTokenSavings` |
 | `class` | `TestSCARTokenSavings` |
 | `class` | `TestEndToEndSavings` |
-| `def` | `print_summary_report` |
+
+#### `test_tool_call_metrics.py`
+
+Every tool call must appear in the metrics, including the calls that fail.
+
+| Kind | Name |
+|------|------|
+| `def` | `server` |
+| `def` | `call` |
+| `def` | `value` |
+| `def` | `test_successful_and_failed_calls_are_counted` |
+| `def` | `test_names_of_unknown_tools_do_not_create_series` |
+| `def` | `test_active_documents_follow_deletions` |
+| `def` | `test_a_server_without_the_metrics_library_still_answers` |
+| `def` | `test_disabled_collector_accepts_every_recording` |
+| `def` | `test_failed_calls_are_logged_with_the_type_of_the_error` |
+
+#### `test_tool_policy_enforcement.py`
+
+Tool policies, schema levels and the forwarding of calls through the proxy.
+
+| Kind | Name |
+|------|------|
+| `def` | `_sample_tools` |
+| `class` | `TestSymmetricPolicyNormalization` |
+| `class` | `TestSearchToolsTopKBounds` |
+| `class` | `TestInactiveMetaToolsAndMalformedRouterArgs` |
+| `class` | `TestLosslessL0LiteralPreservation` |
+| `class` | `TestCallToolResultAndPreconditionTransport` |
+| `class` | `TestSchemaIdentifiersAndConditions` |
 
 #### `test_tool_profile_service.py`
 
@@ -4224,17 +4844,61 @@ Contract tests for MCP tool profile behavior.
 | `def` | `test_core_stable_profile_contract` |
 | `def` | `test_full_profile_contains_core_stable_tools` |
 
+#### `test_tool_settings_take_effect.py`
+
+Settings that a tool accepts must change what the server does.
+
+| Kind | Name |
+|------|------|
+| `def` | `compressor` |
+| `def` | `_anchors` |
+| `class` | `TestContextWindowAdaptation` |
+| `class` | `TestCompressionProfile` |
+| `def` | `test_connectors_refuse_items_without_content` |
+| `def` | `test_scorer_settings_are_applied` |
+| `async def` | `test_multimodal_ingest_refuses_images` |
+| `class` | `TestEvidenceThreshold` |
+| `def` | `test_mistakes_in_filter_rules_are_reported` |
+| `class` | `TestEmbeddingTier` |
+
 #### `test_toon_bundle_roundtrip.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
 | `def` | `test_handoff_bundle_toon_roundtrip` |
 
+#### `test_toon_quantization.py`
+
+Tests for the quantization of numeric columns in the TOON format.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_quantize_dequantize_within_eps_max_across_bit_widths` |
+| `def` | `test_quantize_handles_constant_none_bool_and_empty_rows` |
+| `def` | `test_quantize_rejects_non_finite_and_invalid_bits` |
+| `def` | `test_quantize_preserves_53_bit_integer_precision_and_extreme_floats` |
+| `def` | `test_quantize_mixed_large_int_and_float_preserves_precision` |
+
+#### `test_toon_round_trip.py`
+
+The output of toon_encode can be read back without changes.
+
+| Kind | Name |
+|------|------|
+| `def` | `_call` |
+| `def` | `test_rows_survive_a_round_trip` |
+| `def` | `test_tools_return_the_encoded_data` |
+| `def` | `test_single_object_is_returned_as_a_row` |
+| `def` | `test_data_without_objects_is_rejected` |
+| `def` | `test_invalid_input_is_reported` |
+| `def` | `test_bundle_text_survives_a_round_trip` |
+| `def` | `test_schema_accepts_a_list` |
+
 #### `test_toon_savings_not_overstated.py`
 
-`estimate_token_savings` overstated TOON's benefit by ~31 percentage points.
+`estimate_token_savings` reports the saving that tiktoken measures.
 
 | Kind | Name |
 |------|------|
@@ -4243,13 +4907,13 @@ Contract tests for MCP tool profile behavior.
 | `def` | `test_the_reported_saving_matches_a_real_tokenizer` |
 | `def` | `test_toon_really_does_save_a_lot` |
 | `def` | `test_it_does_not_divide_by_zero_on_empty_input` |
-| `def` | `test_toon_encode_handler_baseline_is_compact_json_not_pretty_printed` |
+| `def` | `test_toon_encode_handler_compares_with_compact_json` |
 | `def` | `test_estimator_normalizes_a_pretty_printed_baseline` |
 | `def` | `test_estimator_does_not_zero_out_non_json_input` |
 
 #### `test_toon_serializer_coverage.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -4259,7 +4923,7 @@ Contract tests for MCP tool profile behavior.
 
 #### `test_training_utils_coverage.py`
 
-(no module docstring — see symbols below)
+(No module docstring.)
 
 | Kind | Name |
 |------|------|
@@ -4285,29 +4949,29 @@ Tests for transcript extraction pipeline (src/transcript_extractor.py).
 
 #### `test_url_fetcher.py`
 
-Tests for SSRF-hardened URL fetcher (src/url_fetcher.py).
+Tests for src/url_fetcher.py: its protection against SSRF, successful requests and errors.
 
 | Kind | Name |
 |------|------|
 | `def` | `_make_transport` |
 | `async def` | `test_fetch_url_happy_path_returns_decoded_text` |
 | `async def` | `test_fetch_url_returns_json_content` |
-| `async def` | `test_mitigation_1_http_scheme_rejected` |
-| `async def` | `test_mitigation_1_ftp_scheme_rejected` |
-| `async def` | `test_mitigation_1_no_hostname_rejected` |
-| `async def` | `test_mitigation_3_301_redirect_rejected` |
-| `async def` | `test_mitigation_3_302_redirect_rejected` |
-| `async def` | `test_mitigation_3_307_redirect_rejected` |
-| `async def` | `test_mitigation_4_content_length_header_too_large` |
-| `async def` | `test_mitigation_4_body_too_large_no_content_length` |
-| `async def` | `test_mitigation_4_exactly_10_mb_is_allowed` |
-| `async def` | `test_mitigation_4_size_cap_aborts_stream_without_buffering_whole_body` |
-| `async def` | `test_mitigation_6_binary_content_type_rejected` |
-| `async def` | `test_mitigation_6_image_content_type_rejected` |
-| `async def` | `test_mitigation_6_text_html_allowed` |
-| `async def` | `test_mitigation_6_application_xml_allowed` |
-| `async def` | `test_mitigation_6_application_yaml_allowed` |
-| `async def` | `test_mitigation_6_application_x_yaml_allowed` |
+| `async def` | `test_http_scheme_rejected` |
+| `async def` | `test_ftp_scheme_rejected` |
+| `async def` | `test_no_hostname_rejected` |
+| `async def` | `test_301_redirect_rejected` |
+| `async def` | `test_302_redirect_rejected` |
+| `async def` | `test_307_redirect_rejected` |
+| `async def` | `test_content_length_header_too_large` |
+| `async def` | `test_body_too_large_no_content_length` |
+| `async def` | `test_exactly_10_mb_is_allowed` |
+| `async def` | `test_size_cap_aborts_stream_without_buffering_whole_body` |
+| `async def` | `test_binary_content_type_rejected` |
+| `async def` | `test_image_content_type_rejected` |
+| `async def` | `test_text_html_allowed` |
+| `async def` | `test_application_xml_allowed` |
+| `async def` | `test_application_yaml_allowed` |
+| `async def` | `test_application_x_yaml_allowed` |
 | `async def` | `test_non_2xx_status_raises_error` |
 | `async def` | `test_server_error_raises_error` |
 | `async def` | `test_urlfetcherror_has_code_attribute` |
@@ -4315,10 +4979,13 @@ Tests for SSRF-hardened URL fetcher (src/url_fetcher.py).
 | `async def` | `test_identity_encoding_controls_keep_request_pinning` |
 | `async def` | `test_encoded_response_rejected_before_iteration_or_decoder` |
 | `async def` | `test_gzip_expansion_rejected_before_decompression` |
+| `async def` | `test_an_http_error_is_not_reported_as_a_private_address` |
+| `async def` | `test_a_failed_connection_is_not_reported_as_a_private_address` |
+| `def` | `test_an_unknown_host_is_not_reported_as_a_private_address` |
 
 #### `test_url_fetcher_deadline.py`
 
-Overall fetch deadline, cancellation and bounded daemon-DNS lifecycle regressions.
+Deadline and cancellation of a fetch, and the limited number of DNS threads.
 
 | Kind | Name |
 |------|------|
@@ -4338,7 +5005,7 @@ Overall fetch deadline, cancellation and bounded daemon-DNS lifecycle regression
 
 #### `test_url_fetcher_ip_pinning.py`
 
-#282 — DNS-rebind TOCTOU close: pin the validated IP to the connection.
+``fetch_url`` connects to the IP address that it has validated.
 
 | Kind | Name |
 |------|------|
@@ -4348,25 +5015,25 @@ Overall fetch deadline, cancellation and bounded daemon-DNS lifecycle regression
 
 #### `test_url_fetcher_nonblocking.py`
 
-#219: DNS resolution in ``fetch_url`` must run OFF the event loop.
+``fetch_url`` resolves DNS names outside the event loop.
 
 | Kind | Name |
 |------|------|
 | `async def` | `test_dns_resolution_does_not_block_event_loop` |
 
-#### `test_url_fetcher_ssrf_fence_6b.py`
+#### `test_url_fetcher_size_cap.py`
 
-Phase 2 Chunk 6B SSRF regression fence for token-saver url_fetcher.py.
+Tests for the response size limit and the https requirement of ``fetch_url``.
 
 | Kind | Name |
 |------|------|
 | `def` | `_make_transport` |
-| `class` | `TestClassESizeCap` |
-| `class` | `TestClassFSchemeAndRedirectFence` |
+| `class` | `TestSizeCap` |
+| `class` | `TestScheme` |
 
 #### `test_url_fetcher_ssrf_hardening.py`
 
-Tests for the 4 new SSRF hardening mitigations added in Phase 2 Chunk 6A.
+Further tests for the protection of src/url_fetcher.py against SSRF.
 
 | Kind | Name |
 |------|------|
@@ -4379,7 +5046,7 @@ Tests for the 4 new SSRF hardening mitigations added in Phase 2 Chunk 6A.
 
 #### `test_ux_improvements.py`
 
-UX Improvements Test Suite (v0.4.1)
+Tests for fidelity recommendations, suggestions in error messages and size estimates.
 
 | Kind | Name |
 |------|------|
@@ -4390,7 +5057,7 @@ UX Improvements Test Suite (v0.4.1)
 
 #### `test_validation_hooks_file_id.py`
 
-Tests for ``_validate_ingest`` — file_id character class.
+``_validate_ingest`` accepts file ids such as ``src/auth.py`` and ``doc-auth-layer``.
 
 | Kind | Name |
 |------|------|
@@ -4398,15 +5065,16 @@ Tests for ``_validate_ingest`` — file_id character class.
 
 #### `test_version_manager_extra_coverage.py`
 
-version manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
+Additional tests for the version manager.
 
 | Kind | Name |
 |------|------|
 | `class` | `TestVersionManager` |
+| `def` | `test_versions_are_found_by_number_after_old_ones_are_removed` |
 
 #### `test_visualization.py`
 
-Tests for Graph Visualization (v0.6.0)
+Tests for GraphVisualizer and the visualization tools.
 
 | Kind | Name |
 |------|------|
@@ -4420,328 +5088,8 @@ Tests for Graph Visualization (v0.6.0)
 | `class` | `TestHTMLVisualization` |
 | `class` | `TestCompressionDecisionExplanation` |
 | `class` | `TestMCPToolIntegration` |
-
-#### `test_w1_cache_alignment.py`
-
-Unit tests for cache_align_sections and advise_with_cache_economics (CL 3a).
-
-| Kind | Name |
-|------|------|
-| `def` | `test_cache_align_sections_sorts_by_volatility_and_pins_anchors` |
-| `def` | `test_cache_align_sections_respects_max_reorder_moves` |
-| `def` | `test_advise_with_cache_economics_abstains_when_tier_would_break` |
-| `def` | `test_advise_with_cache_economics_caps_ratio_to_preserve_tier` |
-| `def` | `test_advise_with_cache_economics_abstains_above_crossover_hit_rate` |
-| `def` | `test_advise_with_cache_economics_uses_capc_net_savings_formula` |
-| `def` | `test_cache_align_sections_detects_volatile_prefix_leak_and_suppresses_breakpoints` |
-
-#### `test_w1_cache_economics.py`
-
-Unit tests for src/cache_economics.py (CL 1).
-
-| Kind | Name |
-|------|------|
-| `def` | `test_presets_have_expected_parameters` |
-| `def` | `test_compute_crossover_hit_rate_capc_formula` |
-| `def` | `test_compute_tier_preserving_max_ratio` |
-| `def` | `test_bill_prefix_turn_lcp_reads_and_writes` |
-| `def` | `test_bill_prefix_turn_enforces_persistent_tier_and_token_lcp` |
-| `def` | `test_bill_prefix_turn_full_miss` |
-| `def` | `test_explain_analyze_trace_dataclass` |
-| `def` | `test_cache_economics_requires_tiktoken_and_exposes_tokenizer_name` |
-
-#### `test_w1_cache_economics_char.py`
-
-Baseline characterization tests for Wave 1 modules.
-
-| Kind | Name |
-|------|------|
-| `def` | `_make_isolated_tracker` |
-| `def` | `test_savings_tracker_baseline_record_and_report` |
-| `def` | `test_compression_advisor_baseline_estimate` |
-| `def` | `test_evaluate_prompt_stability_baseline` |
-
-#### `test_w1_diff_reread.py`
-
-Unit tests for SessionDiffTracker (CL 3b).
-
-| Kind | Name |
-|------|------|
-| `def` | `test_first_read_returns_full_and_reread_unchanged_returns_marker` |
-| `def` | `test_small_edit_returns_unified_diff` |
-| `def` | `test_large_edit_returns_full_content` |
-| `def` | `test_force_full_bypasses_unchanged_and_diff` |
-| `def` | `test_lru_eviction_at_max_entries` |
-| `def` | `test_adding_final_newline_reconstructs_byte_exact` |
-| `def` | `test_lf_to_crlf_conversion_preserves_exact_sha256` |
-| `def` | `test_long_single_line_patch_falls_back_to_full` |
-| `def` | `test_diff_mode_reconstruction_matches_bytes_and_sha256` |
-
-#### `test_w1_savings_debit.py`
-
-Unit tests for honest expansion debits in SavingsTracker (CL 2).
-
-| Kind | Name |
-|------|------|
-| `def` | `_make_tracker` |
-| `def` | `test_savings_event_backward_compatible_defaults` |
-| `def` | `test_record_expansion_debit_reduces_cumulative_savings` |
-| `def` | `test_record_expansion_debit_clamps_negative_input` |
-| `def` | `test_expansion_debit_persists_across_journal_recovery` |
-| `def` | `test_savings_only_journal_recovers_net_tokens_without_ingest` |
-| `def` | `test_mixed_legacy_ingest_savings_and_debit_recovery` |
-| `def` | `test_savings_dashboard_includes_expansion_debits` |
-| `def` | `test_distinct_file_ids_with_identical_tokens_do_not_collide` |
-| `def` | `test_read_skeleton_and_doc_id_alias_do_not_suppress_legacy_ingest` |
-| `def` | `test_replay_keeps_order_and_zero_savings_across_restarts` |
-| `async def` | `test_recover_session_reports_real_ingests_only_once` |
-| `def` | `test_later_revision_of_same_file_is_not_a_duplicate` |
-
-#### `test_w1_security_onnx_regressions.py`
-
-Regression tests for Wave 1 security & ONNX batching fixes (Findings #1, #2, #5, #11).
-
-| Kind | Name |
-|------|------|
-| `async def` | `test_advise_context_isolates_tenant_docs_and_explain_text` |
-| `async def` | `test_generate_rewrite_prompt_blocks_cross_tenant_doc_read` |
-| `async def` | `test_modulate_region_and_validate_node_ids_block_cross_tenant_nodes` |
-| `async def` | `test_temporal_fact_history_and_invalidate_fact_enforce_scope` |
-| `async def` | `test_check_environment_filters_counts_and_stale_documents_by_scope` |
-| `def` | `test_persistence_afm_history_rejects_path_traversal_and_isolates_accounts` |
-| `async def` | `test_afm_handlers_isolate_focus_manager_and_disk_across_accounts` |
-| `async def` | `test_ace_contexts_and_handlers_isolate_accounts` |
-| `async def` | `test_experiment_tracker_isolates_runs_across_accounts` |
-| `async def` | `test_token_optimization_stores_isolate_accounts` |
-| `def` | `test_is_private_ip_blocks_non_global_and_site_local` |
-| `def` | `test_is_blocked_hostname_normalizes_trailing_dot` |
-| `async def` | `test_fetch_url_rejects_userinfo_and_fragments` |
-| `async def` | `test_fetch_url_bounds_dns_resolution_timeout` |
-| `async def` | `test_fetch_url_passes_trust_env_false_and_accept_encoding_identity` |
-| `async def` | `test_fetch_url_rejects_compressed_content_encoding_and_uses_aiter_raw` |
-| `def` | `_build_heterogeneous_raw_manager` |
-| `def` | `test_onnx_raw_ort_microbatches_length_sorts_and_preserves_order_and_parity` |
-| `def` | `test_onnx_optimum_fallback_microbatches_length_sorts_and_preserves_order` |
-| `async def` | `test_fetch_url_uses_dedicated_dns_workers_and_catches_asyncio_timeout` |
-| `async def` | `test_fetch_url_enforces_single_total_wall_clock_deadline_on_slow_drip` |
-| `async def` | `test_afm_owner_ignores_untrusted_user_id_argument` |
-| `async def` | `test_validate_file_id_and_detection_never_enumerate_foreign_tenants` |
-| `async def` | `test_evict_stale_check_env_and_replay_insights_isolate_tenants` |
-| `def` | `test_persistence_afm_history_handles_storage_dir_oserror` |
-| `def` | `test_onnx_encode_batched_empty_input_derives_embedding_dim` |
-
-#### `test_w1_wiring.py`
-
-Wiring tests for Wave 1 handlers (CL 4).
-
-| Kind | Name |
-|------|------|
-| `async def` | `test_modulate_region_records_expansion_debit` |
-| `async def` | `test_get_original_output_records_expansion_debit` |
-| `async def` | `test_handle_advise_context_with_explain_true` |
-| `def` | `test_get_tracker_does_not_overwrite_existing_model_when_omitted` |
-| `def` | `test_prompt_registry_wires_cache_align_sections` |
-| `def` | `test_file_sync_manager_wires_session_diff_tracker` |
-| `def` | `test_advise_context_schema_declares_explain_properties` |
-| `async def` | `test_check_file_sync_wires_track_or_diff_reread` |
-| `async def` | `test_check_file_sync_preserves_crlf_on_reread` |
-
-#### `test_w2_audit_blockers.py`
-
-Regression tests for Wave 2 Daybreak Blue & Sol audit blockers.
-
-| Kind | Name |
-|------|------|
-| `def` | `_sample_tools` |
-| `class` | `TestSymmetricPolicyNormalization` |
-| `class` | `TestSearchToolsTopKBounds` |
-| `class` | `TestInactiveMetaToolsAndMalformedRouterArgs` |
-| `class` | `TestLosslessL0LiteralPreservation` |
-| `class` | `TestCallToolResultAndPreconditionTransport` |
-| `class` | `TestSol62RemainingFixes` |
-
-#### `test_w2_cache_router.py`
-
-Tests for CacheRouter 4-stage filtering, state gating, and prefix stability (Wave 2 CL 3b).
-
-| Kind | Name |
-|------|------|
-| `def` | `_make_80_tools` |
-| `class` | `TestCacheRouterFourStageFilter` |
-| `class` | `TestStatePreconditionsAndHallucinationGate` |
-| `class` | `TestResidentPrefixStability20Turns` |
-| `class` | `TestSecurityHardeningCacheRouter` |
-
-#### `test_w2_proxy_char.py`
-
-Characterization tests capturing baseline behavior of proxy components (Wave 2 CL 0).
-
-| Kind | Name |
-|------|------|
-| `class` | `TestBaselineSchemaCompressor` |
-| `class` | `TestBaselineResponseInterceptor` |
-| `class` | `TestBaselineProxyServer` |
-
-#### `test_w2_read_guard.py`
-
-Tests for Byte-Exact File-Read Guard and ProxyServer Wave 2 wiring (CL 3c & CL 4).
-
-| Kind | Name |
-|------|------|
-| `class` | `TestByteExactReadGuard` |
-| `class` | `TestProxyServerWave2Wiring` |
-| `class` | `TestProxyCLIWave2Flags` |
-| `class` | `TestDualPathBoundaryAndCallToolResult` |
-
-#### `test_w2_schema_compactor.py`
-
-Tests for L0-L3 Schema Compactor and <0.5ms Pre-Binding Validator (Wave 2 CL 3a).
-
-| Kind | Name |
-|------|------|
-| `class` | `TestL0AndL1Compaction` |
-| `class` | `TestL3AdaptivePinned` |
-| `class` | `TestPreBindingValidator` |
-
-#### `test_w2_schema_levels.py`
-
-Tests for SchemaCompressionLevel and RouterPolicy contracts (Wave 2 CL 1).
-
-| Kind | Name |
-|------|------|
-| `class` | `TestSchemaCompressionLevel` |
-| `class` | `TestRouterPolicy` |
-
-#### `test_w3_acon_optimizer.py`
-
-Tests for Wave 3 Acon failure-driven rule optimizer with omega-verified-rsi gate.
-
-| Kind | Name |
-|------|------|
-| `def` | `_sample_fixtures` |
-| `class` | `TestAconRuleOptimizer` |
-
-#### `test_w3_context_char.py`
-
-Baseline characterization tests for Wave 3 dependencies (CL 0).
-
-| Kind | Name |
-|------|------|
-| `class` | `TestTeeStoreBaseline` |
-| `class` | `TestFocusManagerBaseline` |
-| `class` | `TestCompressionReplayAndACEBaseline` |
-| `class` | `TestAFMMessagePositionalAndPersistence` |
-
-#### `test_w3_dtoc.py`
-
-Tests for Wave 3 DTOC manage_context, TeeStore redaction & scope isolation.
-
-| Kind | Name |
-|------|------|
-| `class` | `TestTeeStoreSecurityAndTokens` |
-| `class` | `TestContextVisibilityManager` |
-| `class` | `TestManageContextMCPTool` |
-| `class` | `TestW3AuditRegressions` |
-| `def` | `test_mixed_manage_rollback_on_tee_persist_failure` |
-
-#### `test_w3_extractive_lora.py`
-
-Tests for Wave 3 local loopback Extractive LoRA tier.
-
-| Kind | Name |
-|------|------|
-| `class` | `TestLoopbackUrlValidation` |
-| `class` | `TestIntentBudgetAndExtractiveness` |
-| `class` | `TestExtractiveLoRAAdapter` |
-| `class` | `TestExtractiveLoraSecurityAndTokenEstimator` |
-
-#### `test_w4_code_char.py`
-
-CL 0 characterization tests for baseline CodeSemanticCompressor and TOONSerializer.
-
-| Kind | Name |
-|------|------|
-| `def` | `_mock_code_compressor` |
-| `def` | `test_code_compressor_baseline_language_and_chunking` |
-| `def` | `test_code_compressor_baseline_ingest_and_skeleton` |
-| `def` | `test_toon_serializer_baseline_roundtrip_and_savings` |
-
-#### `test_w4_compact_prompt.py`
-
-CL 3c tests for CompactPrompt tabular quantization in TOONSerializer.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_quantize_dequantize_within_eps_max_across_bit_widths` |
-| `def` | `test_quantize_handles_constant_none_bool_and_empty_rows` |
-| `def` | `test_quantize_rejects_non_finite_and_invalid_bits` |
-| `def` | `test_quantize_preserves_53_bit_integer_precision_and_extreme_floats` |
-| `def` | `test_quantize_mixed_large_int_and_float_preserves_precision` |
-
-#### `test_w4_flowplan.py`
-
-CL 3b tests for FlowPlan CFG/DFG summary and delta verifier.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_extract_code_flow_captures_cfg_dfg_and_latency` |
-| `def` | `test_verify_code_flow_delta_detects_missing_branch_removed_return_dropped_call` |
-| `def` | `test_verify_code_flow_delta_detects_unreached_edits` |
-| `def` | `test_verify_code_flow_delta_with_expected_changes_and_syntax_error` |
-| `async def` | `test_mcp_verify_code_flow_delta_and_budget_tokens_wiring` |
-| `def` | `test_extract_code_flow_does_not_recurse_into_nested_scopes` |
-| `def` | `test_exhaustive_branch_termination_and_preexisting_unreachable_lines` |
-| `def` | `test_branch_swap_and_dfg_expression_swap_detected_within_latency_budget` |
-| `def` | `test_verify_code_flow_delta_strict_expected_changes_validation` |
-| `def` | `test_multiline_unreachable_edit_and_unknown_constraint_key` |
-
-#### `test_w4_longcodezip.py`
-
-CL 1 & CL 3a tests for LongCodeZip exact 0/1 knapsack code compression.
-
-| Kind | Name |
-|------|------|
-| `def` | `_brute_force_best_value` |
-| `def` | `test_knapsack_exact_matches_brute_force` |
-| `def` | `test_knapsack_handles_zero_budget_negative_budget_and_zero_cost_items` |
-| `def` | `test_partition_ast_blocks_covers_kinds_and_query_boost` |
-| `def` | `test_compress_code_with_knapsack_respects_budget` |
-| `def` | `test_knapsack_trims_when_joined_tokens_exceed_budget` |
-| `async def` | `test_mcp_compress_codebase_respects_budget_tokens` |
-| `def` | `test_code_compressor_wires_optional_budget_tokens` |
-| `def` | `test_solve_knapsack_exact_unit_blocks_budget_5` |
-| `async def` | `test_mcp_compress_codebase_rejects_invalid_max_files` |
-
-#### `test_w5_dogfood.py`
-
-Wave 5 in-process smoke test for scripts/benchmarks/dogfood_2026_sota.py.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_offline_dogfood_suite_passes_all_invariants` |
-| `def` | `test_live_mode_fails_closed_without_budget_or_provider` |
-
-#### `test_wave4_ts5k_hardening.py`
-
-Wave 4 CL 4.2 hardening tests for token-saver-5000.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_docs_handlers_cold_import_zero_network_and_fast` |
-| `class` | `_FakeUrllibResponse` |
-| `async def` | `test_docs_handlers_lazy_fetch_single_flight_and_ttl_cache` |
-| `async def` | `test_docs_handlers_transient_failure_backoff_and_retry` |
-| `async def` | `test_docs_handlers_local_fast_path_and_bounded_read` |
-| `def` | `test_read_bounded_bytes_rejects_zero_arg_read_without_unbounded_fallback` |
-| `async def` | `test_upstream_client_passes_cwd_to_stdio_server_parameters` |
-| `async def` | `test_upstream_client_real_subprocess_cwd_smoke` |
-| `def` | `test_proxy_cli_exposes_upstream_cwd` |
-| `def` | `test_proxy_cli_forwards_upstream_cwd_to_stdio_params` |
-| `def` | `test_http_server_default_host_is_localhost` |
-| `async def` | `test_http_metrics_bearer_auth_matrix` |
-| `def` | `test_dockerfile_pins_python_digest_and_sets_http_host` |
-| `def` | `test_embedding_cache_del_does_not_swallow_base_exceptions` |
-| `def` | `test_embedding_cache_del_handles_os_error_cleanly` |
+| `def` | `test_unknown_document_is_reported_with_a_suggestion` |
+| `def` | `test_invalid_graph_options_are_not_reported_as_a_missing_document` |
 
 #### `test_web_connector.py`
 
@@ -4753,7 +5101,7 @@ Tests for web connector normalization.
 
 #### `test_wiring_integration.py`
 
-Integration tests for Phase 5 wiring — verifies that modules are actually
+The compression pipeline and the MCP tools use the optional modules.
 
 | Kind | Name |
 |------|------|
@@ -4764,36 +5112,12 @@ Integration tests for Phase 5 wiring — verifies that modules are actually
 | `class` | `TestIngestWiring` |
 | `class` | `TestSkeletonWiring` |
 | `class` | `TestSearchWiring` |
-| `class` | `TestPhase5ToolsWork` |
+| `class` | `TestToolsReturnResults` |
 | `class` | `TestSemanticChunking` |
 | `class` | `TestIntraDocRepetition` |
 | `class` | `TestQueryAdaptive` |
 | `class` | `TestWorkflowGuidance` |
 
-#### `test_worldclass_batch1.py`
-
-World-Class Compression Sprint — Batch 1 regression locks (2026-07-01).
-
-| Kind | Name |
-|------|------|
-| `def` | `_make_context` |
-| `def` | `_make_skeleton` |
-| `def` | `_make_estimate` |
-| `async def` | `test_ingest_surfaces_reasoning_confidence_and_estimated_compressed` |
-| `async def` | `test_ingest_small_doc_returns_honesty_note` |
-| `def` | `test_hidden_boilerplate_hoisted_to_header_once` |
-
-#### `test_worldclass_batch2.py`
-
-World-Class Compression Sprint — Task 4: summary + entity quality (2026-07-02).
-
-| Kind | Name |
-|------|------|
-| `def` | `_bare_compressor` |
-| `class` | `TestEntityStopwordFilter` |
-| `class` | `TestEntityMarkdownLinkStrip` |
-| `class` | `TestSummaryMarkdownStrip` |
-
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

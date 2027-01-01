@@ -1,7 +1,4 @@
-"""Comprehensive tests for the cli_benchmark package.
-
-All tests are dry-run / unit level — no real API calls are made.
-"""
+"""Tests for the cli_benchmark package. They make no API calls."""
 
 from __future__ import annotations
 
@@ -357,9 +354,9 @@ class TestPricing:
         """compute_cost for a Gemini model uses correct rates."""
         from src.cli_benchmark.pricing import compute_cost
 
-        # gemini-2.5-flash: $0.15/M input, $0.60/M output
+        # gemini-2.5-flash: $0.30/M input, $2.50/M output
         cost = compute_cost("gemini-2.5-flash", 1_000_000, 1_000_000)
-        assert abs(cost - 0.75) < 0.001
+        assert abs(cost - 2.80) < 0.001
 
     def test_pricing_unknown_model(self):
         """compute_cost falls back to default pricing for unknown models."""

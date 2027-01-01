@@ -1,22 +1,8 @@
-"""Handler-side chunk selection must be boundary-safe (#420).
+"""The handlers select the chunks of exactly one document.
 
-Found by dogfooding live prod: `read_skeleton(file_id="400-coldstart-recheck")`
-with NO query came back compressed against the H1 of a DIFFERENT document,
-`400-coldstart-recheck-large`. Measured harm from the response's own
-pipeline.stages: 80 nodes -> 40, and the compression ratio got WORSE
-(2.194 -> 1.706), against a query the caller never issued.
-
-Cause: `compression_handlers.py` reconstructed the auto-mode raw_text with
-`nid.startswith(scoped_file_id)`. `"400-coldstart-recheck-large_n0"` starts
-with `"400-coldstart-recheck"`, so the shorter document vacuumed in the
-longer one's chunks and `_extract_h1_query` found its heading.
-
-`semantic_compressor._node_belongs_to_file` already exists for exactly this
--- its docstring names the same collision ("foobar_n0".startswith("foo")) and
-lists the surfaces it broke: "skeletons, search, stats and diff re-ingestion".
-It was applied in the compressor and never adopted by the handlers. These
-tests bind the handler side behaviourally so a source-level regression cannot
-pass them.
+Node ids start with the document id, and one document id can start with another:
+"report-large_n0" starts with "report". The handlers must use ``_node_belongs_to_file``, as the
+compressor does. Otherwise the text or the heading of another document would be used.
 """
 
 from __future__ import annotations
@@ -54,8 +40,7 @@ class TestPrefixSiblingIsolation:
         ]
 
     def test_reconstructed_text_carries_no_sibling_content(self):
-        """The concrete failure: the sibling's heading leaked into raw_text and
-        then became the synthesised query."""
+        """The heading of another document is not used to build a query."""
         text = "\n\n".join(node.text for _, node in chunks_for_file(_corpus(), "doc"))
         assert "LONG doc heading" not in text
         assert "SHORT doc heading" in text
@@ -75,8 +60,7 @@ class TestCodeNodeIdsAlsoIsolate:
 
 class TestOrdering:
     def test_selection_is_sorted_for_deterministic_reconstruction(self):
-        """Order carries document structure -- the heading heuristic depends
-        on the first chunk actually being the first chunk."""
+        """The chunks keep the order of the document, on which the heading heuristic depends."""
         shuffled = {
             "doc_n1": _Node("second"),
             "doc_n0": _Node("first"),

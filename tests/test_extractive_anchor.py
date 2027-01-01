@@ -1,18 +1,18 @@
-"""Model-free unit tests for `_extractive_anchor_content` (world-class audit #1).
+"""Tests for `_extractive_anchor_content`.
 
-A kept anchor should render budgeted extractive content (leading sentences up to a
-token budget), not a 1-sentence `_generate_summary`. Tested via `object.__new__`
-with `use_tiktoken=False` so `_count_tokens` uses its deterministic word-count
-fallback — no model load, no HF cache (see the `compression-engine-sota` skill).
+An anchor shows the first sentences of a section up to a token budget. Without tiktoken, words
+are counted, so no model is needed.
 """
 
 from __future__ import annotations
 
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 
 
 def _bare() -> SemanticCompressor:
     svc = object.__new__(SemanticCompressor)
+    CompressorState.__init__(svc)
     svc.use_tiktoken = False  # force _count_tokens' word-count fallback (model-free)
     svc.tokenizer = None
     return svc
@@ -29,7 +29,7 @@ def test_keeps_multiple_sentences_up_to_budget():
     svc = _bare()
     text = "First sentence here. Second sentence follows. Third one too. Fourth extra."
     out = svc._extractive_anchor_content(text, 100)
-    # The audit-#1 improvement: MORE than one sentence when the budget allows.
+    # More than one sentence if the budget allows it.
     assert "First sentence here." in out
     assert "Second sentence follows." in out
     assert out.count(".") >= 2
@@ -71,9 +71,7 @@ def test_deterministic_source_order_preserved():
 
 
 def test_strips_bold_italic_emphasis():
-    """Dogfood 2026-07-12: `**token-bucket**` leaked its asterisks into a kept
-    anchor's extractive render. Strip paired `*`/`**` emphasis; keep the inner
-    words AND snake_case identifiers (underscore emphasis is left alone)."""
+    """Markdown emphasis with asterisks is removed; snake_case names stay unchanged."""
     svc = _bare()
     text = "The edge enforces a **token-bucket** rate limiter and an *async* queue."
     out = svc._extractive_anchor_content(text, 100)

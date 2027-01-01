@@ -1,50 +1,9 @@
 """
-Health check and diagnostics for production monitoring.
+Health checks for the HTTP server.
 
-Provides liveness, readiness, and detailed diagnostics endpoints for monitoring
-the Token Saver 5000 MCP server in production environments.
-
-Features:
-- Liveness check (server running)
-- Readiness check (dependencies available)
-- Detailed diagnostics (model loaded, cache operational, disk space)
-- Component health status (embedding manager, persistence, cache)
-- Performance metrics (p50/p95/p99 latencies)
-- Caching: Health check results cached for 10 seconds
-
-Usage Examples:
-    # Basic usage
-    from src.health import get_health
-
-    health = get_health()
-
-    # Liveness check (always healthy if server running)
-    liveness = health.check_liveness()
-    print(liveness)  # {"status": "healthy", "timestamp": "2025-11-27T..."}
-
-    # Readiness check (components must be ready)
-    readiness = health.check_readiness()
-    print(readiness["status"])  # "healthy" or "degraded" or "unhealthy"
-    print(readiness["components"]["embedding_manager"]["status"])
-
-    # Full diagnostics with performance metrics
-    diagnostics = health.get_diagnostics()
-    print(diagnostics["performance"]["latencies"])  # p50/p95/p99 latencies
-    print(diagnostics["resources"]["memory"])  # Memory usage
-
-    # Record operation latency for metrics
-    import time
-    start = time.perf_counter()
-    compress_document()
-    elapsed = time.perf_counter() - start
-    health.record_operation_latency("compress", elapsed)
-
-Architecture:
-- Singleton pattern for global access
-- 10-second result caching to avoid expensive checks
-- Thread-safe health checks
-- Graceful degradation (no hard dependencies)
-- Performance target: <50ms for full health check
+``HealthChecker`` has three checks: liveness (the process runs), readiness (the embedding model,
+storage, cache and disk space are usable) and diagnostics (readiness, operation latencies, error
+rates and resource usage).
 """
 
 import logging
@@ -60,18 +19,22 @@ from .data_dir import data_disk_path, data_path
 
 logger = logging.getLogger(__name__)
 
-# Optional dependency for detailed resource metrics
 try:
     import psutil
 
     PSUTIL_AVAILABLE = True
 except ImportError:
     PSUTIL_AVAILABLE = False
-    logger.debug("psutil not available - resource metrics will be limited")
+    logger.debug("psutil is not installed. The diagnostics do not include memory usage.")
+
+
+def _format_time(moment: datetime) -> str:
+    """Return a UTC time in ISO 8601 format."""
+    return moment.isoformat().replace("+00:00", "Z")
 
 
 class HealthStatus(str, Enum):
-    """Health status enumeration."""
+    """Status of a component or of the server."""
 
     HEALTHY = "healthy"
     DEGRADED = "degraded"
@@ -80,7 +43,7 @@ class HealthStatus(str, Enum):
 
 @dataclass
 class ComponentHealth:
-    """Health status of a component."""
+    """Result of the check of one component."""
 
     name: str
     status: HealthStatus
@@ -91,77 +54,60 @@ class ComponentHealth:
 
 class HealthChecker:
     """
-    Health checker with component status and diagnostics.
+    Run the health checks and record operation metrics.
 
-    Provides three levels of health checks:
-    1. Liveness: Server is running (always returns healthy)
-    2. Readiness: All components are ready (checks dependencies)
-    3. Diagnostics: Detailed health + performance metrics
-
-    Results are cached for 10 seconds to avoid expensive checks on every call.
+    Readiness and diagnostics results are reused for 10 seconds, because a check runs the
+    embedding model and writes a file.
     """
 
-    _instance: Optional["HealthChecker"] = None  # Singleton
+    _instance: Optional["HealthChecker"] = None
 
     def __init__(self):
-        """Initialize health checker with caching and metrics tracking."""
+        """Start without recorded metrics or stored results."""
         self.cache_duration = timedelta(seconds=10)
         self._cached_readiness: Optional[Dict[str, Any]] = None
         self._cached_diagnostics: Optional[Dict[str, Any]] = None
         self._last_readiness_check: Optional[datetime] = None
         self._last_diagnostics_check: Optional[datetime] = None
 
-        # Performance metrics
-        self._operation_latencies: Dict[str, List[float]] = {}  # operation -> list of latencies
-        self._operation_errors: Dict[str, int] = {}  # operation -> error count
-        self._operation_successes: Dict[str, int] = {}  # operation -> success count
+        # Keyed by operation name
+        self._operation_latencies: Dict[str, List[float]] = {}
+        self._operation_errors: Dict[str, int] = {}
+        self._operation_successes: Dict[str, int] = {}
 
         logger.debug("HealthChecker initialized with 10s cache duration")
 
     @classmethod
     def get_health(cls) -> "HealthChecker":
-        """Get singleton instance."""
+        """Return the instance that all callers share."""
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
 
     def check_liveness(self) -> Dict[str, Any]:
         """
-        Liveness check - always returns healthy if server running.
-
-        This is a lightweight check used by load balancers to determine if the
-        server process is alive. It does NOT check component health.
-
-        Returns:
-            Dict with status="healthy" and current timestamp
+        Return the status "healthy" and the current time, without checking any component.
         """
         return {
             "status": HealthStatus.HEALTHY.value,
-            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
+            "timestamp": _format_time(datetime.now(timezone.utc)),
         }
 
     def check_readiness(self) -> Dict[str, Any]:
         """
-        Readiness check - returns healthy only if all components ready.
+        Check the embedding model, storage, cache and disk space.
 
-        This check verifies that all critical components are operational:
-        - Embedding manager: Model loaded and functional
-        - Persistence: Disk writable and space available
-        - Cache: Memory within limits
-        - Disk space: Sufficient space available
-
-        Results are cached for 10 seconds to avoid expensive checks.
+        The overall status is "unhealthy" when one component is unhealthy, and "degraded" when
+        one is degraded.
 
         Returns:
             Dict with overall status and component details
         """
-        # Check cache
         now = datetime.now(timezone.utc)
         if self._last_readiness_check and (now - self._last_readiness_check) < self.cache_duration:
             logger.debug("Returning cached readiness check")
             return self._cached_readiness
 
-        # Perform checks
         logger.debug("Performing readiness checks")
         components = {
             "embedding_manager": self._check_embedding_manager(),
@@ -170,7 +116,6 @@ class HealthChecker:
             "disk_space": self._check_disk_space(),
         }
 
-        # Determine overall status
         statuses = [comp.status for comp in components.values()]
         if all(s == HealthStatus.HEALTHY for s in statuses):
             overall_status = HealthStatus.HEALTHY
@@ -181,7 +126,7 @@ class HealthChecker:
 
         result = {
             "status": overall_status.value,
-            "timestamp": now.isoformat() + "Z",
+            "timestamp": _format_time(now),
             "components": {
                 name: {
                     "status": comp.status.value,
@@ -192,7 +137,6 @@ class HealthChecker:
             },
         }
 
-        # Cache result
         self._cached_readiness = result
         self._last_readiness_check = now
 
@@ -201,19 +145,11 @@ class HealthChecker:
 
     def get_diagnostics(self) -> Dict[str, Any]:
         """
-        Get detailed diagnostics with performance metrics.
-
-        Includes everything from readiness check plus:
-        - Performance metrics: p50/p95/p99 latencies by operation
-        - Error rates by operation
-        - Resource usage: memory, disk, cache
-
-        Results are cached for 10 seconds.
+        Return the readiness result with latencies, error rates and resource usage.
 
         Returns:
-            Dict with readiness info + performance + resources
+            Dict with the readiness result, ``performance`` and ``resources``
         """
-        # Check cache
         now = datetime.now(timezone.utc)
         if (
             self._last_diagnostics_check
@@ -222,11 +158,9 @@ class HealthChecker:
             logger.debug("Returning cached diagnostics")
             return self._cached_diagnostics
 
-        # Get readiness (will use cache if available)
         logger.debug("Performing diagnostics check")
         readiness = self.check_readiness()
 
-        # Add performance metrics
         diagnostics = {
             **readiness,
             "performance": {
@@ -240,7 +174,6 @@ class HealthChecker:
             },
         }
 
-        # Cache result
         self._cached_diagnostics = diagnostics
         self._last_diagnostics_check = now
 
@@ -249,13 +182,13 @@ class HealthChecker:
 
     def check_component(self, component_name: str) -> Optional[ComponentHealth]:
         """
-        Check specific component health.
+        Check one component.
 
         Args:
             component_name: Name of component (embedding_manager, persistence, cache, disk_space)
 
         Returns:
-            ComponentHealth object or None if component not found
+            The result, or None for an unknown component
         """
         check_methods = {
             "embedding_manager": self._check_embedding_manager,
@@ -271,7 +204,7 @@ class HealthChecker:
 
     def record_operation_latency(self, operation: str, latency_seconds: float):
         """
-        Record operation latency for metrics.
+        Record the duration of an operation. The last 1000 values per operation are kept.
 
         Args:
             operation: Operation name (e.g., "compress", "ingest", "expand")
@@ -281,20 +214,19 @@ class HealthChecker:
             self._operation_latencies[operation] = []
         self._operation_latencies[operation].append(latency_seconds)
 
-        # Keep last 1000 measurements per operation
         if len(self._operation_latencies[operation]) > 1000:
             self._operation_latencies[operation] = self._operation_latencies[operation][-1000:]
 
     def record_operation_success(self, operation: str):
-        """Record successful operation for error rate calculation."""
+        """Count a successful operation."""
         self._operation_successes[operation] = self._operation_successes.get(operation, 0) + 1
 
     def record_operation_error(self, operation: str):
-        """Record failed operation for error rate calculation."""
+        """Count a failed operation."""
         self._operation_errors[operation] = self._operation_errors.get(operation, 0) + 1
 
     def reset_metrics(self):
-        """Reset performance metrics (for testing)."""
+        """Delete all metrics and stored results."""
         self._operation_latencies.clear()
         self._operation_errors.clear()
         self._operation_successes.clear()
@@ -304,24 +236,20 @@ class HealthChecker:
         self._last_diagnostics_check = None
         logger.debug("Health metrics reset")
 
-    # Component check methods
-
     def _check_embedding_manager(self) -> ComponentHealth:
-        """Check embedding manager health."""
+        """Encode a short text to check the embedding model."""
         try:
-            # Try to import and test encode
             from src.embeddings import EmbeddingManager
 
             manager = EmbeddingManager()
 
-            # Test encoding a simple string
             test_embedding = manager.encode("health check test", normalize=True)
 
             if test_embedding is not None and len(test_embedding) > 0:
                 return ComponentHealth(
                     name="embedding_manager",
                     status=HealthStatus.HEALTHY,
-                    message="Embedding model loaded and functional",
+                    message="The embedding model works",
                     last_check=datetime.now(timezone.utc),
                     details={"embedding_dim": len(test_embedding)},
                 )
@@ -329,7 +257,7 @@ class HealthChecker:
                 return ComponentHealth(
                     name="embedding_manager",
                     status=HealthStatus.UNHEALTHY,
-                    message="Embedding model returned invalid result",
+                    message="The embedding model returned no values",
                     last_check=datetime.now(timezone.utc),
                     details={},
                 )
@@ -344,29 +272,25 @@ class HealthChecker:
             )
 
     def _check_persistence(self) -> ComponentHealth:
-        """Check persistence layer health."""
+        """Write, read and delete a small file in the data directory."""
         try:
-            # Try to write a small test file
             test_file = str(data_path("health_check.tmp"))
             os.makedirs(os.path.dirname(test_file), exist_ok=True)
 
-            # Write test data
             test_data = f"health_check_{time.time()}"
             with open(test_file, "w") as f:
                 f.write(test_data)
 
-            # Read back to verify
             with open(test_file, "r") as f:
                 read_data = f.read()
 
-            # Clean up
             os.remove(test_file)
 
             if read_data == test_data:
                 return ComponentHealth(
                     name="persistence",
                     status=HealthStatus.HEALTHY,
-                    message="Persistence layer operational",
+                    message="The data directory is writable",
                     last_check=datetime.now(timezone.utc),
                     details={},
                 )
@@ -374,7 +298,7 @@ class HealthChecker:
                 return ComponentHealth(
                     name="persistence",
                     status=HealthStatus.DEGRADED,
-                    message="Persistence layer returned unexpected data",
+                    message="A test file in the data directory had unexpected content",
                     last_check=datetime.now(timezone.utc),
                     details={},
                 )
@@ -383,13 +307,13 @@ class HealthChecker:
             return ComponentHealth(
                 name="persistence",
                 status=HealthStatus.UNHEALTHY,
-                message=f"Persistence layer unavailable: {str(e)[:100]}",
+                message=f"The data directory is unavailable: {str(e)[:100]}",
                 last_check=datetime.now(timezone.utc),
                 details={"error": str(e)[:200]},
             )
 
     def _check_cache(self) -> ComponentHealth:
-        """Report the serving cache's occupancy without failing readiness on eviction."""
+        """Report how full the embedding cache is. A full cache is degraded, not unhealthy."""
         usage = self._get_cache_usage()
         status = HealthStatus.HEALTHY
         if "error" in usage:
@@ -404,7 +328,7 @@ class HealthChecker:
             usage_ratio = usage["entries"] / capacity if capacity > 0 else 0
             message = "Cache operational"
             if usage_ratio >= 0.8:
-                # The LRU evicts old entries on insertion. A full cache still serves requests.
+                # A full cache still works. It removes the least recently used entries.
                 status = HealthStatus.DEGRADED
                 message = "Cache at capacity" if usage_ratio >= 1 else "Cache nearing capacity"
             details = {
@@ -423,14 +347,13 @@ class HealthChecker:
         )
 
     def _check_disk_space(self) -> ComponentHealth:
-        """Check disk space availability."""
+        """Check the free disk space for the data directory."""
         try:
             usage = shutil.disk_usage(data_disk_path())
             free_gb = usage.free / (1024**3)
             total_gb = usage.total / (1024**3)
             used_gb = usage.used / (1024**3)
 
-            # Determine status based on free space
             if free_gb > 1.0:
                 status = HealthStatus.HEALTHY
                 message = f"{free_gb:.2f}GB free"
@@ -462,10 +385,8 @@ class HealthChecker:
                 details={"error": str(e)[:200]},
             )
 
-    # Performance metrics methods
-
     def _calculate_latency_percentiles(self) -> Dict[str, Dict[str, float]]:
-        """Calculate latency percentiles for all operations."""
+        """Return the p50, p95 and p99 latency of each operation in seconds."""
         percentiles = {}
         for operation, latencies in self._operation_latencies.items():
             if latencies:
@@ -480,10 +401,9 @@ class HealthChecker:
         return percentiles
 
     def _calculate_error_rates(self) -> Dict[str, Dict[str, Any]]:
-        """Calculate error rates for all operations."""
+        """Return the share of failed calls of each operation."""
         error_rates = {}
 
-        # Combine all operations
         all_operations = set(self._operation_errors.keys()) | set(self._operation_successes.keys())
 
         for operation in all_operations:
@@ -502,18 +422,16 @@ class HealthChecker:
 
         return error_rates
 
-    # Resource usage methods
-
     def _get_memory_usage(self) -> Dict[str, Any]:
-        """Get memory usage metrics."""
+        """Return the memory usage of this process."""
         if PSUTIL_AVAILABLE:
             try:
                 process = psutil.Process()
                 mem_info = process.memory_info()
 
                 return {
-                    "rss_mb": round(mem_info.rss / (1024**2), 2),  # Resident Set Size
-                    "vms_mb": round(mem_info.vms / (1024**2), 2),  # Virtual Memory Size
+                    "rss_mb": round(mem_info.rss / (1024**2), 2),
+                    "vms_mb": round(mem_info.vms / (1024**2), 2),
                     "available": True,
                 }
             except Exception as e:
@@ -523,7 +441,7 @@ class HealthChecker:
             return {"available": False, "reason": "psutil not installed"}
 
     def _get_disk_usage(self) -> Dict[str, Any]:
-        """Get disk usage metrics."""
+        """Return the disk usage for the data directory."""
         try:
             usage = shutil.disk_usage(data_disk_path())
             return {
@@ -537,7 +455,7 @@ class HealthChecker:
             return {"available": False, "error": str(e)[:100]}
 
     def _get_cache_usage(self) -> Dict[str, Any]:
-        """Get cache usage metrics."""
+        """Return the size and hit rate of the embedding cache."""
         try:
             from .embeddings import EmbeddingManager
 
@@ -558,12 +476,6 @@ class HealthChecker:
             return {"available": False, "error": str(e)[:100]}
 
 
-# Global singleton access
 def get_health() -> HealthChecker:
-    """
-    Get global health checker instance.
-
-    Returns:
-        HealthChecker singleton instance
-    """
+    """Return the health checker that all callers share."""
     return HealthChecker.get_health()

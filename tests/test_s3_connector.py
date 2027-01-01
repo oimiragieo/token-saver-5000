@@ -21,11 +21,7 @@ def test_collects_s3_objects_into_documents():
 
 
 def test_rejects_bucket_name_with_consecutive_dots():
-    """Consecutive dots are invalid per AWS S3 bucket-naming rules.
-
-    Regression lock for backlog A5 — this validator's regex alone (matching
-    path_validator.py's) accepts "ab..cd"; the explicit ".." check closes it.
-    """
+    """AWS does not allow consecutive dots in bucket names."""
     connector = S3Connector()
     with pytest.raises(ValueError, match="valid 'bucket'"):
         connector.collect_documents(

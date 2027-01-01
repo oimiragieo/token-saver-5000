@@ -1,7 +1,4 @@
-"""MCP router facade.
-
-Phase 1 compatibility layer: delegates routing to the legacy router.
-"""
+"""Makes the tool router available to the API package."""
 
 from src.handlers.mcp_core import route_tool_call
 

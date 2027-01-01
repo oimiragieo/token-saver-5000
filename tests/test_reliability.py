@@ -1,17 +1,4 @@
-"""
-Comprehensive Tests for Reliability Infrastructure
-
-Tests for TimeoutManager, CircuitBreaker, RetryPolicy, and RateLimiter.
-
-Coverage:
-- Timeout enforcement and configuration
-- Circuit breaker state transitions
-- Retry logic with exponential backoff
-- Rate limiting with token bucket algorithm
-- Graceful degradation fallback strategies
-
-Total: 30+ comprehensive reliability tests
-"""
+"""Tests for TimeoutManager, CircuitBreaker, RetryPolicy and RateLimiter."""
 
 import asyncio
 import time
@@ -468,12 +455,6 @@ def test_configure_rate_limiter():
     limiter = get_rate_limiter("custom_op")
     assert limiter.rate == 15.0
     assert limiter.capacity == 30
-
-
-# =============================================================================
-# Graceful Degradation Tests — REMOVED (2026-07-17 cleanup, B4) with the dead
-# src/graceful_degradation.py module (zero production importers).
-# =============================================================================
 
 
 # =============================================================================

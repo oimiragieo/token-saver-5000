@@ -168,10 +168,8 @@ class CacheRouter:
             t
             for t in self._tools
             if not self._policy.is_blacklisted(t["name"])
-            and (
-                self._policy.is_core_pinned(t["name"])
-                or (bool(self._policy.whitelist) and self._policy.is_whitelisted(t["name"]))
-            )
+            and self._policy.is_whitelisted(t["name"])
+            and (bool(self._policy.whitelist) or self._policy.is_core_pinned(t["name"]))
         ]
         resident.append(INTERNAL_ROUTER_SCHEMA)
         self._resident_tools: list[dict[str, Any]] = resident
@@ -517,7 +515,7 @@ class CacheRouter:
                     "error_message": "tool_name must be a non-empty string",
                 }
             tool_name = raw_tool_name
-            if self._policy.is_core_tool(tool_name):
+            if self._policy.is_core_tool(tool_name) and tool_name in self._resident_names:
                 msg = (
                     f"Tool '{tool_name}' is a resident core tool and cannot be tunneled "
                     f"through '{INTERNAL_ROUTER_TOOL_NAME}'; invoke '{tool_name}' directly."

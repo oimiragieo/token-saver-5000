@@ -1,12 +1,4 @@
-"""
-Multi-level skeleton output.
-
-Based on Squeezed Attention (ACL 2025) and Hierarchical RAG — returns
-3 fidelity tiers in one call so clients can pick the depth they need:
-- Headline (top 10% nodes): Ultra-compressed overview
-- Summary (top 30% nodes): Balanced compression
-- Full (100% nodes): Complete content
-"""
+"""Three versions of a document in one result: headline, summary and full text."""
 
 import math
 from typing import Dict, List
@@ -17,27 +9,21 @@ def generate_multi_level_skeleton(
     headline_ratio: float = 0.10,
     summary_ratio: float = 0.30,
 ) -> Dict[str, dict]:
-    """Generate 3-tier skeleton from importance-ranked nodes.
+    """Return the most important nodes, a larger selection of them, and all nodes.
 
     Args:
-        nodes: List of dicts with node_id, text, importance
-        headline_ratio: Fraction of nodes for headline tier (default: 10%)
-        summary_ratio: Fraction of nodes for summary tier (default: 30%)
+        nodes: Dictionaries with node_id, text and importance, in document order
+        headline_ratio: Share of the nodes in the headline
+        summary_ratio: Share of the nodes in the summary
 
     Returns:
-        Dict with headline, summary, full tiers, each containing
-        nodes list and concatenated text.
+        The levels ``headline``, ``summary`` and ``full``, each with ``nodes``, ``text`` and
+        ``node_count``. All levels keep the document order.
     """
     if not nodes:
         empty = {"nodes": [], "text": "", "node_count": 0}
         return {"headline": dict(empty), "summary": dict(empty), "full": dict(empty)}
 
-    # SELECT the top-k nodes by importance, but RENDER each tier in the ORIGINAL
-    # input order (which the caller supplies in document order — the handler
-    # iterates compressor.chunks, whose insertion order is ingest/document order).
-    # World-class compression audit #2, 2026-07-07: rendering tiers in
-    # importance order scrambles document structure (headline/summary text reads
-    # out of sequence). Selection is unchanged; only the emitted order changes.
     ranked = sorted(nodes, key=lambda n: n.get("importance", 0), reverse=True)
 
     n = len(ranked)

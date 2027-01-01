@@ -1,22 +1,20 @@
-"""Token-level skeleton refinement inspired by LLMLingua.
+"""Removal of words with little information from text.
 
-Scores individual tokens by importance and removes low-value tokens
-(articles, fillers, redundant connectors) while preserving semantic
-anchors (numbers, code identifiers, quoted strings, URLs).
-
-Extended with MIG (Marginal Information Gain) scoring based on
-COMI arXiv 2602.01719. The MIG scorer selects tokens greedily:
-each step picks the token with highest relevance minus lambda * max-redundancy
-relative to already-selected tokens.
+``TokenRefiner`` removes filler words such as articles and keeps numbers, code identifiers, quoted
+text and URLs. With a query, it can score words by Marginal Information Gain instead (MIG, from
+COMI, arXiv 2602.01719): the relevance to the query minus the similarity to words that are already
+selected.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
-# Tokens that are always removable (low information density)
+from src import constants
+
+# Words that can be removed
 FILLER_WORDS = frozenset(
     {
         "the",
@@ -69,7 +67,7 @@ FILLER_WORDS = frozenset(
     }
 )
 
-# Patterns that indicate a token MUST be preserved
+# Words that match one of these patterns are kept
 PRESERVE_PATTERNS = [
     re.compile(r"^\d[\d,._]*$"),  # Numbers: 42, 3.14, 1,000
     re.compile(r"^[a-z_][a-z0-9_]*_\w+", re.I),  # snake_case identifiers
@@ -77,15 +75,15 @@ PRESERVE_PATTERNS = [
     re.compile(r'^["\']'),  # Quoted strings
     re.compile(r"^https?://"),  # URLs
     re.compile(r"^/[\w/.]"),  # File paths
-    re.compile(r"^[A-Z]{2,}$"),  # ACRONYMS
+    re.compile(r"^[A-Z]{2,}$"),  # Acronyms
     re.compile(r"^\$\w"),  # Variables like $HOME
-    re.compile(r"^[@#]\w"),  # Tags like @param, #TODO
+    re.compile(r"^[@#]\w"),  # Tags such as @param
 ]
 
 
 @dataclass
 class RefinedResult:
-    """Result of a token refinement operation."""
+    """Text before and after the removal. Tokens are words separated by spaces."""
 
     original_text: str
     refined_text: str
@@ -97,32 +95,22 @@ class RefinedResult:
 
 @dataclass
 class MIGConfig:
-    """Configuration for Marginal Information Gain (MIG) token scoring.
+    """Settings of the MIG scorer.
 
     Attributes:
-        lambda_redundancy: Weight for redundancy penalty (0.0 = no penalty,
-            1.0 = full penalty).  Default 0.5 from COMI paper.
-        min_corpus_tokens: Minimum token count to attempt TF-IDF vectorisation.
-            Below this threshold the scorer falls back to heuristic scoring.
+        lambda_redundancy: Weight of the similarity to selected words, 0.0 for no penalty.
     """
 
-    lambda_redundancy: float = 0.5
-    min_corpus_tokens: int = 10
+    lambda_redundancy: float = field(default_factory=lambda: constants.MIG_DEFAULT_LAMBDA)
 
 
 class MIGScorer:
-    """Marginal Information Gain scorer (COMI, arXiv 2602.01719).
+    """Score words by Marginal Information Gain (COMI, arXiv 2602.01719).
 
-    Scores tokens by:
-        MIG(t) = relevance(t, query) - lambda * max_redundancy(t, selected)
+        MIG(t) = relevance(t, query) - lambda * max_similarity(t, selected)
 
-    Tokens matching PRESERVE_PATTERNS are always assigned score 1.0.
-    Falls back to uniform scoring when sklearn is unavailable or the
-    query is empty.
-
-    Args:
-        config: :class:`MIGConfig` tuning parameters.
-        preserve_patterns: Patterns for hard-preserved tokens.
+    Words that match ``preserve_patterns`` get the score 1.0. Without a query or without
+    scikit-learn, all other words get 0.5.
     """
 
     def __init__(
@@ -133,29 +121,15 @@ class MIGScorer:
         self.config = config or MIGConfig()
         self.preserve_patterns = preserve_patterns or PRESERVE_PATTERNS
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     def score_tokens_mig(
         self,
         tokens: list[str],
         query: str,
     ) -> list[tuple[str, float]]:
-        """Score *tokens* by Marginal Information Gain relative to *query*.
-
-        Args:
-            tokens: List of token strings to score.
-            query: Query string used to compute relevance.
-
-        Returns:
-            List of ``(token, score)`` pairs in original order.
-            Scores are in ``[0.0, 1.0]``.
-        """
+        """Return each token with its score from 0.0 to 1.0, in the original order."""
         if not tokens:
             return []
 
-        # Identify hard-preserved indices (pattern matches → score 1.0)
         forced: set[int] = set()
         for i, token in enumerate(tokens):
             stripped = token.strip(".,;:!?()[]{}\"'")
@@ -164,34 +138,27 @@ class MIGScorer:
                     forced.add(i)
                     break
 
-        # Fall back to heuristic when query is empty or too short
         if not query or not query.strip():
             return self._fallback_scores(tokens, forced)
 
-        # Attempt TF-IDF-based MIG scoring
         try:
             return self._score_tfidf_mig(tokens, query, forced)
         except Exception:
             return self._fallback_scores(tokens, forced)
 
-    # ------------------------------------------------------------------
-    # Private helpers
-    # ------------------------------------------------------------------
-
     def _fallback_scores(self, tokens: list[str], forced: set[int]) -> list[tuple[str, float]]:
-        """Uniform fallback: forced=1.0, others=0.5."""
+        """Return 1.0 for the ``forced`` tokens and 0.5 for the others."""
         return [(t, 1.0 if i in forced else 0.5) for i, t in enumerate(tokens)]
 
     def _score_tfidf_mig(
         self, tokens: list[str], query: str, forced: set[int]
     ) -> list[tuple[str, float]]:
-        """TF-IDF based MIG scoring using sklearn (no scipy dependency)."""
+        """Compare the tokens with the query and with each other by their TF-IDF vectors."""
         import numpy as np
         from sklearn.feature_extraction.text import TfidfVectorizer
 
         n = len(tokens)
 
-        # Build corpus: each token is its own "document" + query document
         corpus = tokens + [query]
         if len(corpus) < 2:
             return self._fallback_scores(tokens, forced)
@@ -200,10 +167,11 @@ class MIGScorer:
         try:
             matrix = vectorizer.fit_transform(corpus)
         except ValueError:
-            # Can fail on empty vocabulary
+            # Neither the tokens nor the query contain a word of two or more characters.
             return self._fallback_scores(tokens, forced)
 
-        # TF-IDF already L2-normalizes nonempty rows. Punctuation stays a zero row.
+        # Rows have length 1, or 0 for tokens such as punctuation. Their product is the cosine
+        # similarity.
         token_vecs = matrix[:n].toarray()
         relevances = token_vecs @ matrix[n].toarray().ravel()
         scores = np.full(n, -1.0)
@@ -212,7 +180,7 @@ class MIGScorer:
             scores[i] = 1.0
             np.maximum(max_sim, token_vecs @ token_vecs[i], out=max_sim)
 
-        # Only the newest selection can increase a candidate's redundancy.
+        # Only the newest selected token can raise the highest similarity of the others.
         for _ in range(n - len(forced)):
             gains = relevances - self.config.lambda_redundancy * max_sim
             gains[scores >= 0] = -np.inf
@@ -223,11 +191,10 @@ class MIGScorer:
 
 
 class TokenRefiner:
-    """Refines skeleton text by removing low-importance tokens.
+    """Remove words with little information from text.
 
-    Supports two scoring modes:
-    - ``'heuristic'`` (default): rule-based filler word removal.
-    - ``'mig'``: Marginal Information Gain scoring (requires ``query``).
+    The scoring mode ``'heuristic'`` removes filler words. The mode ``'mig'`` uses
+    :class:`MIGScorer` when ``refine`` gets a query.
     """
 
     def __init__(
@@ -249,45 +216,27 @@ class TokenRefiner:
             )
 
     def score_token(self, token: str) -> float:
-        """Score a single token from 0.0 (removable) to 1.0 (must keep).
-
-        Args:
-            token: The raw token string (may include surrounding punctuation).
-
-        Returns:
-            Score between 0.0 and 1.0. Scores <= 0.1 are candidates for removal.
-        """
+        """Return a score from 0.0 (can be removed) to 1.0 (must be kept)."""
         stripped = token.strip(".,;:!?()[]{}\"'")
         if not stripped:
-            return 0.5  # punctuation-only tokens: keep
+            return 0.5  # Punctuation
 
         lower = stripped.lower()
 
-        # Check preserve patterns first (highest priority)
         for pattern in self.preserve_patterns:
             if pattern.match(stripped):
                 return 1.0
 
-        # Filler words are candidates for removal
         if lower in self.filler_words:
             return 0.1
 
-        # Short common words (2-3 chars) get low scores but aren't auto-removed
         if len(stripped) <= 2:
             return 0.3
 
-        # Everything else is content - keep
         return 0.7
 
     def score_tokens(self, text: str) -> list[tuple[str, float]]:
-        """Score all tokens in text.
-
-        Args:
-            text: Input text to score.
-
-        Returns:
-            List of (token, score) pairs in original order.
-        """
+        """Return each word of the text with its score."""
         tokens = text.split()
         return [(t, self.score_token(t)) for t in tokens]
 
@@ -297,17 +246,14 @@ class TokenRefiner:
         target_ratio: float = 0.7,
         query: Optional[str] = None,
     ) -> RefinedResult:
-        """Refine text by removing low-importance tokens.
+        """Remove words with low scores from each sentence.
+
+        The first and last word of a sentence and sentences of up to three words are kept.
 
         Args:
-            text: Input text to refine.
-            target_ratio: Fraction of tokens to keep (0.7 = keep 70%, remove 30%).
-                Set to 1.0 to skip refinement.
-            query: Optional query string.  When ``scoring_mode='mig'`` this
-                activates MIG-based token scoring; ignored in heuristic mode.
-
-        Returns:
-            RefinedResult with original and refined text plus stats.
+            text: Input text.
+            target_ratio: Share of the words to keep at least. 1.0 returns the text unchanged.
+            query: Query for the scoring mode ``'mig'``. The heuristic mode ignores it.
         """
         if not text or not text.strip() or target_ratio >= 1.0:
             token_count = len(text.split()) if text else 0
@@ -320,7 +266,6 @@ class TokenRefiner:
                 compression_ratio=1.0,
             )
 
-        # Split into sentences to enforce boundary protection
         sentences = re.split(r"(?<=[.!?])\s+", text)
         refined_sentences = []
         total_original = 0
@@ -333,26 +278,21 @@ class TokenRefiner:
             total_original += len(tokens)
 
             if len(tokens) <= 3:
-                # Very short sentences: keep entirely
                 refined_sentences.append(sentence)
                 continue
 
-            # Choose scoring method
-            if self.scoring_mode == "mig" and self._mig_scorer is not None and query:
+            if self._mig_scorer is not None and query:
                 scored = self._mig_scorer.score_tokens_mig(tokens, query)
+                threshold = 0.4
             else:
                 scored = [(t, self.score_token(t)) for t in tokens]
-
-            # Collect removal candidates: score <= 0.1 (or < 0.4 for MIG),
-            # not at sentence boundaries
-            threshold = 0.4 if self.scoring_mode == "mig" else 0.1
+                threshold = 0.1
             removable_indices = [
                 i
                 for i, (_, score) in enumerate(scored)
                 if score <= threshold and i != 0 and i != len(tokens) - 1
             ]
 
-            # Calculate how many to remove to hit target ratio
             target_keep = max(2, int(len(tokens) * target_ratio))
             to_remove = min(len(removable_indices), len(tokens) - target_keep)
 
@@ -360,7 +300,6 @@ class TokenRefiner:
                 refined_sentences.append(sentence)
                 continue
 
-            # Sort removable by score ascending (remove lowest-scored first)
             removable_indices_sorted = sorted(removable_indices, key=lambda i: scored[i][1])
             remove_set = set(removable_indices_sorted[:to_remove])
             kept = [t for i, t in enumerate(tokens) if i not in remove_set]

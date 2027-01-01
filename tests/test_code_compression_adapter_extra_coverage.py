@@ -1,7 +1,4 @@
-"""code compression adapter — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the code compression adapter."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
@@ -298,7 +295,7 @@ class TestCodeCompressionAdapterProperties:
     """Cover property proxy lines and code model management."""
 
     def test_graphs_with_code_compressor(self):
-        """Cover line 169 - graphs property with code compressor loaded."""
+        """Graphs property with code compressor loaded."""
         import networkx as nx
 
         with patch("src.code_compression_adapter.SemanticCompressor"):
@@ -314,7 +311,7 @@ class TestCodeCompressionAdapterProperties:
             assert "code_doc" in result
 
     def test_chunks_with_code_compressor(self):
-        """Cover line 177 - chunks property with code compressor."""
+        """Chunks property with code compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -328,7 +325,7 @@ class TestCodeCompressionAdapterProperties:
             assert "c1" in result
 
     def test_file_metadata_with_code_compressor(self):
-        """Cover line 185 - file_metadata with code compressor."""
+        """file_metadata with code compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -341,7 +338,7 @@ class TestCodeCompressionAdapterProperties:
             assert "c1" in result
 
     def test_model_property(self):
-        """Cover line 191 - model property delegates to text compressor."""
+        """Model property delegates to text compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -351,7 +348,7 @@ class TestCodeCompressionAdapterProperties:
             assert adapter.model == "mock_model"
 
     def test_is_code_model_available_not_tried(self):
-        """Cover lines 237-240 - is_code_model_available when not tried."""
+        """is_code_model_available when not tried."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -365,7 +362,7 @@ class TestCodeCompressionAdapterProperties:
                 assert adapter.is_code_model_available() is False
 
     def test_is_code_model_available_already_tried(self):
-        """Cover line 240 - already tried and available."""
+        """Already tried and available."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -374,7 +371,6 @@ class TestCodeCompressionAdapterProperties:
             assert adapter.is_code_model_available() is True
 
     def test_get_code_model_status(self):
-        """Cover line 244."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -389,7 +385,7 @@ class TestCodeCompressionAdapterProperties:
             assert status["code_files_ingested"] == 2
 
     def test_preload_code_model_env(self):
-        """Cover lines 150-151 - pre-warming via env var."""
+        """Pre-warming via env var."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             with patch.dict(os.environ, {"PRELOAD_CODE_MODEL": "true"}):
                 from src.code_compression_adapter import CodeCompressionAdapter
@@ -413,7 +409,6 @@ class TestCodeCompressionAdapterSkeleton:
     """Cover skeleton generation and code-specific paths."""
 
     def test_generate_skeleton_routes_to_code(self):
-        """Cover lines 406-408."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -427,7 +422,7 @@ class TestCodeCompressionAdapterSkeleton:
                 assert result == mock_result
 
     def test_generate_skeleton_routes_to_text(self):
-        """Cover line 408 - text path."""
+        """Text path."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -439,7 +434,6 @@ class TestCodeCompressionAdapterSkeleton:
             adapter._text_compressor._generate_skeleton.assert_called_once_with("readme.md")
 
     def test_convert_code_stats_skeleton_with_chunks(self):
-        """Cover lines 352, 356, 358, 362, 365-368, 371-375, 387."""
         import networkx as nx
 
         with patch("src.code_compression_adapter.SemanticCompressor"):
@@ -489,7 +483,6 @@ class TestCodeCompressionAdapterCodeNodes:
     """Cover code node rendering and search paths."""
 
     def test_modulate_code_region_no_compressor(self):
-        """Cover line 476."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -501,7 +494,6 @@ class TestCodeCompressionAdapterCodeNodes:
             assert "Error" in result
 
     def test_modulate_code_region_skip_missing(self):
-        """Cover line 482."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -514,7 +506,6 @@ class TestCodeCompressionAdapterCodeNodes:
             assert result == ""
 
     def test_modulate_code_region_detailed_with_long_code(self):
-        """Cover lines 513, 517."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -530,7 +521,7 @@ class TestCodeCompressionAdapterCodeNodes:
             assert "..." in result
 
     def test_modulate_code_region_abstract(self):
-        """Cover line 517 - ABSTRACT fidelity."""
+        """ABSTRACT fidelity."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -545,7 +536,6 @@ class TestCodeCompressionAdapterCodeNodes:
             assert "small_func" in result
 
     def test_search_semantic_delegates(self):
-        """Cover line 535."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -557,7 +547,6 @@ class TestCodeCompressionAdapterCodeNodes:
                 assert result == ["n1", "n2"]
 
     def test_generate_summary_delegates(self):
-        """Cover line 594."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -567,7 +556,6 @@ class TestCodeCompressionAdapterCodeNodes:
             assert adapter._generate_summary("text") == "summary"
 
     def test_get_stats_code_file(self):
-        """Cover lines 602, 635."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -580,7 +568,6 @@ class TestCodeCompressionAdapterCodeNodes:
                 assert result["type"] == "code"
 
     def test_cleanup(self):
-        """Cover line 702."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 

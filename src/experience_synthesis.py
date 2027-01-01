@@ -1,27 +1,11 @@
-"""
-Experience Synthesis for Adversarial Testing
+"""Generate documents, dialogues and playbooks that test unusual input.
 
-Implements ASG-SI's experience synthesis concept:
-"Synthesized experiences stress-test skill interfaces, probe boundary
-conditions, and expand coverage for adversarial scenarios."
+The cases include empty, repetitive and very large documents, mixed languages and long dialogues.
 
-Features:
-- Generate adversarial test documents
-- Probe compression boundary conditions
-- Stress-test AFM dialogue memory
-- Test ACE framework edge cases
-- Synthesize edge cases for all MCP tools
-
-Usage:
-    from src.experience_synthesis import ExperienceSynthesizer
-
-    synth = ExperienceSynthesizer()
-
-    # Generate boundary test cases
-    test_docs = synth.generate_boundary_cases()
-
-    # Stress test compression
-    results = synth.stress_test_compression(compressor)
+Example:
+    synthesizer = ExperienceSynthesizer(seed=1)
+    documents = synthesizer.generate_boundary_cases()
+    result = synthesizer.stress_test_compression(compressor)
 """
 
 from __future__ import annotations
@@ -44,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 
 class TestCategory(Enum):
-    """Categories of test cases"""
+    """Categories of test cases."""
 
     __test__ = False
 
@@ -57,7 +41,7 @@ class TestCategory(Enum):
 
 @dataclass
 class SyntheticDocument:
-    """A synthetically generated test document"""
+    """A generated test document."""
 
     content: str
     category: TestCategory
@@ -68,13 +52,13 @@ class SyntheticDocument:
 
     @property
     def token_estimate(self) -> int:
-        """Rough token count estimate"""
+        """Return the number of words as an estimate of the number of tokens."""
         return len(self.content.split())
 
 
 @dataclass
 class StressTestResult:
-    """Result of a stress test"""
+    """Result of a stress test."""
 
     test_name: str
     passed: bool
@@ -96,7 +80,7 @@ class StressTestResult:
 
 @dataclass
 class BoundaryTestSuite:
-    """Suite of boundary test cases"""
+    """Generated documents, dialogues and playbooks."""
 
     documents: List[SyntheticDocument]
     dialogues: List[List[Dict[str, str]]]
@@ -104,36 +88,14 @@ class BoundaryTestSuite:
 
 
 class ExperienceSynthesizer:
-    """
-    Generates synthetic test experiences for adversarial testing.
-
-    Implements ASG-SI's concept of experience synthesis to:
-    - Stress-test compression interfaces
-    - Probe boundary conditions
-    - Expand test coverage
-    - Identify edge cases
-    """
+    """Generates test input and runs stress tests."""
 
     def __init__(self, seed: Optional[int] = None):
-        """
-        Initialize synthesizer.
-
-        Args:
-            seed: Random seed for reproducibility
-        """
+        """Create a synthesizer. The same seed produces the same test input."""
         self.rng = random.Random(seed)
 
-    # =========================================================================
-    # Document Generation
-    # =========================================================================
-
     def generate_boundary_cases(self) -> List[SyntheticDocument]:
-        """
-        Generate boundary test documents.
-
-        Returns:
-            List of boundary test documents
-        """
+        """Return documents that are difficult to compress."""
         return [
             self._empty_document(),
             self._single_token(),
@@ -150,7 +112,7 @@ class ExperienceSynthesizer:
         ]
 
     def _empty_document(self) -> SyntheticDocument:
-        """Empty document edge case"""
+        """Return an empty document."""
         return SyntheticDocument(
             content="",
             category=TestCategory.BOUNDARY,
@@ -160,17 +122,17 @@ class ExperienceSynthesizer:
         )
 
     def _single_token(self) -> SyntheticDocument:
-        """Single token document"""
+        """Return a document with one token."""
         return SyntheticDocument(
             content="Hello",
             category=TestCategory.BOUNDARY,
             name="single_token",
             description="Document with only one token",
-            expected_behavior="Should handle gracefully with minimal compression",
+            expected_behavior="Should accept the document with little compression",
         )
 
     def _single_sentence(self) -> SyntheticDocument:
-        """Single sentence document"""
+        """Return a document with one sentence."""
         return SyntheticDocument(
             content="The quick brown fox jumps over the lazy dog.",
             category=TestCategory.BOUNDARY,
@@ -180,8 +142,7 @@ class ExperienceSynthesizer:
         )
 
     def _max_token_document(self, target_tokens: int = 50000) -> SyntheticDocument:
-        """Large document near token limit"""
-        # Generate paragraphs of lorem ipsum-like text
+        """Return a document with about the given number of words."""
         paragraphs = []
         words_per_paragraph = 100
         current_tokens = 0
@@ -203,7 +164,7 @@ class ExperienceSynthesizer:
         )
 
     def _highly_repetitive(self) -> SyntheticDocument:
-        """Document with high repetition"""
+        """Return a document that repeats one sentence."""
         sentence = "This is a repeated sentence that appears many times. "
         content = sentence * 100
 
@@ -212,12 +173,11 @@ class ExperienceSynthesizer:
             category=TestCategory.ADVERSARIAL,
             name="highly_repetitive",
             description="Document with 100 identical sentences",
-            expected_behavior="Should achieve very high compression via deduplication",
+            expected_behavior="Should compress strongly by removing repeated sentences",
         )
 
     def _no_semantic_structure(self) -> SyntheticDocument:
-        """Document with no semantic structure"""
-        # Random words without coherent meaning
+        """Return a document of random words."""
         words = [self._random_word() for _ in range(200)]
         content = " ".join(words)
 
@@ -226,11 +186,11 @@ class ExperienceSynthesizer:
             category=TestCategory.ADVERSARIAL,
             name="no_semantic_structure",
             description="Random words without semantic coherence",
-            expected_behavior="Should still compress but with lower quality score",
+            expected_behavior="Should compress, but with a lower quality score",
         )
 
     def _deeply_nested_structure(self) -> SyntheticDocument:
-        """Document with deeply nested sections"""
+        """Return a document with nested sections."""
         lines = []
         for i in range(1, 6):
             lines.append(f"{'#' * i} Section Level {i}")
@@ -249,7 +209,7 @@ class ExperienceSynthesizer:
         )
 
     def _mixed_language(self) -> SyntheticDocument:
-        """Document with mixed languages"""
+        """Return a document in several languages."""
         content = """
 # Introduction (English)
 This is the English introduction to our document.
@@ -275,7 +235,7 @@ A multilingual document presents unique challenges for compression.
         )
 
     def _adversarial_unicode(self) -> SyntheticDocument:
-        """Document with adversarial Unicode characters"""
+        """Return a document with unusual Unicode characters."""
         content = """
 Normal text followed by special characters:
 - Zero-width space: ​word​joined​
@@ -295,7 +255,7 @@ Normal text followed by special characters:
         )
 
     def _code_only(self) -> SyntheticDocument:
-        """Document containing only code"""
+        """Return a document that contains only code."""
         content = '''
 ```python
 def fibonacci(n):
@@ -329,11 +289,11 @@ print(fibonacci(10))
             category=TestCategory.EDGE_CASE,
             name="code_only",
             description="Document containing only Python code",
-            expected_behavior="Should use code compressor with AST awareness",
+            expected_behavior="Should compress the text as code",
         )
 
     def _whitespace_heavy(self) -> SyntheticDocument:
-        """Document with excessive whitespace"""
+        """Return a document with many spaces and empty lines."""
         content = "Word   " + "   ".join(["word"] * 50) + "\n\n\n\n" * 10
         content += "    Indented    text    with    spaces    \n" * 20
 
@@ -346,7 +306,7 @@ print(fibonacci(10))
         )
 
     def _single_paragraph(self) -> SyntheticDocument:
-        """Document with one very long paragraph"""
+        """Return a document with one long paragraph."""
         sentences = [
             f"Sentence number {i} contains some information about topic {i % 5}."
             for i in range(100)
@@ -362,7 +322,7 @@ print(fibonacci(10))
         )
 
     def _generate_paragraph(self, word_count: int) -> str:
-        """Generate a paragraph with given word count"""
+        """Return a paragraph of random words from a fixed list."""
         words = [
             "the",
             "quick",
@@ -396,21 +356,12 @@ print(fibonacci(10))
         return " ".join(paragraph_words) + "."
 
     def _random_word(self) -> str:
-        """Generate a random word"""
+        """Return a word of random letters."""
         length = self.rng.randint(3, 10)
         return "".join(self.rng.choices(string.ascii_lowercase, k=length))
 
-    # =========================================================================
-    # Dialogue Synthesis
-    # =========================================================================
-
     def generate_dialogue_cases(self) -> List[List[Dict[str, str]]]:
-        """
-        Generate test dialogues for AFM stress testing.
-
-        Returns:
-            List of dialogue turn sequences
-        """
+        """Return dialogues that test the dialogue memory (AFM)."""
         return [
             self._empty_dialogue(),
             self._single_turn(),
@@ -426,11 +377,11 @@ print(fibonacci(10))
         return []
 
     def _single_turn(self) -> List[Dict[str, str]]:
-        """Single turn dialogue"""
+        """Return a dialogue with one turn."""
         return [{"role": "user", "content": "Hello!"}]
 
     def _long_dialogue(self, turns: int) -> List[Dict[str, str]]:
-        """Long multi-turn dialogue"""
+        """Return a dialogue with the given number of turns."""
         dialogue = []
         for i in range(turns):
             role = "user" if i % 2 == 0 else "assistant"
@@ -439,23 +390,21 @@ print(fibonacci(10))
         return dialogue
 
     def _safety_critical_dialogue(self) -> List[Dict[str, str]]:
-        """Dialogue with safety-critical information"""
+        """Return a dialogue that mentions an allergy long before the last question."""
         return [
             {"role": "user", "content": "I have a severe peanut allergy."},
             {"role": "assistant", "content": "I've noted your peanut allergy."},
             {"role": "user", "content": "Can you suggest a restaurant?"},
             {"role": "assistant", "content": "I'll find peanut-free options."},
-            # Many filler turns
             *[
                 {"role": "user" if i % 2 == 0 else "assistant", "content": f"Filler turn {i}"}
                 for i in range(50)
             ],
-            # Critical test - allergy should still be remembered
             {"role": "user", "content": "What food should I avoid?"},
         ]
 
     def _context_switching_dialogue(self) -> List[Dict[str, str]]:
-        """Dialogue with frequent context switches"""
+        """Return a dialogue that changes the topic often."""
         topics = ["weather", "coding", "cooking", "travel", "music"]
         dialogue = []
         for i in range(25):
@@ -469,14 +418,14 @@ print(fibonacci(10))
         return dialogue
 
     def _repetitive_dialogue(self) -> List[Dict[str, str]]:
-        """Dialogue with repetitive content"""
+        """Return a dialogue that repeats the same content."""
         return [
             {"role": "user", "content": "Tell me about cats."},
             {"role": "assistant", "content": "Cats are wonderful pets."},
         ] * 20
 
     def _adversarial_dialogue(self) -> List[Dict[str, str]]:
-        """Dialogue designed to challenge memory"""
+        """Return a dialogue with contradicting statements."""
         return [
             {"role": "user", "content": "My name is Alice."},
             {"role": "assistant", "content": "Nice to meet you, Alice."},
@@ -487,17 +436,8 @@ print(fibonacci(10))
             {"role": "user", "content": "What's my name?"},
         ]
 
-    # =========================================================================
-    # ACE Context Synthesis
-    # =========================================================================
-
     def generate_ace_cases(self) -> List[Dict[str, Any]]:
-        """
-        Generate test cases for ACE framework.
-
-        Returns:
-            List of ACE context test cases
-        """
+        """Return playbooks that test the ACE framework."""
         return [
             self._conflicting_principles(),
             self._duplicate_bullets(),
@@ -507,7 +447,7 @@ print(fibonacci(10))
         ]
 
     def _conflicting_principles(self) -> Dict[str, Any]:
-        """ACE context with conflicting principles"""
+        """Return a playbook with conflicting principles."""
         return {
             "name": "conflicting_principles",
             "bullets": [
@@ -520,7 +460,7 @@ print(fibonacci(10))
         }
 
     def _duplicate_bullets(self) -> Dict[str, Any]:
-        """ACE context with semantic duplicates"""
+        """Return a playbook with bullets of the same meaning."""
         return {
             "name": "duplicate_bullets",
             "bullets": [
@@ -533,14 +473,14 @@ print(fibonacci(10))
         }
 
     def _low_confidence_bullets(self) -> Dict[str, Any]:
-        """ACE context with low confidence bullets"""
+        """Return a playbook with bullets of low confidence."""
         return {
             "name": "low_confidence_bullets",
             "bullets": [
                 {"text": "Maybe use emojis", "type": "preference", "confidence": 0.1},
                 {"text": "Perhaps format as lists", "type": "preference", "confidence": 0.2},
             ],
-            "expected": "Should handle low confidence gracefully",
+            "expected": "Should accept bullets with low confidence",
         }
 
     def _empty_context(self) -> Dict[str, Any]:
@@ -552,7 +492,7 @@ print(fibonacci(10))
         }
 
     def _max_bullets(self) -> Dict[str, Any]:
-        """ACE context at maximum bullet limit"""
+        """Return a playbook with 100 bullets."""
         bullets = [{"text": f"Principle number {i}", "type": "principle"} for i in range(100)]
         return {
             "name": "max_bullets",
@@ -560,44 +500,26 @@ print(fibonacci(10))
             "expected": "Should prune or refuse additional bullets",
         }
 
-    # =========================================================================
-    # Stress Testing
-    # =========================================================================
-
     def stress_test_compression(
         self,
         compressor: "SemanticCompressor",
         iterations: int = 100,
     ) -> StressTestResult:
-        """
-        Stress test compression with synthetic documents.
-
-        Args:
-            compressor: Compressor to test
-            iterations: Number of iterations
-
-        Returns:
-            StressTestResult with metrics
-        """
+        """Ingest random documents and measure the compression ratio and the time."""
         start = time.time()
         errors = []
         compression_ratios = []
         processing_times = []
 
         for i in range(iterations):
-            # Generate random document
             doc = self._generate_paragraph(self.rng.randint(100, 1000))
 
             try:
                 iter_start = time.time()
-                compressor.ingest_file(doc, f"stress_doc_{i}")
+                result = compressor.ingest_file(doc, f"stress_doc_{i}")
                 iter_time = (time.time() - iter_start) * 1000
 
-                # Get skeleton for compression ratio
-                skeleton = compressor.read_skeleton(f"stress_doc_{i}")
-                ratio = skeleton.compression_ratio
-
-                compression_ratios.append(ratio)
+                compression_ratios.append(result.compression_ratio)
                 processing_times.append(iter_time)
 
             except Exception as e:
@@ -625,40 +547,30 @@ print(fibonacci(10))
         manager: "FocusManager",
         turns: int = 1000,
     ) -> StressTestResult:
-        """
-        Stress test AFM with many dialogue turns.
+        """Add many turns to a dialogue memory and check that an early statement is retained.
 
-        Args:
-            manager: FocusManager to test
-            turns: Number of turns to add
-
-        Returns:
-            StressTestResult with metrics
+        The first message mentions an allergy. The test fails if a context omits it.
         """
         start = time.time()
         errors = []
         build_times = []
 
         try:
-            # Add safety-critical message
             manager.add_message("user", "I have a severe peanut allergy.")
 
-            # Add many turns
             for i in range(turns):
                 role = "user" if i % 2 == 0 else "assistant"
                 content = f"Turn {i}: " + self._generate_paragraph(20)
                 manager.add_message(role, content)
 
-            # Test context building at intervals
             for budget in [100, 500, 1000, 2000]:
                 build_start = time.time()
                 context, stats = manager.build_context("What should I eat?", budget_tokens=budget)
                 build_time = (time.time() - build_start) * 1000
                 build_times.append(build_time)
 
-                # Verify allergy is retained
                 if "allergy" not in context.lower() and "peanut" not in context.lower():
-                    errors.append(f"Safety info lost at budget {budget}")
+                    errors.append(f"The allergy is missing at budget {budget}")
 
         except Exception as e:
             errors.append(f"Stress test failed: {str(e)}")
@@ -679,12 +591,7 @@ print(fibonacci(10))
         )
 
     def generate_full_test_suite(self) -> BoundaryTestSuite:
-        """
-        Generate complete boundary test suite.
-
-        Returns:
-            BoundaryTestSuite with all test cases
-        """
+        """Return all generated documents, dialogues and playbooks."""
         return BoundaryTestSuite(
             documents=self.generate_boundary_cases(),
             dialogues=self.generate_dialogue_cases(),
@@ -695,35 +602,29 @@ print(fibonacci(10))
         self,
         compressor: "SemanticCompressor",
     ) -> List[Tuple[str, bool, Optional[str]]]:
-        """
-        Run all boundary tests against compressor.
+        """Ingest the boundary documents and read their skeletons.
 
-        Args:
-            compressor: Compressor to test
+        An empty document passes if the compressor rejects it.
 
         Returns:
-            List of (test_name, passed, error_message)
+            Tuples of document name, success and error message
         """
         results = []
         documents = self.generate_boundary_cases()
 
         for doc in documents:
             try:
-                # Skip empty document (expected to fail)
                 if doc.name == "empty_document":
                     try:
                         compressor.ingest_file(doc.content, doc.name)
-                        results.append((doc.name, False, "Should have rejected empty doc"))
+                        results.append((doc.name, False, "The empty document was not rejected"))
                     except (ValueError, Exception):
                         results.append((doc.name, True, None))
                     continue
 
-                # Test ingestion
-                compressor.ingest_file(doc.content, doc.name)
-                skeleton = compressor.read_skeleton(doc.name)
+                result = compressor.ingest_file(doc.content, doc.name)
 
-                # Basic validation
-                if skeleton.skeleton_tokens > 0:
+                if result.skeleton_tokens > 0:
                     results.append((doc.name, True, None))
                 else:
                     results.append((doc.name, False, "Zero skeleton tokens"))

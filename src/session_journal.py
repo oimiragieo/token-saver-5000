@@ -1,13 +1,7 @@
 """
-Session Journal (v0.13.0)
+Event journal of a session, from which its state is restored after a conversation was compacted.
 
-SQLite-backed event journal for session state recovery after conversation compaction.
-Each session writes to an isolated DB file under .semantic_modulator_data/sessions/.
-
-Supports:
-- Journaling ingest, configure, profile, and tool_call events.
-- Session recovery that aggregates the full event history into a compact summary.
-- WAL mode for safe concurrent writes.
+Each session has its own SQLite file in the ``sessions`` folder of the data directory.
 """
 
 from __future__ import annotations
@@ -34,7 +28,7 @@ def default_journal_dir() -> Path:
 
 @dataclass
 class JournalEvent:
-    """A single persisted session event."""
+    """An event of a session."""
 
     event_type: str
     timestamp: float
@@ -44,7 +38,7 @@ class JournalEvent:
 
 @dataclass
 class SessionSummary:
-    """Aggregated view of all events for a session."""
+    """State of a session that results from all its events."""
 
     session_id: str
     event_count: int = 0
@@ -62,7 +56,7 @@ class SessionSummary:
 
     @property
     def recovered_files(self) -> list[dict[str, Any]]:
-        """Show both legacy ingests and current savings records in the client view."""
+        """Return the stored documents, from both "ingest" and "savings" events."""
         if not self.operations:
             return self.ingested_files
         return [
@@ -77,7 +71,7 @@ class SessionSummary:
         ]
 
     def to_context_digest(self) -> str:
-        """Markdown digest bounded to 800 characters for re-orientation after compaction."""
+        """Return a Markdown summary of at most 800 characters."""
         files = [f.get("file_id") for f in self.recovered_files if f.get("file_id")]
         files_str = ", ".join(str(f)[:64] for f in files[:5]) if files else "none"
         if len(files) > 5:
@@ -99,23 +93,14 @@ class SessionSummary:
 
 
 class SessionJournal:
-    """
-    Append-only SQLite journal for a single session.
-
-    Each session is isolated in its own DB file so that concurrent sessions
-    never contend on the same SQLite connection.
-    """
+    """Journal of one session. Events are only added."""
 
     def __init__(
         self,
         session_id: str,
         storage_dir: Path | str | None = None,
     ) -> None:
-        # CWE-22 defense: session_id builds a SQLite db PATH below
-        # (`{session_id}.db`). Reject before the join is ever constructed --
-        # this is the sole chokepoint regardless of which caller (MCP tool
-        # handler, SavingsTracker, tests) supplies session_id, so validating
-        # here (rather than only at the MCP entry point) covers every path.
+        # The ID becomes a file name, so it must not lead out of the directory (CWE-22).
         id_error = validate_safe_storage_id(session_id, "session_id", allow_subdirs=False)
         if id_error:
             raise ValueError(f"Unsafe session_id: {id_error}")
@@ -129,12 +114,8 @@ class SessionJournal:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._init_schema()
 
-    # ------------------------------------------------------------------
-    # Schema
-    # ------------------------------------------------------------------
-
     def _init_schema(self) -> None:
-        """Create the events table and index if they do not exist."""
+        """Create the table and the index if they do not exist."""
         self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS events (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -146,17 +127,14 @@ class SessionJournal:
             """)
         self._conn.commit()
 
-    # ------------------------------------------------------------------
-    # Write
-    # ------------------------------------------------------------------
-
     def write_event(
         self, event_type: str, data: dict[str, Any], *, timestamp: float | None = None
     ) -> JournalEvent:
-        """Insert an event and return it with the auto-assigned event_id."""
+        """Store an event and return it with its ``event_id``."""
         ts = time.time() if timestamp is None else timestamp
         data_json = json.dumps(data)
-        # WAL coordinates connections. This lock protects one connection's transaction and ID.
+        # The write-ahead log handles several connections. The lock keeps threads that share this
+        # connection from mixing their transactions and row IDs.
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO events (event_type, timestamp, data_json) VALUES (?, ?, ?)",
@@ -170,12 +148,8 @@ class SessionJournal:
             event_id=event_id,
         )
 
-    # ------------------------------------------------------------------
-    # Read / Recovery
-    # ------------------------------------------------------------------
-
     def recover(self) -> SessionSummary:
-        """Recover state and reconcile legacy ingests in SQLite insertion order."""
+        """Return the state of the session from its events in the order of insertion."""
         summary = SessionSummary(session_id=self._session_id)
         records: list[JournalEvent] = []
         with self._lock:
@@ -233,7 +207,7 @@ class SessionJournal:
                     summary.savings_events.append(record)
                 records.append(JournalEvent(event_type, timestamp, record, row_id))
 
-        # A legacy ingest and its matching savings row represent one operation.
+        # An "ingest" and a "savings" event with the same values describe one operation.
         matches = Counter(
             (r["file_id"], r["original_tokens"], r["compressed_tokens"])
             for r in summary.savings_events
@@ -256,16 +230,12 @@ class SessionJournal:
         return summary
 
     def event_count(self) -> int:
-        """Return the total number of events in this journal."""
+        """Return the number of events."""
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) FROM events").fetchone()
         return row[0] if row else 0
 
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
-
     def close(self) -> None:
-        """Close the underlying SQLite connection."""
+        """Close the database connection."""
         with self._lock:
             self._conn.close()

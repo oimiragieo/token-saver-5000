@@ -39,5 +39,5 @@ The benchmark excludes the MCP response envelope, subsequent searches, expanded 
 
 A shorter outline can omit details that matter to a particular question. Check that the agent can recover the relevant passage before comparing request costs. Record the revision, model, input set and measurement method with any reported result.
 
-- [Public benchmark tests](tests/test_gtm_benchmarks.py) exercise reduction thresholds. [Determinism tests](tests/test_output_determinism.py) cover repeatability across process hash seeds.
+- [Public benchmark tests](tests/test_public_benchmark.py) exercise reduction thresholds. [Determinism tests](tests/test_output_determinism.py) cover repeatability across process hash seeds.
 - [Quality tests](tests/test_quality_gate.py) cover retrieval quality. The [CI harness](docs/guides/BENCHMARK_HARNESS.md) uses separate fixtures, query modes and internal token accounting. Its scores are specific to that harness.

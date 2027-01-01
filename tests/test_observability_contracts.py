@@ -1,4 +1,4 @@
-"""Phase 0 observability validation for handler-side metrics and warnings."""
+"""Metrics and warnings that the handlers record."""
 
 import json
 import logging
@@ -53,7 +53,7 @@ async def test_handle_ingest_logs_metrics_warning_on_metrics_failure(caplog):
         )
         advisor_cls.return_value = advisor
 
-        with patch("src.handlers.compression_handlers_ingest.get_metrics") as get_metrics:
+        with patch("src.handlers.ingest_tracking.get_metrics") as get_metrics:
             get_metrics.return_value = Mock(
                 record_compression_ratio=Mock(side_effect=RuntimeError("metrics down")),
                 increment_documents_processed=Mock(),

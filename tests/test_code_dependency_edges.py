@@ -1,14 +1,6 @@
-"""Task #236 rank11 — dependency-edge building must be indexed, not quadratic.
+"""Dependency edges are built with an index of names instead of a scan for every call.
 
-``ingest_code_file`` resolved every ``chunk.dependencies`` entry by rescanning
-the ENTIRE chunks list (``for dep in deps: for other_chunk in chunks``) —
-O(C x D x C). A function body's ast.Call walk emits one dependency name per
-call site, so a large file made this quadratic in input size. The fix ports the
-#30 indexing discipline: build a name -> [chunk_id] index once, then O(1)
-lookups (``CodeSemanticCompressor._build_dependency_edges``).
-
-Model-free via object.__new__ — the helper is a @staticmethod using only its
-argument (same pattern as test_audit_194_async_chunking.py).
+``CodeSemanticCompressor._build_dependency_edges`` is a static method, so no model is needed.
 """
 
 from __future__ import annotations
@@ -32,7 +24,7 @@ def _chunk(chunk_id: str, name: str, deps: List[str]) -> CodeChunk:
 
 
 def _naive_reference_edges(chunks: List[CodeChunk]) -> set:
-    """The pre-fix nested-loop semantics, as a reference oracle."""
+    """Nested loops that return the same edges, as a reference."""
     edges = set()
     for chunk in chunks:
         for dep in chunk.dependencies:
@@ -58,8 +50,7 @@ class TestDependencyEdgeParity:
             _chunk("f::a", "a", ["b", "c", "missing"]),
             _chunk("f::b", "b", ["a"]),
             _chunk("f::c", "c", []),
-            # Same NAME as f::a under a different chunk_id (qualified method
-            # case) — both must receive an inbound edge for dep "a".
+            # A method with the same name as f::a: both get an edge for "a".
             _chunk("f::Klass.a", "a", ["b"]),
         ]
         got = set(CodeSemanticCompressor._build_dependency_edges(chunks))
@@ -70,8 +61,7 @@ class TestDependencyEdgeParity:
         assert CodeSemanticCompressor._build_dependency_edges(chunks) == []
 
     def test_duplicate_dependency_mentions_collapse(self):
-        # 50 call sites of the same helper -> exactly one edge (nx.add_edge
-        # was idempotent pre-fix, so the rendered graph is unchanged).
+        # 50 calls of the same helper give one edge.
         chunks = [
             _chunk("f::caller", "caller", ["helper"] * 50),
             _chunk("f::helper", "helper", []),
@@ -86,10 +76,7 @@ class TestDependencyEdgeParity:
 
 class TestDependencyEdgeComplexity:
     def test_chunks_list_is_not_rescanned_per_dependency(self):
-        """The complexity-sensitive lock: the old code iterated ``chunks`` once
-        PER DEPENDENCY (here 40 chunks x 25 deps = 1000 full scans); the
-        indexed version walks the list a constant number of times (index build
-        + edge pass = 2)."""
+        """The list of chunks is read twice: for the index and for the edges."""
         chunks = _IterCountingList(
             _chunk(f"f::fn{i}", f"fn{i}", [f"fn{(i + j) % 40}" for j in range(25)])
             for i in range(40)
@@ -97,16 +84,14 @@ class TestDependencyEdgeComplexity:
         edges = CodeSemanticCompressor._build_dependency_edges(chunks)
         assert edges, "sanity: the dense dep graph must produce edges"
         assert chunks.iter_count <= 2, (
-            f"chunks iterated {chunks.iter_count} times — a per-dependency "
-            "rescan has been reintroduced (the #236 rank11 quadratic)"
+            f"chunks iterated {chunks.iter_count} times; "
+            "they must not be scanned for every dependency"
         )
 
 
 class TestIngestIntegrationModelFree:
     def test_ingest_code_file_builds_dependency_edges_via_index(self):
-        """End-to-end through ingest_code_file with a stubbed embedder —
-        dependency edges land in the graph exactly as the naive semantics
-        dictate."""
+        """ingest_code_file adds the same edges as the nested loops."""
         import numpy as np
 
         class _StubModel:

@@ -358,12 +358,10 @@ class TestCustomConfiguration:
         refiner = TokenRefiner(filler_words=custom_fillers)
         text = "foo the system bar works architecture pipeline correctly indeed"
         refiner.refine(text, target_ratio=0.6)
-        # Default fillers like "the" still score 0.7 (content); custom ones are 0.1
-        # "foo" and "bar" should be candidates; "the" should score 0.7 now
+        # "foo" and "bar" are filler words, "the" counts as content.
         assert refiner.score_token("foo") == 0.1
         assert refiner.score_token("bar") == 0.1
-        # "the" is no longer a filler in this custom config — 3 chars, no preserve pattern
-        # → falls through to the content branch: score == 0.7
+        # With this configuration "the" is a content word with a score of 0.7.
         assert refiner.score_token("the") == 0.7
 
     def test_default_filler_words_constant_is_frozenset(self):

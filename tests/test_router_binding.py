@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 
 import pytest
+from mcp.types import TextResourceContents
 
 
 class FakeServer:
@@ -136,7 +137,7 @@ async def test_router_binding_call_handler_wraps_result_and_errors():
             return []
 
         async def read_resource(self, uri, context, profile):
-            return [{"uri": uri}]
+            return [TextResourceContents(uri=uri, mimeType="text/markdown", text="Catalogue")]
 
         async def route_tool_call(self, name, arguments, context, tool_profile):
             if name == "boom":
@@ -175,7 +176,7 @@ async def test_router_binding_call_handler_wraps_result_and_errors():
         "tool": "boom",
     }
     assert prompt["name"] == "document_compression_workflow"
-    assert resource[0]["uri"] == "token-saver://catalog/tools"
+    assert (resource[0].content, resource[0].mime_type) == ("Catalogue", "text/markdown")
     assert events["error_logged"] is True
 
 

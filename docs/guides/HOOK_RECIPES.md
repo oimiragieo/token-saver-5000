@@ -1,170 +1,123 @@
-# Hook Recipes: Automatic Knowledge Accumulation
+# Claude Code hooks
 
-This guide shows how to wire Claude Code lifecycle hooks to Token Saver's
-knowledge management tools (`ingest_transcript`, `compile_knowledge`,
-`lint_knowledge`) so that session insights accumulate automatically.
+This page shows hooks that use the server from Claude Code without a prompt. It is for developers who have [connected Claude Code](CLAUDE_CODE_SETUP.md) to the server with the key `token-saver` and the `full` tool profile.
 
-## Overview
+Hooks belong in the `hooks` object of `.claude/settings.json` in the project, or of `~/.claude/settings.json` for one user. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks) describes the format, the events and the input of each event. Hooks of the type `mcp_tool` call a tool of a connected MCP server. Update Claude Code if your version does not accept this type.
 
-Token Saver exposes three tiers of knowledge management:
+## Save decisions from a session
 
-| Tier | Tool | When to run |
-|------|------|-------------|
-| **Capture** | `ingest_transcript` | End of every session |
-| **Compile** | `compile_knowledge` | Nightly or weekly |
-| **Lint** | `lint_knowledge` | Before compile, or on-demand |
-
-Hooks call these tools through the MCP server — no changes to the server
-itself are needed.
-
-## Recipe 1: Capture insights on session end
-
-Create a Claude Code `Stop` hook that sends the session transcript to
-`ingest_transcript` for extraction.
-
-**.claude/hooks/stop-capture.sh**
-
-```bash
-#!/usr/bin/env bash
-# Stop hook: extract insights from the ending session transcript.
-# Requires the MCP server to be running (stdio transport).
-
-TRANSCRIPT_FILE="${CLAUDE_SESSION_TRANSCRIPT:-/tmp/claude_session.txt}"
-
-if [ ! -f "$TRANSCRIPT_FILE" ]; then
-  exit 0
-fi
-
-# Call the MCP tool via the CLI wrapper
-token-saver-mcp call ingest_transcript \
-  --text "$(cat "$TRANSCRIPT_FILE")" \
-  --mode all \
-  --source "session-hook"
-```
-
-Register in `.claude/settings.json`:
+These hooks collect decisions, lessons and problems from the answers of the assistant, and write them to Markdown files when the session ends:
 
 ```json
 {
   "hooks": {
     "Stop": [
       {
-        "command": "bash .claude/hooks/stop-capture.sh",
-        "timeout": 10000
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "token-saver",
+            "tool": "ingest_transcript",
+            "input": {
+              "text": "${last_assistant_message}",
+              "source": "claude-code",
+              "workspace_id": "my-project"
+            }
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "token-saver",
+            "tool": "compile_knowledge",
+            "input": {
+              "workspace_id": "my-project",
+              "write_files": true,
+              "output_dir": "knowledge/${session_id}"
+            },
+            "timeout": 10
+          }
+        ]
       }
     ]
   }
 }
 ```
 
-## Recipe 2: Log prompts to session journal
+1. After each answer, `ingest_transcript` finds sentences that state a decision, a lesson or a problem, and stores them as memories. An answer without such sentences adds nothing. Text rules select the sentences, without a language model. Review the result before you rely on it.
+2. At the end of the session, `compile_knowledge` writes one article for each category, and an `index.md`, to the `knowledge` directory of the project. The directory must be [readable for the server](../deployment/SECURITY.md#readable-directories).
 
-A `UserPromptSubmit` hook that logs each user prompt to the session
-journal for later recovery.
+Memories are kept in memory and are lost when the server stops, usually at the end of the session. A directory for each session therefore prevents a later session from replacing the files of an earlier one.
 
-**.claude/hooks/log-prompt.sh**
+The articles can contain confidential information from the conversation. Add the directory to `.gitignore` unless you want to share it.
 
-```bash
-#!/usr/bin/env bash
-# UserPromptSubmit hook: journal each prompt for session recovery.
+## Mention the size of large files
 
-SESSION_ID="${CLAUDE_SESSION_ID:-default}"
+This hook runs a local script before Claude Code reads a file. For large files, it adds the size and a reference to the tools. It does not change or block the call.
 
-token-saver-mcp call recover_session \
-  --session_id "$SESSION_ID"
+Save the script as `.claude/hooks/large_file.py`:
+
+```python
+"""Tell Claude Code about the size of a file before it reads the file."""
+
+import json
+import os
+import sys
+
+LIMIT_BYTES = 40_000
+
+event = json.load(sys.stdin)
+path = event.get("tool_input", {}).get("file_path", "")
+size = os.path.getsize(path) if os.path.isfile(path) else 0
+if size > LIMIT_BYTES:
+    text = (
+        f"{path} has {size} bytes. The token-saver tools should_compress and "
+        "ingest_context can return an outline of large text files."
+    )
+    output = {"hookEventName": "PreToolUse", "additionalContext": text}
+    print(json.dumps({"hookSpecificOutput": output}))
 ```
 
-## Recipe 3: Nightly compilation via cron
-
-Set up a cron job (or Task Scheduler on Windows) to compile accumulated
-memories into cross-linked markdown articles.
-
-```bash
-# crontab -e
-# Run at 11 PM daily
-0 23 * * * token-saver-mcp call compile_knowledge --write_files true
-```
-
-Or use Claude Code's built-in scheduling if available:
+Register it:
 
 ```json
 {
   "hooks": {
-    "Notification": [
+    "PreToolUse": [
       {
-        "command": "bash -c 'token-saver-mcp call compile_knowledge --write_files true'",
-        "schedule": "0 23 * * *"
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/large_file.py\""
+          }
+        ]
       }
     ]
   }
 }
 ```
 
-## Recipe 4: Pre-compile lint gate
+## Use the collected memories
 
-Run `lint_knowledge` before compilation to surface issues first.
-
-**.claude/hooks/compile-with-lint.sh**
-
-```bash
-#!/usr/bin/env bash
-# Lint then compile — stop on errors.
-
-LINT_RESULT=$(token-saver-mcp call lint_knowledge --stale_days 30 2>&1)
-ERRORS=$(echo "$LINT_RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('errors',0))" 2>/dev/null)
-
-if [ "$ERRORS" -gt 0 ]; then
-  echo "Lint found $ERRORS error(s). Fix before compiling."
-  echo "$LINT_RESULT"
-  exit 1
-fi
-
-token-saver-mcp call compile_knowledge --write_files true
-echo "Compilation complete."
-```
-
-## Recipe 5: Index-first Q&A for small knowledge bases
-
-For projects with fewer than ~500 memories, index-first retrieval avoids
-embedding overhead entirely:
-
-```bash
-# Returns the compiled index + matching articles
-token-saver-mcp call search_memory_index --query "authentication flow"
-```
-
-This matches the claude-memory-compiler philosophy of "index beats RAG at
-personal scale" while preserving Token Saver's embedding search as an
-option for larger corpora.
-
-## Architecture: two-stage pipeline
-
-```
-Session End                    Nightly
-    |                             |
-    v                             v
-ingest_transcript          lint_knowledge
-    |                             |
-    v                             v
-MemoryAPI.add_memory()     compile_knowledge
-    |                             |
-    v                             v
-Flat memories              Markdown articles + index.md
-(fast, <1s)                (slow, seconds)
-```
-
-The capture stage runs at session boundaries and is intentionally fast
-and simple.  The compile stage runs on a schedule and performs heavier
-processing (deduplication, cross-linking, file I/O).
-
-## Relevant MCP tools
+During the session, these tools work with the memories. Pass the same `workspace_id` as in the hooks.
 
 | Tool | Purpose |
-|------|---------|
-| `ingest_transcript` | Extract insights from transcript text |
-| `compile_knowledge` | Group, deduplicate, and emit markdown articles |
-| `get_knowledge_index` | Return compiled index without writing files |
-| `lint_knowledge` | Quality checks (stale, duplicates, contradictions) |
-| `search_memory_index` | Index-first retrieval for small knowledge bases |
-| `add_memory` | Manual memory storage (existing) |
-| `search_memory` | Embedding/token-overlap search (existing) |
+| --- | --- |
+| `search_memory` | Finds memories by meaning |
+| `search_memory_index` | Finds compiled articles by title or index entry |
+| `get_knowledge_index` | Returns the index without writing files |
+| `lint_knowledge` | Reports old, similar and contradictory memories |
+| `add_memory` | Stores one memory |
+
+The [tools reference](MCP_TOOLS_GUIDE.md) describes the parameters.
+
+## Limits
+
+- A hook that calls a tool needs a running server. At the start of a session, the server is not yet connected, so an `mcp_tool` hook for `SessionStart` does not run.
+- The server has no command that calls a single tool from a shell or a scheduler. Use an MCP client for that purpose.
+- Hooks for `SessionEnd` have a short time limit. The `timeout` value in the example extends it.

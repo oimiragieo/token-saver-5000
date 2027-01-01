@@ -1,6 +1,6 @@
 # Folder guide: `scripts/`
 
-Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../CLAUDE.md).
+Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../CLAUDE.md).
 
 ## Contents
 
@@ -8,7 +8,7 @@ Breadcrumb for AI navigation. Master index: [`CLAUDE.md`](../CLAUDE.md).
 
 #### `audit_env_example.py`
 
-Audit that every os.getenv/os.environ key in src/ is documented in .env.example.
+Check that .env.example documents every environment variable that src/ reads.
 
 | Kind | Name |
 |------|------|
@@ -18,28 +18,23 @@ Audit that every os.getenv/os.environ key in src/ is documented in .env.example.
 
 #### `benchmark.py`
 
-Performance Benchmarking Script for Token Saver 5000
+Measure the latency of ingestion, outline generation, search and expansion.
 
 | Kind | Name |
 |------|------|
-| `class` | `BenchmarkResult` |
-| `class` | `PerformanceBenchmark` |
-| `def` | `benchmark_document_ingestion` |
-| `def` | `benchmark_search_performance` |
-| `def` | `benchmark_fidelity_modulation` |
-| `def` | `benchmark_compression_ratios` |
-| `def` | `benchmark_scar_features` |
+| `def` | `measure` |
+| `def` | `positive` |
 | `def` | `main` |
 
 #### `benchmark_cuj_fixtures.py`
 
 Deterministic CLI transcripts for the output filtering benchmark.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `benchmark_cujs.py`
 
-Critical User Journey Baselines for gotcontext.ai
+Run 13 critical user journeys (CUJs) and report the token counts of each step.
 
 | Kind | Name |
 |------|------|
@@ -69,7 +64,7 @@ Critical User Journey Baselines for gotcontext.ai
 
 #### `benchmark_token_savings.py`
 
-Token Saver 5000 Benchmark: Compare token usage with and without compression.
+Compare the token use of command-line assistants with and without compression.
 
 | Kind | Name |
 |------|------|
@@ -96,26 +91,27 @@ Verify version, license and legal files in the exact pair of archives sent to Py
 
 #### `check_setup.py`
 
-Setup Verification Script for Token Saver 5000
+Verify a source installation.
 
 | Kind | Name |
 |------|------|
 | `def` | `check_python_version` |
-| `def` | `check_dependencies` |
-| `def` | `check_imports` |
+| `def` | `_can_import` |
+| `def` | `check_packages` |
+| `def` | `check_modules` |
 | `def` | `check_embedding_model` |
-| `def` | `quick_smoke_test` |
+| `def` | `check_compression` |
 | `def` | `main` |
 
 #### `count_mcp_tools.py`
 
 Print the tool counts from the live MCP registry for each supported profile.
 
-_No top-level classes or functions (may re-export only)._
+_No top-level classes or functions._
 
 #### `generate_claude_folder_guides.py`
 
-Regenerate per-folder claude.md guides and print a manifest for CLAUDE.md.
+Regenerate the ``claude.md`` index of each code directory and list the files written.
 
 | Kind | Name |
 |------|------|
@@ -131,51 +127,35 @@ Regenerate per-folder claude.md guides and print a manifest for CLAUDE.md.
 
 #### `migrate_pickle.py`
 
-Migrate Legacy Pickle Files to Safe JSON + NumPy Format
+Convert pickle files written before version 0.8.0 to the current storage format.
 
 | Kind | Name |
 |------|------|
-| `def` | `find_legacy_pickle_files` |
-| `def` | `load_pickle_safely` |
-| `def` | `save_as_safe_format` |
-| `def` | `_save_graph_data` |
-| `def` | `_save_chunks_data` |
-| `def` | `_save_afm_data` |
-| `def` | `determine_data_type` |
-| `def` | `migrate_file` |
+| `class` | `LegacyUnpickler` |
+| `def` | `find_pickle_files` |
+| `def` | `convert` |
+| `def` | `_read` |
 | `def` | `main` |
 
 #### `profile_memory.py`
 
-Memory Profiling Script for Token Saver 5000
+Measure the Python memory that the in-memory stores keep after repeated use.
 
 | Kind | Name |
 |------|------|
-| `def` | `format_memory` |
-| `def` | `print_snapshot_diff` |
-| `def` | `test_singleton_memory_leak` |
-| `def` | `delete_document_from_compressor` |
-| `def` | `test_document_ingestion_leak` |
-| `def` | `test_ace_context_persistence` |
-| `def` | `test_file_sync_metadata` |
-| `def` | `test_version_history_accumulation` |
-| `def` | `run_full_profile` |
+| `def` | `documents` |
+| `def` | `embedder` |
+| `def` | `file_sync` |
+| `def` | `versions` |
+| `def` | `profile` |
 | `def` | `main` |
 
 #### `quickstart.py`
 
-Token Saver 5000 - Quickstart Script
+Set up a source checkout for development.
 
 | Kind | Name |
 |------|------|
-| `def` | `print_header` |
-| `def` | `print_step` |
-| `def` | `check_python_version` |
-| `def` | `install_dependencies` |
-| `def` | `download_embedding_model` |
-| `def` | `run_tests` |
-| `def` | `run_demo` |
-| `def` | `print_next_steps` |
 | `def` | `main` |
 
 #### `render_release.py`
@@ -188,7 +168,7 @@ Fill the single deployment image slot after kubectl kustomize renders it.
 
 #### `run_public_benchmark.py`
 
-Public, reproducible-by-anyone compression benchmark for token-saver-5000.
+Measure how much shorter the default outline is than its source.
 
 | Kind | Name |
 |------|------|
@@ -212,25 +192,18 @@ Drive a real MCP server through its core document lifecycle, over stdio or HTTP.
 
 #### `test_simulation.py`
 
-Channel Pressure Test - Empirical Validation
+Print the ratio that the adaptive rate allocator selects as a context window fills up.
 
 | Kind | Name |
 |------|------|
-| `class` | `SemanticGraph` |
-| `def` | `generate_synthetic_document` |
-| `def` | `calculate_semantic_ssim` |
-| `def` | `simulate_compression` |
-| `def` | `run_channel_stress_test` |
+| `def` | `build_graph` |
+| `def` | `main` |
 
 #### `token_saver_proxy.py`
 
-Token Saver MCP Proxy: transparent compression for any MCP server.
+Run the MCP proxy from a source checkout.
 
-| Kind | Name |
-|------|------|
-| `def` | `build_arg_parser` |
-| `def` | `_print_dry_run` |
-| `def` | `main` |
+_No top-level classes or functions._
 
 ### Other files
 
@@ -239,4 +212,4 @@ Token Saver MCP Proxy: transparent compression for any MCP server.
 
 ---
 
-Symbols are **top-level only** (nested methods and inner functions are not listed). Regenerate: `python scripts/generate_claude_folder_guides.py`.
+Methods and nested functions are not listed. Regenerate: `python scripts/generate_claude_folder_guides.py`.

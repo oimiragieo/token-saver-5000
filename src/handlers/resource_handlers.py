@@ -1,18 +1,4 @@
-"""
-Resource Management Handler Functions
-
-This module contains handler functions for resource monitoring and health checks:
-- check_resource_health: Check resource usage and system health
-- check_environment: Check environment health (models, cache, stale docs)
-- should_compress: Estimate token count and recommend compression strategy
-- create_progress_bar: Helper function for text-based progress bars
-
-These handlers provide proactive monitoring of storage, memory, and document
-count metrics with warnings and recommendations.
-
-v0.9.0: Added check_environment handler for comprehensive environment status.
-v0.9.1: Added should_compress handler for pre-read token estimation.
-"""
+"""Handlers for the tools check_resource_health, check_environment and should_compress."""
 
 from collections.abc import Mapping
 import json
@@ -27,26 +13,24 @@ from ..types import HandlerContext  # TypedDict for handler context
 
 logger = logging.getLogger("semantic-modulator")
 
-# Token estimation constants
-# Average characters per token varies by content type
-CHARS_PER_TOKEN_PROSE = 4.0  # English prose averages ~4 chars/token
-CHARS_PER_TOKEN_CODE = 3.5  # Code tends to be slightly more token-dense
-CHARS_PER_TOKEN_DEFAULT = 3.8  # Conservative default
+# Average number of characters per token, used to estimate tokens from the file size.
+CHARS_PER_TOKEN_PROSE = 4.0
+CHARS_PER_TOKEN_CODE = 3.5
+CHARS_PER_TOKEN_DEFAULT = 3.8  # For files that are neither known code nor declared prose
 
-# Thresholds for compression recommendations (v0.9.3: removed unused COMPRESS_THRESHOLD_TOKENS)
-SKIP_THRESHOLD_TOKENS = 100  # Below this, skip compression entirely
-DIRECT_READ_THRESHOLD_TOKENS = 500  # Below this, read directly without compression
-# Note: COMPRESS recommendation = DIRECT_READ_THRESHOLD_TOKENS or higher (500+)
-STRONG_COMPRESS_THRESHOLD = 2000  # Strongly recommend compression
-MUST_COMPRESS_THRESHOLD = 10000  # Must compress to fit context
+# Estimated token counts at which the recommendation or its reason changes.
+SKIP_THRESHOLD_TOKENS = 100
+DIRECT_READ_THRESHOLD_TOKENS = 500
+STRONG_COMPRESS_THRESHOLD = 2000
+MUST_COMPRESS_THRESHOLD = 10000
 
-# Binary file detection constants (v0.9.2)
-BINARY_SNIFF_SIZE = 8192  # Read first 8KB for content sniffing
-NULL_BYTE_THRESHOLD = 0.01  # >1% null bytes = likely binary
+# A file counts as binary when its first bytes contain more null bytes than this ratio.
+BINARY_SNIFF_SIZE = 8192
+NULL_BYTE_THRESHOLD = 0.01
 
 
 def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str]:
-    """Flatten nested dict keys to dotted output field paths."""
+    """Return the keys of a nested dictionary as dotted paths."""
     fields: List[str] = []
     for key, value in schema.items():
         full_key = f"{prefix}.{key}" if prefix else key
@@ -61,7 +45,7 @@ CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
     "status": "",
     "embedding_tier": "",
     "models_loaded": [],
-    "estimated_memory_mb": 0,
+    "process_memory_mb": 0,
     "cache_hit_ratio": 0.0,
     "cache_stats": {},
     "total_documents": 0,
@@ -81,13 +65,13 @@ CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_check_environment_output_fields() -> List[str]:
-    """Get canonical output field paths for check_environment help/docs."""
+    """Return the fields of a check_environment response for the help text."""
     return _flatten_output_fields(CHECK_ENVIRONMENT_RESPONSE_TEMPLATE)
 
 
-# Binary file extensions - require conversion before compression
+# Files that need a conversion to text before they can be compressed.
 BINARY_EXTENSIONS = {
-    # Documents (need MarkItDown or similar)
+    # Documents
     ".pdf",
     ".doc",
     ".docx",
@@ -142,7 +126,7 @@ BINARY_EXTENSIONS = {
     ".pkl",
 }
 
-# Text file extensions - can be read directly
+# Files that can be read as text.
 TEXT_EXTENSIONS = {
     # Prose/documentation
     ".md",
@@ -228,8 +212,7 @@ TEXT_EXTENSIONS = {
     ".sbt",
 }
 
-# Code-like extensions - use lower chars/token ratio for token estimation (v0.9.3)
-# Subset of TEXT_EXTENSIONS that typically have denser token usage
+# Text files with fewer characters per token than prose.
 CODE_LIKE_EXTENSIONS = {
     # Programming languages
     ".py",
@@ -255,7 +238,7 @@ CODE_LIKE_EXTENSIONS = {
     ".bash",
     ".zsh",
     ".ps1",
-    # Data/Config (typically dense syntax)
+    # Data and configuration
     ".sql",
     ".html",
     ".css",
@@ -280,29 +263,23 @@ def is_binary_content(
     file_path: str, sniff_size: int = BINARY_SNIFF_SIZE
 ) -> Tuple[bool, Optional[str]]:
     """
-    Check if file contains binary content by sampling first N bytes.
+    Return whether the start of a file looks like binary content.
 
-    Uses null byte ratio heuristic: >1% null bytes indicates binary content.
-    This is similar to the binaryornot library approach.
+    A file counts as binary when more than 1% of the sampled bytes are null bytes.
 
     Args:
         file_path: Path to the file to check
         sniff_size: Number of bytes to sample (default: 8192)
 
     Returns:
-        Tuple of (is_binary, error_message):
-        - (True, None) if file contains binary content
-        - (False, None) if file contains text content
-        - (False, "error message") if file could not be read
-
-    v0.9.2 Hardening: Now returns error message instead of silently
-    treating read errors as text (Issue 2 fix).
+        Tuple of (is_binary, error_message). The message is None unless the file could not
+        be read.
     """
     try:
         with open(file_path, "rb") as f:
             chunk = f.read(sniff_size)
         if not chunk:
-            return False, None  # Empty file is not binary
+            return False, None
         null_count = chunk.count(b"\x00")
         is_binary = (null_count / len(chunk)) > NULL_BYTE_THRESHOLD
         return is_binary, None
@@ -314,21 +291,16 @@ async def handle_check_resource_health(context: HandlerContext, args: Dict[str, 
     """
     Handle check_resource_health tool call.
 
-    Checks resource usage and system health, returning storage, memory, and
-    document count metrics with proactive warnings and recommendations.
-
-    v0.8.0 audit fix: Converted to async and uses check_health_async() to avoid
-    blocking event loop when ResourceManager uses threading.Lock internally.
-
     Args:
         context: Server context containing resource_manager
         args: Tool arguments (unused)
 
     Returns:
-        Formatted resource health report with metrics, warnings, and recommendations
+        Report with storage, document count and memory use, and with warnings and
+        recommendations when a limit is close.
     """
     resource_manager = context["resource_manager"]
-    # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
+    # The manager uses a thread lock, which must not block the event loop.
     health = await resource_manager.check_health_async()
 
     metrics = health["metrics"]
@@ -338,69 +310,58 @@ async def handle_check_resource_health(context: HandlerContext, args: Dict[str, 
 
     lines = ["[STORAGE] Resource Health Check", "=" * 70, ""]
 
-    # Storage metrics
     storage_pct = metrics["storage_usage_pct"]
     storage_bar = create_progress_bar(storage_pct)
-    lines.append("[STATS] Storage Usage:")
+    lines.append("Storage Usage:")
     lines.append(
         f"   {metrics['storage_mb']:.1f} MB / {metrics['storage_limit_mb']:.1f} MB ({storage_pct:.1f}%)"
     )
     lines.append(f"   {storage_bar}")
     lines.append("")
 
-    # Document count
     doc_pct = metrics["document_usage_pct"]
     doc_bar = create_progress_bar(doc_pct)
-    lines.append("[DOCS] Document Count:")
+    lines.append("Document Count:")
     lines.append(
         f"   {metrics['document_count']} / {metrics['document_limit']} documents ({doc_pct:.1f}%)"
     )
     lines.append(f"   {doc_bar}")
     lines.append("")
 
-    # Memory (if available)
     if metrics["memory_mb"] is not None:
         memory_pct = (metrics["memory_mb"] / metrics["memory_limit_mb"]) * 100
         memory_bar = create_progress_bar(memory_pct)
-        lines.append("[MEM] Memory Usage:")
+        lines.append("Memory Usage:")
         lines.append(
             f"   {metrics['memory_mb']:.1f} MB / {metrics['memory_limit_mb']:.1f} MB ({memory_pct:.1f}%)"
         )
         lines.append(f"   {memory_bar}")
         lines.append("")
 
-    # Overall status
     lines.append("=" * 70)
     if healthy:
-        lines.append("Status: [OK] Healthy - All systems operating normally")
+        lines.append("Status: Healthy")
     else:
-        lines.append("Status: [WARN]  Warnings Detected - Review below")
+        lines.append("Status: Warnings Detected")
 
-    # Warnings
     if warnings:
         lines.append("")
-        lines.append("[WARN]  Warnings:")
+        lines.append("Warnings:")
         for warning in warnings:
-            lines.append(f"  -{warning}")
+            lines.append(f"  - {warning}")
 
-    # Recommendations
     if recommendations:
         lines.append("")
-        lines.append("[TIP] Recommendations:")
+        lines.append("Recommendations:")
         for rec in recommendations:
-            lines.append(f"  -{rec}")
+            lines.append(f"  - {rec}")
 
     return "\n".join(lines)
 
 
 def create_progress_bar(percentage: float, width: int = 40) -> str:
     """
-    Create a text-based progress bar.
-
-    Helper function that generates a visual progress bar with appropriate
-    status indicators based on usage percentage.
-
-    v0.9.3: Uses ASCII-only characters (#, -) for terminal compatibility.
+    Return a progress bar in ASCII characters with a status label.
 
     Args:
         percentage: Usage percentage (0-100)
@@ -422,7 +383,6 @@ def create_progress_bar(percentage: float, width: int = 40) -> str:
     filled = int((percentage / 100) * width)
     empty = width - filled
 
-    # v0.9.3: Use ASCII-only characters for terminal compatibility
     if percentage >= 100:
         bar = "#" * width
         return f"[{bar}] [CRIT] FULL"
@@ -436,80 +396,41 @@ def create_progress_bar(percentage: float, width: int = 40) -> str:
 
 async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
-    Handle check_environment MCP tool (v0.9.0).
-
-    Provides comprehensive environment health status including:
-    - Embedding models loaded and their status
-    - Memory usage estimates
-    - Cache statistics and hit ratios
-    - Disk space availability
-    - Stale document detection
-    - Recommendations for optimization
+    Handle the check_environment tool.
 
     Args:
-        context: Server context containing compressor, sync_manager, etc.
-        args: Tool arguments (unused)
+        context: Server context with the compressor, the sync manager and the tool profile
+        args: Optional scope (workspace_id, user_id, agent_id, session_id)
 
     Returns:
-        JSON string with comprehensive environment status
+        JSON with the loaded models, memory, disk space, document counts, changed source
+        files, warnings and recommendations. Calls with a scope get no cache statistics.
     """
+    import psutil
+
     compressor = context["compressor"]
     sync_manager = context["sync_manager"]
 
-    # Gather environment information
     status = "healthy"
     warnings = []
     recommendations = []
 
-    # 1. Embedding model status
+    # The code model is loaded on first use.
+    text_compressor = getattr(compressor, "_text_compressor", compressor)
     models_loaded = []
-    estimated_memory_mb = 0
+    if getattr(text_compressor, "model", None) is not None:
+        name = str(getattr(text_compressor, "model_name", "unknown"))
+        models_loaded.append({"name": name, "type": "text", "status": "loaded"})
+    if text_compressor is not compressor:
+        loaded = getattr(compressor, "_code_compressor", None) is not None
+        models_loaded.append(
+            {
+                "name": str(getattr(compressor, "_code_model_name", "unknown")),
+                "type": "code",
+                "status": "loaded" if loaded else "not_loaded",
+            }
+        )
 
-    # Check text model
-    if hasattr(compressor, "_text_compressor"):
-        # Using CodeCompressionAdapter
-        text_compressor = compressor._text_compressor
-        if hasattr(text_compressor, "model") and text_compressor.model is not None:
-            models_loaded.append(
-                {
-                    "name": "all-MiniLM-L6-v2",
-                    "type": "text",
-                    "status": "loaded",
-                }
-            )
-            estimated_memory_mb += 80  # ~80MB for MiniLM
-
-        # Check code model
-        if hasattr(compressor, "_code_compressor") and compressor._code_compressor is not None:
-            models_loaded.append(
-                {
-                    "name": "microsoft/codebert-base",
-                    "type": "code",
-                    "status": "loaded",
-                }
-            )
-            estimated_memory_mb += 400  # ~400MB for CodeBERT
-        else:
-            models_loaded.append(
-                {
-                    "name": "microsoft/codebert-base",
-                    "type": "code",
-                    "status": "not_loaded (lazy)",
-                }
-            )
-    else:
-        # Using SemanticCompressor directly
-        if hasattr(compressor, "model") and compressor.model is not None:
-            models_loaded.append(
-                {
-                    "name": "all-MiniLM-L6-v2",
-                    "type": "text",
-                    "status": "loaded",
-                }
-            )
-            estimated_memory_mb += 80
-
-    # 2. Determine embedding tier
     embedding_tier = "standard"
     if hasattr(compressor, "_text_compressor"):
         tc = compressor._text_compressor
@@ -533,8 +454,8 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     )
     is_scoped = bool(any(scope_kw.values()) or active_account is not None)
 
-    # 3. Cache statistics (omitted when tenant/account scope is active so process-global
-    # embedding cache hit/miss/eviction/memory totals cannot leak cross-tenant activity).
+    # All callers share the cache, so its statistics would reveal the activity of other tenants
+    # to a caller with a scope.
     cache_stats: Dict[str, Any] = {}
     cache_hit_ratio = 0.0
     if not is_scoped and hasattr(compressor, "_text_compressor"):
@@ -548,7 +469,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
                 if hits + misses > 0:
                     cache_hit_ratio = hits / (hits + misses)
 
-    # 4. Check for stale documents
+    # A document is stale when its source file changed after the ingestion.
     stale_documents = []
     file_metadata = sync_manager.export_metadata()
     for doc_id, metadata in file_metadata.items():
@@ -563,13 +484,12 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
                     if current_mtime > cached_mtime:
                         stale_documents.append(display_file_id(doc_id))
             except Exception:
-                pass  # Ignore errors checking individual files
+                pass  # An unreadable file must not prevent the report.
 
     if stale_documents:
         status = "degraded"
         warnings.append(f"{len(stale_documents)} documents are stale and need refresh")
 
-    # 5. Disk space check
     disk_space_mb = None
     try:
         import shutil
@@ -583,7 +503,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     except Exception:
         pass
 
-    # 6. Document statistics (filtered to caller scope)
+    # Count only the documents that the caller may see.
     if hasattr(compressor, "graphs") and isinstance(compressor.graphs, Mapping):
         total_documents = sum(
             1 for doc_id in compressor.graphs if scope_matches(doc_id, **scope_kw)
@@ -604,26 +524,21 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     else:
         total_chunks = 0
 
-    # 7. Generate recommendations
     if not is_scoped and cache_hit_ratio < 0.5 and total_chunks > 100:
         recommendations.append("Consider increasing cache size for better performance")
 
-    if embedding_tier == "standard" and estimated_memory_mb > 200:
-        recommendations.append("Consider ONNX tier for lower memory usage")
-
-    if not models_loaded:
+    if not any(model["type"] == "text" for model in models_loaded):
         status = "unhealthy"
         warnings.append("No embedding models loaded")
 
-    # Build response
     response = {
         "status": status,
         "embedding_tier": embedding_tier,
         "models_loaded": models_loaded,
-        "estimated_memory_mb": estimated_memory_mb,
+        "process_memory_mb": psutil.Process().memory_info().rss // (1024 * 1024),
         "total_documents": total_documents,
         "total_chunks": total_chunks,
-        "stale_documents": stale_documents[:10],  # Limit to first 10
+        "stale_documents": stale_documents[:10],
         "stale_count": len(stale_documents),
     }
     if not is_scoped:
@@ -647,252 +562,183 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
         response["recommendations"] = recommendations
 
     if not warnings and not recommendations:
-        response["message"] = "All systems operating normally"
+        response["message"] = "No problems found"
 
     return json.dumps(response, indent=2)
 
 
+_BINARY_FILE_TYPES = {
+    "document": {
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".rtf",
+    },
+    "image": {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".webp", ".svg", ".ico"},
+    "media": {".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".flac", ".ogg", ".webm"},
+    "archive": {".zip", ".tar", ".gz", ".rar", ".7z", ".bz2", ".xz"},
+    "executable": {".exe", ".dll", ".so", ".dylib", ".bin"},
+}
+
+
+def _assessment_error(error: str, suggestion: str, details: Optional[str] = None) -> str:
+    response = {"error": error, "suggestion": suggestion}
+    if details is not None:
+        response["details"] = details
+    return json.dumps({**response, "recommendation": "UNKNOWN"})
+
+
+def _binary_file_assessment(file_path: str, size: int, ext: str, detected_by: str) -> str:
+    """Advise to convert a binary file to text before compressing it."""
+    file_type = next((name for name, exts in _BINARY_FILE_TYPES.items() if ext in exts), "binary")
+    return json.dumps(
+        {
+            "file_path": file_path,
+            "file_size_bytes": size,
+            "estimated_tokens": 0,  # The size of a binary file says nothing about its text.
+            "content_type_detected": file_type,
+            "recommendation": "CONVERT_THEN_COMPRESS",
+            "reason": (
+                f"Binary file ({file_type}) detected. "
+                "Use MarkItDown (or pandoc, pdftotext) to convert to text, "
+                "then call ingest_context with the converted output."
+            ),
+            "potential_token_savings": 0,
+            "estimated_compression_ratio": "N/A",
+            "needs_conversion": True,
+            "is_text_readable": False,
+            "conversion_tool": "MarkItDown",
+            "detected_by": detected_by,
+        },
+        indent=2,
+    )
+
+
+def _token_density(content_type: str, ext: str) -> Tuple[float, str]:
+    """Return the characters per token and the detected type of the content."""
+    if content_type == "code" or (content_type == "auto" and ext in CODE_LIKE_EXTENSIONS):
+        return CHARS_PER_TOKEN_CODE, "code"
+    if content_type == "prose":
+        return CHARS_PER_TOKEN_PROSE, "prose"
+    return CHARS_PER_TOKEN_DEFAULT, "prose/mixed" if content_type == "auto" else "unknown"
+
+
+def _recommendation_for_size(size: int, tokens: int) -> Tuple[str, str]:
+    """Return the recommendation for a text file and its reason."""
+    if size == 0:
+        return "SKIP", "File is empty. No content to process."
+    if tokens < SKIP_THRESHOLD_TOKENS:
+        return "SKIP", f"File is tiny (~{tokens} tokens). Compression would not save tokens."
+    if tokens < DIRECT_READ_THRESHOLD_TOKENS:
+        return (
+            "DIRECT_READ",
+            f"File is small (~{tokens} tokens). Read directly without compression.",
+        )
+    if tokens < STRONG_COMPRESS_THRESHOLD:
+        return "COMPRESS", f"File is medium (~{tokens} tokens). Compression recommended."
+    if tokens < MUST_COMPRESS_THRESHOLD:
+        return "COMPRESS", f"File is large (~{tokens} tokens). Compression strongly recommended."
+    return (
+        "COMPRESS",
+        f"File is very large (~{tokens} tokens). Compress it, because it can exceed the "
+        "context window.",
+    )
+
+
+def _assumed_compression_ratio(tokens: int) -> float:
+    """Return a typical ratio for a document of this size. The actual ratio depends on the text."""
+    if tokens < 500:
+        return 2.0
+    if tokens < 2000:
+        return 5.0
+    return 10.0 if tokens < 10000 else 15.0
+
+
 async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
-    Handle should_compress MCP tool (v0.9.2).
+    Handle the should_compress tool.
 
-    Estimates token count for a file WITHOUT reading it into context.
-    Uses file size heuristics AND binary content detection to recommend
-    the optimal ingestion workflow.
-
-    This tool is critical for token efficiency - it allows AI to decide
-    whether to use compression BEFORE wasting tokens reading the full file.
-
-    v0.9.2: Added binary file detection with content sniffing.
-    - Detects binary files by extension AND content (null byte heuristic)
-    - Returns CONVERT_THEN_COMPRESS for binary files with MarkItDown suggestion
-    - New fields: needs_conversion, is_text_readable, conversion_tool, reason
+    The estimate uses the file size. Only the start of a file with an unknown extension is read,
+    to detect binary content.
 
     Args:
-        context: Server context (unused for this tool)
+        context: Server context containing path_validator
         args: Tool arguments:
-            - file_path (str): Path to file to estimate
+            - file_path (str): Path of the file
             - content_type (str, optional): "prose", "code", or "auto" (default)
 
     Returns:
-        JSON with token estimate, binary detection, and compression recommendation
-
-    Recommendations:
-        - SKIP: File <100 tokens, read directly
-        - DIRECT_READ: File 100-500 tokens, read directly
-        - COMPRESS: File >500 tokens, use ingest_context
-        - CONVERT_THEN_COMPRESS: Binary file, use MarkItDown first
+        JSON with the token estimate, the detected content type and a recommendation:
+        - SKIP: empty file or fewer than 100 tokens
+        - DIRECT_READ: 100 to 499 tokens, read the file directly
+        - COMPRESS: 500 tokens or more, use ingest_context
+        - CONVERT_THEN_COMPRESS: binary file, convert it to text first
     """
     file_path = args.get("file_path")
     content_type = args.get("content_type", "auto")
 
     if not file_path:
-        return json.dumps(
-            {
-                "error": "file_path is required",
-                "suggestion": "Provide a valid file path to assess",
-                "recommendation": "UNKNOWN",
-            }
-        )
+        return _assessment_error("file_path is required", "Provide a valid file path to assess")
 
-    # SECURITY: Validate path before any file I/O (v0.9.3 - PathValidator REQUIRED)
-    # Prevents path traversal attacks (CWE-22) like ../../etc/passwd
+    # Validate the path before any file access, to prevent path traversal (CWE-22).
     path_validator = context.get("path_validator")
     if not path_validator:
-        # v0.9.3: Fail-fast for security - PathValidator is required
-        return json.dumps(
-            {
-                "error": "Path validation unavailable",
-                "suggestion": "Configure PathValidator in server context",
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            "Path validation unavailable", "Configure PathValidator in server context"
         )
 
     try:
-        file_path = path_validator.validate(file_path)  # Returns absolute path
+        file_path = path_validator.validate(file_path)
     except ValueError as e:
-        return json.dumps(
-            {
-                "error": f"Path validation failed: {args.get('file_path')}",
-                "suggestion": "File path must be within allowed directories",
-                "details": str(e),
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            f"Path validation failed: {args.get('file_path')}",
+            "File path must be within allowed directories",
+            str(e),
         )
 
-    # Check if file exists and get size
     if not os.path.exists(file_path):
-        return json.dumps(
-            {
-                "error": f"File not found: {file_path}",
-                "suggestion": "Verify the file path exists and is accessible",
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            f"File not found: {file_path}", "Verify the file path exists and is accessible"
         )
 
     try:
         file_size_bytes = os.path.getsize(file_path)
     except OSError as e:
-        return json.dumps(
-            {
-                "error": f"Cannot read file size: {e}",
-                "suggestion": "Check file permissions and accessibility",
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            f"Cannot read file size: {e}", "Check file permissions and accessibility"
         )
 
-    # Get file extension for initial classification
     ext = os.path.splitext(file_path)[1].lower()
 
-    # v0.9.3: Short-circuit binary detection by extension BEFORE content sniffing
-    # This avoids unnecessary file reads for known binary/text extensions
-    is_binary = False
-    detected_by = None
-
-    if ext in BINARY_EXTENSIONS:
-        # Known binary extension - skip content sniffing entirely
-        is_binary = True
-        detected_by = "extension"
-    elif ext in TEXT_EXTENSIONS:
-        # Known text extension - skip content sniffing entirely
-        is_binary = False
-        detected_by = "extension"
-    elif file_size_bytes > 0:
-        # Unknown extension - content sniffing required
-        # v0.9.2 Hardening: is_binary_content returns tuple (is_binary, error_msg)
-        is_binary, read_error = is_binary_content(file_path)
-        if read_error:
-            return json.dumps(
-                {
-                    "error": read_error,
-                    "suggestion": "Check file permissions and accessibility",
-                    "recommendation": "UNKNOWN",
-                }
-            )
+    # Read the content only when the extension is unknown.
+    is_binary = ext in BINARY_EXTENSIONS
+    detected_by = "extension"
+    if not is_binary and ext not in TEXT_EXTENSIONS:
         detected_by = "content"
-    else:
-        # Empty file with unknown extension - treat as text
-        is_binary = False
-        detected_by = "empty_file"
+        if file_size_bytes > 0:
+            is_binary, read_error = is_binary_content(file_path)
+            if read_error:
+                return _assessment_error(read_error, "Check file permissions and accessibility")
 
-    # If binary file detected, return CONVERT_THEN_COMPRESS recommendation
     if is_binary:
-        # Determine file type for helpful message
-        if ext in {
-            ".pdf",
-            ".doc",
-            ".docx",
-            ".xls",
-            ".xlsx",
-            ".ppt",
-            ".pptx",
-            ".odt",
-            ".ods",
-            ".odp",
-            ".rtf",
-        }:
-            file_type = "document"
-        elif ext in {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".webp", ".svg", ".ico"}:
-            file_type = "image"
-        elif ext in {".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".flac", ".ogg", ".webm"}:
-            file_type = "media"
-        elif ext in {".zip", ".tar", ".gz", ".rar", ".7z", ".bz2", ".xz"}:
-            file_type = "archive"
-        elif ext in {".exe", ".dll", ".so", ".dylib", ".bin"}:
-            file_type = "executable"
-        else:
-            file_type = "binary"
+        return _binary_file_assessment(file_path, file_size_bytes, ext, detected_by)
 
-        reason = (
-            f"Binary file ({file_type}) detected. "
-            "Use MarkItDown (or pandoc, pdftotext) to convert to text, "
-            "then call ingest_context with the converted output."
-        )
-
-        return json.dumps(
-            {
-                # Existing fields (backward compat)
-                "file_path": file_path,
-                "file_size_bytes": file_size_bytes,
-                "estimated_tokens": 0,  # Cannot estimate for binary
-                "content_type_detected": file_type,
-                "recommendation": "CONVERT_THEN_COMPRESS",
-                "reason": reason,
-                "potential_token_savings": 0,
-                "estimated_compression_ratio": "N/A",
-                # New fields (v0.9.2)
-                "needs_conversion": True,
-                "is_text_readable": False,
-                "conversion_tool": "MarkItDown",
-                "detected_by": detected_by,
-            },
-            indent=2,
-        )
-
-    # Text file processing
-    # Estimate character count (roughly 1 byte per char for UTF-8 text)
-    estimated_chars = file_size_bytes
-
-    # Determine chars-per-token ratio based on content type
-    if content_type == "code":
-        chars_per_token = CHARS_PER_TOKEN_CODE
-        detected_type = "code"
-    elif content_type == "prose":
-        chars_per_token = CHARS_PER_TOKEN_PROSE
-        detected_type = "prose"
-    elif content_type == "auto":
-        # Auto-detect based on file extension (v0.9.3: use module-level constant)
-        if ext in CODE_LIKE_EXTENSIONS:
-            chars_per_token = CHARS_PER_TOKEN_CODE
-            detected_type = "code"
-        else:
-            chars_per_token = CHARS_PER_TOKEN_DEFAULT
-            detected_type = "prose/mixed"
-    else:
-        chars_per_token = CHARS_PER_TOKEN_DEFAULT
-        detected_type = "unknown"
-
-    # Estimate token count
-    estimated_tokens = int(estimated_chars / chars_per_token)
-
-    # Determine recommendation using v0.9.2 thresholds
-    if file_size_bytes == 0:
-        recommendation = "SKIP"
-        reason = "File is empty. No content to process."
-    elif estimated_tokens < SKIP_THRESHOLD_TOKENS:
-        recommendation = "SKIP"
-        reason = f"File is tiny (~{estimated_tokens} tokens). Too small for compression overhead."
-    elif estimated_tokens < DIRECT_READ_THRESHOLD_TOKENS:
-        recommendation = "DIRECT_READ"
-        reason = f"File is small (~{estimated_tokens} tokens). Read directly without compression."
-    elif estimated_tokens < STRONG_COMPRESS_THRESHOLD:
-        recommendation = "COMPRESS"
-        reason = f"File is medium (~{estimated_tokens} tokens). Compression recommended for token savings."
-    elif estimated_tokens < MUST_COMPRESS_THRESHOLD:
-        recommendation = "COMPRESS"
-        reason = f"File is large (~{estimated_tokens} tokens). Compression strongly recommended."
-    else:
-        recommendation = "COMPRESS"
-        reason = (
-            f"File is very large (~{estimated_tokens} tokens). Must compress to fit in context."
-        )
-
-    # Calculate potential savings
-    # Typical compression ratios: small docs 2-4x, medium 5-10x, large 15-20x
-    if estimated_tokens < 500:
-        compression_ratio = 2.0
-    elif estimated_tokens < 2000:
-        compression_ratio = 5.0
-    elif estimated_tokens < 10000:
-        compression_ratio = 10.0
-    else:
-        compression_ratio = 15.0
-
+    # One byte per character, which overestimates text with multi-byte characters.
+    chars_per_token, detected_type = _token_density(content_type, ext)
+    estimated_tokens = int(file_size_bytes / chars_per_token)
+    recommendation, reason = _recommendation_for_size(file_size_bytes, estimated_tokens)
+    compression_ratio = _assumed_compression_ratio(estimated_tokens)
     potential_savings = int(estimated_tokens * (1 - 1 / compression_ratio))
 
     return json.dumps(
         {
-            # Existing fields (backward compat)
             "file_path": file_path,
             "file_size_bytes": file_size_bytes,
             "estimated_tokens": estimated_tokens,
@@ -901,7 +747,6 @@ async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) 
             "reason": reason,
             "potential_token_savings": potential_savings,
             "estimated_compression_ratio": f"{compression_ratio}x",
-            # New fields (v0.9.2)
             "needs_conversion": False,
             "is_text_readable": True,
             "conversion_tool": None,

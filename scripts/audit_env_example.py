@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Audit that every os.getenv/os.environ key in src/ is documented in .env.example.
+"""Check that .env.example documents every environment variable that src/ reads.
 
-VAL-DOCKER-002 gate. Usage (from repo root):
-  python scripts/audit_env_example.py
+Usage:
+    python scripts/audit_env_example.py
 """
 
 from __future__ import annotations

@@ -1,8 +1,4 @@
-"""CLI provider wrappers for Claude Code and Gemini CLI.
-
-Calls the native CLIs directly (not via omega wrappers) to preserve
-full JSON output including usage/token data.
-"""
+"""Run prompts with coding agents on the command line and read their token usage."""
 
 from __future__ import annotations
 
@@ -16,12 +12,12 @@ from .results import CLIResult
 
 
 def _find_cli(name: str) -> str | None:
-    """Find a CLI executable on PATH."""
+    """Return the path of a program on PATH."""
     return shutil.which(name)
 
 
 def is_available(provider: str) -> bool:
-    """Check if a CLI provider is installed."""
+    """Return whether the program of a provider is installed."""
     if provider == "claude":
         return _find_cli("claude") is not None
     elif provider == "gemini":
@@ -41,17 +37,13 @@ def run_prompt(
     dry_run: bool = False,
     timeout: int = 600,
 ) -> CLIResult:
-    """Run a prompt through a CLI provider and return structured results.
-
-    Calls the native CLIs directly to get full JSON output with usage data.
-    The omega wrappers strip usage fields, so we bypass them for benchmarking.
-    """
+    """Run a prompt with the program of a provider and return the usage and the response."""
     if dry_run:
-        # Don't call _build_command in dry-run mode -- the CLI may not be installed
-        print(f"[DRY RUN] Would execute: {provider} ...")
+        # The program may not be installed, so the command is not built.
+        print(f"Dry run: would execute {provider}")
         if cwd:
-            print(f"[DRY RUN] Working directory: {cwd}")
-        print(f"[DRY RUN] Prompt length: {len(prompt)} chars")
+            print(f"Working directory: {cwd}")
+        print(f"Prompt length: {len(prompt)} characters")
         return CLIResult(provider=provider, model=model or "", is_dry_run=True)
 
     cmd = _build_command(provider, model)
@@ -74,7 +66,7 @@ def run_prompt(
         )
 
     if provider == "codex":
-        return _parse_codex_result(result.stdout)
+        return _parse_codex_result(result.stdout, model)
     if provider == "opencode":
         return _parse_opencode_result(result.stdout, model)
 
@@ -86,17 +78,15 @@ def run_prompt(
 
 
 def _build_command(provider: str, model: str | None) -> list[str]:
-    """Build native CLI command. Prompt is always sent via stdin.
+    """Return the command line of a provider.
 
-    Both CLIs read from stdin when no positional prompt is given,
-    which avoids Windows command-line length limits (~8KB).
+    The prompt is sent on standard input, because Windows limits the length of a command line.
     """
     if provider == "claude":
         cli = _find_cli("claude")
         if cli is None:
             raise RuntimeError("claude CLI not found on PATH")
-        # -p: print mode, --output-format json: full structured JSON with usage
-        # --no-session-persistence: prevents cache reuse between benchmark runs
+        # Without saved sessions, no run can reuse the cache of an earlier one.
         cmd = [
             cli,
             "-p",
@@ -120,9 +110,6 @@ def _build_command(provider: str, model: str | None) -> list[str]:
         cli = _find_cli("codex")
         if cli is None:
             raise RuntimeError("codex CLI not found on PATH")
-        # exec --json: outputs JSONL events including turn.completed with usage
-        # --dangerously-bypass-approvals-and-sandbox: non-interactive headless mode
-        # Prompt is sent via stdin
         cmd = [cli, "exec", "--json", "--dangerously-bypass-approvals-and-sandbox"]
         if model:
             cmd.extend(["--model", model])
@@ -131,8 +118,6 @@ def _build_command(provider: str, model: str | None) -> list[str]:
         cli = _find_cli("opencode")
         if cli is None:
             raise RuntimeError("opencode CLI not found on PATH")
-        # opencode run --format json: structured JSON event output
-        # Prompt is sent via stdin (no positional arg) to avoid Windows ~8KB command-line limit
         cmd = [cli, "run", "--format", "json"]
         if model:
             cmd.extend(["--model", model])
@@ -141,14 +126,12 @@ def _build_command(provider: str, model: str | None) -> list[str]:
 
 
 def _parse_json_output(stdout: str) -> dict:
-    """Extract JSON from CLI stdout, handling potential non-JSON prefix/suffix."""
+    """Parse the JSON in the output, which can have other text before and after it."""
     stdout = stdout.strip()
-    # Try direct parse first
     try:
         return json.loads(stdout)
     except json.JSONDecodeError:
         pass
-    # Try to find JSON object in output
     start = stdout.find("{")
     end = stdout.rfind("}") + 1
     if start >= 0 and end > start:
@@ -160,13 +143,11 @@ def _parse_json_output(stdout: str) -> dict:
 
 
 def _parse_claude_result(data: dict, raw: str) -> CLIResult:
-    """Parse Claude Code JSON output into CLIResult.
+    """Read the JSON output of Claude Code.
 
-    Claude puts detailed per-model token counts in modelUsage (camelCase)
-    and aggregate (often zero) in usage (snake_case). We prefer modelUsage
-    for accurate counts.
+    ``modelUsage`` contains the counts per model. ``usage`` is read only if these are
+    missing or zero.
     """
-    # Try modelUsage first (has actual per-model counts)
     model_usage = data.get("modelUsage", {})
     model_name = ""
     input_tokens = 0
@@ -175,7 +156,6 @@ def _parse_claude_result(data: dict, raw: str) -> CLIResult:
     cache_creation = 0
 
     if model_usage:
-        # Get the first (usually only) model entry
         model_name = next(iter(model_usage), "")
         mu = model_usage.get(model_name, {})
         input_tokens = mu.get("inputTokens", 0)
@@ -183,14 +163,12 @@ def _parse_claude_result(data: dict, raw: str) -> CLIResult:
         cache_read = mu.get("cacheReadInputTokens", 0)
         cache_creation = mu.get("cacheCreationInputTokens", 0)
 
-    # Fall back to usage block if modelUsage was empty
     if input_tokens == 0 and output_tokens == 0:
         usage = data.get("usage", {})
         input_tokens = usage.get("input_tokens", 0)
         output_tokens = usage.get("output_tokens", 0)
         cache_read = usage.get("cache_read_input_tokens", 0)
 
-    # Total input includes cache creation (first-request cost)
     total_input = input_tokens + cache_creation + cache_read
 
     return CLIResult(
@@ -210,21 +188,15 @@ def _parse_claude_result(data: dict, raw: str) -> CLIResult:
 
 
 def _parse_gemini_result(data: dict, raw: str, model: str | None) -> CLIResult:
-    """Parse Gemini CLI JSON output into CLIResult.
+    """Read the JSON output of Gemini CLI and add up the counts of all models.
 
-    Gemini's stats are nested per-model: stats.models.{name}.tokens.{field}.
-    We aggregate across all models.
-
-    IMPORTANT: Gemini's ``input`` field is NET of cache (billed tokens only),
-    while ``prompt`` is the TOTAL content tokens sent. For compression savings
-    comparison we use ``prompt`` (stable measure), and for cost we use ``input``
-    (billed). Cache read tokens are tracked separately.
+    ``prompt`` is the total number of tokens sent and is reported as input. ``input``
+    excludes cached tokens and is used for the cost.
     """
     stats = data.get("stats", {})
 
-    # Aggregate from per-model breakdown (current Gemini CLI format)
-    prompt_tokens = 0  # total content tokens (stable for savings comparison)
-    billed_input = 0  # net of cache (for cost calculation)
+    prompt_tokens = 0
+    billed_input = 0
     output_tokens = 0
     cached = 0
     wall_time_ms = 0.0
@@ -242,7 +214,7 @@ def _parse_gemini_result(data: dict, raw: str, model: str | None) -> CLIResult:
             api = model_stats.get("api", {})
             wall_time_ms += api.get("totalLatencyMs", 0)
     else:
-        # Fallback: flat stats format (stream-json or older versions)
+        # Some output formats have no breakdown per model.
         prompt_tokens = stats.get("input_tokens", 0)
         billed_input = prompt_tokens
         output_tokens = stats.get("output_tokens", 0)
@@ -251,14 +223,13 @@ def _parse_gemini_result(data: dict, raw: str, model: str | None) -> CLIResult:
 
     cost = compute_cost(detected_model or "gemini-2.5-flash", billed_input, output_tokens, cached)
 
-    # Tool call count from stats.tools if present
     tools_stats = stats.get("tools", {})
     tool_calls = tools_stats.get("totalCalls", 0) if isinstance(tools_stats, dict) else 0
 
     return CLIResult(
         provider="gemini",
         model=detected_model,
-        input_tokens=prompt_tokens,  # total content tokens (cache-independent)
+        input_tokens=prompt_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=cached,
         total_cost_usd=cost,
@@ -271,13 +242,10 @@ def _parse_gemini_result(data: dict, raw: str, model: str | None) -> CLIResult:
 
 
 def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
-    """Parse OpenCode CLI JSONL output into CLIResult.
+    """Read the JSON lines of OpenCode.
 
-    OpenCode ``run --format json`` emits one JSON object per line:
-    - ``step_start``: marks beginning of a step
-    - ``text``: contains the response text in ``part.text``
-    - ``step_finish``: contains token usage in ``part.tokens``
-      (input, output, reasoning, cache.write, cache.read) and ``part.cost``
+    Each ``step_finish`` event contains the tokens and the cost of a step, and each
+    ``text`` event a part of the response.
     """
     events: list[dict] = []
     for line in stdout.splitlines():
@@ -289,10 +257,7 @@ def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
         except json.JSONDecodeError:
             continue
 
-    # Extract tokens from step_finish event
-    # IMPORTANT: OpenCode's `input` is BILLED tokens (net of cache), not total content.
-    # Total content = input + cache.read. We use total for savings comparison (stable),
-    # and billed for cost calculation.
+    # `input` excludes cached tokens. The reported input includes them, the cost does not.
     billed_input = 0
     output_tokens = 0
     cache_read = 0
@@ -309,7 +274,6 @@ def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
             cache_write += cache.get("write", 0)
             cost_usd += part.get("cost", 0.0)
 
-    # Extract response text from text events
     raw_response = ""
     for event in events:
         if event.get("type") == "text":
@@ -318,7 +282,6 @@ def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
             if text:
                 raw_response += text
 
-    # Total content tokens = billed input + cache reads (cache-independent measure)
     total_content = billed_input + cache_read
 
     if cost_usd == 0.0 and total_content > 0:
@@ -327,7 +290,7 @@ def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
     return CLIResult(
         provider="opencode",
         model=model or "",
-        input_tokens=total_content,  # total content tokens (cache-independent)
+        input_tokens=total_content,
         output_tokens=output_tokens,
         cache_read_tokens=cache_read,
         cache_creation_tokens=cache_write,
@@ -337,13 +300,11 @@ def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
     )
 
 
-def _parse_codex_result(stdout: str) -> CLIResult:
-    """Parse Codex CLI JSONL output into CLIResult.
+def _parse_codex_result(stdout: str, model: str | None = None) -> CLIResult:
+    """Read the JSON lines of Codex.
 
-    Codex exec --json streams one JSON object per line (not a single JSON blob).
-    We scan all lines to find:
-      - The ``turn.completed`` event, which contains ``usage`` with token counts.
-      - The last ``item.completed`` event with an ``agent_message`` for response text.
+    The ``turn.completed`` event contains the usage. The last ``item.completed`` event with
+    an ``agent_message`` contains the response.
     """
     events: list[dict] = []
     for line in stdout.splitlines():
@@ -355,7 +316,6 @@ def _parse_codex_result(stdout: str) -> CLIResult:
         except json.JSONDecodeError:
             continue
 
-    # Extract usage from turn.completed
     input_tokens = 0
     output_tokens = 0
     cache_read_tokens = 0
@@ -368,7 +328,6 @@ def _parse_codex_result(stdout: str) -> CLIResult:
             cache_read_tokens = usage_event.get("cached_input_tokens", 0)
             break
 
-    # Extract response text from the last item.completed agent_message
     raw_response = ""
     for event in reversed(events):
         if event.get("type") == "item.completed":
@@ -383,13 +342,14 @@ def _parse_codex_result(stdout: str) -> CLIResult:
                 raw_response = "\n".join(texts)
                 break
 
-    # Net input (total minus cache reads, which are already included in input_tokens
-    # by Codex; use input_tokens directly as the billed amount)
-    cost = compute_cost("gpt-5.1-codex", input_tokens, output_tokens, cache_read_tokens)
+    model = model or "gpt-5.1-codex"
+    # input_tokens includes the cached tokens, which have their own price.
+    uncached_tokens = max(0, input_tokens - cache_read_tokens)
+    cost = compute_cost(model, uncached_tokens, output_tokens, cache_read_tokens)
 
     return CLIResult(
         provider="codex",
-        model="gpt-5.1-codex",
+        model=model,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=cache_read_tokens,

@@ -2,7 +2,9 @@
 
 [Project overview](../../README.md) · [Documentation](../README.md) · [Troubleshooting](../guides/TROUBLESHOOTING.md)
 
-This guide connects an MCP client to a local server, then uses a document in this repository to check the answer against the original source. You need Git, an MCP client and internet access for installation and the first download of the default embedding model.
+This guide is for people who install the server on their own computer. It connects an MCP client to a local server, then uses a document in this repository to check an answer against the original source.
+
+You need Git, an MCP client and internet access for installation and the first download of the default embedding model.
 
 ## Install from source
 
@@ -38,9 +40,9 @@ python -m pip check
 ```
 
 <details>
-<summary>Optional storage, code parsing and ONNX support</summary>
+<summary>Optional storage, code search, graph and ONNX support</summary>
 
-The server can use JSON persistence without ChromaDB. To add ChromaDB, use Python 3.10–3.12 and install `python -m pip install -e ".[chromadb]"`. The `code` extra adds the optional code parsers.
+The server can use JSON persistence without ChromaDB. To add ChromaDB, use Python 3.10–3.12 and install `python -m pip install -e ".[chromadb]"`. The `code` extra adds `tensor-grep` for the `search_code` tool, and the `vis` extra adds `pyvis` for HTML graphs.
 
 To export ONNX models locally, start in a fresh virtual environment. Resolve the runtime requirements and the ONNX extra together to keep Transformers and Hugging Face Hub compatible.
 
@@ -73,11 +75,12 @@ The generated `token-saver-mcp` command and `gotcontext-mcp` start the same serv
 | --- | --- |
 | Inspect the detected command and configuration | `token-saver-install-mcp --doctor --human` |
 | Install the Claude Desktop entry | `gotcontext-setup --desktop` |
-| Write a project entry in `.claude/.mcp.json` | `gotcontext-setup --project` |
-| Write a portable project entry using the workspace folder | `gotcontext-setup --portable-project` |
+| Write an entry with absolute paths to `.mcp.json` in the project | `gotcontext-setup --project` |
+| Write an entry to `.mcp.json` that can be shared with a team | `gotcontext-setup --portable-project` |
+| Write the configuration of another client | `gotcontext-setup --agent <name>`. `--help` lists the names |
 | Remove the desktop and current project entries | `gotcontext-setup --uninstall-all` |
 
-Run project commands from the target workspace. Portable configuration requires a client that expands `${workspaceFolder}` and a `python` command with the server installed. See the [Claude Code guide](../guides/CLAUDE_CODE_SETUP.md) for the manual alternative.
+Run project commands from the target workspace. The portable entry contains only the command `token-saver-mcp`, so this command must be available on the `PATH` of every computer that uses the file. See the [Claude Code guide](../guides/CLAUDE_CODE_SETUP.md) for the manual alternative.
 
 ## Retrieve a source passage
 
@@ -117,6 +120,7 @@ For measurements on the bundled corpus, follow the [benchmark guide](../../BENCH
 | Setting | Behavior |
 | --- | --- |
 | `GOTCONTEXT_DATA_DIR` | Defaults to `.semantic_modulator_data` under the process working directory. The container uses `/data`. Run a single writer per directory. |
+| `GOTCONTEXT_ALLOWED_DIRS` | Directories that tools may read. The default is the working directory and the home directory without its hidden entries. See [Readable directories](../deployment/SECURITY.md#readable-directories). |
 | `MCP_TRANSPORT=stdio` | Default. The client starts the process. |
 | `MCP_TRANSPORT=http` | Serves MCP at `http://127.0.0.1:8000/mcp` by default outside Docker. Supply `MCP_HTTP_TOKEN` through the environment. Clients send `Authorization: Bearer <token>`. |
 | `HTTP_ENABLED=true` | Starts a separate health and metrics server on port `8080` by default. Keep it on a private interface. |

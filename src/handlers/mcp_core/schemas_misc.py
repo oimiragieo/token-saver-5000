@@ -1,8 +1,4 @@
-"""Tool schemas: Connector (coh) + Resource (rh) + Detection (dh) + Docs (doch) + Help (hh). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the connector, resource, detection, documentation and help tools."""
 
 from mcp.types import Tool
 
@@ -12,13 +8,10 @@ DOCS_TOOLS: list = [
     Tool(
         name="gc_read_doc",
         description=(
-            "Read a gotcontext product/API documentation page as markdown. "
-            "Recommended: pass a full docs URL returned by gc_search_docs "
-            "(e.g. 'https://gotcontext.ai/docs' or 'https://gotcontext.ai/docs/security-scanning'). "
-            "A bare slug is resolved best-effort against indexed docs; if it names a "
-            "section anchor rather than a standalone doc, the call returns ranked "
-            "gc_search_docs suggestions instead of the page. "
-            "Returns JSON with markdown, source_url, and length_tokens."
+            "Return a page of the gotcontext documentation as Markdown. Pass the full URL of a "
+            "result of gc_search_docs, for example 'https://gotcontext.ai/docs'. A slug also works "
+            "if it names a page. If it names a section, the response contains suggested pages "
+            "instead. Returns JSON with markdown, source_url and length_tokens."
         ),
         inputSchema={
             "type": "object",
@@ -26,10 +19,8 @@ DOCS_TOOLS: list = [
                 "url_or_slug": {
                     "type": "string",
                     "description": (
-                        "A full docs URL returned by gc_search_docs (recommended), "
-                        "or a docs slug. A slug that names a section anchor rather "
-                        "than a standalone doc returns gc_search_docs suggestions — "
-                        "call gc_search_docs first to get the exact URL."
+                        "Full documentation URL from gc_search_docs (recommended), or the slug of "
+                        "a page"
                     ),
                 },
                 **SCOPE_PROPERTIES,
@@ -40,21 +31,19 @@ DOCS_TOOLS: list = [
     Tool(
         name="gc_search_docs",
         description=(
-            "Search gotcontext product/API documentation and return ranked docs URLs. "
-            "When to use vs gc_lookup: gc_lookup is for company-name disambiguation; "
-            "gc_search_docs is for product/API documentation queries. Returns JSON "
-            "with results containing title, snippet, url, and score."
+            "Search the gotcontext product and API documentation. Returns JSON with the title, "
+            "snippet, url and score of each result, best first."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Natural-language product/API documentation query.",
+                    "description": "Question or keywords",
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": "Maximum number of ranked documentation results to return.",
+                    "description": "Maximum number of results",
                     "default": 5,
                 },
                 **SCOPE_PROPERTIES,
@@ -69,27 +58,25 @@ DETECTION_TOOLS: list = [
     Tool(
         name="check_blind_spots",
         description=(
-            "BLIND SPOT DETECTOR: Analyze if your response missed critical context. "
-            "This tool embeds your response and compares it to ALL nodes in the document. "
-            "If relevant content was not retrieved, it alerts you and suggests auto-injection. "
-            "Use AFTER generating a response to ensure fidelity. "
-            "This implements the 'Self-Correcting Context Loop'."
+            "Check whether a response missed relevant parts of a document. Compares the response "
+            "with all nodes of the document and lists similar nodes that you did not retrieve. Use "
+            "it after you write a response."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "ai_response": {
                     "type": "string",
-                    "description": "The response you generated",
+                    "description": "The response that you wrote",
                 },
                 "file_id": {
                     "type": "string",
-                    "description": "Which document was being discussed",
+                    "description": "Document that the response is about",
                 },
                 "retrieved_nodes": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Which node IDs you actually retrieved/viewed",
+                    "description": "IDs of the nodes that you retrieved",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -99,17 +86,16 @@ DETECTION_TOOLS: list = [
     Tool(
         name="detect_hallucination",
         description=(
-            "HALLUCINATION DETECTOR: Check if a response is grounded in source material. "
-            "Compares response embedding to document graph. "
-            "Flags responses with low similarity to all nodes (possible fabrication). "
-            "Use when uncertain about answer accuracy."
+            "Check whether a response is supported by a document. Compares the response with the "
+            "nodes of the document and reports a response that is not similar to any of them. Use "
+            "it when you are not sure that an answer is correct."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "ai_response": {
                     "type": "string",
-                    "description": "The response to validate",
+                    "description": "The response to check",
                 },
                 "file_id": {
                     "type": "string",
@@ -127,10 +113,9 @@ RESOURCE_TOOLS: list = [
     Tool(
         name="check_resource_health",
         description=(
-            "[SAVE] RESOURCE HEALTH: Check resource usage and system health. "
-            "Returns storage, memory, and document count metrics with proactive warnings and recommendations. "
-            "Use this to monitor resource usage before ingesting large documents or when experiencing slowdowns. "
-            "Prevents hitting storage limits unexpectedly."
+            "Return the storage, memory and number of documents in use compared with the limits, "
+            "with warnings and recommendations. Use it before you ingest large documents or when "
+            "the server is slow."
         ),
         inputSchema={
             "type": "object",
@@ -141,39 +126,37 @@ RESOURCE_TOOLS: list = [
     Tool(
         name="check_environment",
         description=(
-            "[HEALTH] Check comprehensive environment health: models loaded, memory usage, "
-            "cache hit ratio, stale documents, and disk space. "
-            "Returns recommendations for optimization. "
-            "Use this to understand system state before heavy operations."
+            "Return the loaded models, memory, disk space, cache statistics and documents whose "
+            "source files changed, with recommendations."
         ),
         inputSchema={
             "type": "object",
-            "properties": {},
+            "properties": {
+                **SCOPE_PROPERTIES,
+            },
             "required": [],
         },
     ),
     Tool(
         name="should_compress",
         description=(
-            "[PRE-CHECK] TOKEN-EFFICIENT PRE-CHECK: Estimate token count for a file WITHOUT reading content. "
-            "Uses file size heuristics and binary content detection. "
-            "CRITICAL: Call this BEFORE reading or ingesting any file. "
-            "Detects binary files (PDF, DOCX, images) that need conversion before compression. "
-            "Returns recommendation: SKIP (<100 tokens), DIRECT_READ (100-500), COMPRESS (>500), "
-            "or CONVERT_THEN_COMPRESS (binary files with MarkItDown suggestion). "
-            "Fields: needs_conversion, is_text_readable, conversion_tool, reason."
+            "Estimate the number of tokens in a file before you read or ingest it. Uses the size "
+            "of the file and detects binary files. The recommendation is SKIP (fewer than 100 "
+            "tokens), DIRECT_READ (100 to 499), COMPRESS (500 or more) or CONVERT_THEN_COMPRESS "
+            "(binary files such as PDF, DOCX and images). Other fields: needs_conversion, "
+            "is_text_readable, conversion_tool, reason."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_path": {
                     "type": "string",
-                    "description": "Path to the file to assess (checks size + binary detection, minimal read)",
+                    "description": "Path of the file",
                 },
                 "content_type": {
                     "type": "string",
                     "enum": ["auto", "prose", "code"],
-                    "description": "Content type hint for better estimation (default: auto-detect from extension)",
+                    "description": "Type of the content (default: detected from the extension)",
                     "default": "auto",
                 },
             },
@@ -187,21 +170,19 @@ HELP_TOOLS: list = [
     Tool(
         name="tool_help",
         description=(
-            "[HELP] Get detailed help, examples, and tips for any Semantic Modulator tool. "
-            "Returns structured help with parameter descriptions, usage examples, and related tools. "
-            "Use without tool_name to see all available tools organized by category. "
-            "Set verbose=true for comprehensive examples."
+            "Return the parameters, examples and related tools of a tool. Without tool_name, lists "
+            "all tools by category."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "tool_name": {
                     "type": "string",
-                    "description": "Name of the tool to get help for (omit to see all tools)",
+                    "description": "Name of the tool (omit it to list all tools)",
                 },
                 "verbose": {
                     "type": "boolean",
-                    "description": "Include full examples (default: false)",
+                    "description": "Include all examples (default: false)",
                     "default": False,
                 },
             },
@@ -214,14 +195,15 @@ HELP_TOOLS: list = [
 CONNECTOR_TOOLS: list = [
     Tool(
         name="list_connector_types",
-        description="List available managed connector types and their purposes.",
+        description="List the connector types and what they are for.",
         inputSchema={"type": "object", "properties": {}},
     ),
     Tool(
         name="create_connector_feed",
         description=(
-            "Create a managed connector feed definition for exported web, GitHub, S3, "
-            "or Slack payloads."
+            "Create a connector feed for exported web, GitHub, S3 or Slack data. The "
+            "configuration contains the text of each item, because the server does not "
+            "download anything."
         ),
         inputSchema={
             "type": "object",
@@ -234,7 +216,7 @@ CONNECTOR_TOOLS: list = [
                 },
                 "config": {
                     "type": "object",
-                    "description": "Connector-specific feed configuration",
+                    "description": "Settings that depend on the connector type",
                 },
                 "metadata": {
                     "type": "object",
@@ -246,12 +228,12 @@ CONNECTOR_TOOLS: list = [
     ),
     Tool(
         name="list_connector_feeds",
-        description="List managed connector feeds and their last sync state.",
+        description="List the connector feeds and the state of their last synchronization.",
         inputSchema={"type": "object", "properties": {}},
     ),
     Tool(
         name="get_connector_feed",
-        description="Fetch one managed connector feed definition.",
+        description="Return the definition of a connector feed.",
         inputSchema={
             "type": "object",
             "properties": {"name": {"type": "string", "description": "Connector feed name"}},
@@ -260,10 +242,7 @@ CONNECTOR_TOOLS: list = [
     ),
     Tool(
         name="sync_connector_feed",
-        description=(
-            "Normalize and ingest a managed connector feed through the standard "
-            "compression pipeline."
-        ),
+        description="Read the data of a connector feed and ingest it as documents.",
         inputSchema={
             "type": "object",
             "properties": {

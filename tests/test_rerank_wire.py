@@ -1,10 +1,6 @@
-"""#187 rerank wire: the rerank stage reorders / fails safe (model-free).
+"""The rerank stage sorts the candidates by the scores of the scorer and keeps them on errors.
 
-The dispatch integration (RERANK_ENABLED default-OFF -> byte-identical retrieval)
-is covered by the EXISTING search suite (test_f11_path_c / test_f11_gated_fusion /
-test_semantic_compressor_unit), which all run with the flag off. Here we unit-test
-the rerank stage itself with a MOCK scorer -- no model load, no HF cache -- proving
-the pool reorders by the injected cross-encoder scores and never breaks retrieval.
+The scorer is a mock, so no model is loaded. The search tests run with RERANK_ENABLED off.
 """
 
 from __future__ import annotations

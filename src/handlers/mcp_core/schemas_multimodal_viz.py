@@ -1,8 +1,4 @@
-"""Tool schemas: Multimodal (mmh) + Visualization (vh). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the tools for graph export and multimodal documents."""
 
 from mcp.types import Tool
 
@@ -12,10 +8,8 @@ VISUALIZATION_TOOLS: list = [
     Tool(
         name="export_graph_json",
         description=(
-            "[STATS] Export semantic graph as JSON for programmatic access. "
-            "Returns a structured JSON representation of the semantic graph with nodes, edges, "
-            "importance scores, and statistics. Perfect for custom analysis or integration with "
-            "other tools."
+            "Return the graph of a document as JSON with its nodes, edges, importance scores and "
+            "statistics."
         ),
         inputSchema={
             "type": "object",
@@ -26,12 +20,12 @@ VISUALIZATION_TOOLS: list = [
                 },
                 "max_nodes": {
                     "type": "integer",
-                    "description": "Maximum nodes to include (default: 50)",
+                    "description": "Maximum number of nodes (default: 50)",
                     "minimum": 1,
                 },
                 "min_importance": {
                     "type": "number",
-                    "description": "Minimum importance score to include (default: 0.0)",
+                    "description": "Minimum importance score of a node (default: 0.0)",
                     "minimum": 0.0,
                 },
                 **SCOPE_PROPERTIES,
@@ -42,10 +36,9 @@ VISUALIZATION_TOOLS: list = [
     Tool(
         name="visualize_graph_html",
         description=(
-            "[VIZ] Generate interactive HTML visualization of the semantic graph. "
-            "Creates a beautiful, interactive web page with draggable nodes, zoom/pan, "
-            "color-coded importance, and edge weights. Great for exploring and presenting "
-            "compression decisions. Requires pyvis library."
+            "Write an interactive HTML page that shows the graph of a document. Colors show the "
+            "importance of the nodes, and you can move the nodes and zoom. Requires the pyvis "
+            "package."
         ),
         inputSchema={
             "type": "object",
@@ -63,7 +56,7 @@ VISUALIZATION_TOOLS: list = [
                 },
                 "max_nodes": {
                     "type": "integer",
-                    "description": "Maximum nodes to visualize (default: 50)",
+                    "description": "Maximum number of nodes (default: 50)",
                     "minimum": 1,
                 },
                 **SCOPE_PROPERTIES,
@@ -74,10 +67,8 @@ VISUALIZATION_TOOLS: list = [
     Tool(
         name="export_graph_graphml",
         description=(
-            "[VIZ] Export semantic graph as GraphML for analysis tools. "
-            "GraphML is a standard XML format supported by Gephi, Cytoscape, igraph, "
-            "and NetworkX. Perfect for advanced network analysis, visualization, "
-            "and research workflows."
+            "Write the graph of a document to a GraphML file, which tools such as Gephi, "
+            "Cytoscape, igraph and NetworkX can read."
         ),
         inputSchema={
             "type": "object",
@@ -101,10 +92,8 @@ VISUALIZATION_TOOLS: list = [
     Tool(
         name="explain_compression_decision",
         description=(
-            "[ANALYZE] Explain why a specific node was kept or dropped during compression. "
-            "Provides detailed analysis including importance score ranking, connectivity, "
-            "key entities, and relationships with other nodes. Perfect for understanding "
-            "and debugging compression decisions."
+            "Explain why the skeleton shows or hides a node. Returns its importance rank, "
+            "connections, entities and related nodes."
         ),
         inputSchema={
             "type": "object",
@@ -129,38 +118,38 @@ MULTIMODAL_TOOLS: list = [
     Tool(
         name="ingest_multimodal",
         description=(
-            "Production-grade multimodal ingestion for text, code, images, audio transcripts, "
-            "and document-with-images bundles."
+            "Ingest text, code, images, audio transcripts and documents with images as one "
+            "multimodal document."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "doc_id": {
                     "type": "string",
-                    "description": "Logical multimodal document identifier",
+                    "description": "ID of the multimodal document",
                 },
-                "text_content": {"type": "string", "description": "Optional text content"},
-                "code_content": {"type": "string", "description": "Optional code content"},
+                "text_content": {"type": "string", "description": "Text"},
+                "code_content": {"type": "string", "description": "Source code"},
                 "code_language": {
                     "type": "string",
-                    "description": "Optional code language label",
+                    "description": "Programming language of the code",
                 },
                 "image_paths": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional local image paths validated for security",
+                    "description": "Paths of local images inside an allowed directory",
                 },
                 "image_captions": {
                     "type": "object",
-                    "description": "Optional mapping from submitted image path to caption text",
+                    "description": "Caption for each path in image_paths",
                 },
                 "image_ocr_text": {
                     "type": "object",
-                    "description": "Optional mapping from submitted image path to OCR text",
+                    "description": "Text recognized in each image, by path",
                 },
                 "audio_items": {
                     "type": "array",
-                    "description": "Optional transcript-backed audio payloads",
+                    "description": "Audio recordings with their transcripts",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -173,7 +162,7 @@ MULTIMODAL_TOOLS: list = [
                 },
                 "document_items": {
                     "type": "array",
-                    "description": "Optional document-with-images bundles",
+                    "description": "Documents that contain text and images",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -188,7 +177,7 @@ MULTIMODAL_TOOLS: list = [
                 "video_items": {
                     "type": "array",
                     "items": {"type": "object"},
-                    "description": "Currently unsupported and rejected explicitly",
+                    "description": "Not supported. Requests with videos are rejected.",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -197,30 +186,34 @@ MULTIMODAL_TOOLS: list = [
     ),
     Tool(
         name="search_multimodal",
-        description="Search a production multimodal project using text, code, or image queries.",
+        description="Search a multimodal document with a text, code or image query.",
         inputSchema={
             "type": "object",
             "properties": {
                 "doc_id": {
                     "type": "string",
-                    "description": "Logical multimodal document identifier",
+                    "description": "ID of the multimodal document",
                 },
                 "query": {"type": "string", "description": "Text or code query"},
                 "query_type": {
                     "type": "string",
                     "enum": ["text", "code", "image"],
-                    "description": "Query modality",
+                    "description": "Type of the query",
                     "default": "text",
                 },
                 "image_query_path": {
                     "type": "string",
                     "description": "Required when query_type=image",
                 },
-                "top_k": {"type": "integer", "description": "Result count", "default": 5},
+                "top_k": {
+                    "type": "integer",
+                    "description": "Maximum number of results",
+                    "default": 5,
+                },
                 "filter_modality": {
                     "type": "string",
                     "enum": ["text", "code", "image"],
-                    "description": "Optional result modality filter",
+                    "description": "Return only results of this type",
                 },
                 **SCOPE_PROPERTIES,
             },

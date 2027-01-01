@@ -1,15 +1,6 @@
-"""
-Shared pytest fixtures for Token Saver 5000 test suite.
+"""Shared fixtures: compressors, handler contexts, sample documents and temporary files.
 
-This module provides reusable fixtures for all test files, including:
-- SemanticCompressor instances
-- Handler contexts with all managers
-- Sample documents and test data
-- Temporary file helpers
-- Async event loop configuration
-- Rate limiter reset (prevents cross-test contention)
-
-Added in v0.7.0 Week 3-4 (Comprehensive Testing Suite).
+Rate limiters and other shared state are reset between the tests.
 """
 
 import asyncio
@@ -39,13 +30,7 @@ _RESET_SHARED_STATE_LOCK = threading.Lock()
 
 @pytest.fixture(autouse=True)
 def _reset_shared_state():
-    """Reset global shared state before/after each test.
-
-    Fixes cross-test contamination:
-    1. Rate limiter token exhaustion across tests
-    2. Monkey-patched acquire methods (test_coverage_boost4)
-    3. EmbeddingManager singleton tier contamination
-    """
+    """Reset the rate limiters and the shared EmbeddingManager before and after each test."""
     from src.rate_limiter import RATE_LIMITERS, RateLimiter
     from src.embeddings import EmbeddingManager
 

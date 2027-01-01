@@ -1,59 +1,13 @@
-"""
-Structured logging with async context propagation and OpenTelemetry integration.
+"""Structured logs as JSON or as text for people.
 
-Provides JSON-formatted logs with automatic trace correlation, operation tracking,
-and async-safe context propagation using contextvars.
+Fields of an operation are added to every log entry within it, also in asynchronous tasks. With
+OpenTelemetry installed, entries also contain the trace and span identifiers. Secrets and private
+fields are removed before an entry is written.
 
-Features:
-- JSON output format for production parsing
-- Human-readable format for development
-- Async context propagation via contextvars
-- OpenTelemetry trace correlation (optional)
-- Operation tracking with context managers
-- Request correlation IDs
-- Log sampling for high-volume scenarios
-- Thread-safe and async-safe
-
-Usage Examples:
-    Basic logging:
-        logger = get_logger()
-        logger.info("Document ingested", doc_id="abc123", token_count=500)
-        logger.error("Processing failed", error=exception, doc_id="abc123")
-
-    Operation tracking (auto-propagates context):
-        with logger.operation("compress", doc_id="abc123", fidelity="BALANCED"):
-            logger.debug("Compression started")  # Inherits doc_id and fidelity
-            process_document()
-            logger.info("Compression completed", compression_ratio=5.2)
-
-    Async context propagation:
-        async def process_batch():
-            with logger.operation("batch_compress", batch_id="batch-456"):
-                tasks = [compress_doc(doc) for doc in batch]
-                await asyncio.gather(*tasks)  # Context propagates to all tasks
-
-    Global configuration:
-        configure_structlog(
-            log_level="INFO",
-            format="json",  # or "human"
-            service="token-saver-5000",
-            environment="production"
-        )
-
-Output Format (JSON):
-    {
-        "timestamp": "2025-11-26T10:30:45.123456Z",
-        "level": "INFO",
-        "message": "Document ingested",
-        "service": "token-saver-5000",
-        "version": "0.7.0",
-        "environment": "production",
-        "trace_id": "a9938fd7a6313e0f27f3fc87f574bff6",
-        "span_id": "ed58f84d8971bf60",
-        "operation_name": "compress",
-        "doc_id": "abc123",
-        "token_count": 500
-    }
+Example:
+    logger = get_logger()
+    with logger.operation("compress", doc_id="abc123"):
+        logger.info("Compression completed", token_count=500)  # Also contains doc_id
 """
 
 import contextvars
@@ -69,8 +23,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Generator, Optional
 
 from .constants import VERSION
+from .redaction import redact_fields, redact_secrets
 
-# Context variables for async propagation
+# Context variables, because asynchronous tasks inherit them.
 _trace_context: contextvars.ContextVar[Dict[str, Any]] = contextvars.ContextVar(
     "trace_context", default={}
 )
@@ -78,66 +33,14 @@ _operation_stack: contextvars.ContextVar[list] = contextvars.ContextVar(
     "operation_stack", default=[]
 )
 
-# PII fields to redact from logs (v0.7.0 security hardening)
-REDACTED_FIELDS = {
-    "password",
-    "api_key",
-    "secret",
-    "token",
-    "credential",
-    "email",
-    "ssn",
-    "credit_card",
-    "phone",
-    "ip_address",
-    "auth",
-    "bearer",
-    "private_key",
-    "access_key",
-}
-
 
 def _redact_context(context: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Redact PII fields from context before logging.
-
-    Recursively processes nested dictionaries and redacts any keys
-    that contain PII-related substrings.
-
-    Args:
-        context: Context dictionary to redact
-
-    Returns:
-        Redacted context dictionary
-    """
-    if not context:
-        return context
-
-    redacted = {}
-    for key, value in context.items():
-        key_lower = key.lower()
-        # Check if key contains any PII field name
-        if any(field in key_lower for field in REDACTED_FIELDS):
-            redacted[key] = "[REDACTED]"
-        elif isinstance(value, dict):
-            redacted[key] = _redact_context(value)
-        elif isinstance(value, list):
-            # Redact lists of dicts
-            redacted[key] = [
-                _redact_context(item) if isinstance(item, dict) else item for item in value
-            ]
-        else:
-            redacted[key] = value
-    return redacted
+    """Remove private fields and credentials before a context is logged."""
+    return redact_fields(context) if context else context
 
 
 class JSONFormatter(logging.Formatter):
-    """
-    JSON formatter for structured logging.
-
-    Converts log records to JSON format with automatic field extraction.
-    Handles exceptions, stack traces, and custom context fields.
-    """
+    """Write a log record with its context fields and its exception as one JSON object."""
 
     def __init__(self, service: str, version: str, environment: str):
         super().__init__()
@@ -146,39 +49,34 @@ class JSONFormatter(logging.Formatter):
         self.environment = environment
 
     def format(self, record: logging.LogRecord) -> str:
-        """Format log record as JSON."""
-        # Base log structure
+        """Return the record as JSON."""
         log_data = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname,
-            "message": record.getMessage(),
+            "message": redact_secrets(record.getMessage()),
             "service": self.service,
             "version": self.version,
             "environment": self.environment,
             "logger": record.name,
         }
 
-        # Add exception info if present
         if record.exc_info:
             log_data["exception"] = {
                 "type": record.exc_info[0].__name__,
-                "message": str(record.exc_info[1]),
-                "traceback": traceback.format_exception(*record.exc_info),
+                "message": redact_secrets(str(record.exc_info[1])),
+                "traceback": [
+                    redact_secrets(line) for line in traceback.format_exception(*record.exc_info)
+                ],
             }
 
-        # Add custom context fields from extra
         if hasattr(record, "_context"):
-            log_data.update(record._context)
+            log_data.update(redact_fields(record._context))
 
-        return json.dumps(log_data)
+        return json.dumps(log_data, default=str)
 
 
 class HumanFormatter(logging.Formatter):
-    """
-    Human-readable formatter for development.
-
-    Provides colorized output with readable timestamps and context.
-    """
+    """Write a log record as colored text for a terminal."""
 
     # ANSI color codes
     COLORS = {
@@ -191,47 +89,32 @@ class HumanFormatter(logging.Formatter):
     }
 
     def format(self, record: logging.LogRecord) -> str:
-        """Format log record as human-readable text."""
-        # Colorize level name
+        """Return the record as text, with the time in the local time zone."""
         level_color = self.COLORS.get(record.levelname, "")
         reset = self.COLORS["RESET"]
         colored_level = f"{level_color}{record.levelname:8}{reset}"
 
-        # Format timestamp (local time for readability)
         timestamp = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
-        # Base message
-        parts = [f"{timestamp} {colored_level} {record.getMessage()}"]
+        parts = [f"{timestamp} {colored_level} {redact_secrets(record.getMessage())}"]
 
-        # Add context fields if present
         if hasattr(record, "_context"):
-            context = record._context
+            context = redact_fields(record._context)
             if context:
                 context_str = " ".join(f"{k}={v}" for k, v in context.items())
                 parts.append(f" [{context_str}]")
 
-        # Add exception if present
         if record.exc_info:
             exc_text = "".join(traceback.format_exception(*record.exc_info))
-            parts.append(f"\n{exc_text}")
+            parts.append(f"\n{redact_secrets(exc_text)}")
 
         return "".join(parts)
 
 
 class StructuredLogger:
-    """
-    Structured logger with async context propagation.
+    """Logger that accepts context fields as keyword arguments.
 
-    Provides JSON-formatted logging with automatic trace correlation,
-    operation tracking, and async-safe context management.
-
-    Features:
-    - Singleton pattern for global access
-    - Async context propagation via contextvars
-    - OpenTelemetry trace correlation (optional)
-    - Operation tracking with context managers
-    - Request correlation IDs
-    - Log sampling for DEBUG logs
+    The process has one instance, which ``get_logger`` returns. DEBUG entries are sampled.
     """
 
     _instance: Optional["StructuredLogger"] = None
@@ -248,7 +131,7 @@ class StructuredLogger:
         debug_sample_rate: float = 0.01,
     ):
         """
-        Initialize structured logger.
+        Configure the logger. Later instances do nothing until ``configure_structlog`` resets it.
 
         Args:
             name: Logger name
@@ -268,15 +151,13 @@ class StructuredLogger:
         self.environment = environment
         self.debug_sample_rate = debug_sample_rate
 
-        # Create Python logger
         self.logger = logging.getLogger(name)
         self.logger.setLevel(getattr(logging, log_level.upper()))
         self.logger.propagate = False
 
-        # Remove existing handlers
         self.logger.handlers.clear()
 
-        # Log to stderr so MCP JSON-RPC stdout remains uncorrupted.
+        # The stdio transport uses stdout for protocol messages, so logs go to stderr.
         handler = logging.StreamHandler(sys.stderr)
         if format == "json":
             formatter = JSONFormatter(service, version, environment)
@@ -294,14 +175,11 @@ class StructuredLogger:
         **config,
     ) -> "StructuredLogger":
         """
-        Get or create singleton logger instance.
+        Return the logger of the process, and create it on the first call.
 
         Args:
             name: Logger name
-            **config: Configuration overrides (service, version, environment, etc.)
-
-        Returns:
-            Singleton StructuredLogger instance
+            **config: Arguments of the constructor. They have an effect on the first call only.
         """
         if cls._instance is None:
             cls._instance = cls(name=name, **config)
@@ -309,13 +187,7 @@ class StructuredLogger:
 
     def _get_trace_context(self) -> Dict[str, str]:
         """
-        Extract trace context from OpenTelemetry.
-
-        Returns trace_id and span_id if OpenTelemetry is installed and active,
-        otherwise returns empty dict. Gracefully handles missing dependency.
-
-        Returns:
-            Dict with trace_id and span_id, or empty dict
+        Return trace_id and span_id of the current span, or an empty dict without OpenTelemetry.
         """
         try:
             from opentelemetry import trace
@@ -328,26 +200,19 @@ class StructuredLogger:
                     "span_id": format(span_context.span_id, "016x"),
                 }
         except ImportError:
-            # OpenTelemetry not installed - graceful fallback
             pass
         except Exception:
-            # Any other error - graceful fallback
+            # A failure of the tracing library must not prevent the log entry.
             pass
 
         return {}
 
     def _get_current_context(self) -> Dict[str, Any]:
         """
-        Get current context from contextvars.
-
-        Merges operation stack context with trace context.
-
-        Returns:
-            Combined context dict
+        Return the fields of the surrounding operations. Inner operations override outer ones.
         """
         context = {}
 
-        # Add trace context from contextvars
         try:
             trace_ctx = _trace_context.get()
             if trace_ctx:
@@ -355,11 +220,9 @@ class StructuredLogger:
         except LookupError:
             pass
 
-        # Add operation stack context
         try:
             op_stack = _operation_stack.get()
             if op_stack:
-                # Merge all operation contexts from bottom to top
                 for op_ctx in op_stack:
                     context.update(op_ctx)
         except LookupError:
@@ -369,51 +232,29 @@ class StructuredLogger:
 
     def _format_context(self, **context) -> Dict[str, Any]:
         """
-        Merge default context, trace context, and custom context.
+        Merge all context fields of a log entry and remove private data.
 
-        Priority order (highest to lowest):
-        1. Custom context (passed as kwargs)
-        2. Current operation context
-        3. Trace context from contextvars
-        4. OpenTelemetry trace context
-
-        PII redaction is applied before returning (v0.7.0 security).
-
-        Args:
-            **context: Custom context fields
-
-        Returns:
-            Merged and redacted context dict
+        The fields of the call override those of the operation, which override the trace fields.
         """
         merged = {}
 
-        # Add OpenTelemetry trace context (lowest priority)
         merged.update(self._get_trace_context())
 
-        # Add current context from contextvars (medium priority)
         merged.update(self._get_current_context())
 
-        # Add custom context (highest priority)
         merged.update(context)
 
-        # Apply PII redaction (v0.7.0 security hardening)
         return _redact_context(merged)
 
     def _should_sample_debug(self) -> bool:
         """
-        Determine if DEBUG log should be emitted based on sample rate.
-
-        Returns:
-            True if log should be emitted, False otherwise
+        Return whether to write a DEBUG entry, at random according to ``debug_sample_rate``.
         """
         return random.random() < self.debug_sample_rate
 
     def debug(self, message: str, /, **context):
         """
-        Log DEBUG level message.
-
-        DEBUG logs are sampled based on debug_sample_rate to reduce volume
-        in production environments.
+        Log a DEBUG message. Only the fraction ``debug_sample_rate`` of the messages is written.
 
         Args:
             message: Log message
@@ -422,7 +263,6 @@ class StructuredLogger:
         if not self.logger.isEnabledFor(logging.DEBUG):
             return
 
-        # Apply sampling
         if not self._should_sample_debug():
             return
 
@@ -431,7 +271,7 @@ class StructuredLogger:
 
     def info(self, message: str, /, **context):
         """
-        Log INFO level message.
+        Log an INFO message.
 
         Args:
             message: Log message
@@ -445,7 +285,7 @@ class StructuredLogger:
 
     def warning(self, message: str, /, **context):
         """
-        Log WARNING level message.
+        Log a WARNING message.
 
         Args:
             message: Log message
@@ -459,11 +299,11 @@ class StructuredLogger:
 
     def error(self, message: str, /, error: Optional[Exception] = None, **context):
         """
-        Log ERROR level message with optional exception.
+        Log an ERROR message.
 
         Args:
             message: Log message
-            error: Optional exception to include
+            error: Exception to log with its type, message and traceback
             **context: Additional context fields
         """
         if not self.logger.isEnabledFor(logging.ERROR):
@@ -472,12 +312,10 @@ class StructuredLogger:
         caller_exc_info = context.pop("exc_info", None)
         ctx = self._format_context(**context)
 
-        # Add error details if provided
         if error:
             ctx["error_type"] = type(error).__name__
             ctx["error_message"] = str(error)
 
-        # Log with exception info if available
         exc_info: Any = (
             (type(error), error, error.__traceback__)
             if (error and isinstance(error, BaseException))
@@ -487,22 +325,20 @@ class StructuredLogger:
 
     def critical(self, message: str, /, error: Optional[Exception] = None, **context):
         """
-        Log CRITICAL level message with optional exception.
+        Log a CRITICAL message.
 
         Args:
             message: Log message
-            error: Optional exception to include
+            error: Exception to log with its type, message and traceback
             **context: Additional context fields
         """
         caller_exc_info = context.pop("exc_info", None)
         ctx = self._format_context(**context)
 
-        # Add error details if provided
         if error:
             ctx["error_type"] = type(error).__name__
             ctx["error_message"] = str(error)
 
-        # Log with exception info if available
         exc_info: Any = (
             (type(error), error, error.__traceback__)
             if (error and isinstance(error, BaseException))
@@ -513,32 +349,19 @@ class StructuredLogger:
     @contextmanager
     def operation(self, operation_name: str, **context) -> Generator[None, None, None]:
         """
-        Context manager for operation tracking.
+        Add the operation name, a request_id and the given fields to every entry in the block.
 
-        Automatically adds operation_name and custom context to all logs
-        within the context. Context propagates to async tasks.
+        Asynchronous tasks that start in the block inherit the fields.
 
         Args:
             operation_name: Name of the operation
-            **context: Additional context fields
-
-        Yields:
-            None
-
-        Example:
-            with logger.operation("compress", doc_id="abc123", fidelity="BALANCED"):
-                logger.debug("Compression started")  # Inherits doc_id and fidelity
-                process_document()
-                logger.info("Compression completed", compression_ratio=5.2)
+            **context: Additional context fields. ``request_id`` is generated when missing.
         """
-        # Create operation context
         op_context = {"operation_name": operation_name, **context}
 
-        # Add request_id if not present
         if "request_id" not in op_context:
             op_context["request_id"] = str(uuid.uuid4())
 
-        # Push onto operation stack
         try:
             stack = _operation_stack.get().copy()
         except LookupError:
@@ -550,11 +373,9 @@ class StructuredLogger:
         try:
             yield
         finally:
-            # Pop from operation stack
             _operation_stack.reset(token)
 
 
-# Global configuration function
 def configure_structlog(
     log_level: str = "INFO",
     format: str = "json",
@@ -564,25 +385,22 @@ def configure_structlog(
     debug_sample_rate: float = 0.01,
 ):
     """
-    Configure global structured logger.
+    Replace the logger of the process with a new configuration.
 
     Args:
         log_level: Minimum log level (DEBUG/INFO/WARNING/ERROR)
         format: Output format ("json" or "human")
         service: Service identifier
         version: Service version
-        environment: Deployment environment (auto-detected if None)
+        environment: Deployment environment, or None to read the ENVIRONMENT variable
         debug_sample_rate: Fraction of DEBUG logs to emit (0.0-1.0)
     """
-    # Auto-detect environment if not specified
     if environment is None:
         environment = os.getenv("ENVIRONMENT", "development")
 
-    # Reset singleton state for reconfiguration
     StructuredLogger._initialized = False
     StructuredLogger._instance = None
 
-    # Create new configured instance
     StructuredLogger.get_logger(
         service=service,
         version=version,
@@ -593,15 +411,6 @@ def configure_structlog(
     )
 
 
-# Global singleton access
 def get_logger(name: str = "token-saver-5000") -> StructuredLogger:
-    """
-    Get global structured logger instance.
-
-    Args:
-        name: Logger name
-
-    Returns:
-        Singleton StructuredLogger instance
-    """
+    """Return the logger of the process. ``name`` has an effect on the first call only."""
     return StructuredLogger.get_logger(name=name)

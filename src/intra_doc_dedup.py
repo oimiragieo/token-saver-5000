@@ -1,12 +1,9 @@
 """
-Intra-document redundancy detection and collapse.
+Detection of passages in a document that say nearly the same.
 
-Based on R-KV (arXiv:2505.24133, 2025) — extends cross-document duplicate
-detection to find near-redundant passages WITHIN a single document.
-
-Ingest uses only ``pick_diverse``, which keeps repetition out of the skeleton
-without removing any text. ``collapse_redundant_nodes`` discards the text of the
-nodes it folds together, so never run it on a document that must stay expandable.
+Ingest uses only ``pick_diverse``, which keeps repetition out of the skeleton without removing
+text. ``collapse_redundant_nodes`` discards text, so do not use it for a document whose original
+content must stay available.
 """
 
 import os
@@ -14,19 +11,11 @@ from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 
-# #212 (edge-case hardening, adversarial-repetition case): the naive
-# all-pairs scan below is O(N^2) with NO ceiling, unlike the sibling
-# similarity-edge builders in semantic_compressor.py / code_compressor.py
-# (``_MAX_GRAPH_CHUNKS``, default 2500). This function is invoked
-# UNCONDITIONALLY on every ingest with >2 chunks at the time, so a large
-# adversarial or highly-repetitive document (thousands of near-identical chunks)
-# could hang for minutes. Bound participation the same way: nodes beyond the cap
-# are simply not compared (they remain un-collapsed, not lost -- consistent with
-# the "beyond that index still exist but unconnected" contract used
-# elsewhere). Overridable via MAX_DEDUP_NODES env var.
+# The time for comparing all pairs grows with the square of the number of nodes. Nodes beyond this
+# limit are kept but not compared.
 _MAX_DEDUP_NODES: int = int(os.environ.get("MAX_DEDUP_NODES", "1000"))
 
-# Two passages at least this similar say nearly the same thing to a skeleton reader.
+# Cosine similarity from which two passages count as repetition in a skeleton.
 NEAR_DUPLICATE_THRESHOLD = 0.92
 
 
@@ -46,8 +35,8 @@ def pick_diverse(
         ranked: ``(node_id, embedding)`` pairs, most important first.
         count: How many node ids to return.
         threshold: Cosine similarity from which two nodes count as near-duplicates.
-        max_nodes: Only this many top-ranked nodes are compared (bounds the time
-            on huge documents); the rest are taken in rank order.
+        max_nodes: Number of top-ranked nodes that are compared. The rest are taken in rank
+            order.
     """
     picked: List[str] = []
     passed_over: List[str] = []
@@ -75,27 +64,18 @@ def find_intra_duplicates(
     threshold: float = 0.9,
     max_nodes: int = _MAX_DEDUP_NODES,
 ) -> List[Dict]:
-    """Find near-duplicate node pairs within the same document.
+    """Return the pairs of nodes in a document that are nearly the same.
 
     Args:
         nodes: Map of node_id -> {"text": str, "embedding": np.ndarray}
-        threshold: Cosine similarity threshold for duplicate detection
-        max_nodes: Hard ceiling on how many nodes participate in the O(N^2)
-            pairwise scan (bounds worst-case time/memory on a pathologically
-            large or repetitive document). Nodes beyond this index are
-            skipped, not dropped from the caller's node map.
-
-    Returns:
-        List of duplicate pairs with similarity scores
+        threshold: Cosine similarity from which two nodes are a pair
+        max_nodes: Number of nodes that are compared. The others are left out of the result.
     """
     if len(nodes) < 2:
         return []
 
     node_list = list(nodes.items())[:max_nodes]
 
-    # Precompute norms once (O(N)) instead of recomputing norm_b on every
-    # (i, j) pair (the old code called np.linalg.norm(emb_b) inside the
-    # inner loop -- O(N^2) redundant work for a value that only depends on j).
     norms = [float(np.linalg.norm(data["embedding"])) for _, data in node_list]
 
     duplicates = []
@@ -131,24 +111,21 @@ def collapse_redundant_nodes(
     nodes: Dict[str, dict],
     threshold: float = 0.9,
 ) -> Dict[str, dict]:
-    """Collapse near-duplicate nodes into representative nodes with counts.
+    """Replace each group of near-duplicate nodes with its first node.
 
-    The representative node (first encountered) gets an occurrence_count
-    field showing how many nodes it represents.
+    Every node gets an ``occurrence_count``, and the node of a group also gets
+    ``collapsed_from`` with the IDs of the group.
 
     Args:
         nodes: Map of node_id -> {"text": str, "embedding": np.ndarray}
-        threshold: Cosine similarity threshold
-
-    Returns:
-        Collapsed node map with fewer entries
+        threshold: Cosine similarity from which two nodes belong together
     """
     if len(nodes) < 2:
         return dict(nodes)
 
     duplicates = find_intra_duplicates(nodes, threshold)
 
-    # Build union-find for grouping
+    # Union-find structure: nodes of a group lead to the same root.
     parent = {nid: nid for nid in nodes}
 
     def find(x):
@@ -165,13 +142,11 @@ def collapse_redundant_nodes(
     for dupe in duplicates:
         union(dupe["node_a"], dupe["node_b"])
 
-    # Group by representative
     groups: Dict[str, List[str]] = {}
     for nid in nodes:
         root = find(nid)
         groups.setdefault(root, []).append(nid)
 
-    # Build collapsed output
     collapsed = {}
     for representative, members in groups.items():
         node_data = dict(nodes[representative])

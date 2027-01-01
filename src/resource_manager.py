@@ -1,13 +1,4 @@
-"""
-Resource Management for Semantic Modulator
-
-Implements resource limits and monitoring to prevent memory exhaustion.
-
-Limits:
-- Max document size: 100MB (configurable)
-- Max total storage: 1GB (configurable)
-- Max concurrent documents: 1000 (configurable)
-"""
+"""Limits for stored documents and batches, and the monitoring of memory use."""
 
 import asyncio
 import logging
@@ -23,7 +14,7 @@ try:
     PSUTIL_AVAILABLE = True
 except ImportError:
     PSUTIL_AVAILABLE = False
-    logging.warning("psutil not available, memory monitoring limited")
+    logging.warning("psutil is not installed. Memory use is not monitored.")
 
 
 logger = logging.getLogger("resource_manager")
@@ -31,7 +22,7 @@ logger = logging.getLogger("resource_manager")
 
 @dataclass
 class ReservationToken:
-    """Token representing an in-flight resource reservation."""
+    """Capacity that is held for a document while it is being ingested."""
 
     token_id: str
     file_id: str
@@ -40,27 +31,25 @@ class ReservationToken:
 
 @dataclass
 class ResourceLimits:
-    """Resource limit configuration"""
+    """Limits that the resource manager enforces or warns about."""
 
-    max_document_size_mb: float = 100.0  # Max size per document
-    max_total_storage_mb: float = 1024.0  # Max total storage (1GB)
-    max_documents: int = 1000  # Max number of documents
-    max_memory_mb: float = 2048.0  # Max RAM usage (2GB)
+    max_document_size_mb: float = 100.0
+    max_total_storage_mb: float = 1024.0  # Sum of all documents
+    max_documents: int = 1000
+    max_memory_mb: float = 2048.0  # Memory use of the process. Only warns, never rejects.
     max_connector_documents_per_feed: int = 100
     max_connector_payload_mb: float = 250.0
     max_multimodal_assets_per_document: int = 128
     max_multimodal_payload_mb: float = 100.0
-    warn_threshold: float = 0.8  # Warn at 80% of limit
+    warn_threshold: float = 0.8  # Fraction of a limit at which warnings start
 
 
 class ResourceManager:
     """
-    Manages resource limits and monitoring.
+    Track the size of the stored documents and reject documents that exceed a limit.
 
-    Prevents:
-    - Memory exhaustion from large documents
-    - Unbounded storage growth
-    - System-wide resource issues
+    An ingestion reserves capacity first, then commits or releases it. The methods are
+    thread-safe.
     """
 
     def __init__(self, limits: Optional[ResourceLimits] = None):
@@ -68,35 +57,26 @@ class ResourceManager:
         Initialize resource manager.
 
         Args:
-            limits: Resource limit configuration
+            limits: The limits, or None for the default values
         """
         self.limits = limits or ResourceLimits()
         self.document_sizes: Dict[str, float] = {}  # file_id -> size in MB
         self.pending_reservations: Dict[str, ReservationToken] = {}  # file_id -> ReservationToken
         self.reservations_by_token: Dict[str, ReservationToken] = {}  # token_id -> ReservationToken
 
-        # Concurrency protection (v0.8.0 audit fix - Issue 3)
-        # Uses threading.Lock since operations are fast in-memory dict updates (<1ms).
-        #
-        # NOTE: ResourceManager uses threading.Lock + ThreadPoolExecutor pattern:
-        # - All operations are pure in-memory dict read/writes (no disk I/O)
-        # - Lock hold time is <1ms, acceptable for single-client MCP server
-        # - psutil calls (in check_health) take ~10ms max
-        # - check_health_async() uses run_in_executor to avoid blocking event loop
+        # The lock protects short dictionary operations only, so async code can hold it directly.
         self._lock = threading.Lock()
 
-        # Thread pool for async wrappers (v0.8.0 audit fix)
-        # Allows sync methods with locks to be called from async handlers
+        # The async versions of the methods run here, so that they do not block the event loop.
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="resource_mgr")
 
         logger.info(f"Resource manager initialized: {self.limits}")
 
     def check_document_size(self, file_id: str, size_bytes: int) -> tuple[bool, Optional[str]]:
         """
-        Check if document size is within limits.
+        Check whether a document fits within the limits, without reserving capacity.
 
-        Handles re-ingest correctly by computing candidate total that accounts
-        for replacing existing document (v0.8.0 audit fix for Issue 5).
+        When the document already exists, its old size does not count towards the total.
 
         Args:
             file_id: Document identifier
@@ -107,11 +87,7 @@ class ResourceManager:
         """
         size_mb = size_bytes / (1024 * 1024)
 
-        # Thread-safe: read shared state under lock to prevent TOCTOU races
-        # (v0.8.0 audit fix - Issue 3)
         with self._lock:
-            # Get old size if this is a re-ingest (0 if new document)
-            # This prevents double-counting: candidate = total - old + new
             old_size_mb = self.document_sizes.get(file_id, 0)
             current_total_mb = sum(self.document_sizes.values())
             doc_count = len(self.document_sizes)
@@ -119,7 +95,6 @@ class ResourceManager:
 
         candidate_total_mb = current_total_mb - old_size_mb + size_mb
 
-        # Check total storage first (system-wide limit)
         if candidate_total_mb > self.limits.max_total_storage_mb:
             return False, (
                 f"Total storage limit exceeded: {candidate_total_mb:.1f}MB > {self.limits.max_total_storage_mb:.1f}MB\n"
@@ -127,31 +102,28 @@ class ResourceManager:
                 f"   Current documents: {doc_count}, Total size: {current_total_mb:.1f}MB"
             )
 
-        # Check document count (skip for re-ingest - not adding a new document)
-        # Note: is_reingest and doc_count captured under lock above
+        # Replacing a document does not add one.
         if not is_reingest and doc_count >= self.limits.max_documents:
             return False, (
                 f"Too many documents: {doc_count} >= {self.limits.max_documents}\n"
                 f"Tip: Delete old documents or increase max_documents"
             )
 
-        # Check individual document size
         if size_mb > self.limits.max_document_size_mb:
             return False, (
                 f"Document too large: {size_mb:.1f}MB exceeds limit of {self.limits.max_document_size_mb:.1f}MB\n"
                 f"Tip: Split document into smaller sections or increase max_document_size_mb"
             )
 
-        # Warn if approaching limits
         if size_mb > self.limits.max_document_size_mb * self.limits.warn_threshold:
             logger.warning(
-                f"[WARN] Document {file_id} is large: {size_mb:.1f}MB "
+                f"Document {file_id} is large: {size_mb:.1f}MB "
                 f"({size_mb/self.limits.max_document_size_mb*100:.0f}% of limit)"
             )
 
         if candidate_total_mb > self.limits.max_total_storage_mb * self.limits.warn_threshold:
             logger.warning(
-                f"[WARN] Total storage approaching limit: {candidate_total_mb:.1f}MB "
+                f"Total storage approaching limit: {candidate_total_mb:.1f}MB "
                 f"({candidate_total_mb/self.limits.max_total_storage_mb*100:.0f}% of limit)"
             )
 
@@ -161,9 +133,10 @@ class ResourceManager:
         self, file_id: str, size_bytes: int
     ) -> tuple[Optional[ReservationToken], Optional[str]]:
         """
-        Atomically check limits and reserve capacity for a document ingestion.
+        Check the limits and reserve capacity for the ingestion of a document.
 
-        Prevents TOCTOU races by tracking pending reservations alongside committed sizes.
+        Both happen under one lock, and open reservations count towards the limits. Concurrent
+        ingestions can therefore not exceed a limit together.
 
         Args:
             file_id: Document identifier
@@ -175,7 +148,6 @@ class ResourceManager:
         size_mb = size_bytes / (1024 * 1024)
 
         with self._lock:
-            # Check individual document size
             if size_mb > self.limits.max_document_size_mb:
                 return None, (
                     f"Document too large: {size_mb:.1f}MB exceeds limit of {self.limits.max_document_size_mb:.1f}MB\n"
@@ -224,7 +196,7 @@ class ResourceManager:
 
     def commit_document(self, token: ReservationToken) -> bool:
         """
-        Commit a previously reserved document capacity upon successful ingestion.
+        Turn a reservation into the registered size of the document after the ingestion.
 
         Args:
             token: ReservationToken returned by reserve_document
@@ -246,7 +218,7 @@ class ResourceManager:
 
     def release_document(self, token: ReservationToken) -> bool:
         """
-        Release a previously reserved document capacity upon failed or cancelled ingestion.
+        Give up a reservation after a failed or cancelled ingestion.
 
         Args:
             token: ReservationToken returned by reserve_document
@@ -266,8 +238,8 @@ class ResourceManager:
     async def reserve_document_async(
         self, file_id: str, size_bytes: int
     ) -> tuple[Optional[ReservationToken], Optional[str]]:
-        # No suspension point between taking the in-memory lock and handing back
-        # the token. A cancelled executor await would lose a successful reservation.
+        # Called directly, not in the executor. If the caller were cancelled while waiting for
+        # the executor, the token of a successful reservation would be lost.
         return self.reserve_document(file_id, size_bytes)
 
     async def commit_document_async(self, token: ReservationToken) -> bool:
@@ -278,26 +250,24 @@ class ResourceManager:
 
     def register_document(self, file_id: str, size_bytes: int):
         """
-        Register a document after successful ingestion.
+        Record the size of a stored document without a reservation.
 
         Args:
             file_id: Document identifier
             size_bytes: Document size in bytes
         """
         size_mb = size_bytes / (1024 * 1024)
-        # Thread-safe: protect mutations (v0.8.0 audit fix - Issue 3)
         with self._lock:
             self.document_sizes[file_id] = size_mb
         logger.info(f"Registered document {file_id}: {size_mb:.2f}MB")
 
     def unregister_document(self, file_id: str):
         """
-        Unregister a document after deletion.
+        Remove a deleted document from the totals.
 
         Args:
             file_id: Document identifier
         """
-        # Thread-safe: protect mutations (v0.8.0 audit fix - Issue 3)
         with self._lock:
             if file_id in self.document_sizes:
                 size_mb = self.document_sizes.pop(file_id)
@@ -305,30 +275,22 @@ class ResourceManager:
 
     def check_health(self) -> Dict[str, Any]:
         """
-        Proactive health check for resource usage.
-
-        Returns comprehensive health status including warnings
-        when approaching limits.
-
-        Thread-safe: Uses internal lock to protect shared state access
-        (v0.8.0 audit fix - Issue 3).
+        Compare storage, document count and process memory with the limits.
 
         Returns:
             Dictionary with health status:
-            - healthy: bool - Overall health status
-            - warnings: List[str] - List of warning messages
-            - metrics: Dict - Current resource metrics
-            - recommendations: List[str] - Suggested actions
+            - healthy: bool, True when there are no warnings
+            - warnings: List[str]
+            - metrics: Dict with the current values and the limits
+            - recommendations: List[str] with suggested actions
         """
         warnings = []
         recommendations = []
 
-        # Thread-safe: protect reads from concurrent modifications
         with self._lock:
             total_size_mb = sum(self.document_sizes.values())
             total_docs = len(self.document_sizes)
 
-        # Storage usage
         storage_pct = total_size_mb / self.limits.max_total_storage_mb
         if storage_pct >= 1.0:
             warnings.append(
@@ -339,7 +301,6 @@ class ResourceManager:
             warnings.append(f"Storage at {storage_pct:.1%} capacity")
             recommendations.append("Consider cleaning up old documents")
 
-        # Document count
         doc_pct = total_docs / self.limits.max_documents
         if doc_pct >= 1.0:
             warnings.append(f"Document count at limit: {total_docs} / {self.limits.max_documents}")
@@ -347,7 +308,6 @@ class ResourceManager:
         elif doc_pct >= self.limits.warn_threshold:
             warnings.append(f"Document count at {doc_pct:.1%} of limit")
 
-        # Memory usage (if psutil available)
         memory_warning = None
         memory_mb = 0.0
         if PSUTIL_AVAILABLE:
@@ -367,7 +327,6 @@ class ResourceManager:
             except Exception as e:
                 logger.debug(f"Failed to get memory usage: {e}")
 
-        # Determine overall health
         healthy = len(warnings) == 0
 
         return {
@@ -388,15 +347,7 @@ class ResourceManager:
 
     async def check_health_async(self) -> Dict[str, Any]:
         """
-        Async wrapper for check_health (v0.8.0 audit fix - Issue 3).
-
-        Runs check_health in thread pool to avoid blocking event loop
-        when called from async handlers. This is necessary because:
-        - check_health uses threading.Lock (blocks event loop if awaited directly)
-        - psutil calls may take ~10ms
-
-        Returns:
-            Dictionary with health status (same as check_health)
+        Run ``check_health`` in a worker thread. Reading the memory use can take some time.
         """
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._executor, self.check_health)
@@ -405,10 +356,7 @@ class ResourceManager:
         self, file_id: str, size_bytes: int
     ) -> tuple[bool, Optional[str]]:
         """
-        Async wrapper for check_document_size (v0.8.0 audit fix - Issue 3).
-
-        Runs check_document_size in thread pool to avoid blocking event loop
-        when called from async handlers.
+        Run ``check_document_size`` in a worker thread.
 
         Args:
             file_id: Document identifier
@@ -424,10 +372,7 @@ class ResourceManager:
 
     async def register_document_async(self, file_id: str, size_bytes: int) -> None:
         """
-        Async wrapper for register_document (v0.8.0 audit fix - Issue 3).
-
-        Runs register_document in thread pool to avoid blocking event loop
-        when called from async handlers.
+        Run ``register_document`` in a worker thread.
 
         Args:
             file_id: Document identifier
@@ -440,10 +385,7 @@ class ResourceManager:
 
     async def unregister_document_async(self, file_id: str) -> None:
         """
-        Async wrapper for unregister_document (v0.8.0 audit fix - Issue 3).
-
-        Runs unregister_document in thread pool to avoid blocking event loop
-        when called from async handlers.
+        Run ``unregister_document`` in a worker thread.
 
         Args:
             file_id: Document identifier
@@ -454,7 +396,7 @@ class ResourceManager:
     def check_connector_batch(
         self, feed_name: str, document_count: int, total_size_bytes: int
     ) -> tuple[bool, Optional[str]]:
-        """Validate connector sync batch size against feed-level quotas."""
+        """Check the number and size of the documents of one connector sync."""
         total_size_mb = total_size_bytes / (1024 * 1024)
         if document_count <= 0:
             return False, f"Connector feed '{feed_name}' produced no documents to ingest"
@@ -489,7 +431,7 @@ class ResourceManager:
     async def check_connector_batch_async(
         self, feed_name: str, document_count: int, total_size_bytes: int
     ) -> tuple[bool, Optional[str]]:
-        """Async wrapper for connector batch quota checks."""
+        """Run ``check_connector_batch`` in a worker thread."""
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
             self._executor,
@@ -507,10 +449,7 @@ class ResourceManager:
 
     def get_usage_summary(self) -> str:
         """
-        Get human-readable usage summary.
-
-        Returns:
-            Formatted string with current resource usage
+        Return the current resource use, warnings and recommendations as text.
         """
         health = self.check_health()
         metrics = health["metrics"]
@@ -519,37 +458,31 @@ class ResourceManager:
         lines.append("Resource Usage Summary")
         lines.append("-" * 50)
 
-        # Storage
         lines.append(
             f"Storage: {metrics['storage_mb']:.1f}MB / {metrics['storage_limit_mb']:.1f}MB ({metrics['storage_usage_pct']:.1f}%)"
         )
 
-        # Documents
         lines.append(
             f"Documents: {metrics['document_count']} / {metrics['document_limit']} ({metrics['document_usage_pct']:.1f}%)"
         )
 
-        # Memory (if available)
         if metrics["memory_mb"] is not None:
             memory_pct = (metrics["memory_mb"] / metrics["memory_limit_mb"]) * 100
             lines.append(
                 f"Memory: {metrics['memory_mb']:.1f}MB / {metrics['memory_limit_mb']:.1f}MB ({memory_pct:.1f}%)"
             )
 
-        # Status
         lines.append("-" * 50)
         if health["healthy"]:
-            lines.append("Status: [OK] Healthy")
+            lines.append("Status: Healthy")
         else:
-            lines.append("Status: [WARN] Warnings detected")
+            lines.append("Status: Warnings detected")
 
-        # Warnings
         if health["warnings"]:
-            lines.append("\n[WARN] Warnings:")
+            lines.append("\nWarnings:")
             for warning in health["warnings"]:
                 lines.append(f"  - {warning}")
 
-        # Recommendations
         if health["recommendations"]:
             lines.append("\nRecommendations:")
             for rec in health["recommendations"]:
@@ -559,10 +492,7 @@ class ResourceManager:
 
     def get_memory_usage(self) -> Dict[str, float]:
         """
-        Get current memory usage.
-
-        Returns:
-            Dictionary with memory stats in MB
+        Return the size of the stored documents and, with psutil, the memory use in MB.
         """
         stats = {
             "documents_count": len(self.document_sizes),
@@ -575,7 +505,6 @@ class ResourceManager:
             ),
         }
 
-        # Add system memory if psutil available
         if PSUTIL_AVAILABLE:
             try:
                 process = psutil.Process()
@@ -594,37 +523,35 @@ class ResourceManager:
 
     def check_memory_health(self) -> tuple[bool, Optional[str]]:
         """
-        Check if memory usage is healthy.
+        Check whether document storage and process memory are within their limits.
 
         Returns:
-            (healthy, warning_message)
+            (healthy, message). The message can also be a warning when healthy is True.
         """
         stats = self.get_memory_usage()
 
-        # Check document storage
         if stats["utilization_pct"] > 100:
             return False, (
-                f"[ERROR] Storage limit exceeded: {stats['total_documents_mb']:.1f}MB / {stats['limit_documents_mb']:.1f}MB\n"
+                f"Storage limit exceeded: {stats['total_documents_mb']:.1f}MB / {stats['limit_documents_mb']:.1f}MB\n"
                 f"   Delete documents to free space"
             )
 
         if stats["utilization_pct"] > self.limits.warn_threshold * 100:
             return True, (
-                f"[WARN] Storage approaching limit: {stats['utilization_pct']:.0f}% used\n"
+                f"Storage approaching limit: {stats['utilization_pct']:.0f}% used\n"
                 f"   Consider deleting old documents"
             )
 
-        # Check system memory if available
         if PSUTIL_AVAILABLE and "process_memory_mb" in stats:
             if stats["process_memory_mb"] > self.limits.max_memory_mb:
                 return False, (
-                    f"[ERROR] Memory limit exceeded: {stats['process_memory_mb']:.1f}MB > {self.limits.max_memory_mb:.1f}MB\n"
+                    f"Memory limit exceeded: {stats['process_memory_mb']:.1f}MB > {self.limits.max_memory_mb:.1f}MB\n"
                     f"   Restart server or delete documents"
                 )
 
             if stats["process_memory_mb"] > self.limits.max_memory_mb * self.limits.warn_threshold:
                 return True, (
-                    f"[WARN] Memory usage high: {stats['process_memory_mb']:.1f}MB "
+                    f"Memory usage high: {stats['process_memory_mb']:.1f}MB "
                     f"({stats['process_memory_mb']/self.limits.max_memory_mb*100:.0f}% of limit)"
                 )
 
@@ -632,10 +559,7 @@ class ResourceManager:
 
     def get_stats(self) -> Dict[str, any]:
         """
-        Get comprehensive resource stats.
-
-        Returns:
-            Dictionary with resource statistics
+        Return the memory use, the limits, the documents and the health status.
         """
         stats = self.get_memory_usage()
 
@@ -652,13 +576,10 @@ class ResourceManager:
                     [(k, v) for k, v in self.document_sizes.items()],
                     key=lambda x: x[1],
                     reverse=True,
-                )[
-                    :5
-                ],  # Top 5 largest
+                )[:5],
             }
         )
 
-        # Health check
         healthy, warning = self.check_memory_health()
         stats["healthy"] = healthy
         stats["warning"] = warning
@@ -667,10 +588,10 @@ class ResourceManager:
 
     def suggest_cleanup(self) -> Optional[str]:
         """
-        Suggest documents to delete based on size.
+        Name the largest documents when storage use is above the warning threshold.
 
         Returns:
-            Cleanup suggestion or None
+            The suggestion, or None below the threshold
         """
         if not self.document_sizes:
             return None
@@ -680,7 +601,6 @@ class ResourceManager:
         if stats["utilization_pct"] < self.limits.warn_threshold * 100:
             return None
 
-        # Find largest documents
         largest = stats["largest_documents"]
 
         suggestion = [

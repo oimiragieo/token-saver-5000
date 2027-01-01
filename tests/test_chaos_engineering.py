@@ -1,20 +1,6 @@
-"""
-Chaos Engineering Tests for Token Saver 5000 v0.7.0
+"""Behavior when disks, models or the network fail or data is corrupt.
 
-This module tests system resilience under failure conditions including:
-- Disk failures (full, permissions, corruption, slow I/O)
-- Model crashes (CUDA OOM, timeouts, corrupted weights)
-- Network issues (partitions, timeouts, connection failures)
-- Data corruption (NaN/Inf embeddings, malformed JSON, invalid diffs)
-
-Each test validates both failure detection AND recovery mechanisms.
-
-Architecture:
-- Uses reliability components: TimeoutManager, CircuitBreaker, RetryPolicy
-- Uses graceful degradation: Embedding tier fallback, memory-only persistence
-- Uses structured error types: OperationTimeoutError, CircuitBreakerOpenError, etc.
-
-Added in v0.7.0 Week 3-4 (Production Hardening - Reliability Infrastructure).
+Each test checks that the failure is detected and that the component recovers.
 """
 
 import asyncio
@@ -295,9 +281,6 @@ class TestModelCrashes:
 class TestNetworkIssues:
     """Test system resilience to network failures."""
 
-    # NOTE (2026-07-17 cleanup, B4): test_network_partition_file_sync was
-    # removed with the dead src/graceful_degradation.py module.
-
     @pytest.mark.asyncio
     async def test_network_timeout_external_api(self):
         """Test circuit breaker for external API timeouts.
@@ -406,7 +389,7 @@ class TestNetworkIssues:
         result = await circuit_breaker.call(api_call, should_fail=False)
 
         assert result == "success"
-        assert circuit_breaker.state == "CLOSED"  # Recovered!
+        assert circuit_breaker.state == "CLOSED"
 
 
 # ===========================

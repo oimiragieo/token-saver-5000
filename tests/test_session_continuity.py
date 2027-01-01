@@ -1,12 +1,6 @@
-"""Tests for session continuity — validates skeleton survival across context compaction.
+"""Skeletons can still be used after the context of a client was compacted.
 
-Proves that compressed skeletons remain parseable and useful after:
-- JSON round-trips (MCP protocol serialization)
-- Text truncation (context window eviction)
-- Re-ingestion (agent restarts)
-
-This validates the GTM claim that compressed content persists across
-agent context compaction because it's 5-20x smaller.
+The tests cover a JSON round trip, truncated text and ingesting the document again.
 """
 
 from __future__ import annotations
@@ -103,7 +97,7 @@ class TestSkeletonSurvivesTruncation:
 
         assert ratio > 2, (
             f"Skeleton should be at least 2x smaller than original "
-            f"(got {ratio:.1f}x: {original_chars} → {skeleton_chars})"
+            f"(got {ratio:.1f}x: {original_chars} -> {skeleton_chars})"
         )
 
     def test_truncated_skeleton_still_has_structure(self):
@@ -154,11 +148,11 @@ class TestSkeletonSelfContained:
 class TestCompressionPreservesKeyInformation:
     """Verify compressed content retains critical information."""
 
-    def test_compression_ratio_meets_gtm_claim(self):
-        """GTM claims 85-90% token reduction on medium-to-large documents."""
+    def test_compression_ratio_of_long_document(self):
+        """The skeleton of a long document is much shorter than the document."""
         compressor = SemanticCompressor()
         doc = _make_large_document(2000)
-        result = compressor.ingest_file(doc, "gtm_claim_doc")
+        result = compressor.ingest_file(doc, "long_doc")
 
         savings_pct = (1 - 1 / result.compression_ratio) * 100
         assert savings_pct >= 50, (

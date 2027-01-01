@@ -1,172 +1,102 @@
-# Prompt Caching Best Practices
+# Prompt caching
 
-This guide explains how to structure prompts when using Token Saver 5000's compressed output to maximize LLM prompt cache hit rates, potentially cutting input costs by up to 90%.
+This page explains how to arrange prompts so that a model provider can reuse the processed beginning of a prompt, and how to measure whether it does. It is for developers who build applications or agents that call a provider's API. The caching tools need the `full` tool profile.
 
-## How Prompt Caching Works
+Prompt caching is a function of the model provider. The server helps you to arrange and check prompts. It does not send requests to a provider.
 
-LLM providers (Claude, OpenAI, Gemini) cache the processed Key-Value (KV) states from previous queries. Caching requires **exact, byte-level prefix matching** — even a single changed token early in your prompt invalidates the cache for everything that follows.
+## How prompt caching works
 
-## The Stability Hierarchy
+A provider stores the result of processing the beginning of a prompt. A later request that starts with exactly the same content reuses the result at a lower price. One changed character ends the reuse at that position. Therefore, place content that does not change first and content that changes last.
 
-Order your prompt elements from most stable to most volatile:
+Providers differ in the minimum length, the lifetime and the price. `advise_cache_strategy` and `optimize_for_model` return the values that the server uses for a model. They are stored in the release and can be outdated. The [documentation of the provider](PROVIDER_CACHE_COMPATIBILITY.md#provider-documentation) is authoritative.
 
-```
-1. Tool Definitions         ← Most stable (locked at start)
-2. System Instructions      ← Core persona, rarely changes
-3. Compressed Context (RAG) ← Token Saver 5000 output goes here
-4. Few-Shot Examples         ← Static output formats
-5. Chat History              ← Previous conversation turns
-6. Dynamic Metadata          ← Timestamps, UUIDs, session info
-7. User Query                ← Most volatile (always changes)
-```
+## Order of a prompt
 
-### Why This Order Matters
+`render_prompt_template` and `audit_prompt_cacheability` use this order:
 
-If your user query comes *before* your RAG context, every new query invalidates the cache for the entire RAG payload — the most expensive part of your prompt. By placing stable content first, you create a large cacheable prefix that persists across requests.
+| Position | Section | Changes |
+| --- | --- | --- |
+| 1 | `tool_definitions` | With a release of your application |
+| 2 | `system_instructions` | Rarely |
+| 3 | `rag_context` | With each document. Skeletons belong here |
+| 4 | `few_shot_examples` | Rarely |
+| 5 | `chat_history` | Grows with each turn |
+| 6 | `metadata` | With each request, for example time or request identifier |
+| 7 | `user_query` | With each request |
 
-## Using Token Saver 5000 Output for Cache Efficiency
+Do not put a date, a random identifier or a user name in the first four sections.
 
-### Skeleton Output
+## Use tool results in a cached prefix
 
-The `read_skeleton` tool produces compressed document views. These are designed to be cache-friendly:
+| Tool | Recommendation |
+| --- | --- |
+| `read_skeleton` | Without a query, the skeleton of an unchanged document stays the same. With a query, the selection of nodes depends on the query. Set `cache_stable_prefix` to also receive a skeleton that does not depend on it, and place that text in the cached part |
+| `afm_build_context` | The selection of messages depends on the current query and the budget. Place the result after the cached part |
+| `ace_get_playbook`, `ace_generate` | The results contain no timestamps. They change when the playbook changes |
 
-- **Static node content** (ANCHOR/HIDDEN lines) appears first
-- **Query metadata** (when using query-guided selection) appears at the end
+A new ingestion, a changed compression ratio or a new server release can change a skeleton. Store the text that you sent if you need to reproduce a request.
 
-This means the node structure forms a stable prefix that caches well across different queries on the same document.
+## Measure the reuse
 
-### ACE Playbook Output
+1. Create a template with `create_prompt_template` and render it:
 
-ACE tool responses (`ace_get_playbook`, `ace_generate`, etc.) exclude volatile fields:
+   ```json
+   {
+     "name": "render_prompt_template",
+     "arguments": {
+       "name": "review",
+       "variables": {"question": "How often is state saved?"},
+       "rag_context": "=== SEMANTIC SKELETON: queue === ..."
+     }
+   }
+   ```
 
-- No UUIDs (`bullet_id`, `context_id`)
-- No timestamps (`created_at`, `updated_at`)
-- No ephemeral tracking data in `delta_history`
+   The result contains `prompt_id`, the sections in the recommended order, and `cacheable_prefix`.
 
-This ensures that playbook content remains cache-stable across calls.
+2. Send the sections to the provider.
 
-### AFM Context
+3. Pass the response to `capture_cache_telemetry`:
 
-The `afm_build_context` tool returns messages ordered as:
+   ```json
+   {
+     "name": "capture_cache_telemetry",
+     "arguments": {
+       "model": "gpt-5.4",
+       "prompt_id": "prompt-cache-1d7c5c81a7264488810bc544b71d00f0",
+       "session_id": "review-42",
+       "expected_cache_hit": true,
+       "api_response": {
+         "usage": {
+           "prompt_tokens": 5000,
+           "completion_tokens": 100,
+           "prompt_tokens_details": {"cached_tokens": 4096}
+         }
+       }
+     }
+   }
+   ```
 
-1. System preamble (static) — cacheable prefix
-2. Historical messages (semi-stable) — partially cacheable
-3. Current turn context (volatile) — varies per request
+   `telemetry.cache_hit_detected` and `telemetry.cache_hit_ratio` show the reuse. When you pass both `prompt_id` and `session_id`, `telemetry.session_metrics` shows the values for the session.
 
-Place the system preamble content in your system message, and the rest as assistant/user turn content near the end of your prompt.
+4. When the reuse is lower than expected, call `diagnose_cache_miss` with the prefix that was really sent in `actual_rendered_prefix`. The result compares it with the rendered prefix and names the probable cause.
 
-## Framework Pitfalls
+The first request normally reports no reuse, because it creates the cache. Repeated creation of a cache for the same prefix, without reads, shows that the prefix changes or that the cache expires between requests.
 
-### The Silent Cache Killer
+Prompt identifiers and telemetry are kept in memory and are lost when the server stops.
 
-Orchestration frameworks like LangChain or LlamaIndex may inject dynamic unique IDs (UUIDs) into message headers. Even if your prompt text looks identical, a hidden shifting ID guarantees a cache miss every time.
+## Find changes in the prefix
 
-**Token Saver 5000 avoids this** — it uses the MCP protocol directly with no hidden dynamic injection.
+`audit_prompt_cacheability` checks a list of sections before you send them. It reports sections in the wrong order, and dates or identifiers in the stable part.
 
-### Detecting Cache Misses
+Common causes of an unexpected miss are:
 
-Providers don't throw errors for cache misses — your bills silently inflate. Monitor these API response fields:
+- a time, date or request identifier in the system instructions
+- tool definitions in a different order
+- a framework or client that adds its own content before your prompt
+- a changed model, or a prompt shorter than the minimum length
+- more time between two requests than the lifetime of the cache
 
-| Provider | Field to Monitor | Healthy Value |
-|----------|-----------------|---------------|
-| **Claude** | `cache_read_input_tokens` | > 0 for repeated prefixes |
-| **OpenAI** | `usage.prompt_tokens_details.cached_tokens` | > 0 for repeated prefixes |
-| **Gemini** | `cachedContentTokenCount` | > 0 for repeated prefixes |
+## Related pages
 
-If these fields are consistently zero when you expect cache hits, something is invalidating your prefix.
-
-### Quick Diagnostic
-
-```python
-# Claude (Anthropic SDK)
-response = client.messages.create(...)
-cached = response.usage.cache_read_input_tokens
-if cached == 0:
-    print("WARNING: Prompt cache miss — check for dynamic prefix content")
-
-# OpenAI
-response = client.chat.completions.create(...)
-cached = response.usage.prompt_tokens_details.cached_tokens
-if cached == 0:
-    print("WARNING: Prompt cache miss — check for dynamic prefix content")
-```
-
-## Monitoring With Token Saver 5000
-
-The repo now includes prompt-cache observability tools so you can validate real provider behavior instead of inferring it from cost drift.
-
-If you are integrating through Gemini CLI, Claude Code, or Codex, also read `docs/guides/PROVIDER_CACHE_COMPATIBILITY.md` for provider-versus-harness guidance.
-
-Recommended workflow:
-
-1. Use `render_prompt_template` to generate a cache-friendly prompt and capture a `prompt_id`.
-2. Send the rendered prompt to your provider.
-3. Pass the raw provider response into `capture_cache_telemetry`.
-4. If reuse underperforms or misses unexpectedly, call `diagnose_cache_miss` with the exact `actual_rendered_prefix`.
-
-Key outputs to watch:
-
-- `telemetry.cache_hit_detected`: whether the provider reported any cache reuse
-- `telemetry.validation.prefix_integrity`: whether the actual stable prefix changed byte-for-byte
-- `telemetry.validation.diagnostic`: likely miss cause, including section interleaving and semantic-equivalence drift
-- `telemetry.validation.cache_creation_churn`: repeated cache creation on the same stable prefix
-- `telemetry.session_metrics`: multi-turn cache hit ratio and cached-token totals across a workflow session
-- `assess_cache_compatibility`: whether your Gemini CLI / Claude Code / Codex surface exposes enough telemetry to trust automated cache monitoring
-- `optimize_for_model.cache_thresholds`: whether your reusable prefix is large enough to qualify for provider-side cache accounting
-
-### Example: End-to-End Cache Validation
-
-```json
-{
-  "tool": "capture_cache_telemetry",
-  "args": {
-    "model": "gpt-5.4",
-    "prompt_id": "prompt-cache-abc123",
-    "session_id": "review-session-42",
-    "actual_rendered_prefix": "[system_instructions]\nBe accurate.\n[rag_context]\n...",
-    "api_response": {
-      "usage": {
-        "prompt_tokens": 500,
-        "completion_tokens": 100,
-        "prompt_tokens_details": {
-          "cached_tokens": 300
-        }
-      }
-    }
-  }
-}
-```
-
-If `cached_tokens` is unexpectedly low or zero, inspect:
-
-- `validation.warning`
-- `validation.diagnostic.probable_cause`
-- `validation.diagnostic.partial_reuse`
-- `validation.cache_creation_churn`
-
-### Provider Telemetry Notes
-
-- **Claude / Anthropic**: monitor both `cache_read_input_tokens` and `cache_creation_input_tokens`
-- **OpenAI**: monitor `usage.prompt_tokens_details.cached_tokens`
-- **OpenAI / Codex**: when supported by your integration, use a stable `prompt_cache_key` to improve routing stickiness for repeated workflows
-- **Gemini**: monitor `cachedContentTokenCount`; SDK-style payloads may expose the same data as `usage_metadata.cached_content_token_count`
-- **Gemini CLI**: exported stats may use camelCase counters like `inputTokens`, `outputTokens`, and `cachedTokens`
-
-## Additional Token-Saving Techniques Now Reflected In The Repo
-
-- **Extractive compression baseline**: prefer sentence selection over abstractive summarization when you need low-latency, high-fidelity trimming.
-- **Segment-level compression caching**: cache repeated chunk-compression results for shared or recurring context blocks.
-- **History compaction**: summarize older turns into a stable prefix while keeping the most recent turns verbatim at the tail.
-
-Repeated positive `cache_creation_input_tokens` with a supposedly stable prefix is a warning sign: the provider is rebuilding cache state instead of reusing it.
-
-## Checklist
-
-- [ ] Tool definitions are at the very start of your prompt
-- [ ] System instructions come before any dynamic content
-- [ ] Token Saver 5000 compressed output is placed before chat history
-- [ ] No timestamps, UUIDs, or request IDs appear before your RAG context
-- [ ] User query is at the absolute end
-- [ ] You are monitoring provider cache hit metrics
-- [ ] You are monitoring provider cache creation metrics for churn, not just hit/miss
-- [ ] Your framework is not injecting hidden dynamic IDs
+- [Provider and client compatibility](PROVIDER_CACHE_COMPATIBILITY.md)
+- [Tools for prompt templates and provider caching](MCP_TOOLS_GUIDE.md)

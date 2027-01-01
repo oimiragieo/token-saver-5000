@@ -1,10 +1,6 @@
-"""
-Generative rewrite prompt template generator.
+"""Create prompts with which a client can ask its language model to rewrite a text.
 
-Based on SCOPE (ACL 2025) — provides structured rewrite prompts that
-clients can send to their LLM for generative compression. TokenSaver
-doesn't make LLM calls itself; instead it prepares optimal prompts.
-"""
+The server itself does not call a language model."""
 
 from typing import List, Optional
 

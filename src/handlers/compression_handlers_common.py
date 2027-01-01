@@ -1,30 +1,15 @@
-"""
-Compression-related MCP tool handlers.
-
-This module contains all handlers for document compression operations:
-- Ingestion (ingest_context)
-- Skeleton reading (read_skeleton)
-- Region modulation (modulate_region)
-- Semantic search (search_semantic)
-- Statistics (get_stats)
-- Document listing (list_documents)
-- Document deletion (delete_document)
-- JSCCM-inspired adaptive operations (adapt_to_context_window, multilevel_encode)
-- Fidelity recommendation (recommend_fidelity) - NEW in v0.4.1
-
-Version: 0.7.0 - Added rate limiting, text length validation
-"""
+"""Helpers, response templates and argument checks shared by the compression tool handlers."""
 
 import math
 import asyncio
 import json
 import logging
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 import hashlib
 import inspect
 import re
 
-from ..types import HandlerContext  # TypedDict for handler context
+from ..types import HandlerContext
 from ..semantic_compressor import FidelityLevel, compute_adaptive_ratio
 from ..fidelity_advisor import FidelityAdvisor, UseCase
 from ..error_helpers import SmartError
@@ -32,7 +17,7 @@ from ..compression_advisor import CompressionAdvisor
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
 from ..metrics import compute_cost_savings, get_metrics
-from ..constants import MAX_TEXT_LENGTH_BYTES, F11_RANKER_PATH
+from ..constants import MAX_TEXT_LENGTH_BYTES, SEARCH_RANKING
 from ..url_fetcher import URLFetchError, fetch_url
 from ..identity_scope import (
     compose_scoped_file_id,
@@ -50,34 +35,18 @@ _HEADING_RE = re.compile(r"^#{1,3} ", re.MULTILINE)
 _LIST_ITEM_RE = re.compile(r"^(\d+\.|- )", re.MULTILINE)
 
 
-#: Relative-error bands for grading a compression estimate against the actual
-#: ratio. Chosen against the two live dogfood cases that exposed the old rule:
-#: a 0.8% miss must stay "excellent", a 55% miss must not.
+# Relative errors up to which an estimated compression ratio is graded "excellent" or "good".
 _ESTIMATE_EXCELLENT_MAX_RELATIVE_ERROR = 0.15
 _ESTIMATE_GOOD_MAX_RELATIVE_ERROR = 0.40
-#: Absorbs float representation error at the band edges so a value that IS the
-#: boundary is not demoted by it. Far smaller than any meaningful difference in
-#: estimate quality.
+# Tolerance for rounding errors, so that a value exactly on a limit gets the better grade.
 _ESTIMATE_BAND_EPSILON = 1e-9
 
 
 def chunks_for_file(chunks: dict, scoped_file_id: str) -> list:
-    """Select a document's chunks, sorted, WITHOUT capturing prefix siblings.
+    """Return the chunks of a document, sorted by node ID.
 
-    `nid.startswith(scoped_file_id)` is not a membership test. `"doc-large_n0"`
-    starts with `"doc"`, so the shorter document silently absorbed the longer
-    one's chunks. Dogfooded live: a no-query `read_skeleton` on the short id
-    came back compressed against the sibling's H1, dropping half its nodes
-    (80 -> 40) and making the ratio WORSE (2.194 -> 1.706).
-
-    `_node_belongs_to_file` already existed for exactly this collision -- its
-    docstring names the same failure and lists the surfaces it broke. It was
-    applied inside the compressor and never adopted by the handlers. Routing
-    every handler site through this one function is what stops the class
-    returning a third time; a sixteenth hand-rolled predicate is how it did.
-
-    Sorted because order carries document structure, and the auto-mode heading
-    heuristic depends on the first chunk actually being first.
+    A prefix test is not enough to find them, because "doc-large_n0" also starts with "doc".
+    Sorting puts the first chunk of the document first, which the heading heuristic needs.
     """
     from src.semantic_compressor import _node_belongs_to_file
 
@@ -87,12 +56,7 @@ def chunks_for_file(chunks: dict, scoped_file_id: str) -> list:
 
 
 def resolve_anchored_node_ids(chunks: dict, scoped_file_id: str, keywords: list) -> set:
-    """Boundary-safe anchored-keyword resolution (#420).
-
-    Reuses `chunks_for_file` rather than a bare `node_id.startswith(scoped_file_id)`
-    -- the same collision class `chunks_for_file` fixes: `"doc-large_n0"` matches
-    a keyword search scoped to `"doc"` under a naive prefix test.
-    """
+    """Return the IDs of the nodes of a document that contain one of the keywords."""
     keywords_lower = [kw.lower() for kw in keywords if kw]
     if not keywords_lower:
         return set()
@@ -104,37 +68,19 @@ def resolve_anchored_node_ids(chunks: dict, scoped_file_id: str, keywords: list)
 
 
 def classify_estimate_accuracy(*, actual: float, estimated: float) -> str:
-    """Grade an estimated compression ratio against the measured one.
+    """Grade an estimated compression ratio by its relative error.
 
-    Uses RELATIVE error. The previous rule compared absolute ratio points
-    (`abs(actual - estimated) < 2`), which does not mean the same thing at
-    different scales: a gap of 1.5 is catastrophic near ratio 1.0 and
-    negligible near ratio 16. It graded a live 2.24x under-prediction
-    (estimated 1.25, actual 2.81) as "excellent" purely because the absolute
-    gap was under 2.0, on the surface an agent reads to decide whether
-    compressing is worth it.
-
-    Symmetric: over- and under-predicting by the same proportion grade alike.
-
-    Never raises. A grader that throws on the compression path would turn a
-    cosmetic mislabel into a failed ingest, so degenerate input (zero or
-    negative actual ratio, non-finite values) falls through to the most
-    conservative grade rather than propagating.
+    The grade is "excellent", "good" or "fair". Invalid input is graded "fair" instead of raising
+    an error, because the grade must not make an ingest fail.
     """
     try:
         if not math.isfinite(actual) or not math.isfinite(estimated) or actual <= 0:
             return "fair"
         relative_error = abs(actual - estimated) / actual
     except (TypeError, ValueError, OverflowError, ZeroDivisionError):
-        # OverflowError is not hypothetical: math.isfinite(10**400) raises
-        # "int too large to convert to float" on a Python int. Verified.
-        # Catching it here keeps a cosmetic grade from crashing the ingest path.
+        # math.isfinite raises OverflowError for an integer that does not fit into a float.
         return "fair"
 
-    # Compare against a boundary nudged by one ulp-ish epsilon. An exact 40%
-    # miss computes as 0.4000000000000001 (verified for actual=3.0,
-    # estimated=4.2), so a bare `<=` demotes a value the caller would call
-    # exactly "good" purely on floating-point dust.
     if relative_error <= _ESTIMATE_EXCELLENT_MAX_RELATIVE_ERROR + _ESTIMATE_BAND_EPSILON:
         return "excellent"
     if relative_error <= _ESTIMATE_GOOD_MAX_RELATIVE_ERROR + _ESTIMATE_BAND_EPSILON:
@@ -143,23 +89,17 @@ def classify_estimate_accuracy(*, actual: float, estimated: float) -> str:
 
 
 def _is_structured_markdown(text: str) -> bool:
-    """Return True when text looks like structured markdown with headings + lists.
-
-    Heuristic: >= 3 ATX headings (H1-H3) AND >= 3 ordered/unordered list items.
-    Designed to avoid misfiring on plain prose that has only one or two headings.
-    """
+    """Return True if text has at least three headings (H1 to H3) and three list items."""
     headings = len(_HEADING_RE.findall(text))
     list_items = len(_LIST_ITEM_RE.findall(text))
     return headings >= 3 and list_items >= 3
 
 
 def _resolve_chunking_strategy(args: Dict[str, Any], text: str) -> tuple[str, str]:
-    """Return (effective_chunking_strategy, chunking_strategy_used_label).
+    """Return the chunking strategy to use and a label for the response.
 
-    When the caller passes ``chunking_strategy="auto"`` (default), we inspect the
-    text and switch to ``"fixed"`` for structured markdown so that heading and
-    list boundaries are respected.  Any explicit strategy is passed through
-    unchanged with a label that records the caller-supplied value.
+    "auto" becomes "fixed" for structured Markdown, so that chunks follow its headings and lists.
+    Other values are returned unchanged.
     """
     raw = args.get("chunking_strategy", "auto")
     if raw == "auto" and _is_structured_markdown(text):
@@ -196,6 +136,15 @@ def _scope_filtered_file_ids(file_ids: List[str], args: Dict[str, Any]) -> List[
     return [file_id for file_id in file_ids if scope_matches(file_id, **scope_kwargs)]
 
 
+def _scope_file_filter(args: Dict[str, Any]) -> Callable[[str], bool]:
+    """Return a test for the documents the caller may see.
+
+    Apply it before the result limit. Otherwise documents of other scopes use up the limit.
+    """
+    scope_kwargs = _scope_kwargs(args)
+    return lambda file_id: scope_matches(file_id, **scope_kwargs)
+
+
 def _has_scope_args(args: Dict[str, Any]) -> bool:
     return any(_scope_kwargs(args).values())
 
@@ -203,12 +152,9 @@ def _has_scope_args(args: Dict[str, Any]) -> bool:
 def _scope_filtered_duplicates(
     duplicates: List[Dict[str, Any]], args: Dict[str, Any]
 ) -> List[Dict[str, Any]]:
-    """Filter find_duplicates() pairs to the caller's tenant scope.
+    """Keep the pairs whose nodes both belong to the scope of the caller.
 
-    Keeps a pair only when BOTH nodes' file_ids match the caller's scope
-    (mirrors the _scope_filtered_results idiom used by handle_search_semantic).
-    The timeout sentinel pair (node_a == node_b == "__timeout__") carries no
-    tenant identity and is always preserved so the warning still surfaces.
+    The pair that reports a timeout ("__timeout__") names no document and is always kept.
     """
     scope_kwargs = _scope_kwargs(args)
     filtered = []
@@ -299,7 +245,7 @@ def _scope_label(scoped_or_raw_file_id: str) -> str | None:
 
 
 async def _resolve_awaitable(result: Any) -> Any:
-    """Await awaitables while leaving synchronous results untouched."""
+    """Await the result if it is awaitable, otherwise return it unchanged."""
     if inspect.isawaitable(result):
         return await result
     return result
@@ -309,10 +255,9 @@ async def _call_explicit_optional_method(
     obj: Any, attr_name: str, method_name: str, *args: Any, **kwargs: Any
 ) -> Any:
     """
-    Call an explicitly defined optional method, supporting sync and async hooks.
+    Call a method if the object defines it, and await the result if necessary.
 
-    inspect.getattr_static() avoids Mock/AsyncMock auto-creating attributes that
-    would otherwise look present and trigger false-positive hook execution.
+    inspect.getattr_static() is used because mock objects create missing attributes on access.
     """
     sentinel = object()
     static_attr = inspect.getattr_static(obj, attr_name, sentinel)
@@ -356,7 +301,7 @@ def _generate_skeleton_with_optional_filters(
 
 
 def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str]:
-    """Flatten nested dict/list schema keys to dotted output field paths."""
+    """Return the keys of a nested response as paths such as ``results[].node_id``."""
     fields: List[str] = []
     for key, value in schema.items():
         full_key = f"{prefix}.{key}" if prefix else key
@@ -407,7 +352,7 @@ SEARCH_SEMANTIC_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_search_semantic_output_fields() -> List[str]:
-    """Get canonical output field paths for search_semantic help/docs."""
+    """Return the field paths of the search_semantic response for help and documentation."""
     return _flatten_output_fields(SEARCH_SEMANTIC_RESPONSE_TEMPLATE)
 
 
@@ -418,12 +363,9 @@ READ_SKELETON_RESPONSE_TEMPLATE: Dict[str, Any] = {
     "skeleton_tokens": 0,
     "compression_ratio": 0.0,
     "skeleton_text": "",
-    # str | None: query-independent skeleton text safe to use as a stable KV-
-    # cache prefix across calls with different `query` values. `None` means
-    # no query-independent prefix could be produced for this call (e.g. the
-    # baseline cache was cold AND the on-demand recompute also failed) --
-    # do NOT cache this response's `skeleton_text` as a stable prefix in
-    # that case, since it may be query-conditioned.
+    # Skeleton text that does not depend on the query, so that a client can use it as a stable
+    # prompt prefix. None means that no such text is available. In that case
+    # skeleton_text can depend on the query and is not a stable prefix either.
     "cache_stable_prefix": "",
     "node_map": {},
     "selection_mode": "baseline",
@@ -466,16 +408,12 @@ READ_SKELETON_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_read_skeleton_output_fields() -> List[str]:
-    """Get canonical output field paths for read_skeleton help/docs."""
+    """Return the field paths of the read_skeleton response for help and documentation."""
     return _flatten_output_fields(READ_SKELETON_RESPONSE_TEMPLATE)
 
 
-# Below this token count the semantic-skeleton's fixed overhead (headers, anchors,
-# node IDs) can exceed the savings, so tiny inputs may EXPAND. Mirrors the REST
-# guard at api/app/routers/v1/compress.py so MCP and REST give the same honest signal.
-# Below this, a non-positive-savings result gets the honesty note. Set to 1000 to
-# match the note's own "~1,000+ tokens" guidance (#142 dogfood: a 213-token doc with
-# -29% savings slipped past the old 200 threshold and got no "it got bigger" signal).
+# Documents below this size can grow, because the headers and node IDs of a skeleton need tokens
+# too. The ingest response then contains a note.
 _SMALL_INPUT_TOKEN_THRESHOLD = 1000
 
 
@@ -506,7 +444,7 @@ INGEST_CONTEXT_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_ingest_context_output_fields() -> List[str]:
-    """Get canonical output field paths for ingest_context help/docs."""
+    """Return the field paths of the ingest_context response for help and documentation."""
     return _flatten_output_fields(INGEST_CONTEXT_RESPONSE_TEMPLATE)
 
 
@@ -521,13 +459,11 @@ RECOMMEND_FIDELITY_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_recommend_fidelity_output_fields() -> List[str]:
-    """Get canonical output field paths for recommend_fidelity help/docs."""
+    """Return the field paths of the recommend_fidelity response for help and documentation."""
     return _flatten_output_fields(RECOMMEND_FIDELITY_RESPONSE_TEMPLATE)
 
 
-# ===========================
-# Validation Helpers
-# ===========================
+# --- Argument checks ---
 
 
 def validate_file_id(
@@ -536,16 +472,16 @@ def validate_file_id(
     must_exist: bool = True,
     args: Dict[str, Any] | None = None,
 ) -> None:
-    """Validate file_id and provide helpful error messages with fuzzy matching (v0.4.1+).
+    """Check that file_id is set and names a document in the scope of the caller.
 
     Args:
         file_id: The file identifier to validate
-        context: Server context dict containing compressor instance
-        must_exist: If True, check that file_id exists in compressor
-        args: Optional tool arguments carrying tenant scope fields
+        context: Server context with the compressor
+        must_exist: If True, check that the document exists
+        args: Optional tool arguments with the scope fields
 
     Raises:
-        ValueError: If validation fails (with "Did you mean?" suggestions)
+        ValueError: If the check fails. The message suggests similar identifiers.
     """
     if not file_id:
         raise SmartError.missing_required_field("file_id", "function call")
@@ -563,7 +499,6 @@ def validate_file_id(
             }
 
         if file_id not in context["compressor"].graphs or not scope_matches(file_id, **scope_kw):
-            # Filter available file IDs to caller scope and strip scope__ prefixes
             available = [
                 display_file_id(doc_id)
                 for doc_id in context["compressor"].graphs.keys()
@@ -573,9 +508,8 @@ def validate_file_id(
             if not available:
                 raise ValueError(
                     f"Document '{visible_id}' not found. No documents ingested yet.\n"
-                    "Tip: Use ingest_context() to add documents first."
+                    "Add a document with ingest_context() first."
                 )
-            # Use SmartError for fuzzy matching
             raise SmartError.file_id_not_found(visible_id, available)
 
 
@@ -584,15 +518,15 @@ def validate_node_ids(
     context: HandlerContext,
     args: Dict[str, Any] | None = None,
 ) -> None:
-    """Validate node_ids and provide helpful suggestions with fuzzy matching (v0.4.1+).
+    """Check that all node IDs exist in the scope of the caller.
 
     Args:
         node_ids: List of node IDs to validate
-        context: Server context dict containing compressor instance
-        args: Optional tool arguments carrying tenant scope fields
+        context: Server context with the compressor
+        args: Optional tool arguments with the scope fields
 
     Raises:
-        ValueError: If validation fails (with "Did you mean?" suggestions)
+        ValueError: If the check fails. The message suggests similar node IDs.
     """
     if not node_ids:
         raise SmartError.missing_required_field("node_ids", "function call")
@@ -602,14 +536,11 @@ def validate_node_ids(
         for nid in node_ids:
             if not scope_matches(extract_file_id_from_node(nid), **scope_kw):
                 raise ValueError(
-                    f"Node ID '{nid}' not found.\n"
-                    "Tip: Use read_skeleton() to see valid node IDs in your scope."
+                    f"Node ID '{nid}' not found.\n" "Use read_skeleton() to see the valid node IDs."
                 )
 
     invalid_nodes = [nid for nid in node_ids if nid not in context["compressor"].chunks]
     if invalid_nodes:
-        # Extract file_id from first node to give better error message.
-        # Use shared parser so handlers and server stay in sync.
         file_id = extract_file_id_from_node(node_ids[0])
         valid_nodes = [
             nid
@@ -621,40 +552,34 @@ def validate_node_ids(
         if not valid_nodes:
             raise ValueError(
                 f"Invalid node IDs: {invalid_nodes[:3]}\n"
-                f"   No nodes found for '{display_file_id(file_id)}'. Document may not be ingested.\n"
-                f"Tip: Use ingest_context() to add the document first."
+                f"No nodes found for '{display_file_id(file_id)}'. The document may not be ingested.\n"
+                f"Add it with ingest_context() first."
             )
 
-        # Use SmartError for fuzzy matching on first invalid node
         raise SmartError.node_id_not_found(invalid_nodes[0], valid_nodes, display_file_id(file_id))
 
 
 def validate_token_count(available_tokens: int, max_tokens: int = None) -> None:
-    """Validate token counts.
+    """Check the number of available tokens.
 
     Args:
         available_tokens: Number of available tokens
         max_tokens: Optional maximum token limit
 
     Raises:
-        ValueError: If validation fails
+        ValueError: If the number is zero, negative or above the limit
     """
     if available_tokens < 0:
         raise ValueError(f"available_tokens must be non-negative, got {available_tokens}")
 
     if available_tokens == 0:
         raise ValueError(
-            "available_tokens is 0 - no space for content!\n"
-            "Tip: Provide a positive number (e.g., 10000 for 10k tokens available)"
+            "available_tokens is 0, so there is no space for content.\n"
+            "Provide a positive number, for example 10000."
         )
 
     if max_tokens is not None and available_tokens > max_tokens:
         raise ValueError(
             f"available_tokens ({available_tokens}) exceeds max_tokens ({max_tokens})\n"
-            "Tip: available_tokens should be ≤ max_tokens"
+            "available_tokens should be ≤ max_tokens."
         )
-
-
-# ===========================
-# Compression Handlers
-# ===========================

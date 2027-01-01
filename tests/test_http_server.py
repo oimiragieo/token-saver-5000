@@ -1,21 +1,4 @@
-"""
-Tests for HTTP Server Module
-
-Tests coverage:
-- Endpoint availability (liveness, readiness, diagnostics, metrics, root)
-- Response formats (JSON for health, text for metrics)
-- Status codes (200 for healthy, 503 for unhealthy)
-- Integration with health.py and metrics.py modules
-- Configuration (environment variables)
-- Server lifecycle (start, shutdown)
-- Error handling and edge cases
-
-Test Organization:
-- TestHTTPEndpoints: Endpoint response tests
-- TestHTTPIntegration: Integration with health/metrics modules
-- TestHTTPConfiguration: Environment variable configuration
-- TestHTTPLifecycle: Server start/stop lifecycle
-"""
+"""Tests for the HTTP server: endpoints, status codes, configuration, start and shutdown."""
 
 import asyncio
 import os

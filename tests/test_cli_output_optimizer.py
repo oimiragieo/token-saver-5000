@@ -1,16 +1,16 @@
-"""
-Tests for CLIOutputOptimizer (TDD — written before implementation).
+"""Tests for CLIOutputOptimizer.
 
-Covers:
-- Command detection heuristics for all supported output types
-- All 10 strategy implementations
-- Integration: chaining, passthrough, compression_pct, command_hint override
-- Edge cases: empty input, short input, unknown type
+- detection of the command type
+- one test class per filter
+- combined filters, unchanged output, compression_pct and command_hint
+- empty, short and unknown output
 """
 
 from __future__ import annotations
 
 import json
+
+import pytest
 
 
 from src.cli_output_optimizer import CLIOutputOptimizer, FilterResult
@@ -529,3 +529,30 @@ def test_mixed_json_lint_output_preserves_unrecognized_entries():
     text = '[{"code":"E1","message":"first error"}, "build stopped"]'
     result = CLIOutputOptimizer().filter(text, command_hint="lint_output")
     assert result.filtered_text == text
+
+
+def test_eslint_json_counts_every_message():
+    files = [
+        {
+            "filePath": f"/app/src/file{index}.js",
+            "messages": [
+                {"ruleId": "no-undef", "severity": 2, "message": "'x' is not defined.", "line": 3},
+                {"ruleId": None, "severity": 2, "message": "Parsing error: Unexpected token"},
+            ],
+        }
+        for index in range(4)
+    ]
+    text = json.dumps(files, indent=2)
+    filtered = CLIOutputOptimizer().filter(text, command_hint="lint_output").filtered_text
+    assert "Lint: 8 issues in 4 files" in filtered
+    assert "no-undef (4x)" in filtered
+    assert "Parsing error" in filtered
+
+
+@pytest.mark.parametrize(
+    "summary", ["12 passed in 0.34s", "11 passed, 1 warning in 0.34s", "1 error in 0.20s"]
+)
+def test_verbose_pytest_output_is_recognized(summary):
+    lines = [f"tests/test_a.py::test_{i} PASSED [{i * 8:3d}%]" for i in range(12)]
+    text = "\n".join(["=== test session starts ===", *lines, f"=== {summary} ==="]) + "\n"
+    assert CLIOutputOptimizer().detect_command(text) == "test_output"

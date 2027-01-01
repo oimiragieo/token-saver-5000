@@ -1,7 +1,4 @@
-"""multimodal compressor — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the multimodal compressor."""
 
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -57,7 +54,7 @@ class TestMultimodalCompressor_boost4:
     """Cover multimodal compressor edge cases."""
 
     def test_encode_image_no_encoder(self):
-        """Cover line 147-148 - image encoder not available."""
+        """Image encoder not available."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -71,7 +68,7 @@ class TestMultimodalCompressor_boost4:
             assert result is None
 
     def test_encode_image_exception(self):
-        """Cover lines 149-150 - image encoding exception."""
+        """Image encoding exception."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -94,7 +91,7 @@ class TestMultimodalCompressor_boost4:
                     # Should return None on error
 
     def test_clip_load_exception(self):
-        """Cover lines 105-110 - CLIP load failure."""
+        """CLIP load failure."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -108,7 +105,7 @@ class TestMultimodalCompressor_boost4:
             assert comp.image_encoder is None
 
     def test_codebert_encoder(self):
-        """Cover line 98 - use_codebert_for_code."""
+        """use_codebert_for_code."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -122,7 +119,7 @@ class TestMultimodalCompressor_boost4:
             assert comp.code_encoder == mock_mgr.get_code_embedder.return_value
 
     def test_generate_summary_with_code_and_image_nodes(self):
-        """Cover lines 411, 425, 430-440 - summary with code, image nodes."""
+        """Summary with code, image nodes."""
         import networkx as nx
         from src.multimodal_compressor import MultiModalCompressor, ModalityType, MultiModalNode
 
@@ -180,7 +177,7 @@ class TestMultimodalCompressor_boost4:
             assert "IMAGE" in result
 
     def test_unknown_query_type(self):
-        """Cover line 333 - unknown query type in search."""
+        """Unknown query type in search."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:

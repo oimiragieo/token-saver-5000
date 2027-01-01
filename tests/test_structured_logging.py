@@ -1,13 +1,7 @@
-"""
-Tests for structured logging with async context propagation.
+"""Tests for structured logging.
 
-This module validates the structured logging system including:
-- JSON and human-readable formatters
-- Async context propagation via contextvars
-- OpenTelemetry integration (optional)
-- Operation tracking context managers
-- Log sampling for DEBUG logs
-- Singleton pattern
+They cover the formatters, context in async code, trace ids, operation tracking, sampling of
+debug messages and the shared logger.
 """
 
 import asyncio

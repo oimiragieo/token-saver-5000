@@ -1,10 +1,4 @@
-"""
-Context window advisor.
-
-Based on MCP Best Practices (2025) — analyzes all ingested documents and
-recommends optimal model selection, pruning priorities, and compression
-strategy based on total token budget.
-"""
+"""Recommend a model and documents to remove, based on the token count of all documents."""
 
 from typing import List
 

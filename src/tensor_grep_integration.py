@@ -1,21 +1,13 @@
-"""Optional tensor-grep integration for AST-aware code compression and search.
+"""Optional use of the tensor-grep command line tool (``tg``) for code search.
 
-All public functions gracefully return fallback values (with ``available=False``)
-when the ``tg`` CLI is not installed, so callers never need to guard against
-ImportError or FileNotFoundError.
-
-The integration layer here wraps the four CLI surfaces that gotcontext uses:
+Without the tool, the functions return an empty result with ``available=False``. When the tool
+fails, they return an empty result with ``available=True``. Version 1.8.0 or later is required.
 
   * ``tg map``              → :func:`get_repo_map`
-  * ``tg <pattern>``        → :func:`code_search`   (streaming NDJSON to avoid
-                              the pipe-buffer deadlock that ``--json`` causes on
-                              large repos — see B2 in the 2026-04-19 stress-test
-                              report; fixed here via ``--ndjson``)
+  * ``tg <pattern>``        → :func:`code_search`
   * ``tg run``              → :func:`ast_search`
-  * ``tg context-render``   → :func:`get_context_render`   (added v1.8.0)
-  * ``tg scan``             → :func:`scan_ruleset`          (added v1.8.0)
-
-Minimum tensor-grep version: **>=1.8.0**.
+  * ``tg context-render``   → :func:`get_context_render`
+  * ``tg scan``             → :func:`scan_ruleset`
 """
 
 from __future__ import annotations
@@ -32,18 +24,18 @@ from pathlib import Path
 from typing import IO, Any
 
 _TG_ARG_MAX_LEN = 512
-_MAX_STREAM_BYTES = 10 * 1024 * 1024  # 10MB limit on subprocess output stream
-_MAX_STREAM_MATCHES = 5000  # Cap maximum match objects accumulated
+_MAX_STREAM_BYTES = 10 * 1024 * 1024  # Output of the tool that is read at most
+_MAX_STREAM_MATCHES = 5000  # Matches that are returned at most
 
 
 class TgInputError(ValueError):
-    """Caller-side validation failure for tensor-grep arguments."""
+    """An argument is not safe to pass to the tool."""
 
 
 def sanitize_tg_positional(value: str | None, *, field_name: str = "argument") -> str:
-    """Validate a user-controlled positional before it reaches the tg argv.
+    """Return a positional argument without surrounding spaces, or raise TgInputError.
 
-    Prevents argument-injection (CWE-88) where leading dashes can be parsed as CLI flags.
+    The tool would read a value with a leading dash as an option (argument injection, CWE-88).
     """
     if value is None:
         raise TgInputError(f"{field_name}: required")
@@ -57,9 +49,7 @@ def sanitize_tg_positional(value: str | None, *, field_name: str = "argument") -
     if any(ord(ch) < 0x20 for ch in v):
         raise TgInputError(f"{field_name}: control characters not allowed")
     if v.startswith("-"):
-        raise TgInputError(
-            f"{field_name}: must not start with '-' — rejected to prevent argument injection"
-        )
+        raise TgInputError(f"{field_name}: must not start with '-', to prevent argument injection")
     return v
 
 
@@ -100,10 +90,8 @@ class ASTSearchResult:
 class ContextRenderResult:
     """Result from ``get_context_render()``.
 
-    ``ranked_files`` is the list of ``{path, score, snippets}`` dicts returned
-    by ``tg context-render --json``. ``render`` is the prompt-ready text bundle
-    (populated when the render profile includes a text body). ``raw_json`` holds
-    the unprocessed response for callers that need it.
+    ``ranked_files`` contains one dictionary with ``path``, ``score`` and ``snippets`` per file.
+    ``render`` is the text for a prompt, and ``raw_json`` the complete response of the tool.
     """
 
     query: str = ""
@@ -137,27 +125,14 @@ class ScanResult:
     available: bool = True
 
 
-# ---------------------------------------------------------------------------
-# Availability check
-# ---------------------------------------------------------------------------
-
-
 def is_available() -> bool:
-    """Return True if the ``tg`` binary is present on PATH."""
+    """Return whether the ``tg`` command is installed."""
     return shutil.which("tg") is not None
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
 
 
 def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
     """
-    Invoke ``tg map --json <directory>`` and parse the result.
-
-    Returns a ``RepoMapResult`` with ``available=False`` if tensor-grep is not
-    installed, or a result with empty lists on any subprocess/parse failure.
+    Return the files and symbols of a directory (``tg map --json``).
     """
     if not is_available():
         return RepoMapResult(path=str(directory), available=False)
@@ -189,7 +164,10 @@ def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
 def _read_search_matches(
     stream: IO[str], max_bytes: int, max_matches: int
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Read NDJSON up to either limit, even if the last line is a batch."""
+    """Read matches until a limit is reached, and return them with whether it was.
+
+    A line of the output contains one match or a list of matches.
+    """
     matches: list[dict[str, Any]] = []
     remaining = max_bytes
     while line := stream.readline(max(1, remaining + 1)):
@@ -218,11 +196,11 @@ def code_search(
     max_matches: int = _MAX_STREAM_MATCHES,
 ) -> CodeSearchResult:
     """
-    Search for *pattern* under *directory* using tensor-grep's streaming NDJSON
-    output (``--ndjson``), accumulating match objects up to bounded memory limits.
+    Search for *pattern* under *directory* (``tg <pattern> --ndjson``).
 
-    Returns a ``CodeSearchResult`` with ``available=False`` if tensor-grep is
-    not installed, or a result with empty matches on any subprocess/parse failure.
+    A pattern of several words matches lines with any of them. The output is read while the
+    tool runs, because a large output would otherwise block it. ``overflow`` is True when the
+    search stopped at ``max_bytes`` or ``max_matches``.
     """
     if not is_available():
         return CodeSearchResult(pattern=pattern, available=False)
@@ -253,8 +231,8 @@ def code_search(
         result: futures.Future[tuple[list[dict[str, Any]], bool]] = futures.Future()
 
         def read_matches() -> None:
-            # The reader owns the pipe: closing a blocked TextIOWrapper on the caller
-            # thread would itself block past the deadline.
+            # This thread closes the pipe. Closing it in the calling thread could block beyond
+            # the timeout.
             try:
                 assert proc.stdout is not None
                 with proc.stdout as stream:
@@ -305,10 +283,9 @@ def ast_search(
     max_bytes: int = _MAX_STREAM_BYTES,
 ) -> ASTSearchResult:
     """
-    Invoke ``tg run <pattern> <directory> --json [--lang <lang>]`` and parse matches.
+    Search for a syntax pattern (``tg run <pattern> <directory> --json``).
 
-    Returns an ``ASTSearchResult`` with ``available=False`` if tensor-grep is
-    not installed, or a result with empty matches on any subprocess/parse failure.
+    ``overflow`` is True, and the matches are empty, when the output exceeds ``max_bytes``.
     """
     if not is_available():
         return ASTSearchResult(pattern=pattern, available=False)
@@ -363,43 +340,31 @@ def get_context_render(
     timeout: float = 60.0,
 ) -> ContextRenderResult:
     """
-    Invoke ``tg context-render --json --query <query> <directory>`` and parse the
-    ranked-file bundle into a :class:`ContextRenderResult`.
-
-    This surface is the preferred way to produce prompt-ready repo context for
-    AI features. The ranking fuses BM25 signal with the blast-radius graph
-    distance so the most relevant files appear first.
+    Return the files that are most relevant to a query, and text for a prompt
+    (``tg context-render --json``).
 
     Parameters
     ----------
     directory:
         Root of the repository (or sub-tree) to analyse.
     query:
-        Free-form search query driving the ranking.
+        Search query.
     max_files:
-        Maximum number of files to include in the ranked context.
+        Maximum number of files.
     max_sources:
-        Cap on the number of source snippets per file (passed as
-        ``--max-sources``). ``None`` lets tg use its default.
+        Maximum number of source snippets per file, or ``None`` for the default of the tool.
     max_symbols_per_file:
-        Cap on symbols rendered per file (``--max-symbols-per-file``).
+        Maximum number of symbols per file.
     max_render_chars:
-        Hard character cap on the rendered text body.
+        Maximum number of characters in the text.
     max_tokens:
-        Token budget passed to tg's built-in token estimator.
+        Maximum number of tokens, as estimated by the tool.
     render_profile:
         One of ``full``, ``compact``, or ``llm`` (default: ``"llm"``).
     optimize_context:
-        Whether tg should run its context-optimization pass. Defaults
-        to ``True``; set ``False`` for deterministic output.
+        Whether the tool shortens the context.
     timeout:
-        Subprocess wall-clock budget in seconds.
-
-    Returns
-    -------
-    ContextRenderResult
-        ``available=False`` when tg is not installed. On subprocess error or
-        parse failure returns an empty result with ``available=True`` (degraded).
+        Maximum run time in seconds.
     """
     if not is_available():
         return ContextRenderResult(query=query, available=False)
@@ -461,31 +426,22 @@ def scan_ruleset(
     timeout: float = 60.0,
 ) -> ScanResult:
     """
-    Invoke ``tg scan --json --ruleset <ruleset> <path>`` and parse findings.
+    Check files against a set of rules (``tg scan --json --ruleset <ruleset>``).
 
     Parameters
     ----------
     path:
         File or directory to scan.
     ruleset:
-        Built-in ruleset name (e.g. ``"secrets"``, ``"security"``) or path to a
-        custom ``.toml`` ruleset file.
+        Name of a built-in set such as ``"secrets"``, or path of a ``.toml`` file.
     language:
-        Restrict scanning to a single language (``--language``).
+        Check only files in this language.
     include_evidence:
-        Emit the surrounding code snippet for each finding
-        (``--include-evidence-snippets``).
+        Include the code of each finding.
     baseline:
-        Path to a previously written baseline file; findings that appear in
-        the baseline are suppressed from the result.
+        File with known findings, which are left out of the result.
     timeout:
-        Subprocess wall-clock budget in seconds.
-
-    Returns
-    -------
-    ScanResult
-        ``available=False`` when tg is not installed. On subprocess error or
-        parse failure returns an empty result with ``available=True`` (degraded).
+        Maximum run time in seconds.
     """
     if not is_available():
         return ScanResult(path=str(path), ruleset=ruleset, available=False)
@@ -515,8 +471,7 @@ def scan_ruleset(
             encoding="utf-8",
             errors="replace",
         )
-        # tg scan exits 1 when findings are present (non-zero = "found issues").
-        # We treat rc=1 as a successful scan with findings, not a subprocess error.
+        # The tool exits with 1 when it has findings.
         if result.returncode not in (0, 1):
             return ScanResult(path=str(path), ruleset=ruleset, available=True)
 

@@ -1,8 +1,4 @@
-"""Tool schemas: AFM Dialogue (afm) + Temporal (th). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the dialogue memory (AFM) and fact history tools."""
 
 from mcp.types import Tool
 
@@ -12,11 +8,9 @@ AFM_TOOLS: list = [
     Tool(
         name="afm_add_message",
         description=(
-            "ADAPTIVE FOCUS MEMORY: Add message to dialogue history. "
-            "AFM (Adaptive Focus Memory, arXiv:2511.12712v1) manages multi-turn conversations "
-            "by assigning adaptive fidelity to each message based on recency, semantic relevance, "
-            "and importance. Messages are automatically classified as CRITICAL (safety-sensitive), "
-            "RELEVANT, or TRIVIAL. Use this to build dialogue history before calling afm_build_context."
+            "Add a message to the dialogue history of Adaptive Focus Memory (AFM). The message is "
+            "classified as CRITICAL (for example an allergy), RELEVANT or TRIVIAL. Call "
+            "afm_build_context to get a context from the history."
         ),
         inputSchema={
             "type": "object",
@@ -24,23 +18,23 @@ AFM_TOOLS: list = [
                 "role": {
                     "type": "string",
                     "enum": ["user", "assistant", "system"],
-                    "description": "Message role (user, assistant, or system)",
+                    "description": "Role of the author: user, assistant or system",
                 },
                 "content": {
                     "type": "string",
-                    "description": "Message content",
+                    "description": "Text of the message",
                 },
                 "tool_key": {
                     "type": "string",
-                    "description": "Optional DTOC context visibility key associated with this message",
+                    "description": "Optional key that controls whether the message is visible in the context",
                 },
                 "workspace_id": {
                     "type": "string",
-                    "description": "Optional workspace scope for multi-tenant isolation",
+                    "description": "Optional workspace that tool_key belongs to",
                 },
                 "session_id": {
                     "type": "string",
-                    "description": "Optional session scope for multi-tenant isolation",
+                    "description": "Optional session that tool_key belongs to",
                 },
             },
             "required": ["role", "content"],
@@ -49,27 +43,25 @@ AFM_TOOLS: list = [
     Tool(
         name="afm_build_context",
         description=(
-            "[AFM] ADAPTIVE FOCUS MEMORY: Build optimized context for current query. "
-            "Uses semantic similarity + recency weighting + importance classification "
-            "to pack dialogue history under strict token budget. Achieves ~66% token reduction "
-            "while preserving safety-critical information (e.g., allergies, constraints). "
-            "Each message gets adaptive fidelity: FULL (verbatim), COMPRESSED (summary), or "
-            "PLACEHOLDER. Messages packed chronologically to preserve conversation flow."
+            "Build a context for a query from the dialogue history within a token budget. The "
+            "similarity to the query, the age and the importance of a message decide whether it "
+            "is included in full, as a summary or as a placeholder. CRITICAL messages have "
+            "priority. The messages stay in chronological order."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "current_query": {
                     "type": "string",
-                    "description": "Current user query to build context for",
+                    "description": "Query that the context is for",
                 },
                 "budget_tokens": {
                     "type": "integer",
-                    "description": "Maximum tokens allowed in context",
+                    "description": "Maximum number of tokens in the context",
                 },
                 "system_preamble": {
                     "type": "string",
-                    "description": "Optional system message to include first",
+                    "description": "Optional system message at the start of the context",
                 },
             },
             "required": ["current_query", "budget_tokens"],
@@ -78,9 +70,8 @@ AFM_TOOLS: list = [
     Tool(
         name="afm_get_stats",
         description=(
-            "[STATS] ADAPTIVE FOCUS MEMORY: Get dialogue statistics. "
-            "Returns total messages, current turn index, and importance breakdown "
-            "(critical/relevant/trivial counts). Useful for monitoring dialogue state."
+            "Return the number of messages in the dialogue history, the current turn and the "
+            "number of critical, relevant and trivial messages."
         ),
         inputSchema={
             "type": "object",
@@ -90,9 +81,8 @@ AFM_TOOLS: list = [
     Tool(
         name="afm_clear_history",
         description=(
-            "[DELETE] ADAPTIVE FOCUS MEMORY: Clear dialogue history. "
-            "Removes all messages and resets turn counter. Use when starting a new conversation "
-            "or when dialogue context is no longer relevant."
+            "Delete all messages from the dialogue history and reset the turn counter. Use it "
+            "before a new conversation."
         ),
         inputSchema={
             "type": "object",
@@ -102,17 +92,15 @@ AFM_TOOLS: list = [
     Tool(
         name="afm_export_history",
         description=(
-            "[SAVE] ADAPTIVE FOCUS MEMORY: Export dialogue history to JSON. "
-            "Saves current conversation state including all messages, turn counter, "
-            "and metadata. Use this to preserve conversations for later resume. "
-            "Returns JSON string that can be saved and imported later."
+            "Save the dialogue history and the turn counter on the server under a session ID. "
+            "Restore them with afm_import_history."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "session_id": {
                     "type": "string",
-                    "description": "Optional session ID for this export (default: 'default')",
+                    "description": "Session ID to save under (default: 'default')",
                     "default": "default",
                 },
             },
@@ -121,9 +109,8 @@ AFM_TOOLS: list = [
     Tool(
         name="afm_import_history",
         description=(
-            "[LOAD] ADAPTIVE FOCUS MEMORY: Import dialogue history from JSON. "
-            "Restores a previously exported conversation state. This replaces "
-            "the current dialogue history. Use this to resume saved conversations."
+            "Restore a dialogue history that afm_export_history saved. It replaces the current "
+            "history."
         ),
         inputSchema={
             "type": "object",
@@ -143,31 +130,30 @@ TEMPORAL_TOOLS: list = [
     Tool(
         name="get_context_block",
         description=(
-            "Build a lifecycle-aware context block with active facts, recent events, "
-            "and a cache-stable skeleton prefix."
+            "Return the skeleton of a document together with its valid facts and recent events."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "file_id": {"type": "string", "description": "Document ID"},
-                "query": {"type": "string", "description": "Optional query bias"},
+                "query": {"type": "string", "description": "Optional query for the skeleton"},
                 "as_of": {
                     "type": "string",
-                    "description": "Optional ISO-8601 or unix timestamp reference time",
+                    "description": "Optional reference time as ISO 8601 text or Unix timestamp",
                 },
                 "max_facts": {
                     "type": "integer",
-                    "description": "Maximum active facts to include",
+                    "description": "Maximum number of facts",
                     "default": 5,
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "Maximum recent events to include",
+                    "description": "Maximum number of events",
                     "default": 10,
                 },
                 "include_invalidated": {
                     "type": "boolean",
-                    "description": "Include invalidated facts/events",
+                    "description": "Include invalidated facts and their events",
                     "default": False,
                 },
                 **SCOPE_PROPERTIES,
@@ -177,28 +163,28 @@ TEMPORAL_TOOLS: list = [
     ),
     Tool(
         name="search_timeline",
-        description="Search lifecycle events across ingests, reads, searches, and invalidations.",
+        description="Search the events of documents, such as ingests, reads, searches and invalidations.",
         inputSchema={
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Optional timeline text filter"},
+                "query": {"type": "string", "description": "Optional text that the events contain"},
                 "file_id": {"type": "string", "description": "Optional document ID filter"},
                 "fact_id": {"type": "string", "description": "Optional exact fact ID filter"},
                 "event_types": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional event type allowlist",
+                    "description": "Optional list of event types to return",
                 },
-                "since": {"type": "string", "description": "Optional lower time bound"},
-                "until": {"type": "string", "description": "Optional upper time bound"},
+                "since": {"type": "string", "description": "Optional start time"},
+                "until": {"type": "string", "description": "Optional end time"},
                 "limit": {
                     "type": "integer",
-                    "description": "Maximum events to return",
+                    "description": "Maximum number of events",
                     "default": 25,
                 },
                 "include_invalidated": {
                     "type": "boolean",
-                    "description": "Include invalidation and supersession events",
+                    "description": "Include events of invalidated and replaced facts",
                     "default": True,
                 },
                 **SCOPE_PROPERTIES,
@@ -207,7 +193,7 @@ TEMPORAL_TOOLS: list = [
     ),
     Tool(
         name="list_fact_history",
-        description="List temporal fact versions for a document or exact fact identifier.",
+        description="List the versions of the facts of a document, or of one fact.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -215,7 +201,7 @@ TEMPORAL_TOOLS: list = [
                 "fact_id": {"type": "string", "description": "Optional exact fact ID filter"},
                 "as_of": {
                     "type": "string",
-                    "description": "Optional reference time for version visibility",
+                    "description": "Optional time at which the versions were valid",
                 },
                 "include_invalidated": {
                     "type": "boolean",
@@ -228,19 +214,20 @@ TEMPORAL_TOOLS: list = [
     ),
     Tool(
         name="invalidate_fact",
-        description="Invalidate a fact so temporal retrieval excludes it by default.",
+        description="Mark a fact as invalid. Skeletons and searches then exclude it by default.",
         inputSchema={
             "type": "object",
             "properties": {
                 "fact_id": {"type": "string", "description": "Exact fact ID"},
                 "reason": {
                     "type": "string",
-                    "description": "Human-readable invalidation reason",
+                    "description": "Reason why the fact is invalid",
                 },
                 "timestamp": {
                     "type": "string",
-                    "description": "Optional ISO-8601 or unix timestamp",
+                    "description": "Optional time of the invalidation as ISO 8601 text or Unix timestamp",
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["fact_id", "reason"],
         },

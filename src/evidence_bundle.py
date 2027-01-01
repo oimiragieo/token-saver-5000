@@ -1,34 +1,20 @@
-"""
-Evidence Bundle System for Audited Compression Operations
+"""Records of compression operations.
 
-Implements tamper-evident audit trails for semantic compression operations,
-inspired by ASG-SI (Audited Skill-Graph Self-Improvement) paper.
-
-Key Concepts from ASG-SI:
-- "Improvement should be reconstructible from inspectable artifacts"
-- Evidence bundles use cryptographic hashing for tamper detection
-- Each operation produces a verifiable audit record
-
-Features:
-- EvidenceBundle: Immutable record of compression operation
-- EvidenceStore: Append-only storage with integrity verification
-- ContractResult: Precondition/postcondition check results
-- Cryptographic chaining for tamper evidence
+An evidence bundle holds the hashes, token counts, parameters and check results of one operation.
+Each bundle contains the hash of the previous one, so ``EvidenceStore.verify_chain`` finds records
+that were changed or removed from the middle. The hashes are not signed: somebody who can write
+the store can also calculate a new chain.
 
 Usage:
-    from src.evidence_bundle import EvidenceBundle, EvidenceStore
-
     store = EvidenceStore()
     bundle = EvidenceBundle.create(
         operation="ingest",
         input_data=document,
         output_data=skeleton,
-        parameters={"fidelity": "BALANCED"},
-        quality_metrics={"ssim": 0.92}
+        parameters={"fidelity": "STRUCTURE"},
+        quality_metrics={"ssim": 0.92},
     )
     store.append(bundle)
-
-    # Later verification
     is_valid = store.verify_chain()
 """
 
@@ -58,10 +44,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class EvidenceBundle:
     """
-    Tamper-evident audit record for a compression operation.
-
-    Implements the ASG-SI concept of evidence bundles that make
-    improvement "reconstructible from inspectable artifacts."
+    Record of one compression operation.
 
     Attributes:
         bundle_id: Unique identifier for this operation
@@ -253,16 +236,7 @@ class EvidenceBundle:
 
 class EvidenceStore:
     """
-    Append-only storage for evidence bundles with integrity verification.
-
-    Implements blockchain-style chaining for tamper detection.
-    Each bundle's hash depends on the previous bundle's hash.
-
-    Features:
-    - Append-only storage (immutable history)
-    - Chain integrity verification
-    - Persistence to disk (JSON format)
-    - Query by operation type, time range, etc.
+    Stores evidence bundles in a hash chain and optionally in a JSON file.
     """
 
     def __init__(self, storage_path: Optional[Path] = None):
@@ -272,13 +246,8 @@ class EvidenceStore:
         Args:
             storage_path: Optional path for persistent storage
         """
-        # Bounded via deque(maxlen=...) (B5, A1 sibling): FIFO eviction of the
-        # OLDEST bundle once the cap is exceeded, so a long-running MCP server
-        # cannot grow this list without bound. Eviction is safe for the hash
-        # chain -- see MAX_EVIDENCE_BUNDLES's docstring in constants.py -- each
-        # surviving bundle only asserts a link to its immediate predecessor,
-        # never to the genesis bundle, so verify_chain() stays valid after
-        # truncation.
+        # The oldest bundles are removed when the limit is reached. The chain stays valid,
+        # because each bundle refers only to its predecessor.
         self._bundles: "deque[EvidenceBundle]" = deque(maxlen=MAX_EVIDENCE_BUNDLES)
         self._storage_path = storage_path
         self._chain_valid = True

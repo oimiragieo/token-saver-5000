@@ -1,7 +1,4 @@
-"""scar compressor — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the SCAR compressor."""
 
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -51,7 +48,7 @@ class TestSCAREnhancedCompressor:
     """Cover SCAR compressor alignment and compression paths."""
 
     def test_alignment_with_projection(self):
-        """Cover lines 200-232 - alignment with projection enabled."""
+        """Alignment with projection enabled."""
         pytest.importorskip("torch")
         import torch
         from src.scar_compressor import SemanticAlignmentModule
@@ -64,7 +61,7 @@ class TestSCAREnhancedCompressor:
         assert "l2_distance" in metrics
 
     def test_alignment_without_projection(self):
-        """Cover lines 200-232 - alignment without projection."""
+        """Alignment without projection."""
         pytest.importorskip("torch")
         import torch
         from src.scar_compressor import SemanticAlignmentModule
@@ -76,7 +73,6 @@ class TestSCAREnhancedCompressor:
         assert metrics["cosine_similarity_projected"] == metrics["cosine_similarity_original"]
 
     def test_compute_alignment_score_with_projection(self):
-        """Cover line 264."""
         pytest.importorskip("torch")
         from src.scar_compressor import SemanticAlignmentModule
 
@@ -87,7 +83,7 @@ class TestSCAREnhancedCompressor:
         assert scores.shape == (5,)
 
     def test_compress_embeddings_disabled(self):
-        """Cover line 349 - compression disabled."""
+        """Compression disabled."""
         pytest.importorskip("torch")
         import torch
         from src.scar_compressor import SCAREnhancedCompressor
@@ -104,7 +100,7 @@ class TestSCAREnhancedCompressor:
         assert torch.equal(result, embeddings)
 
     def test_search_with_alignment_skips_file(self):
-        """Cover line 390 - skip nodes from other files."""
+        """Skip nodes from other files."""
         pytest.importorskip("torch")
         from src.scar_compressor import SCAREnhancedCompressor
 
@@ -126,7 +122,6 @@ class TestSCAREnhancedCompressor:
             assert len(results) == 0
 
     def test_adaptive_modulate_fidelity_levels(self):
-        """Cover lines 460-461, 466-467."""
         pytest.importorskip("torch")
         from src.scar_compressor import SCAREnhancedCompressor
 

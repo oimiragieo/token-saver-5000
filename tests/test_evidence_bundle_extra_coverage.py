@@ -1,7 +1,4 @@
-"""evidence bundle — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the evidence bundle."""
 
 from unittest.mock import MagicMock
 import pytest
@@ -47,7 +44,7 @@ class TestEvidenceBundle_boost4b:
     """Cover evidence bundle edge cases."""
 
     def test_quality_metrics_to_dict_partial(self):
-        """Cover lines 162, 166, 168 - partial metrics."""
+        """Partial metrics."""
         from src.evidence_bundle import QualityMetrics
 
         metrics = QualityMetrics(
@@ -65,7 +62,7 @@ class TestEvidenceBundle_boost4b:
         assert "ssim_score" not in d
 
     def test_compression_achieved_zero_input(self):
-        """Cover line 261 - zero input tokens."""
+        """Zero input tokens."""
         from src.evidence_bundle import EvidenceBundle
 
         bundle = MagicMock(spec=EvidenceBundle)
@@ -76,7 +73,7 @@ class TestEvidenceBundle_boost4b:
         assert result == 0.0
 
     def test_store_chain_integrity_violation(self):
-        """Cover line 429 - chain integrity violation."""
+        """Chain integrity violation."""
         from src.evidence_bundle import EvidenceStore, EvidenceBundle
 
         store = EvidenceStore()
@@ -92,7 +89,6 @@ class TestEvidenceBundle_boost4b:
             store.append(b2)
 
     def test_verify_chain_with_broken_link(self):
-        """Cover lines 457, 473-478."""
         from src.evidence_bundle import EvidenceStore
 
         store = EvidenceStore()
@@ -114,7 +110,7 @@ class TestEvidenceBundle_boost4b:
         assert len(errors) > 0
 
     def test_get_by_time_range(self):
-        """Cover lines 473-478 - time range filtering."""
+        """Time range filtering."""
         from src.evidence_bundle import EvidenceStore
 
         store = EvidenceStore()
@@ -131,7 +127,6 @@ class TestEvidenceBundle_boost4b:
         assert result[0].timestamp == 200.0
 
     def test_store_save_and_load(self, tmp_path):
-        """Cover lines 526, 536, 547-550."""
         from src.evidence_bundle import EvidenceStore
 
         store = EvidenceStore(storage_path=tmp_path / "evidence.json")
@@ -140,7 +135,7 @@ class TestEvidenceBundle_boost4b:
         assert (tmp_path / "evidence.json").exists()
 
     def test_store_load_failure(self, tmp_path):
-        """Cover lines 547-550 - load failure."""
+        """Load failure."""
         from src.evidence_bundle import EvidenceStore
 
         bad_file = tmp_path / "bad.json"
@@ -151,7 +146,7 @@ class TestEvidenceBundle_boost4b:
         assert store._chain_valid is False
 
     def test_clear_with_storage(self, tmp_path):
-        """Cover line 557 - clear with storage path."""
+        """Clear with storage path."""
         from src.evidence_bundle import EvidenceStore
 
         store_file = tmp_path / "evidence.json"

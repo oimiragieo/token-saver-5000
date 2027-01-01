@@ -1,9 +1,4 @@
-"""
-Compression replay log for tracking and optimizing compression strategies.
-
-Based on ACON (2025) — tracks which compression settings produced the best
-results per content type, enabling data-driven strategy optimization.
-"""
+"""Record the settings and results of compressions and recommend settings by content type."""
 
 import time
 from collections import OrderedDict, deque
@@ -19,9 +14,7 @@ class CompressionReplayLog:
     """Records compression events and computes insights, isolated per account."""
 
     def __init__(self, max_accounts: int = 10_000):
-        # Bounded via deque(maxlen=...) per account (B5, A1 sibling): FIFO eviction of the
-        # oldest recorded event once the cap is exceeded, so a long-running
-        # MCP server cannot grow this log without bound and tenants cannot evict each other.
+        # One bounded log per account. The oldest events are removed first.
         self._max_entries = MAX_REPLAY_LOG_ENTRIES
         self._max_accounts = max_accounts
         self._logs: "OrderedDict[Any, deque[dict]]" = OrderedDict()

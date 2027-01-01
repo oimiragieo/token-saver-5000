@@ -1,4 +1,4 @@
-"""Main benchmark orchestrator."""
+"""Run the comparisons of the CLI benchmark."""
 
 from __future__ import annotations
 
@@ -28,20 +28,20 @@ def run_benchmark(
     model_opencode: str | None = None,
     verbose: bool = False,
 ) -> BenchmarkReport:
-    """Run the full benchmark suite.
+    """Compare the token use of CLI providers with and without compression.
 
     Args:
-        mode: "skill", "mcp", or "both"
-        sizes: List of corpus sizes to test (default: all)
-        providers: List of providers to test (default: all available)
-        corpus_dir: Path to corpus directory
-        dry_run: If True, skip actual CLI calls
-        repeats: Number of times to repeat each configuration
-        model_claude: Override Claude model
-        model_gemini: Override Gemini model
-        model_codex: Override Codex model
-        model_opencode: Override OpenCode model
-        verbose: Print progress
+        mode: "skill", "mcp" or "both"
+        sizes: Names of the corpus sizes (default: all)
+        providers: Names of the providers (default: all). Unavailable providers are skipped
+        corpus_dir: Directory of the corpus
+        dry_run: If True, do not call the CLI programs
+        repeats: Number of runs of each comparison
+        model_claude: Model for Claude, or None for the default
+        model_gemini: Model for Gemini, or None for the default
+        model_codex: Model for Codex, or None for the default
+        model_opencode: Model for OpenCode, or None for the default
+        verbose: Print the progress
     """
     report = BenchmarkReport(
         metadata={
@@ -89,7 +89,7 @@ def run_benchmark(
                     except Exception as e:
                         if verbose:
                             print(f"    ERROR: {e}")
-                        # Record a failed comparison with zeroed compressed result
+                        # A failed comparison is recorded with empty results.
                         report.add(
                             ComparisonResult(
                                 corpus_name=entry.name,
@@ -128,18 +128,18 @@ def run_search_compress_benchmark(
     queries: list[str] | None = None,
     verbose: bool = False,
 ) -> list[SearchCompressResult]:
-    """Run search-then-compress benchmark on code corpus.
+    """Measure the tokens of matching, compressed files for search queries on the code corpus.
 
-    Searches the code corpus for each query, compresses only the matched files,
-    and compares against naive (all-files) and compress-all baselines.
+    Each query is compared with two alternatives, all files without compression and all files
+    with compression.
 
     Args:
-        corpus_dir: Path to the benchmarks directory (parent of corpus/).
-        queries: List of search queries; uses 3 built-in defaults if None.
-        verbose: Print per-query progress to stdout.
+        corpus_dir: Directory that contains corpus/code.
+        queries: Search queries, or None for the default queries.
+        verbose: Print the results of each query.
 
     Returns:
-        List of SearchCompressResult, one per query.
+        One SearchCompressResult per query. Empty if the code corpus does not exist.
     """
     from ..search_compress_pipeline import search_then_compress
 
@@ -164,11 +164,14 @@ def run_search_compress_benchmark(
         results.append(result)
         if verbose:
             print(f"    Files: {result.files_scanned} scanned, {result.files_matched} matched")
-            print(f"    Naive: {result.naive_all_tokens:,} tokens")
-            print(f"    Compress-all: {result.naive_compressed_tokens:,} tokens")
-            print(f"    Search+compress: {result.search_compress_tokens:,} tokens")
-            print(f"    vs naive: {result.search_vs_naive_savings_pct}% savings")
-            print(f"    vs compress-all: {result.search_vs_compress_all_savings_pct}% savings")
+            print(f"    All files: {result.naive_all_tokens:,} tokens")
+            print(f"    All files, compressed: {result.naive_compressed_tokens:,} tokens")
+            print(f"    Matching files, compressed: {result.search_compress_tokens:,} tokens")
+            print(f"    Savings compared with all files: {result.search_vs_naive_savings_pct}%")
+            print(
+                "    Savings compared with all files, compressed: "
+                f"{result.search_vs_compress_all_savings_pct}%"
+            )
 
     return results
 
@@ -181,11 +184,11 @@ def _run_skill_comparison(
     dry_run: bool,
     verbose: bool,
 ) -> ComparisonResult:
-    """Run a skill-mode comparison: raw vs pre-compressed context."""
+    """Compare a prompt with the original text and a prompt with the compressed text."""
     if verbose:
         print(f"  [{provider}] Skill mode: {entry.name} ({entry.line_count} lines)")
 
-    # Compress the corpus (skipped in dry-run to avoid subprocess overhead)
+    # A dry run skips the compression to avoid the cost of a subprocess.
     doc_original_tokens = 0
     doc_compressed_tokens = 0
     if dry_run:
@@ -205,18 +208,15 @@ def _run_skill_comparison(
                 f"({compression_ratio:.1f}x)"
             )
 
-    # Build prompts
     raw_prompt = build_prompt(entry.content, corpus_dir)
     compressed_prompt = build_prompt(compressed_text_str, corpus_dir)
 
-    # Run baseline (raw context)
     if verbose:
-        print(f"    Running baseline ({len(raw_prompt)} chars)...")
+        print(f"    Running with the original text ({len(raw_prompt)} characters)...")
     baseline = run_prompt(provider, raw_prompt, model=model, dry_run=dry_run)
 
-    # Run compressed
     if verbose:
-        print(f"    Running compressed ({len(compressed_prompt)} chars)...")
+        print(f"    Running with the compressed text ({len(compressed_prompt)} characters)...")
     compressed_result = run_prompt(provider, compressed_prompt, model=model, dry_run=dry_run)
 
     return ComparisonResult(
@@ -239,29 +239,26 @@ def _run_mcp_comparison(
     dry_run: bool,
     verbose: bool,
 ) -> ComparisonResult:
-    """Run an MCP-mode comparison: vanilla project vs Token Saver project."""
+    """Compare a project without Token Saver and a project with the Token Saver MCP server."""
     if verbose:
         print(f"  [{provider}] MCP mode: {entry.name} ({entry.line_count} lines)")
 
     prompt = build_prompt("Read corpus.txt and use its content.", corpus_dir)
 
-    # Create scaffold directories
     vanilla_dir = create_vanilla(entry.file_path, provider)
     mcp_dir = create_with_mcp(entry.file_path, provider)
 
     try:
         if verbose:
-            print(f"    Vanilla dir: {vanilla_dir}")
-            print(f"    MCP dir: {mcp_dir}")
+            print(f"    Project without Token Saver: {vanilla_dir}")
+            print(f"    Project with Token Saver: {mcp_dir}")
 
-        # Run baseline in vanilla project
         if verbose:
-            print("    Running baseline (vanilla project)...")
+            print("    Running without Token Saver...")
         baseline = run_prompt(provider, prompt, model=model, cwd=vanilla_dir, dry_run=dry_run)
 
-        # Run with Token Saver MCP
         if verbose:
-            print("    Running with Token Saver MCP...")
+            print("    Running with Token Saver...")
         compressed_result = run_prompt(provider, prompt, model=model, cwd=mcp_dir, dry_run=dry_run)
 
         return ComparisonResult(

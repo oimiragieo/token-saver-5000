@@ -1,19 +1,8 @@
-"""The cross-encoder rerank scorer must run torch-free on a cached model.
+"""The cross-encoder scorer works without torch when its model is cached.
 
-The cached ONNX scorer must preserve ranking results without importing torch.
-Compare the direct runtime implementation with the reference scorer.
-
-WHY A SUBPROCESS for the torch-free tests. Same reason as
-test_mcp_chain_imports_without_torch.py: in this pytest process torch is
-already imported by something else, so ``sys.modules`` is poisoned before the
-first assertion. Blocking the import at the meta-path in a fresh interpreter
-is the only way to prove the CONSTRUCT and SCORE path never touches torch.
-
-The contract tests below (token_type_ids population, dtype, batching parity,
-logits-shape rejection) test CORRECTNESS of the raw path's own numerics, not
-torch-freedom, so they run in-process directly against ``CrossEncoderScorer``
--- no subprocess needed, and torch already being imported by pytest's own
-collection is irrelevant to what they check.
+The tests that check the absence of torch run in a subprocess that blocks the import, because
+torch is already loaded in the pytest process. The other tests check the input arrays, batching
+and output of the scorer and run in this process.
 """
 
 from __future__ import annotations
@@ -29,9 +18,7 @@ from src.cross_encoder_scorer import DEFAULT_RERANK_MODEL, CrossEncoderScorer, _
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Same block as test_mcp_chain_imports_without_torch.py -- kept verbatim so the
-# two guards stay comparable and any future fix to one is obviously a fix to
-# apply to the other too.
+# Equal to the block in test_mcp_chain_imports_without_torch.py
 _BLOCK_TORCH = """
 import sys
 
@@ -47,10 +34,8 @@ sys.meta_path.insert(0, _BlockTorch())
 assert "torch" not in sys.modules, "torch was already imported - the block is too late"
 """
 
-# The exact substring the blocker's own ImportError carries. A block failing
-# for any OTHER reason (a typo in the subprocess body, an unrelated crash, a
-# missing dependency) must NOT be mistaken for proof the block works -- a
-# soft "IMPORTED not in stdout" check passes on every one of those too.
+# Part of the message that the import blocker raises. Checking for it shows that the subprocess
+# failed because of the blocker and not for another reason.
 _BLOCK_SIGNATURE = "(blocked by the test)"
 
 
@@ -65,40 +50,26 @@ def _run(body: str) -> subprocess.CompletedProcess:
 
 
 def _cached_file(repo_id: str, relative_path: str) -> bool:
-    """True only if *relative_path* resolves to a REAL file already on disk.
+    """True only if *relative_path* is a file in the local cache.
 
-    codex round-2 finding 3: ``try_to_load_from_cache`` can return a truthy,
-    non-None SENTINEL object (``huggingface_hub.file_download._CACHED_NO_
-    EXIST``) meaning "the hub already recorded that this file does not exist
-    on this repo" -- not a usable path. A bare ``is not None`` check accepts
-    that sentinel as if it were a real path, which would then either force a
-    live network fetch or crash deep inside Tokenizer/InferenceSession
-    construction instead of cleanly skipping. Every resolved candidate is
-    verified with ``Path(...).is_file()``.
+    ``try_to_load_from_cache`` can also return a marker object for a file that is known not to
+    exist, so a check for ``None`` is not enough.
     """
     try:
         from huggingface_hub import try_to_load_from_cache
     except ImportError:
         return False
     resolved = try_to_load_from_cache(repo_id, relative_path)
-    # isinstance-str guard FIRST: the sentinel is a bare `object()` instance,
-    # which is truthy (a plain `if not resolved` would not catch it) and
-    # raises TypeError if handed to Path(). Reject anything that isn't
-    # already a string before touching the filesystem.
+    # The marker object is truthy and is not a path, so only strings are accepted.
     if not isinstance(resolved, str):
         return False
     return Path(resolved).is_file()
 
 
 def _default_artifacts_cached() -> bool:
-    """True only if the ACTUAL files the DEFAULT raw path will read are cached.
+    """Whether the ONNX file and the tokenizer that the torch-free path reads are cached.
 
-    A prior version checked only config.json's presence -- config.json is
-    fetched by the optimum EXPORT path too, so it can exist while the raw
-    path's onnx artifact or tokenizer.json is still missing, which would
-    silently degrade the headline test to always exercising (and always
-    passing through) the torch-requiring fallback instead of the path this
-    test exists to prove.
+    config.json alone is not enough, because the path through optimum downloads it as well.
     """
     from src.cross_encoder_scorer import DEFAULT_ONNX_FILE, DEFAULT_ONNX_SUBFOLDER
 
@@ -109,40 +80,21 @@ def _default_artifacts_cached() -> bool:
 
 
 def test_the_block_itself_works() -> None:
-    """NON-VACUITY: if the block does not block for the RIGHT reason, every
-    test below is theatre.
-
-    Two assertions, not one: torch must not import (the outcome), AND the
-    process must have died with the block's OWN error signature (the
-    mechanism). A body that fails for any unrelated reason -- a stray typo,
-    an unrelated missing module, a crash before the import line even runs --
-    would also leave "IMPORTED" out of stdout, and a check that only looks
-    for that string's absence cannot tell the two apart.
-    """
+    """Importing torch fails in the subprocess, and it fails because of the blocker."""
     proc = _run("\nimport torch\nprint('IMPORTED')\n")
-    assert "IMPORTED" not in proc.stdout, (
-        "torch imported despite the block - the remaining tests in this file "
-        "prove nothing about a torch-free cross-encoder path"
-    )
-    assert _BLOCK_SIGNATURE in proc.stderr, (
-        "torch import failed, but NOT with the blocker's own signature - this "
-        "proves nothing about the block actually firing (could be any other "
-        f"crash).\nstderr tail: {proc.stderr.strip()[-500:]}"
-    )
+    assert "IMPORTED" not in proc.stdout, "torch was imported in the subprocess"
+    assert (
+        _BLOCK_SIGNATURE in proc.stderr
+    ), f"torch import failed for another reason than the blocker.\nstderr tail: {proc.stderr.strip()[-500:]}"
     assert (
         "ImportError" in proc.stderr
     ), f"expected an ImportError, got:\n{proc.stderr.strip()[-500:]}"
 
 
 def test_cross_encoder_scores_one_pair_torch_free() -> None:
-    """THE HEADLINE -- construct + score without torch ever entering sys.modules.
+    """A pair of texts is scored without importing torch.
 
-    Requires the RAW files the fast path reads (the default ONNX artifact +
-    tokenizer.json, not merely config.json) to already be in the local HF
-    cache -- this mirrors test_cross_encoder_scorer.py's own ``_model_cached``
-    skip so a clean-cache CI box doesn't force a download, but checks the
-    specific files this test exercises rather than a file every backend
-    fetches regardless of which path will run.
+    Skipped if the model files are not in the local cache.
     """
     if not _default_artifacts_cached():
         pytest.skip("raw ONNX artifact + tokenizer.json not cached locally")
@@ -169,9 +121,7 @@ def test_cross_encoder_scores_one_pair_torch_free() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Contract tests -- correctness of the raw path's own numerics. In-process,
-# no torch-block needed: these check WHAT gets fed to the graph and WHAT
-# comes back, not whether torch was imported to get there.
+# Input and output of the ONNX session
 # ---------------------------------------------------------------------------
 
 
@@ -186,23 +136,15 @@ def _real_scorer_or_skip(**kwargs) -> CrossEncoderScorer:
 
 
 def test_token_type_ids_populated_for_document_segment() -> None:
-    """The doc segment must carry NONZERO type_ids IN THE ACTUAL FEED SUBMITTED
-    TO THE SESSION -- not merely in what the tokenizer is capable of emitting.
+    """Tokens of the document have type id 1 in the arrays passed to the session.
 
-    codex round-2 finding 2: a prior version of this test only inspected
-    ``scorer._tokenizer.encode(...).type_ids`` directly, which proves the
-    tokenizer CAN produce segment-1 ids but says nothing about whether
-    ``_score_raw`` actually forwards them into ``session.run``'s feed dict --
-    a bug that dropped ``token_type_ids`` from the feed (or built it from the
-    wrong encoding) would pass that version unchanged. This version wraps
-    ``session.run`` (the same capture trick as test_feed_arrays_are_int64)
-    and asserts on the array that was actually SUBMITTED.
+    The test captures the input of ``session.run``, because the tokenizer could produce the ids
+    without ``_score_raw`` passing them on.
     """
     scorer = _real_scorer_or_skip()
-    assert "token_type_ids" in scorer._session_input_names, (
-        "this test assumes the cached graph declares token_type_ids; if it "
-        "doesn't, the zero-fill risk this test guards against doesn't apply"
-    )
+    assert (
+        "token_type_ids" in scorer._session_input_names
+    ), "this test needs a model with the input token_type_ids"
 
     captured: dict = {}
     original_run = scorer._model.run
@@ -217,61 +159,36 @@ def test_token_type_ids_populated_for_document_segment() -> None:
     finally:
         scorer._model.run = original_run
 
-    assert "token_type_ids" in captured, (
-        "the graph declares token_type_ids but _score_raw never submitted it "
-        "in the feed -- ORT would have silently zero-filled it"
-    )
+    assert "token_type_ids" in captured, "_score_raw did not pass token_type_ids to the session"
     tids = captured["token_type_ids"]
     doc_segment_count = int((tids == 1).sum())
-    assert doc_segment_count > 0, (
-        f"expected at least one segment-1 (document) type id in the SUBMITTED "
-        f"feed, got all: {tids.tolist()}"
-    )
+    assert (
+        doc_segment_count > 0
+    ), f"expected at least one type id 1 in the input, got {tids.tolist()}"
 
-    # DISCRIMINATING control (codex round-3 finding 1): an empty document
-    # still gets ONE segment-1 token, the trailing separator -- so asserting
-    # "(tids == 1).any()" on the empty-doc feed is the SAME predicate as the
-    # positive arm above and would pass even if the tokenizer/feed silently
-    # stopped emitting doc-CONTENT segment ids for a real document (the
-    # separator alone always satisfies ".any()"). The discriminating claim is
-    # that a real document contributes MORE segment-1 tokens than the bare
-    # separator: doc_segment_count must exceed the empty-doc's separator-only
-    # count, and the empty-doc count must be EXACTLY 1 (proving what the
-    # control is actually isolating).
+    # An empty document still has one token of segment 1, the trailing separator. A real
+    # document must have more.
     captured.clear()
     scorer._model.run = _capturing_run
     try:
-        # __call__ always tokenizes (query, doc) pairs, so simulate the
-        # single-segment case the same way the round-1 test did: encode
-        # directly and confirm the SAME tokenizer instance used by the
-        # loaded scorer agrees, then feed it through the captured run path
-        # via a document that is empty (still a real pair encode, segment 1
-        # present but token-empty) to keep this a same-arm comparison against
-        # the tokenizer used in the real feed above.
+        # An empty document is encoded as a pair as well, with only the separator in segment 1.
         scorer._score_raw(scorer._state, "a query", [""])
     finally:
         scorer._model.run = original_run
     tids_empty_doc = captured["token_type_ids"]
     empty_doc_segment_count = int((tids_empty_doc == 1).sum())
     assert empty_doc_segment_count == 1, (
-        "an empty document should carry EXACTLY the trailing segment-1 "
-        f"separator and nothing else, got count={empty_doc_segment_count} "
-        f"type_ids={tids_empty_doc.tolist()}"
+        f"an empty document must have one token of segment 1, got {empty_doc_segment_count}: "
+        f"{tids_empty_doc.tolist()}"
     )
     assert doc_segment_count > empty_doc_segment_count, (
-        f"a real document ({doc_segment_count} segment-1 tokens) must produce "
-        f"strictly MORE segment-1 tokens than an empty document "
-        f"({empty_doc_segment_count}, the bare separator) -- equal counts "
-        "would mean the real document's own tokens never reached the "
-        "submitted feed as segment 1, and the old '(tids == 1).any()' check "
-        "could not have caught that because the separator alone satisfies it"
+        f"a document must have more tokens of segment 1 ({doc_segment_count}) than an empty one "
+        f"({empty_doc_segment_count})"
     )
 
 
 def test_feed_arrays_are_int64() -> None:
-    """input_ids / attention_mask / token_type_ids must all be int64 -- ORT
-    is picky about integer input dtype and a silent int32/float cast would
-    either error opaquely or, worse, run and produce wrong numbers."""
+    """ONNX Runtime needs input_ids, attention_mask and token_type_ids as int64."""
     scorer = _real_scorer_or_skip()
     captured: dict = {}
     original_run = scorer._model.run
@@ -293,27 +210,10 @@ def test_feed_arrays_are_int64() -> None:
 
 
 def test_batching_matches_singleton_on_fp32_artifact() -> None:
-    """Correct padding + masking means BATCHED and one-doc-at-a-time scoring
-    must agree, on an artifact where numerical noise from padding can't hide
-    a real bug: the FP32 graph.
+    """Scores of a batch equal the scores of single documents.
 
-    Deliberately NOT run against the default quantized artifact. The
-    2026-08-20 spike measured the shipped INT8 graphs to be genuinely
-    batch-padding sensitive (batched vs singleton differed by up to ~0.3 on
-    the SAME correct feed) -- an inherent property of that quantized graph,
-    not a defect in this scorer's tokenization or masking. Asserting exact
-    batched==singleton equality against a quantized artifact would either
-    mask a real feed bug behind quantization noise, or flag quantization
-    noise as a feed bug; the FP32 artifact has neither problem (measured
-    2026-08-20: batched-vs-singleton delta 0.000e+00), so it is the
-    discriminating artifact for THIS property.
-
-    codex round-2 finding 3: skip cleanly when the EXACT ``model.onnx`` file
-    is not cached, rather than letting construction silently fall through to
-    the optimum/torch DOWNLOAD path -- a prior version only checked the
-    DEFAULT (quantized) artifact's cache state via ``_real_scorer_or_skip()``,
-    so a box with the quantized file but not the FP32 one would have this
-    test attempt a live download instead of skipping.
+    This uses the FP32 model, because padding changes the scores of the quantized models by up
+    to about 0.3. The test is skipped if ``model.onnx`` is not cached.
     """
     fp32_rel = "onnx/model.onnx"
     if not (
@@ -344,15 +244,9 @@ def test_batching_matches_singleton_on_fp32_artifact() -> None:
 
 
 def test_logits_shape_n2_is_rejected() -> None:
-    """[N,2] logits must raise a clear error, never be silently squeezed or
-    silently indexed into the wrong column.
+    """Logits with two columns raise an error, because the right column is not known.
 
-    No cached model needed: a session double standing in for the real
-    InferenceSession is enough to exercise the shape-check branch
-    deterministically and fast, matching the spike's explicit REJECT-[N,2]
-    requirement without a network dependency. Loaded state is built the same
-    way _ensure_loaded() would -- a single _LoadedState publish -- rather than
-    poking individual (now read-only) attributes.
+    The session is a stand-in, so no model is needed.
     """
 
     class _FakeSessionN2:
@@ -402,14 +296,7 @@ def test_logits_shape_n1_squeezes_to_flat_list() -> None:
 
 
 def test_is_loaded_requires_the_single_state_object() -> None:
-    """codex round-2 red-check surface: is_loaded is a single-attribute check
-    (self._state is not None), so there is no interleaving window between
-    setting a backend flag and setting the model/tokenizer -- verified here by
-    constructing a scorer, confirming NOT loaded, publishing one complete
-    state in one assignment, and confirming loaded -- with no partial state
-    ever observable in between because there is no code path that sets
-    self._state to anything other than None or a complete _LoadedState.
-    """
+    """is_loaded depends on a single attribute that is set once loading is complete."""
     scorer = CrossEncoderScorer()
     assert scorer.is_loaded is False
 
@@ -426,8 +313,7 @@ def test_is_loaded_requires_the_single_state_object() -> None:
 
 
 class _RealTokenizerStub:
-    """Minimal encode_batch stand-in -- shape tests don't care about real
-    token ids, only that ids/mask/type_ids arrays have the right cardinality."""
+    """Stand-in for encode_batch. Only the sizes of the arrays matter here."""
 
     class _Enc:
         def __init__(self, n: int) -> None:

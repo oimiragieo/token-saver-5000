@@ -1,25 +1,10 @@
+"""Training loop for the SCAR modules.
+
+Trains the learnable semantic compressor and the semantic alignment module with the loss functions
+of the SCAR paper. The server does not use this module. It requires PyTorch and tqdm.
 """
-Training Utilities for SCAR Modules
 
-[WARN] EXPERIMENTAL FEATURE - Not used in core MCP server (v0.4.3)
-
-Status: Documented feature referenced in GETTING_STARTED.md
-Coverage: 0% (no tests yet)
-Production Ready: NO - requires tests and integration
-Dependencies: PyTorch, tqdm
-
-TODO for production:
-- [ ] Add comprehensive tests (target: 80%+ coverage)
-- [ ] Integrate with MCP server tools
-- [ ] Benchmark training effectiveness
-- [ ] Document training API in server.py
-
-Provides training infrastructure for:
-1. Learnable Semantic Compressor (SCAR Section 3.2)
-2. Semantic Alignment Module (SCAR Section 3.3)
-
-Training follows SCAR paper methodology with semantic preservation loss.
-"""
+import logging
 
 import torch
 import torch.nn as nn
@@ -30,49 +15,42 @@ from typing import List, Dict, Tuple, Optional
 from dataclasses import dataclass
 from tqdm import tqdm
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class TrainingConfig:
-    """Configuration for SCAR training"""
+    """Settings for SCAR training."""
 
-    # Training hyperparameters
     batch_size: int = 32
     learning_rate: float = 1e-4
     num_epochs: int = 10
     weight_decay: float = 1e-5
 
-    # Loss weights (inspired by SCAR)
-    preservation_weight: float = 1.0  # L_pres weight (Eq. 4)
-    alignment_weight: float = 0.5  # L_align weight (Eq. 8)
+    # Loss weights
+    preservation_weight: float = 1.0  # Weight of L_pres (Eq. 4)
+    alignment_weight: float = 0.5  # Weight of L_align (Eq. 8)
 
-    # Optimization
     warmup_epochs: int = 2
     scheduler_type: str = "cosine"  # "cosine" or "step"
 
-    # Logging
     log_interval: int = 10
     eval_interval: int = 100
 
-    # Device
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 class SemanticCompressionDataset(Dataset):
-    """
-    Dataset for training SCAR's learnable compressor.
+    """Embeddings for training the compressor.
 
-    Creates training samples from document embeddings with:
-    - Original embeddings as input
-    - Same embeddings as reconstruction target (self-supervised)
+    Each embedding is both the input and the reconstruction target.
     """
 
     def __init__(self, embeddings: np.ndarray, chunk_texts: Optional[List[str]] = None):
         """
-        Initialize dataset.
-
         Args:
             embeddings: Document embeddings [N, embedding_dim]
-            chunk_texts: Optional text chunks for reference
+            chunk_texts: Texts of the chunks, for reference
         """
         self.embeddings = torch.from_numpy(embeddings).float()
         self.chunk_texts = chunk_texts
@@ -83,18 +61,12 @@ class SemanticCompressionDataset(Dataset):
     def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
         return {
             "embedding": self.embeddings[idx],
-            "target": self.embeddings[idx],  # Self-supervised reconstruction
+            "target": self.embeddings[idx],
         }
 
 
 class AlignmentDataset(Dataset):
-    """
-    Dataset for training SCAR's semantic alignment module.
-
-    Creates (query, relevant_doc, irrelevant_doc) triplets for:
-    - Contrastive learning
-    - Alignment guidance training
-    """
+    """Triplets of a query, a relevant and an irrelevant document for the alignment module."""
 
     def __init__(
         self,
@@ -103,8 +75,6 @@ class AlignmentDataset(Dataset):
         negative_embeddings: np.ndarray,
     ):
         """
-        Initialize alignment dataset.
-
         Args:
             query_embeddings: Query embeddings [N, dim]
             positive_embeddings: Relevant document embeddings [N, dim]
@@ -126,13 +96,12 @@ class AlignmentDataset(Dataset):
 
 
 class SCARTrainer:
-    """
-    Trainer for SCAR modules following the paper's training methodology.
+    """Trains a SCAR module.
 
-    Training objectives (from SCAR paper):
-    1. Semantic Preservation Loss (Eq. 4): L_pres = ||Fs - Uk(Fc)||^2
-    2. Semantic Alignment Loss (Eq. 8): L_align = ||Hs - Pt||^2
-    3. Combined: L_total = L_CE + δ * L_align (SCAR uses δ=0.5)
+    The loss functions of the paper are:
+
+    - Preservation (Eq. 4): L_pres = ||Fs - Uk(Fc)||^2
+    - Alignment (Eq. 8): L_align = ||Hs - Pt||^2
     """
 
     def __init__(
@@ -142,8 +111,6 @@ class SCARTrainer:
         model_type: str = "compressor",  # "compressor" or "alignment"
     ):
         """
-        Initialize trainer.
-
         Args:
             model: SCAR module to train
             config: Training configuration
@@ -154,27 +121,23 @@ class SCARTrainer:
         self.model_type = model_type
         self.device = config.device
 
-        # Optimizer
         self.optimizer = optim.AdamW(
             model.parameters(),
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
 
-        # Scheduler
-        self.scheduler = None  # Will be set when training starts
+        self.scheduler = None  # Set when training starts
 
-        # Training state
         self.global_step = 0
         self.current_epoch = 0
         self.best_loss = float("inf")
 
-        # Metrics tracking
         self.train_losses = []
         self.eval_losses = []
 
     def _setup_scheduler(self, num_training_steps: int):
-        """Setup learning rate scheduler"""
+        """Create the learning rate scheduler."""
         if self.config.scheduler_type == "cosine":
             self.scheduler = optim.lr_scheduler.CosineAnnealingLR(
                 self.optimizer, T_max=num_training_steps
@@ -191,8 +154,7 @@ class SCARTrainer:
     ) -> Dict[str, List[float]]:
         """
         Train the learnable semantic compressor.
-
-        Implements SCAR's semantic preservation objective (Eq. 4).
+        Minimizes the preservation loss (Eq. 4).
 
         Args:
             train_dataset: Training dataset
@@ -201,9 +163,7 @@ class SCARTrainer:
         Returns:
             Training history with losses
         """
-        print(f"\n{'='*70}")
-        print("Training Learnable Semantic Compressor (SCAR Section 3.2)")
-        print(f"{'='*70}")
+        logger.info("Training the semantic compressor")
 
         train_loader = DataLoader(
             train_dataset,
@@ -219,39 +179,34 @@ class SCARTrainer:
             self.current_epoch = epoch
             epoch_loss = self._train_compressor_epoch(train_loader)
 
-            print(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
+            logger.info(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
 
-            # Evaluation
             if eval_dataset is not None:
                 eval_loss = self._evaluate_compressor(eval_dataset)
-                print(f"  Eval Loss: {eval_loss:.6f}")
+                logger.info(f"Eval Loss: {eval_loss:.6f}")
                 self.eval_losses.append(eval_loss)
 
-                # Save best model
                 if eval_loss < self.best_loss:
                     self.best_loss = eval_loss
-                    print(f"  [OK] New best model (loss: {eval_loss:.6f})")
+                    logger.info(f"New best model (loss: {eval_loss:.6f})")
 
         return {"train_losses": self.train_losses, "eval_losses": self.eval_losses}
 
     def _train_compressor_epoch(self, train_loader: DataLoader) -> float:
-        """Train compressor for one epoch"""
+        """Train the compressor for one epoch and return the mean loss."""
         self.model.train()
         epoch_losses = []
 
         pbar = tqdm(train_loader, desc=f"Epoch {self.current_epoch+1}")
         for batch_idx, batch in enumerate(pbar):
-            # Move to device
             embeddings = batch["embedding"].to(self.device)
             targets = batch["target"].to(self.device)
 
-            # Forward pass with reconstruction
             compressed, reconstructed = self.model(embeddings, return_reconstruction=True)
 
-            # SCAR Equation 4: L_pres = ||Fs - Uk(Fc)||^2
+            # Preservation loss (Eq. 4)
             loss = self.model.compute_preservation_loss(targets, reconstructed)
 
-            # Backward pass
             self.optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
@@ -260,7 +215,6 @@ class SCARTrainer:
             if self.scheduler is not None:
                 self.scheduler.step()
 
-            # Logging
             epoch_losses.append(loss.item())
             self.train_losses.append(loss.item())
             self.global_step += 1
@@ -271,7 +225,7 @@ class SCARTrainer:
         return np.mean(epoch_losses)
 
     def _evaluate_compressor(self, eval_dataset: SemanticCompressionDataset) -> float:
-        """Evaluate compressor on validation set"""
+        """Return the mean loss of the compressor on an evaluation dataset."""
         self.model.eval()
         eval_loader = DataLoader(eval_dataset, batch_size=self.config.batch_size, shuffle=False)
 
@@ -295,8 +249,7 @@ class SCARTrainer:
     ) -> Dict[str, List[float]]:
         """
         Train the semantic alignment module.
-
-        Implements SCAR's alignment objective (Eq. 8) with contrastive learning.
+        Minimizes the alignment loss (Eq. 8) of relevant documents compared with irrelevant ones.
 
         Args:
             train_dataset: Training dataset with (query, pos, neg) triplets
@@ -305,9 +258,7 @@ class SCARTrainer:
         Returns:
             Training history
         """
-        print(f"\n{'='*70}")
-        print("Training Semantic Alignment Module (SCAR Section 3.3)")
-        print(f"{'='*70}")
+        logger.info("Training the semantic alignment module")
 
         train_loader = DataLoader(
             train_dataset,
@@ -323,21 +274,21 @@ class SCARTrainer:
             self.current_epoch = epoch
             epoch_loss = self._train_alignment_epoch(train_loader)
 
-            print(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
+            logger.info(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
 
             if eval_dataset is not None:
                 eval_loss = self._evaluate_alignment(eval_dataset)
-                print(f"  Eval Loss: {eval_loss:.6f}")
+                logger.info(f"Eval Loss: {eval_loss:.6f}")
                 self.eval_losses.append(eval_loss)
 
                 if eval_loss < self.best_loss:
                     self.best_loss = eval_loss
-                    print(f"  [OK] New best model (loss: {eval_loss:.6f})")
+                    logger.info(f"New best model (loss: {eval_loss:.6f})")
 
         return {"train_losses": self.train_losses, "eval_losses": self.eval_losses}
 
     def _train_alignment_epoch(self, train_loader: DataLoader) -> float:
-        """Train alignment module for one epoch"""
+        """Train the alignment module for one epoch and return the mean loss."""
         self.model.train()
         epoch_losses = []
 
@@ -347,18 +298,14 @@ class SCARTrainer:
             positives = batch["positive"].to(self.device)
             negatives = batch["negative"].to(self.device)
 
-            # Compute alignment loss for positive pairs (SCAR Eq. 8)
             pos_loss, _ = self.model(queries, positives, use_projection=True)
 
-            # Compute alignment loss for negative pairs (should be high)
             neg_loss, _ = self.model(queries, negatives, use_projection=True)
 
-            # Contrastive objective: minimize pos_loss, maximize neg_loss
-            # Margin-based triplet loss
+            # Triplet loss: relevant documents must align better than irrelevant ones by the margin.
             margin = 0.5
             loss = torch.relu(pos_loss - neg_loss + margin).mean()
 
-            # Backward pass
             self.optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
@@ -367,7 +314,6 @@ class SCARTrainer:
             if self.scheduler is not None:
                 self.scheduler.step()
 
-            # Logging
             epoch_losses.append(loss.item())
             self.train_losses.append(loss.item())
             self.global_step += 1
@@ -378,7 +324,7 @@ class SCARTrainer:
         return np.mean(epoch_losses)
 
     def _evaluate_alignment(self, eval_dataset: AlignmentDataset) -> float:
-        """Evaluate alignment module"""
+        """Return the mean loss of the alignment module on an evaluation dataset."""
         self.model.eval()
         eval_loader = DataLoader(eval_dataset, batch_size=self.config.batch_size, shuffle=False)
 
@@ -399,7 +345,7 @@ class SCARTrainer:
         return np.mean(eval_losses)
 
     def save_checkpoint(self, filepath: str):
-        """Save model checkpoint"""
+        """Save the model and the training state."""
         checkpoint = {
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
@@ -410,10 +356,10 @@ class SCARTrainer:
             "config": self.config,
         }
         torch.save(checkpoint, filepath)
-        print(f"[OK] Checkpoint saved to {filepath}")
+        logger.info(f"Checkpoint saved to {filepath}")
 
     def load_checkpoint(self, filepath: str):
-        """Load model checkpoint"""
+        """Load the model and the training state."""
         checkpoint = torch.load(filepath, map_location=self.device, weights_only=True)
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
@@ -425,29 +371,25 @@ class SCARTrainer:
         self.current_epoch = checkpoint["current_epoch"]
         self.best_loss = checkpoint["best_loss"]
 
-        print(f"[OK] Checkpoint loaded from {filepath}")
-        print(f"  Global step: {self.global_step}")
-        print(f"  Best loss: {self.best_loss:.6f}")
+        logger.info(f"Checkpoint loaded from {filepath}")
+        logger.info(f"Global step: {self.global_step}")
+        logger.info(f"Best loss: {self.best_loss:.6f}")
 
 
 def create_synthetic_training_data(
     num_samples: int = 1000, embedding_dim: int = 384
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """
-    Create synthetic training data for demonstration.
-
-    In practice, use real document embeddings from your corpus.
+    """Create random unit vectors for trying out the training loop.
 
     Args:
-        num_samples: Number of synthetic samples
+        num_samples: Number of training samples. The evaluation set has a fifth of them.
         embedding_dim: Embedding dimension
 
     Returns:
-        train_embeddings, eval_embeddings
+        (train_embeddings, eval_embeddings)
     """
-    print(f"Creating {num_samples} synthetic training samples...")
+    logger.info(f"Creating {num_samples} synthetic training samples...")
 
-    # Generate synthetic embeddings (normally distributed, then normalized)
     train_embeddings = np.random.randn(num_samples, embedding_dim)
     train_embeddings = train_embeddings / np.linalg.norm(train_embeddings, axis=1, keepdims=True)
 
@@ -455,66 +397,3 @@ def create_synthetic_training_data(
     eval_embeddings = eval_embeddings / np.linalg.norm(eval_embeddings, axis=1, keepdims=True)
 
     return train_embeddings, eval_embeddings
-
-
-# Example usage
-if __name__ == "__main__":
-    """
-    Demonstrate SCAR training pipeline
-    """
-    print("=" * 70)
-    print("SCAR Training Pipeline Demo")
-    print("=" * 70)
-
-    # Import SCAR modules
-    from src.scar_compressor import LearnableSemanticCompressor
-
-    # Training config
-    config = TrainingConfig(
-        batch_size=32,
-        learning_rate=1e-4,
-        num_epochs=5,
-        preservation_weight=1.0,
-        alignment_weight=0.5,
-    )
-
-    print("\nTraining Configuration:")
-    print(f"  Batch size: {config.batch_size}")
-    print(f"  Learning rate: {config.learning_rate}")
-    print(f"  Epochs: {config.num_epochs}")
-    print(f"  Device: {config.device}")
-
-    # Create synthetic data
-    train_embeddings, eval_embeddings = create_synthetic_training_data(
-        num_samples=1000, embedding_dim=384
-    )
-
-    # Create datasets
-    train_dataset = SemanticCompressionDataset(train_embeddings)
-    eval_dataset = SemanticCompressionDataset(eval_embeddings)
-
-    print("\nDataset sizes:")
-    print(f"  Train: {len(train_dataset)}")
-    print(f"  Eval: {len(eval_dataset)}")
-
-    # Initialize and train compressor
-    compressor = LearnableSemanticCompressor(
-        input_dim=384,
-        compressed_dim=96,  # 4× compression like SCAR
-    )
-
-    trainer = SCARTrainer(model=compressor, config=config, model_type="compressor")
-
-    history = trainer.train_compressor(train_dataset, eval_dataset)
-
-    print(f"\n{'='*70}")
-    print("Training Complete!")
-    print(f"{'='*70}")
-    print(f"Final train loss: {history['train_losses'][-1]:.6f}")
-    print(f"Final eval loss: {history['eval_losses'][-1]:.6f}")
-    print(f"Best eval loss: {trainer.best_loss:.6f}")
-
-    # Save checkpoint
-    trainer.save_checkpoint("scar_compressor_demo.pt")
-
-    print("\n[DONE] Demo complete! Check scar_compressor_demo.pt for saved model.")

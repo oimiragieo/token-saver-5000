@@ -38,7 +38,7 @@ def test_handlers_only_subscript_context_keys_the_server_supplies():
         for key, files in used.items()
         if key not in ServerContextService.CONTEXT_MAP_KEYS
     }
-    assert used, "found no context lookups; the guard would be vacuous"
+    assert used, "found no context lookups"
     assert not missing, f"handlers require context keys the server never builds: {missing}"
 
 

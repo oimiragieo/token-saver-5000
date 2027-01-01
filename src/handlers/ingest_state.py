@@ -99,10 +99,20 @@ async def save_document(context: HandlerContext, scoped_file_id: str) -> bool:
         logger.error(f"Failed to persist {scoped_file_id}: {e}")
         return False
     if persisted:
-        logger.info(f"[OK] Persisted document {scoped_file_id}")
+        logger.info(f"Persisted document {scoped_file_id}")
     else:
-        logger.warning(f"[WARN]  Failed to persist {scoped_file_id}, will be lost on restart")
+        logger.warning(f"Failed to persist {scoped_file_id}. It will be lost on restart.")
     return persisted
+
+
+async def save_refreshed_documents(context: HandlerContext) -> None:
+    """Save documents whose vectors were replaced while answering a query."""
+    take = getattr(context["compressor"], "take_refreshed_documents", None)
+    refreshed = take() if callable(take) else None
+    if not isinstance(refreshed, list):
+        return
+    for file_id in refreshed:
+        await save_document(context, file_id)
 
 
 async def record_source(
@@ -120,11 +130,10 @@ async def record_source(
     """
     context["sync_manager"].register_file(scoped_file_id, file_path, text)
     try:
-        # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
         await context["version_manager"].add_version_async(
             doc_id=scoped_file_id,
             content=text,
-            checksum=hashlib.md5(text.encode()).hexdigest(),
+            checksum=hashlib.md5(text.encode(), usedforsecurity=False).hexdigest(),
             file_path=file_path,
             metadata=metadata or {},
             compression_stats={
@@ -133,9 +142,9 @@ async def record_source(
                 "compression_ratio": skeleton.compression_ratio,
             },
         )
-        logger.info(f"[OK] Registered version history for {scoped_file_id}")
+        logger.info(f"Registered version history for {scoped_file_id}")
     except Exception as e:
-        logger.warning(f"[WARN]  Failed to save version history for {scoped_file_id}: {e}")
+        logger.warning(f"Failed to save version history for {scoped_file_id}: {e}")
 
 
 async def save_sync_metadata(context: HandlerContext) -> bool:
@@ -149,9 +158,9 @@ async def save_sync_metadata(context: HandlerContext) -> bool:
         logger.error(f"Failed to save file sync metadata: {e}")
         return False
     if saved:
-        logger.info(f"[OK] Saved file sync metadata for {len(metadata)} documents")
+        logger.info(f"Saved file sync metadata for {len(metadata)} documents")
     else:
-        logger.warning("[WARN]  Failed to save file sync metadata")
+        logger.warning("Failed to save file sync metadata")
     return saved
 
 
@@ -161,6 +170,7 @@ async def ingest_batch(
     *,
     max_concurrent: int,
     file_paths: Optional[Sequence[str]] = None,
+    skeleton_ratio: Optional[float] = None,
 ) -> Tuple[List[BatchResult], Set[str], bool]:
     """Ingest documents concurrently and leave the same state as single ingests would.
 
@@ -168,6 +178,7 @@ async def ingest_batch(
         documents: Documents with scoped ids.
         max_concurrent: How many to ingest at once.
         file_paths: Validated source path of each document, if they come from files.
+        skeleton_ratio: Share of nodes shown as anchors, if the session has chosen one.
 
     Returns:
         One result per document in the given order, the ids that were saved, and whether
@@ -184,6 +195,8 @@ async def ingest_batch(
                 results[i] = BatchResult(file_id=document.file_id, success=False, error=str(e))
 
         accepted = list(tokens)
+        for i in accepted:
+            context["compressor"].set_file_skeleton_ratio(documents[i].file_id, skeleton_ratio)
         manager = BatchCompressionManager(
             compressor=context["compressor"], max_concurrent=max_concurrent
         )

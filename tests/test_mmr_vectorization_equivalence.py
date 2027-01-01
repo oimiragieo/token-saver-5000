@@ -1,24 +1,9 @@
 """
-Output-equivalence + speedup receipts for the vectorized MMR skeleton selector
-(roadmap A2).
+The vectorized MMR selection returns the same nodes in the same order as a simple loop.
 
-The query-guided branch of ``SemanticCompressor._select_skeleton_nodes`` used to
-run a per-pair ``sklearn.cosine_similarity([cand], [sel])`` Python loop — O(N²)
-cosine calls with one tiny BLAS dispatch each. The vectorized rewrite L2-normalises
-the node-embedding matrix ONCE and computes:
-
-  * relevance = E_norm @ q_norm          (one matmul instead of N cosine calls)
-  * redundancy via a running max-sim vector updated by a single
-    ``E_norm @ E_selected`` column per pick.
-
-OUTPUT-EQUIVALENCE GATE (load-bearing): the vectorized selector MUST pick the SAME
-node ids in the SAME order as the original loop on a battery of diverse fixtures.
-A reference re-implementation of the ORIGINAL greedy loop lives here as the ground
-truth; ``_select_skeleton_nodes`` (the production method) is compared against it.
-
-Run with:
-    cd token-saver-5000
-    PYTHONPATH=. pytest tests/test_mmr_vectorization_equivalence.py -v
+``_select_skeleton_nodes`` normalizes the embedding matrix once and keeps a running maximum of
+the similarity to the selected nodes. The reference below computes each similarity on its own
+with scikit-learn. One test also checks that the vectorized version is at least 5 times faster.
 """
 
 import os
@@ -32,11 +17,10 @@ from sklearn.metrics.pairwise import cosine_similarity
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.semantic_compressor import SemanticCompressor, SemanticNode
+from src.semantic_compressor_types import CompressorState
 
 # ---------------------------------------------------------------------------
-# Reference: the ORIGINAL per-pair cosine_similarity greedy loop.
-# Copied verbatim (logic-wise) from the pre-A2 implementation so the test pins
-# the exact selection sequence the production method must reproduce.
+# Reference: greedy selection with one cosine_similarity call per pair
 # ---------------------------------------------------------------------------
 
 
@@ -49,7 +33,7 @@ def _reference_select_skeleton_nodes(
     priority_scores=None,
     importance_override=None,
 ):
-    """Pre-A2 reference: per-pair sklearn cosine_similarity, greedy MMR."""
+    """Greedy MMR selection with pairwise similarities."""
     if num_skeleton <= 0 or not file_nodes:
         return set(), []
 
@@ -162,6 +146,7 @@ def _random_unit(n, dim, seed):
 
 def _build_compressor(query_vec):
     c = SemanticCompressor.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     c.model = _FakeModel(query_vec)
     return c
 
@@ -200,7 +185,7 @@ def _params(fix):
 
 
 # ---------------------------------------------------------------------------
-# Receipt A: selection-sequence equivalence on the battery of fixtures
+# Same selection
 # ---------------------------------------------------------------------------
 
 
@@ -219,8 +204,7 @@ class TestMMRSelectionEquivalence:
             priority_scores=priority,
         )
 
-        # Production method returns a set; assert SET equivalence (the public
-        # contract) AND, via the ordered helper below, sequence equivalence.
+        # The public method returns a set.
         prod_set = compressor._select_skeleton_nodes(
             nodes,
             num_skel,
@@ -230,13 +214,12 @@ class TestMMRSelectionEquivalence:
         )
 
         assert prod_set == ref_set, (
-            f"[{name}] selected SET differs.\n"
-            f"  only in prod: {prod_set - ref_set}\n"
-            f"  only in ref:  {ref_set - prod_set}"
+            f"[{name}] the selected nodes differ.\n"
+            f"  only vectorized: {prod_set - ref_set}\n"
+            f"  only in the loop: {ref_set - prod_set}"
         )
 
-        # Sequence equivalence: the ordered production path (private helper)
-        # must produce the identical pick order as the reference greedy loop.
+        # The ordered helper returns the same sequence as the loop.
         prod_order = compressor._select_skeleton_nodes_ordered(
             nodes,
             num_skel,
@@ -246,7 +229,7 @@ class TestMMRSelectionEquivalence:
         )
         assert (
             prod_order == ref_order
-        ), f"[{name}] selected ORDER differs.\n  ref:  {ref_order}\n  prod: {prod_order}"
+        ), f"[{name}] the order differs.\n  loop:       {ref_order}\n  vectorized: {prod_order}"
 
     def test_lambda_redundancy_changes_selection_under_redundant_nodes(self):
         compressor = _build_compressor([1, 0])
@@ -264,40 +247,17 @@ class TestMMRSelectionEquivalence:
 
 
 # ---------------------------------------------------------------------------
-# Receipt B: speedup lock — vectorized path ≥5× faster on a 200-node fixture
+# Speed
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.slow
 class TestMMRSpeedup:
     def test_vectorized_is_at_least_5x_faster(self):
-        """The vectorized selector must beat the O(n^2 k) reference.
+        """The vectorized selection is at least 5 times faster than the reference.
 
-        SIZED BY MEASUREMENT, NOT BY TASTE. This test previously ran n=200,
-        dim=384, reps=3 and cost **307 seconds** -- 94% of this file's runtime,
-        and the reason CI's Full Validation job hit pytest-timeout on four
-        consecutive PRs (#26). Nearly all of it was spent running the SLOW
-        reference implementation, which is the thing being beaten, not the
-        product: one reference call at n=200 takes ~76 seconds.
-
-        Measured speedup across sizes before shrinking (ref ms / vec ms):
-
-            n=200 dim=384   76480 / 1.5   =  51257x    152.9s
-            n=120 dim=384   16311 / 1.2   =  13723x     32.4s
-            n=80  dim=128    4713 / 0.6   =   7685x      9.4s
-            n=60  dim=64     1965 / 0.4   =   5439x      3.9s
-            n=40  dim=64      559 / 0.4   =   1408x      1.1s
-
-        The margin is three orders of magnitude above the 5x floor at EVERY
-        size, so the 307 seconds bought no additional confidence -- the risk I
-        checked for (numpy's fixed per-call overhead eating the advantage at
-        small n) does not materialise until far below any size worth testing.
-        n=60 keeps ~1000x headroom over the threshold and runs in ~4s.
-
-        The floor stays 5x deliberately. It is a REGRESSION floor, not a
-        performance claim: raising it toward the measured 5439x would make the
-        test fail on a loaded CI runner while the code is perfectly correct,
-        which is how a wall-clock assertion becomes a contention detector.
+        With 60 nodes the measured factor is above 1000, so the limit holds on a busy machine.
+        More nodes would only make the slow reference take longer.
         """
         n, dim = 60, 64
         embeddings = _random_unit(n, dim, seed=99)
@@ -315,8 +275,7 @@ class TestMMRSpeedup:
             compressor, nodes, num_skel, query=query
         )
 
-        # ONE rep each. Averaging three runs of a deterministic call costs 3x
-        # the wall clock for no extra discrimination when the margin is ~1000x.
+        # One run each is enough, because the difference is about a factor of 1000.
         t0 = time.perf_counter()
         _reference_select_skeleton_nodes(compressor, nodes, num_skel, query=query)
         ref_time = time.perf_counter() - t0
@@ -328,7 +287,5 @@ class TestMMRSpeedup:
         speedup = ref_time / vec_time if vec_time > 0 else float("inf")
         assert speedup >= 5.0, (
             f"Vectorized MMR only {speedup:.1f}x faster (ref={ref_time * 1000:.1f}ms, "
-            f"vec={vec_time * 1000:.1f}ms) - expected >=5x. Measured ~5439x at this "
-            f"size when written, so a value near the floor means a real regression, "
-            f"not runner noise."
+            f"vec={vec_time * 1000:.1f}ms) - expected >=5x"
         )

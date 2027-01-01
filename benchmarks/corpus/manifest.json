@@ -4,17 +4,17 @@
     {
       "name": "small",
       "file": "small.txt",
-      "description": "Short configuration guide (~100 lines). Minimal redundancy, expect little compression benefit."
+      "description": "Configuration guide with little repetition (156 lines)"
     },
     {
       "name": "medium",
       "file": "medium.txt",
-      "description": "Architecture specification (~500 lines). Moderate redundancy, expect 40-60% savings."
+      "description": "Architecture specification with some repetition (479 lines)"
     },
     {
       "name": "large",
       "file": "large.txt",
-      "description": "API reference with repetitive patterns (~2000 lines). High redundancy, expect 75-90% savings."
+      "description": "API reference with repeated patterns (2,206 lines)"
     }
   ]
 }

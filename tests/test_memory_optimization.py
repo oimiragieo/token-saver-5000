@@ -1,20 +1,4 @@
-"""
-Tests for Memory Optimization (v0.6.0)
-
-This module tests the memory optimization features added in v0.6.0:
-- ONNX embedding manager (quantized models, 60-70% memory reduction)
-- TF-IDF fallback (minimal memory, adequate quality)
-- LRU embedding cache (60-80% hit rate for repeated queries)
-- Tier switching logic with automatic fallback
-
-Test Categories:
-- ONNX Embedding Tests (6 tests)
-- TF-IDF Embedding Tests (6 tests)
-- LRU Cache Tests (6 tests)
-- Tier Switching Tests (6 tests)
-
-Total: 24 tests
-"""
+"""Tests for the ONNX and TF-IDF embeddings, the embedding cache and the choice of a tier."""
 
 import numpy as np
 import pytest
@@ -330,35 +314,10 @@ class TestEmbeddingTierSwitching:
 
     @pytest.fixture(autouse=True)
     def _isolate_embedding_manager_singleton(self):
-        """Reset the process-global EmbeddingManager singleton around each test.
+        """Remove the shared EmbeddingManager before each test and restore it afterwards.
 
-        EmbeddingManager is a singleton whose tier LOCKS at first construction
-        (src/embeddings.py EmbeddingManager.__new__): a later construction that
-        asks for a different tier does NOT switch it — it just returns the
-        already-locked instance. This class's tests construct EmbeddingManager
-        with an explicit tier and assert `get_tier()` reflects it, which only
-        holds if THIS test's construction is the one that wins the lock.
-
-        In the full suite (order-randomized), whichever OTHER test happens to
-        construct an EmbeddingManager first (anywhere in the file order) wins
-        the tier lock for the whole process, so these assertions fail
-        nondeterministically depending on run order — reproduced via
-        `-p no:randomly` bisection: whichever of these tests runs first in a
-        given ordering passes (it wins the lock), the others fail.
-
-        conftest.py's `_reset_shared_state` only restores the *attributes* of
-        whatever singleton instance already existed before the test — it
-        can't undo an already-locked tier, because nothing about the locked
-        instance changes during this test (the conflicting construction is a
-        no-op by design). So the leaked global here is the singleton's
-        *identity/lock*, not just an attribute value, and needs
-        `reset_for_testing()` (full instance clear), not an attribute
-        snapshot/restore.
-
-        Fix: snapshot the existing singleton, clear it via
-        `reset_for_testing()` so this test's construction wins the lock, then
-        restore the prior singleton afterward so other tests in the suite are
-        unaffected by whichever tier this test happened to lock in.
+        The first instance decides the tier for the whole process. The tests of this class
+        create a manager with a given tier, so no other instance may exist.
         """
         orig = EmbeddingManager._instance
         EmbeddingManager.reset_for_testing()

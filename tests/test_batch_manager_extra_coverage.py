@@ -1,7 +1,4 @@
-"""batch manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the batch manager."""
 
 from unittest.mock import MagicMock, patch
 import pytest

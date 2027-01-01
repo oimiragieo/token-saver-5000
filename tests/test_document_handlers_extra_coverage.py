@@ -1,7 +1,4 @@
-"""document handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the document handlers."""
 
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -460,7 +457,7 @@ class TestHandleIngestDirectory:
 
 
 class TestListDocumentsMetadata:
-    """Cover lines 789,797,799,801-802 — title/author/date/tags display."""
+    """Title/author/date/tags display."""
 
     @pytest.mark.asyncio
     async def test_list_documents_with_metadata_fields(self):
@@ -630,7 +627,7 @@ class TestIngestDirectory:
 
     @pytest.mark.asyncio
     async def test_ingest_directory_file_read_failure(self, tmp_path):
-        """Cover lines 1451-1453: exception reading file."""
+        """Exception reading file."""
         from src.handlers.compression_handlers import handle_ingest_directory
         from unittest.mock import mock_open, patch
 
@@ -649,7 +646,7 @@ class TestIngestDirectory:
 
     @pytest.mark.asyncio
     async def test_ingest_directory_max_files_limit(self, tmp_path):
-        """Cover line 1408-1410: file limiting when too many files match."""
+        """File limiting when too many files match."""
         from src.handlers.compression_handlers import handle_ingest_directory
 
         for i in range(5):
@@ -668,7 +665,7 @@ class TestIngestDirectory:
 
     @pytest.mark.asyncio
     async def test_ingest_directory_invalid_exclude_pattern(self, tmp_path):
-        """Cover line 1388-1392: exclusion patterns are applied."""
+        """Exclusion patterns are applied."""
         from src.handlers.compression_handlers import handle_ingest_directory
 
         (tmp_path / "x.py").write_text("content")

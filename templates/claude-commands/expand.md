@@ -1,13 +1,9 @@
-Expand a compressed section to show full detail.
+Show the original text of a section.
 
-Steps:
-1. Parse the node ID from the arguments (format: docname_nX)
-2. Use `mcp__token-saver__modulate_region` with:
-   - node_ids: The specified node(s)
-   - fidelity: Start with "DETAILED", use "RAW" if more detail needed
-3. Display the expanded content with clear formatting
-4. After showing content, use `mcp__token-saver__check_blind_spots` to verify completeness
+1. Take the node IDs from the argument. They have the form `<file_id>_n<number>`.
+2. Call `mcp__token-saver__modulate_region` with `node_ids` and `fidelity_level` `RAW`. Use `OUTLINE` or `DETAILED` instead if a summary was requested.
+3. Show the returned text without changes.
 
-If no node ID provided, list available documents with `mcp__token-saver__list_documents`.
+If the argument contains no node ID, call `mcp__token-saver__list_documents` and ask which document to search.
 
-Section to expand: $ARGUMENTS
+Section: $ARGUMENTS

@@ -1,4 +1,4 @@
-"""Provider + harness prompt-cache compatibility guidance."""
+"""Advice on prompt caching for a combination of model and client."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ _HARNESS_RISKS = {
         "Framework wrappers can still mutate tool ordering or system prefixes before the provider call."
     ],
     "claude_code": [
-        "Conversation growth and project-level preambles can perturb the stable prefix.",
+        "Conversation growth and project-level preambles can change the stable prefix.",
         "Provider usage may be hidden unless logs or raw responses are captured.",
     ],
     "openai_api": ["System/tool reordering or hidden metadata can break exact-prefix reuse."],
@@ -41,7 +41,7 @@ _HARNESS_RISKS = {
         "Authentication mode and prompt assembly can change what cache telemetry is visible."
     ],
     "gemini_cli": [
-        "CLI prompt assembly can prepend dynamic metadata ahead of the intended stable prefix.",
+        "CLI prompt assembly can put changing metadata in front of the stable prefix.",
         "Some auth modes may not expose the same cache counters as raw API usage.",
     ],
 }
@@ -61,7 +61,11 @@ def assess_cache_compatibility(
     raw_usage_available: bool = False,
     cli_stats_available: bool = False,
 ) -> dict[str, Any]:
-    """Assess whether a provider+harness surface can be monitored reliably."""
+    """Return the cache fields, risks and recommendations for a model and a client (harness).
+
+    The support level is "supported" when raw usage data or CLI statistics show cache hits, and
+    "conditional" otherwise.
+    """
     if not isinstance(model, str) or not model.strip():
         raise ValueError("assess_cache_compatibility requires non-empty 'model'")
     if not isinstance(harness, str) or not harness.strip():
@@ -84,19 +88,19 @@ def assess_cache_compatibility(
     support_level = "supported" if visibility_available else "conditional"
     recommendations = [
         "Keep tool definitions, system instructions, and large retrieved context fixed at the front of the prompt.",
-        "Validate real cache behavior with capture_cache_telemetry instead of assuming hits from cost trends.",
+        "Check cache hits with capture_cache_telemetry. Do not infer them from costs.",
     ]
     if normalized_harness in {"codex_cli", "openai_api"} and profile.supports_prompt_cache_key:
         recommendations.append(
-            "Use a stable prompt_cache_key derived from workflow identity plus stable-prefix identity to improve routing stickiness."
+            "Use a stable prompt_cache_key for each workflow and prefix, so that repeated requests reach the same cache."
         )
     if normalized_harness == "gemini_cli":
         recommendations.append(
-            "Capture Gemini CLI /stats output when raw provider usage is unavailable so cached token counts remain observable."
+            "Capture Gemini CLI /stats output when raw provider usage is unavailable so that cached token counts stay visible."
         )
     if normalized_harness == "claude_code":
         recommendations.append(
-            "Confirm cache_read_input_tokens and cache_creation_input_tokens are visible in logs or provider responses before trusting cache automation."
+            "Confirm cache_read_input_tokens and cache_creation_input_tokens are visible in logs or provider responses before you rely on cached prompts."
         )
 
     return {

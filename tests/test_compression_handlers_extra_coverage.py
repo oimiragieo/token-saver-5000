@@ -1,7 +1,4 @@
-"""compression handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the compression handlers."""
 
 import json
 from unittest.mock import MagicMock, Mock, patch
@@ -43,7 +40,7 @@ class TestHandleExplainCompressionDecision:
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.return_value = (
                 "Node: n0\nStatus: [KEPT]"
@@ -71,7 +68,7 @@ class TestHandleExplainCompressionDecision:
     async def test_no_graph_found(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.side_effect = ValueError(
                 "No graph found"
@@ -83,7 +80,7 @@ class TestHandleExplainCompressionDecision:
     async def test_node_not_found_in_chunks(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.side_effect = ValueError(
                 "Node xyz not found in chunks"
@@ -97,7 +94,7 @@ class TestHandleExplainCompressionDecision:
     async def test_generic_error_logged(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": Mock()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.explain_compression_decision.side_effect = RuntimeError("oops")
             with pytest.raises(RuntimeError):
@@ -335,8 +332,8 @@ class TestStressTestCompression:
         synth = ExperienceSynthesizer(seed=1)
         comp = Mock()
         skeleton_mock = Mock()
-        skeleton_mock.compression_ratio = 0.5
-        comp.read_skeleton.return_value = skeleton_mock
+        skeleton_mock.compression_ratio = 2.0
+        comp.ingest_file.return_value = skeleton_mock
 
         result = synth.stress_test_compression(comp, iterations=3)
         assert result.test_name == "compression_stress_test"
@@ -483,9 +480,7 @@ class TestValidationHooks:
         assert len(errors) == 0
 
     def test_modulate_region_singular_node_id_honored(self):
-        # dogfood 2026-07-04: the documented singular `node_id` convenience alias
-        # was rejected ("node_ids must not be empty") because the hook read only
-        # node_ids. It must satisfy the requirement on its own.
+        # node_id is an alias of node_ids with one element.
         from src.validation_hooks import validate_tool_input
 
         errors = validate_tool_input("modulate_region", {"node_id": "n0"})
@@ -568,7 +563,7 @@ class TestCompressionHandlersValidation:
     """Cover validation helper edge cases."""
 
     def test_validate_file_id_empty(self):
-        """Cover line 181 - empty file_id."""
+        """Empty file_id."""
         from src.handlers.compression_handlers import validate_file_id
 
         ctx = _make_mock_context()
@@ -576,7 +571,7 @@ class TestCompressionHandlersValidation:
             validate_file_id("", ctx)
 
     def test_validate_file_id_not_found_no_docs(self):
-        """Cover lines 188-190 - file not found, no docs ingested."""
+        """File not found, no docs ingested."""
         from src.handlers.compression_handlers import validate_file_id
 
         ctx = _make_mock_context()
@@ -585,7 +580,6 @@ class TestCompressionHandlersValidation:
             validate_file_id("missing_doc", ctx, must_exist=True)
 
     def test_validate_node_ids_empty(self):
-        """Cover line 207."""
         from src.handlers.compression_handlers import validate_node_ids
 
         ctx = _make_mock_context()
@@ -593,7 +587,6 @@ class TestCompressionHandlersValidation:
             validate_node_ids([], ctx)
 
     def test_validate_node_ids_no_valid_nodes(self):
-        """Cover lines 221-225."""
         from src.handlers.compression_handlers import validate_node_ids
 
         ctx = _make_mock_context()
@@ -602,14 +595,12 @@ class TestCompressionHandlersValidation:
             validate_node_ids(["unknown_file_n0"], ctx)
 
     def test_validate_token_count_zero(self):
-        """Cover lines 242, 251."""
         from src.handlers.compression_handlers import validate_token_count
 
         with pytest.raises(ValueError, match="available_tokens is 0"):
             validate_token_count(0)
 
     def test_validate_token_count_exceeds_max(self):
-        """Cover line 251."""
         from src.handlers.compression_handlers import validate_token_count
 
         with pytest.raises(ValueError, match="exceeds max_tokens"):
@@ -617,7 +608,7 @@ class TestCompressionHandlersValidation:
 
     @pytest.mark.asyncio
     async def test_ingest_rate_limit(self):
-        """Cover lines 280-281, 294 - rate limit and text size."""
+        """Rate limit and text size."""
         from src.handlers.compression_handlers import handle_ingest
 
         ctx = _make_mock_context()
@@ -633,7 +624,7 @@ class TestCompressionHandlersValidation:
 
     @pytest.mark.asyncio
     async def test_ingest_path_validation_error(self):
-        """Cover lines 305-306 - path validation error."""
+        """Path validation error."""
         from src.handlers.compression_handlers import handle_ingest
 
         ctx = _make_mock_context()
@@ -650,7 +641,7 @@ class TestCompressionHandlersValidation:
 
     @pytest.mark.asyncio
     async def test_ingest_save_metadata_failure(self):
-        """Cover lines 408-409 - metadata save failure (non-fatal)."""
+        """Metadata save failure (non-fatal)."""
         from src.handlers.compression_handlers import handle_ingest
 
         ctx = _make_mock_context()
@@ -687,7 +678,7 @@ class TestCompressionHandlersBatch:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_non_string_file_id(self):
-        """Cover lines 1190, 1201 - non-string file_id/text."""
+        """Non-string file_id/text."""
         from src.handlers.compression_handlers import handle_batch_ingest
 
         ctx = _make_mock_context()
@@ -701,7 +692,6 @@ class TestCompressionHandlersBatch:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_non_string_text(self):
-        """Cover line 1201."""
         from src.handlers.compression_handlers import handle_batch_ingest
 
         ctx = _make_mock_context()
@@ -715,7 +705,7 @@ class TestCompressionHandlersBatch:
 
     @pytest.mark.asyncio
     async def test_directory_ingest_excluded_patterns(self, tmp_path):
-        """Cover lines 1388-1392, 1403-1405 - exclude patterns and path validation."""
+        """Exclude patterns and path validation."""
         from src.handlers.compression_handlers import handle_ingest_directory
 
         ctx = _make_mock_context()
@@ -744,7 +734,7 @@ class TestCompressionHandlersBatch:
 
     @pytest.mark.asyncio
     async def test_directory_ingest_skipped_and_failed(self, tmp_path):
-        """Cover lines 1437-1438, 1498, 1523, 1526-1527 - skipped files."""
+        """Skipped files."""
         # Test the is_excluded helper path directly
         path_obj = PurePath("src/file.pyc")
         assert path_obj.match("*.pyc")
@@ -758,7 +748,7 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_tracks_retrieval_history(self):
-        """Cover lines 610-611 - retrieval history tracking."""
+        """Retrieval history tracking."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()
@@ -778,7 +768,7 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_staleness_warning(self):
-        """Cover lines 545-546, 578 - staleness warning."""
+        """Staleness warning."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()
@@ -802,7 +792,7 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_read_skeleton_exception(self):
-        """Cover line 546 - skeleton read failure."""
+        """Skeleton read failure."""
         from src.handlers.compression_handlers import handle_read_skeleton
 
         ctx = _make_mock_context()
@@ -814,7 +804,7 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_exception(self):
-        """Cover lines 618-619 - modulate failure."""
+        """Modulate failure."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()

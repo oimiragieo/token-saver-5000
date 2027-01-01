@@ -11,7 +11,6 @@ import tempfile
 import threading
 import time
 
-import pytest
 
 from src.file_sync_manager import FileSyncManager
 from src.version_manager import VersionManager
@@ -278,7 +277,7 @@ class TestFileSyncManager:
         assert checksum1 != checksum3
 
     def test_lru_eviction_on_max_entries(self):
-        """Test automatic LRU eviction when max_entries exceeded (v0.4.2)"""
+        """Test automatic LRU eviction when max_entries exceeded"""
         # Create sync manager with max_entries=5
         sync = FileSyncManager(max_entries=5)
 
@@ -299,7 +298,7 @@ class TestFileSyncManager:
             assert f"doc{i}" in sync.file_metadata
 
     def test_lru_eviction_unlimited(self):
-        """Test that max_entries=0 disables LRU eviction (v0.4.2)"""
+        """Test that max_entries=0 disables LRU eviction"""
         sync = FileSyncManager(max_entries=0)
 
         # Register many files
@@ -310,7 +309,7 @@ class TestFileSyncManager:
         assert len(sync.file_metadata) == 20
 
     def test_lru_eviction_stats(self):
-        """Test that get_stats shows LRU eviction info (v0.4.2)"""
+        """Test that get_stats shows LRU eviction info"""
         sync = FileSyncManager(max_entries=10)
 
         # Register 8 files (below limit)
@@ -332,7 +331,7 @@ class TestFileSyncManager:
         assert stats["approaching_limit"] is True  # 10/10 = 100% >= 90%
 
     def test_lru_eviction_preserves_newest(self):
-        """Test that LRU eviction keeps newest entries (v0.4.2)"""
+        """Test that LRU eviction keeps newest entries"""
         sync = FileSyncManager(max_entries=3)
 
         # Register 5 files with distinguishable ingestion times
@@ -347,7 +346,7 @@ class TestFileSyncManager:
         assert "doc4" in sync.file_metadata
 
     def test_get_stats_empty(self):
-        """Test get_stats on empty sync manager (v0.4.2)"""
+        """Test get_stats on empty sync manager"""
         sync = FileSyncManager(max_entries=100)
         stats = sync.get_stats()
 
@@ -358,7 +357,7 @@ class TestFileSyncManager:
         assert stats["approaching_limit"] is False
 
     def test_get_stats_with_entries(self):
-        """Test get_stats with file entries (v0.4.2)"""
+        """Test get_stats with file entries"""
         sync = FileSyncManager(max_entries=100)
 
         # Register files with different characteristics
@@ -401,7 +400,7 @@ class TestVersionManager:
 
     def test_add_version(self):
         """Test adding a new version"""
-        # Use absolute path for security validation (v0.6.1)
+        # Use absolute path for security validation
         test_file_path = (
             os.path.abspath("/tmp/test_file.txt")
             if os.name != "nt"
@@ -600,7 +599,7 @@ class TestVersionManager:
         assert latest.content == "Content 2"
 
     def test_automatic_pruning_on_add(self):
-        """Test automatic pruning when adding versions beyond max_versions (v0.4.2)"""
+        """Test automatic pruning when adding versions beyond max_versions"""
         # Create version manager with max_versions=5
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=5)
 
@@ -622,7 +621,7 @@ class TestVersionManager:
         assert last_version.content == "Version 7"
 
     def test_automatic_pruning_persists_to_disk(self):
-        """Test that automatic pruning removes versions from disk (v0.4.2)"""
+        """Test that automatic pruning removes versions from disk"""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=3)
 
         # Add 5 versions
@@ -641,7 +640,7 @@ class TestVersionManager:
         assert vm2.versions["test_doc"][-1].version_id == 5
 
     def test_manual_pruning_single_document(self):
-        """Test manual pruning for a single document (v0.4.2)"""
+        """Test manual pruning for a single document"""
         # Use unlimited initially to accumulate versions, then manually prune
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=0)
 
@@ -662,7 +661,7 @@ class TestVersionManager:
         assert vm.versions["doc1"][-1].version_id == 15
 
     def test_manual_pruning_all_documents(self):
-        """Test manual pruning for all documents (v0.4.2)"""
+        """Test manual pruning for all documents"""
         # Use unlimited initially to accumulate versions
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=0)
 
@@ -678,8 +677,8 @@ class TestVersionManager:
         vm.max_versions = 5
         pruned = vm.prune_old_versions()
 
-        assert pruned["doc1"] == 5  # 10 → 5
-        assert pruned["doc2"] == 2  # 7 → 5
+        assert pruned["doc1"] == 5  # 10 -> 5
+        assert pruned["doc2"] == 2  # 7 -> 5
         assert "doc3" not in pruned  # 3 < 5, no pruning needed
 
         assert len(vm.versions["doc1"]) == 5
@@ -687,7 +686,7 @@ class TestVersionManager:
         assert len(vm.versions["doc3"]) == 3
 
     def test_pruning_with_unlimited_max_versions(self):
-        """Test that max_versions=0 disables pruning (v0.4.2)"""
+        """Test that max_versions=0 disables pruning"""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=0)
 
         # Add many versions
@@ -702,7 +701,7 @@ class TestVersionManager:
         assert len(pruned) == 0
 
     def test_pruning_stats(self):
-        """Test that get_stats shows pruning info (v0.4.2)"""
+        """Test that get_stats shows pruning info"""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=5)
 
         # Add versions that exceed limit
@@ -720,7 +719,7 @@ class TestVersionManager:
         assert stats["potential_savings_mb"] == 0  # Already pruned
 
     def test_pruning_memory_efficiency(self):
-        """Test that pruning actually reduces memory usage (v0.4.2)"""
+        """Test that pruning actually reduces memory usage"""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=10)
 
         # Add 50 versions with significant content
@@ -739,7 +738,7 @@ class TestVersionManager:
         assert total_size < 20000  # 20KB threshold
 
     def test_pruning_preserves_version_ids(self):
-        """Test that pruning preserves correct version_id numbering (v0.4.2)"""
+        """Test that pruning preserves correct version_id numbering"""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=3)
 
         # Add 7 versions
@@ -759,7 +758,7 @@ class TestVersionManager:
 
 
 class TestACEContextManager:
-    """Tests for ACEContextManager LRU eviction (v0.4.2)"""
+    """Tests for ACEContextManager LRU eviction"""
 
     def test_basic_add_and_get(self):
         """Test basic add and get operations"""
@@ -884,7 +883,7 @@ class TestACEContextManager:
 
         manager = ACEContextManager(max_contexts=10)
 
-        # Add 9 contexts (90% of limit - NOT approaching yet)
+        # Nine contexts are 90% of the limit.
         for i in range(9):
             manager[f"ctx{i}"] = {"data": f"value{i}"}
 
@@ -1236,5 +1235,19 @@ class TestThreadSafety:
 
 
 # Run tests if called directly
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+
+
+def test_checksums_work_where_md5_is_blocked_for_security_purposes(monkeypatch):
+    """Systems in FIPS mode accept MD5 only with usedforsecurity=False."""
+    import hashlib
+
+    original = hashlib.md5
+
+    def restricted(data, *, usedforsecurity=True):
+        if usedforsecurity:
+            raise ValueError("disabled for FIPS")
+        return original(data, usedforsecurity=False)
+
+    monkeypatch.setattr(hashlib, "md5", restricted)
+
+    assert FileSyncManager().compute_checksum("text") == original(b"text").hexdigest()

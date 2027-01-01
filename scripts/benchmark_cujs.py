@@ -1,14 +1,16 @@
-#!/usr/bin/env python
-"""Critical User Journey Baselines for gotcontext.ai
+#!/usr/bin/env python3
+"""Run 13 critical user journeys (CUJs) and report the token counts of each step.
 
-Runs 6 real-world user journeys end-to-end, measuring token savings
-at each step. All journeys run locally (no API calls needed).
+The journeys use the files in ``benchmarks/corpus`` and the fixtures in this module and in
+``benchmark_cuj_fixtures.py``. They make no API calls. Token counts are estimates of one token per
+four characters, except where an engine reports its own count. Journeys 5, 6, 10 and 12 process
+invented usage figures. They check the feature, and the totals leave them out.
 
 Usage:
     python scripts/benchmark_cujs.py
     python scripts/benchmark_cujs.py --verbose
-    python scripts/benchmark_cujs.py --journey 1  # run single journey
-    python scripts/benchmark_cujs.py --output cujs_baseline.json
+    python scripts/benchmark_cujs.py --journey 1
+    python scripts/benchmark_cujs.py --output journeys.json
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ class CUJResult:
     total_savings_pct: float = 0.0
     passed: bool = True
     error: str | None = None
+    invented_input: bool = False
 
 
 @dataclass
@@ -98,12 +101,12 @@ def _count_tokens(text: str) -> int:
 
 
 def run_cuj_1_solo_dev_codebase(verbose: bool = False) -> CUJResult:
-    """CUJ 1: Solo Developer Compressing a Large Codebase"""
+    """CUJ 1: Search and compress a codebase"""
     result = CUJResult(
         journey_id=1,
-        name="Solo Dev: Codebase Compression",
-        persona="Dev using Claude Code with a 20-file Python project",
-        description="Configure for model, search for auth-related files, compress matched files only",
+        name="Codebase search and compression",
+        persona="Developer working on a 20-file Python project",
+        description="Select a ratio for the model, then search for authentication code and compress it",
     )
 
     try:
@@ -169,12 +172,12 @@ def run_cuj_1_solo_dev_codebase(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_2_long_document(verbose: bool = False) -> CUJResult:
-    """CUJ 2: Compressing a Long Technical Document"""
+    """CUJ 2: Compress a long document"""
     result = CUJResult(
         journey_id=2,
-        name="Long Document Compression",
-        persona="Dev feeding architecture docs into AI assistant",
-        description="Read large.txt API reference, compress with default settings, measure savings",
+        name="Long document compression",
+        persona="Developer adding an API reference to an assistant's context",
+        description="Compress benchmarks/corpus/large.txt with the default settings",
     )
 
     try:
@@ -233,14 +236,14 @@ def run_cuj_2_long_document(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
-    """CUJ 3: Filtering Noisy CLI Output"""
+    """CUJ 3: Filter command output"""
     result = CUJResult(
         journey_id=3,
-        name="CLI Output Filtering (3 tools)",
-        persona="Dev whose AI agent runs git/pytest/npm and gets huge output",
+        name="Command output filtering",
+        persona="Developer whose agent runs git, pytest and npm",
         description=(
-            "Filter git diff (~500 lines), pytest output (~100 lines), "
-            "and npm install (~50 lines) to extract only the signal"
+            "Filter the output of git diff, pytest and npm install and keep the changed lines, "
+            "failures and warnings"
         ),
     )
 
@@ -302,14 +305,14 @@ def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
-    """CUJ 4: Query-Focused Code Search + Compression"""
+    """CUJ 4: Compare context strategies for a question about code"""
     result = CUJResult(
         journey_id=4,
-        name="Query-Focused Code Search",
-        persona="Dev asking 'how does the caching layer work?' about a codebase",
+        name="Question about a codebase",
+        persona="Developer asking how the cache of a project works",
         description=(
-            "Compare naive (all files), compress-all, and search+compress strategies "
-            "for a cache-specific query to show search-first advantage"
+            "Compare sending all files, compressing all files and compressing only the files "
+            "that match the question"
         ),
     )
 
@@ -320,7 +323,6 @@ def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
         sc = search_then_compress(CORPUS_CODE_DIR, "cache TTL invalidation LRU", max_files=20)
         dur = _elapsed_ms(t0)
 
-        # Step 1: Naive strategy (send everything raw)
         step_naive = StepResult(
             name="naive_all_files",
             input_tokens=sc.naive_all_tokens,
@@ -331,7 +333,6 @@ def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
         )
         result.steps.append(step_naive)
 
-        # Step 2: Compress-all strategy
         savings_compress_all = _savings_pct(sc.naive_all_tokens, sc.naive_compressed_tokens)
         step_compress_all = StepResult(
             name="compress_all_files",
@@ -343,7 +344,6 @@ def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
         )
         result.steps.append(step_compress_all)
 
-        # Step 3: Search + compress (the optimal path)
         savings_search = _savings_pct(sc.naive_all_tokens, sc.search_compress_tokens)
         step_search = StepResult(
             name="search_then_compress",
@@ -387,14 +387,15 @@ def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
-    """CUJ 5: Session Recovery After Compaction"""
+    """CUJ 5: Recover a session after compaction"""
     result = CUJResult(
         journey_id=5,
-        name="Session Recovery After Compaction",
-        persona="Dev in a long Claude Code session that gets compacted",
+        invented_input=True,
+        name="Session recovery",
+        persona="Developer whose client shortened a long conversation",
         description=(
-            "Journal 5 ingest events + configure + profile, recover session summary, "
-            "verify compactness vs re-ingesting everything"
+            "Record five ingestions and two settings, recover the session and compare the size of "
+            "the summary with the size of the documents"
         ),
     )
 
@@ -405,7 +406,6 @@ def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
             t0 = _now_ms()
             journal = SessionJournal("cuj-5-test", storage_dir=tmp_dir)
 
-            # Write 5 ingest events with realistic token counts
             ingest_events = [
                 {"file_id": "auth.py", "original_tokens": 5000, "compressed_tokens": 400},
                 {"file_id": "database.py", "original_tokens": 4200, "compressed_tokens": 310},
@@ -450,7 +450,6 @@ def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
             )
             summary_tokens = _count_tokens(summary_text)
 
-            # What it would cost to re-ingest everything
             original_total = sum(ev["original_tokens"] for ev in ingest_events)
 
             savings = _savings_pct(original_total, summary_tokens)
@@ -490,14 +489,14 @@ def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_6_savings_report(verbose: bool = False) -> CUJResult:
-    """CUJ 6: Getting Savings Report to Justify the Tool"""
+    """CUJ 6: Report the savings of a session"""
     result = CUJResult(
         journey_id=6,
-        name="Savings Report (ROI Justification)",
-        persona="Dev who wants to show their manager ROI",
+        invented_input=True,
+        name="Savings report",
+        persona="Developer reporting token usage to a manager",
         description=(
-            "Record 10 realistic compression operations, generate full report, "
-            "verify dollars saved, ROI vs Pro plan, and breakeven calculation"
+            "Record ten operations and report the tokens and cost saved and the break-even point"
         ),
     )
 
@@ -506,8 +505,9 @@ def run_cuj_6_savings_report(verbose: bool = False) -> CUJResult:
 
         # Step 1: record 10 compression operations
         t0 = _now_ms()
-        tracker = SavingsTracker("cuj-6-session", model="claude-opus-4-6")
-        # Detach journal to avoid filesystem side-effects in tests
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tracker = SavingsTracker("cuj-6-session", "claude-opus-4-6", storage_dir=tmp_dir)
+            tracker._journal.close()
         tracker._journal = None
 
         operations = [
@@ -567,11 +567,9 @@ def run_cuj_6_savings_report(verbose: bool = False) -> CUJResult:
         result.steps.append(step_report)
 
         if verbose:
-            print(f"  Total dollars saved: ${report.total_dollars_saved:.4f}")
-            print(f"  Monthly projected: ${report.monthly_projected_savings:.2f}")
-            print(f"  ROI vs Pro plan ($29): {report.roi_vs_pro_plan}x")
-            print(f"  Breakeven operations: {report.breakeven_operations:,}")
-            print(f"  Avg compression ratio: {report.avg_compression_ratio}x")
+            print(f"  Cost saved: ${report.total_dollars_saved:.4f}")
+            print(f"  Operations to break even: {report.breakeven_operations:,}")
+            print(f"  Average compression ratio: {report.avg_compression_ratio}x")
 
         result.total_input_tokens = report.total_original_tokens
         result.total_output_tokens = report.total_compressed_tokens
@@ -586,12 +584,7 @@ def run_cuj_6_savings_report(verbose: bool = False) -> CUJResult:
     return result
 
 
-# ---------------------------------------------------------------------------
-# CUJ 7-12: Additional journeys covering gaps from market analysis
-# ---------------------------------------------------------------------------
-
-
-# Fixture: realistic MCP tool schemas for CUJ 7
+# Input of CUJ 7
 _SCHEMA_TOOLS_FIXTURE = [
     {
         "name": f"tool_{i}",
@@ -628,14 +621,13 @@ _SCHEMA_TOOLS_FIXTURE = [
 
 
 def run_cuj_7_schema_compression(verbose: bool = False) -> CUJResult:
-    """CUJ 7: Tool Schema Compression (Proxy Mode)"""
+    """CUJ 7: Replace tool schemas with meta-tools"""
     result = CUJResult(
         journey_id=7,
-        name="Tool Schema Compression",
-        persona="Dev with 5 MCP servers exposing 50+ tools — schema bloat wastes tokens",
+        name="Tool schema compression",
+        persona="Developer whose MCP servers offer 50 tools",
         description=(
-            "Compress 50 tool schemas into 3 meta-tools using SchemaCompressor. "
-            "Measures token reduction from schema bloat elimination."
+            "Replace 50 tool schemas with three meta-tools and compare the size of the tool lists"
         ),
     )
 
@@ -688,14 +680,13 @@ def run_cuj_7_schema_compression(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_8_code_compression(verbose: bool = False) -> CUJResult:
-    """CUJ 8: Code-Aware Compression"""
+    """CUJ 8: Compress Python source files"""
     result = CUJResult(
         journey_id=8,
-        name="Code-Aware Compression",
-        persona="Dev asking AI to review a Python module — full file wastes tokens",
+        name="Source file compression",
+        persona="Developer requesting a review of Python modules",
         description=(
-            "Compress Python source files using semantic compressor. "
-            "Measures savings vs raw file reading for code review context."
+            "Compress each file in benchmarks/corpus/code and compare it with the complete file"
         ),
     )
 
@@ -751,14 +742,13 @@ def run_cuj_8_code_compression(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
-    """CUJ 9: Multi-Turn Dialogue Compression (AFM)"""
+    """CUJ 9: Fit a dialogue into a token budget (AFM)"""
     result = CUJResult(
         journey_id=9,
-        name="Dialogue Memory (AFM)",
-        persona="Dev in 20-turn conversation — context re-sending wastes 15-20% of tokens",
+        name="Dialogue memory",
+        persona="Developer in a conversation of 20 messages",
         description=(
-            "Simulate a 20-turn coding conversation, use AFM to compress history "
-            "while preserving relevant context for the current query."
+            "Build a context of at most 2,000 tokens for the latest question from 20 messages"
         ),
     )
 
@@ -767,7 +757,6 @@ def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
 
         afm = FocusManager()
 
-        # Simulate a realistic 20-turn coding conversation
         conversation = [
             ("user", "Can you help me set up authentication for my Flask app?"),
             (
@@ -898,14 +887,14 @@ def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
-    """CUJ 10: Token Budget Monitoring & Alerts"""
+    """CUJ 10: Monitor token budgets"""
     result = CUJResult(
         journey_id=10,
-        name="Budget Governance",
-        persona="Engineering manager who wants to cap team token spend at $500/day",
+        invented_input=True,
+        name="Token budget alerts",
+        persona="Engineering manager who limits the token use of a team",
         description=(
-            "Set up daily token budget (500K tokens ≈ $500/day at Opus), "
-            "record usage across simulated team, verify alert thresholds fire correctly."
+            "Set session, daily and monthly limits, record ten sessions and check the alert level"
         ),
     )
 
@@ -914,12 +903,11 @@ def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
 
         t0 = _now_ms()
         monitor = TokenBudgetMonitor(
-            session_limit=100_000,  # 100K per session
-            daily_limit=500_000,  # 500K per day (~$500 at Opus)
-            monthly_limit=10_000_000,  # 10M per month
+            session_limit=100_000,
+            daily_limit=500_000,
+            monthly_limit=10_000_000,
         )
 
-        # Simulate usage: 10 sessions averaging 40K tokens each
         sessions = [
             ("session_1", 35_000),
             ("session_2", 42_000),
@@ -967,11 +955,9 @@ def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
                 )
             print(f"  Overall: {check.overall_status}")
 
-        # The "savings" here is about governance — how much budget remains
         result.total_input_tokens = total_used
         result.total_output_tokens = 0
         result.total_savings_pct = 0.0
-        # For budget CUJ, track governance metrics instead of compression
         result.passed = check.overall_status in ("ok", "info", "warning", "critical")
 
     except Exception as exc:
@@ -984,14 +970,13 @@ def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_11_tee_recovery(verbose: bool = False) -> CUJResult:
-    """CUJ 11: Recovering Original Content After Compression"""
+    """CUJ 11: Recover filtered command output"""
     result = CUJResult(
         journey_id=11,
-        name="Tee/Recovery",
-        persona="Dev whose AI compressed output but now needs the original for debugging",
+        name="Original output recovery",
+        persona="Developer who needs the complete output for debugging",
         description=(
-            "Compress CLI output with tee enabled, verify original is recoverable, "
-            "measure overhead of tee storage vs savings."
+            "Filter the output of three commands and retrieve each original from the recovery store"
         ),
     )
 
@@ -1074,14 +1059,14 @@ def run_cuj_11_tee_recovery(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
-    """CUJ 12: Team Dashboard Export (Enterprise)"""
+    """CUJ 12: Export team statistics"""
     result = CUJResult(
         journey_id=12,
-        name="Team Dashboard Export",
-        persona="Engineering manager tracking 5-person team token savings",
+        invented_input=True,
+        name="Team statistics export",
+        persona="Engineering manager reporting the token use of a team",
         description=(
-            "Aggregate savings across a simulated 5-person team, export in JSON/CSV/Prometheus, "
-            "verify per-member attribution and summary accuracy."
+            "Add up the statistics of five members and export them as JSON, CSV and Prometheus text"
         ),
     )
 
@@ -1091,7 +1076,6 @@ def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
         t0 = _now_ms()
         exporter = TeamExporter()
 
-        # Simulate 5 team members with realistic usage
         team = [
             ("alice", 12, 850_000, 127_500, 48),
             ("bob", 8, 620_000, 93_000, 32),
@@ -1164,14 +1148,14 @@ def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
-    """CUJ 13: Knowledge Compilation & Retrieval"""
+    """CUJ 13: Compile and search team knowledge"""
     result = CUJResult(
         journey_id=13,
-        name="Knowledge Compilation & Retrieval",
-        persona="Tech lead managing team knowledge across sessions",
+        name="Knowledge compilation",
+        persona="Technical lead collecting decisions from several sessions",
         description=(
-            "Ingest session transcripts, compile memories into cross-linked articles, "
-            "lint the knowledge base, and search via compiled index."
+            "Extract statements from three transcripts, compile them into articles, check the "
+            "articles and search them"
         ),
     )
 
@@ -1212,12 +1196,13 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
             total_stored += extraction.stored_count
 
         dur_ingest = _elapsed_ms(t0)
+        stored_tokens = sum(_count_tokens(memory["text"]) for memory in api.list_memories())
 
         step1 = StepResult(
             name="ingest_transcripts",
             input_tokens=total_input,
-            output_tokens=total_stored * 15,  # ~15 tokens per stored insight
-            savings_pct=_savings_pct(total_input, total_stored * 15),
+            output_tokens=stored_tokens,
+            savings_pct=_savings_pct(total_input, stored_tokens),
             duration_ms=dur_ingest,
             extra={
                 "transcripts_ingested": len(transcripts),
@@ -1360,8 +1345,9 @@ def run_all_cujs(verbose: bool = False, journey_filter: int | None = None) -> CU
         baseline.journeys.append(result)
 
     # Build summary
-    total_in = sum(j.total_input_tokens for j in baseline.journeys)
-    total_out = sum(j.total_output_tokens for j in baseline.journeys)
+    measured = [j for j in baseline.journeys if not j.invented_input]
+    total_in = sum(j.total_input_tokens for j in measured)
+    total_out = sum(j.total_output_tokens for j in measured)
     passed = sum(1 for j in baseline.journeys if j.passed)
     baseline.summary = {
         "total_journeys": len(baseline.journeys),
@@ -1386,19 +1372,20 @@ _SEPARATOR = (
 
 
 def _print_table(baseline: CUJBaseline) -> None:
-    print("\n=== gotcontext.ai Critical User Journey Baselines ===\n")
-    print(_ROW_FMT.format("CUJ", "Journey", "Input Tokens", "Output Tokens", "Savings", "Status"))
+    print("\nCritical user journeys\n")
+    print(_ROW_FMT.format("CUJ", "Journey", "Input tokens", "Output tokens", "Saved", "Status"))
     print(_SEPARATOR)
 
     for j in baseline.journeys:
         in_str = f"{j.total_input_tokens:,}" if j.total_input_tokens else "--"
         out_str = f"{j.total_output_tokens:,}" if j.total_output_tokens else "--"
         sav_str = f"{j.total_savings_pct:.1f}%" if j.total_savings_pct else "--"
+        name = f"{j.name} (*)" if j.invented_input else j.name
         status = "PASS" if j.passed else "FAIL"
         print(
             _ROW_FMT.format(
                 str(j.journey_id),
-                j.name[:36],
+                name,
                 in_str,
                 out_str,
                 sav_str,
@@ -1413,11 +1400,9 @@ def _print_table(baseline: CUJBaseline) -> None:
     passed = s.get("passed", 0)
     total = s.get("total_journeys", 0)
 
-    print(f"\nTOTAL: {passed}/{total} journeys passed")
-    print(
-        f"Aggregate: {total_in:,} input tokens -> {total_out:,} output tokens "
-        f"({pct:.1f}% savings)"
-    )
+    print("\n(*) Invented usage figures, not included in the total")
+    print(f"Passed: {passed} of {total}")
+    print(f"Total: {total_in:,} input tokens, {total_out:,} output tokens, {pct:.1f}% saved")
 
 
 # ---------------------------------------------------------------------------
@@ -1427,20 +1412,20 @@ def _print_table(baseline: CUJBaseline) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run Critical User Journey baselines for gotcontext.ai"
+        description="Run the critical user journeys and report token counts"
     )
     parser.add_argument("--verbose", action="store_true", help="Print step-level details")
     parser.add_argument(
         "--journey",
         type=int,
-        choices=range(1, 13),
+        choices=range(1, len(ALL_CUJS) + 1),
         metavar="N",
-        help="Run only journey N (1-12)",
+        help=f"Run only journey N (1-{len(ALL_CUJS)})",
     )
     parser.add_argument(
         "--output",
         metavar="FILE",
-        help="Write JSON baseline to FILE",
+        help="Write the results to FILE as JSON",
     )
     args = parser.parse_args()
 
@@ -1453,7 +1438,7 @@ def main() -> int:
             json.dumps(asdict(baseline), indent=2, default=str),
             encoding="utf-8",
         )
-        print(f"\nBaseline saved to {out_path}")
+        print(f"\nResults written to: {out_path}")
 
     failed = baseline.summary.get("failed", 0)
     return 0 if failed == 0 else 1

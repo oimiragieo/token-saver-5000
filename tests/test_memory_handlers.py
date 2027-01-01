@@ -95,3 +95,15 @@ async def test_summarize_and_profile_handlers(memory_context):
     assert summary["summary"]["memory_count"] == 2
     assert profile["profile"]["user_id"] == "alice"
     assert len(profile["profile"]["preferences"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_a_memory_with_invalid_metadata_is_not_stored():
+    from src.handlers.memory_handlers import handle_add_memory
+
+    api = MemoryAPI()
+
+    with pytest.raises(ValueError, match="metadata"):
+        await handle_add_memory({"memory_api": api}, {"text": "Use tabs", "metadata": ["x"]})
+
+    assert api.list_memories() == []

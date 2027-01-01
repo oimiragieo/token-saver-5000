@@ -43,7 +43,7 @@ def test_account_mapping_two_level_bounds_and_lru_over_idle_accounts():
         assert stats["total"] == 2
         assert stats["max_items"] == 2
 
-    # Unseen-account reads must NOT create buckets or evict active accounts.
+    # Reading an unknown account does not create a bucket or evict an active account.
     with account("ghost"):
         assert "a2" not in mapping
         assert len(mapping) == 0
@@ -63,7 +63,7 @@ def test_account_mapping_two_level_bounds_and_lru_over_idle_accounts():
 
 def test_feeds_enforce_per_account_capacity_isolation_and_separate_unowned_namespace():
     registry = ConnectorRegistry()
-    config = {"pages": [{"url": "https://example.test"}]}
+    config = {"pages": [{"url": "https://example.test", "content": "Text"}]}
 
     registry.create_feed(name="same", connector_type="web", config=config, metadata={"owner": None})
     with account("bob"):
@@ -175,8 +175,7 @@ def test_prompt_validation_failures_consume_zero_capacity():
             registry.deploy_version(default_name, 2, "production")
 
     with account("bob"):
-        # Unacknowledged prefix change on a default template shouldn't copy-on-write
-        # unless deploy actually succeeds; failing update on default consumes 0.
+        # A rejected update of a default template does not create a copy for the account.
         with pytest.raises(ValueError, match="At least one field must change"):
             registry.update_template(default_name)
         assert len(registry._templates) == 0

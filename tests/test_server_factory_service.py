@@ -1,13 +1,4 @@
-"""Contract tests for app-layer server factory service, part 1/3.
-
-Split 2026-08-24 (backlog N10, pure file-size hygiene -- no test logic
-changed). This part covers: core-component construction, class-override
-resolution, build-kwargs mapping, helper configs, class-dispatch subclass
-overrides, and service/core-runtime layer wiring.
-
-See test_server_factory_service_contracts.py (part 2) and
-test_server_factory_service_validation_chain.py (part 3) for the rest.
-"""
+"""Server factory service: core components, class overrides and wiring of the layers."""
 
 from __future__ import annotations
 
@@ -72,8 +63,9 @@ def test_factory_build_uses_cwd_and_home_for_path_validator():
 
     captured = {}
 
-    def path_validator_cls(*, allowed_base_dirs):
+    def path_validator_cls(*, allowed_base_dirs, is_refused):
         captured["dirs"] = allowed_base_dirs
+        captured["refused"] = is_refused("/home/test/.ssh/id_ed25519")
         return {"ok": True}
 
     def noop(*args, **kwargs):
@@ -81,8 +73,8 @@ def test_factory_build_uses_cwd_and_home_for_path_validator():
 
     module.ServerFactoryService.build(
         preload_code_model=True,
-        cwd="C:/repo",
-        home_dir="C:/Users/test",
+        cwd="/repo",
+        home_dir="/home/test",
         max_ace_contexts=100,
         code_adapter_cls=noop,
         blind_spot_cls=noop,
@@ -110,7 +102,8 @@ def test_factory_build_uses_cwd_and_home_for_path_validator():
         logger=Mock(),
     )
 
-    assert captured["dirs"] == ["C:/repo", "C:/Users/test"]
+    assert captured["dirs"] == ["/repo", "/home/test"]
+    assert captured["refused"]
 
 
 def test_factory_build_default_delegates_to_build_with_production_wiring():
@@ -371,15 +364,7 @@ def test_build_helpers_expose_expected_default_configs():
     ace_cfg = module.ServerFactoryService.ace_framework_kwargs()
     monitor = module.ServerFactoryService.default_context_window_monitor()
 
-    # Production MCP build uses the adaptive "auto" ratio (see
-    # code_adapter_config docstring + tests/test_read_skeleton_auto_fidelity.py).
-    # The fixed 0.2 floored small docs to a single node; "auto" keeps small/
-    # medium docs faithful while large docs stay aggressive.
-    #
-    # A1 (2026-06-08): the flagship text encoder default is now
-    # ``src.constants.DEFAULT_TEXT_MODEL`` (bge-small-en-v1.5; was all-MiniLM-L6-v2).
-    # Reference the constant so this assertion tracks the upgrade and any
-    # ``DEFAULT_TEXT_MODEL`` env override rather than hard-coding the model id.
+    # The server uses the adaptive ratio, see tests/test_read_skeleton_auto_fidelity.py.
     from src.constants import DEFAULT_TEXT_MODEL
 
     assert code_cfg == {
@@ -847,7 +832,7 @@ def test_build_core_runtime_layer_wires_foundational_dependencies():
         pass
 
     class PathValidator:
-        def __init__(self, *, allowed_base_dirs):
+        def __init__(self, *, allowed_base_dirs, is_refused):
             captured["allowed_base_dirs"] = allowed_base_dirs
 
     class ACEFramework:
@@ -861,8 +846,8 @@ def test_build_core_runtime_layer_wires_foundational_dependencies():
     logger = Mock()
 
     core = module.ServerFactoryService.build_core_runtime_layer(
-        cwd="C:/repo",
-        home_dir="C:/Users/test",
+        cwd="/repo",
+        home_dir="/home/test",
         max_ace_contexts=17,
         afm_config=AFMConfig(),
         focus_manager_cls=FocusManager,
@@ -885,7 +870,7 @@ def test_build_core_runtime_layer_wires_foundational_dependencies():
     assert isinstance(core["ace_contexts"], ACEContexts)
     assert isinstance(core["focus_manager"], FocusManager)
 
-    assert captured["allowed_base_dirs"] == ["C:/repo", "C:/Users/test"]
+    assert captured["allowed_base_dirs"] == ["/repo", "/home/test"]
     assert (
         captured["resource_limits_kwargs"] == module.ServerFactoryService.resource_limits_kwargs()
     )

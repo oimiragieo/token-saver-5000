@@ -208,7 +208,7 @@ def test_external_actions_are_pinned_to_commit_shas():
             found += 1
             if not re.search(r"@[0-9a-f]{40}$", match.group(1)) or "# v" not in match.group(2):
                 unpinned.append(f"{path.name}:{number}: {line.strip()}")
-    assert found, "matched no actions; the guard would be vacuous"
+    assert found, "no actions found"
     assert not unpinned, "pin to a full commit SHA with a '# vX.Y.Z' comment:\n" + "\n".join(
         unpinned
     )

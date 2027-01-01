@@ -1,27 +1,11 @@
-"""The ONNX embedder must serve without torch, and must not change its vectors.
+"""The ONNX embedder works without torch and returns the same vectors.
 
-WHY THIS EXISTS. `optimum.onnxruntime` and `transformers.AutoTokenizer` both
-pull torch in when the first embedding is COMPUTED -- not at import, which is
-what made this expensive to see: `embeddings_onnx` imports torch inside
-functions and so measured clean at boot while dragging ~1.25GB of torch into
-every runtime image anyway.
+`optimum.onnxruntime` and `transformers.AutoTokenizer` import torch when the first text is
+encoded. For a cached model the embedder therefore uses `onnxruntime.InferenceSession` and the
+`tokenizers` package.
 
-    optimum.onnxruntime                    pulls torch -> True
-    transformers.AutoTokenizer             pulls torch -> True
-    onnxruntime alone                      pulls torch -> False
-    tokenizers (the Rust lib) alone        pulls torch -> False
-
-So the cached-model path now builds its session with
-`onnxruntime.InferenceSession` and tokenizes with the Rust `tokenizers` lib.
-Measured old-vs-new on the real class: worst per-element difference 1.49e-08
-(float32 precision) with `torch_loaded` False vs True.
-
-THE TRAP THIS LOCKS. A first port used CLS pooling for every model and drifted
-4.68e-02 cosine on bge-small, which is MEAN-pooled -- one step from being filed
-as "raw onnxruntime is not equivalent" when the probe was what was wrong.
-`_uses_cls_pooling` must therefore be honoured on the raw path too: a single
-global pooling choice is right for whichever family you tested and silently
-wrong for the other, and nothing about the output SHAPE reveals it.
+BGE and granite models use the CLS token, MiniLM models the mean of all tokens. Both paths must
+follow `_uses_cls_pooling`: the wrong choice returns vectors of the same shape.
 """
 
 from __future__ import annotations
@@ -39,18 +23,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _model_is_cached() -> bool:
-    """Is the exported model on disk? A PURE FILESYSTEM fact, deliberately.
+    """Whether the exported model file exists.
 
-    The first version of this called `_find_tokenizer_file`, which is part of
-    the mechanism under test -- so a red-check that disabled that function
-    turned the headline test from FAIL into SKIP. A skip reads as green, so a
-    regression in the torch-free path would have silently switched its own
-    guard off. A population gate must never share a mechanism with the thing it
-    gates.
-
-    Tokenizer discovery is now inside the assertions where it belongs: if the
-    model is cached and the tokenizer cannot be found, that is a FAILURE to
-    report, not a reason to stay quiet.
+    The check does not use the code under test. If the model is there and the tokenizer is not
+    found, the tests must fail, not be skipped.
     """
     m = ONNXEmbeddingManager()
     d = m.cache_dir / m.model_name.replace("/", "_")
@@ -107,10 +83,9 @@ def _manager_with_stubs(
 
 
 def test_raw_path_honours_the_per_model_pooling_selector() -> None:
-    """CLS for granite, mask-weighted MEAN for bge -- on the RAW path too.
+    """BGE and granite models use the CLS token, MiniLM models the mean.
 
-    Built so the two poolings CANNOT coincide: token 0 is all ones and the rest
-    are all zeros, so CLS gives 1.0 and mean over 3 tokens gives 1/3.
+    Token 0 is all ones and the others are zeros: 1.0 for CLS, 1/3 for the mean.
     """
     hidden = np.zeros((1, 3, 4), dtype=np.float32)
     hidden[0, 0, :] = 1.0
@@ -118,15 +93,13 @@ def test_raw_path_honours_the_per_model_pooling_selector() -> None:
     granite = _manager_with_stubs("onnx-community/granite-embedding-small-english-r2-ONNX", hidden)
     bge = _manager_with_stubs("BAAI/bge-small-en-v1.5", hidden)
 
-    assert _uses_cls_pooling(granite.model_name) is True
-    assert _uses_cls_pooling(bge.model_name) is False
+    minilm = _manager_with_stubs("sentence-transformers/all-MiniLM-L6-v2", hidden)
 
-    cls_vec = granite._encode_raw(["x"])
-    mean_vec = bge._encode_raw(["x"])
-
-    assert np.allclose(cls_vec, 1.0), f"granite must use CLS pooling, got {cls_vec}"
-    assert np.allclose(mean_vec, 1.0 / 3.0), f"bge must use MEAN pooling, got {mean_vec}"
-    assert not np.allclose(cls_vec, mean_vec), "the fixture cannot discriminate the two poolings"
+    for model in (granite, bge):
+        assert _uses_cls_pooling(model.model_name) is True
+        assert np.allclose(model._encode_raw(["x"]), 1.0)
+    assert _uses_cls_pooling(minilm.model_name) is False
+    assert np.allclose(minilm._encode_raw(["x"]), 1.0 / 3.0)
 
 
 def test_token_type_ids_are_sent_only_when_the_session_declares_them() -> None:
@@ -147,11 +120,9 @@ def test_token_type_ids_are_sent_only_when_the_session_declares_them() -> None:
 
 
 def test_an_all_padding_row_does_not_become_nan() -> None:
-    """The caller guards zero NORMS, not zero token COUNTS.
+    """A row without tokens does not cause a division by zero.
 
-    A NaN introduced by dividing by a zero token count would slip past that
-    guard and corrupt cosine ranking silently, which is the worst available
-    outcome: no error, wrong order.
+    NaN values would change the order of search results without an error.
     """
     hidden = np.ones((1, 2, 4), dtype=np.float32)
     m = _manager_with_stubs("BAAI/bge-small-en-v1.5", hidden)
@@ -192,11 +163,9 @@ def test_a_cold_model_routes_to_the_export_path(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(not _model_is_cached(), reason="ONNX model not in the local cache")
 def test_a_real_encode_does_not_load_torch() -> None:
-    """THE HEADLINE, in a SUBPROCESS.
+    """Encoding a text in a new process does not import torch.
 
-    In-process this can only ever pass, because pytest has already imported
-    torch through some other test. The claim is about a fresh interpreter --
-    which is what the runtime image actually is.
+    In this process another test may already have imported it.
     """
     code = (
         "import sys; "

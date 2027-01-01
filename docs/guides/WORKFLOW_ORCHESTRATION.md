@@ -1,55 +1,61 @@
-# Workflow Orchestration Guide
+# Workflows
 
-This guide turns the scattered tool-level hints into concrete workflows for real deployments.
+This page shows sequences of tools for common tasks. It is for developers who write instructions for agents or call the tools from an application. The [tools reference](MCP_TOOLS_GUIDE.md) describes the parameters.
 
-## Core Compression Workflow
+The first workflow needs only the tools of the `core_stable` profile, except for `should_compress` and `advise_context`. The other workflows need the `full` profile.
 
-Use this when you want the normal "compress first, expand only where needed" path:
+## Read a large document
 
-1. `should_compress` to decide if the payload is large enough to benefit.
-2. `ingest_context` to build the semantic graph.
-3. `read_skeleton` to get the compact overview.
-4. `search_semantic` to find task-relevant nodes.
-5. `modulate_region` to expand only the nodes you need.
-6. `advise_context` to shape the final prompt for the target model and budget.
+1. `should_compress` estimates from the file size whether compression is useful.
+2. `ingest_context` stores the text under a `file_id`.
+3. `read_skeleton` returns the outline.
+4. `search_semantic` finds the sections for a question.
+5. `modulate_region` returns these sections. Use `RAW` for the original text.
+6. `advise_context` optionally analyzes the stored documents and recommends which of them to shorten or remove from the context.
 
-## Query-Critical Workflow
+## Answer a question that must be correct
 
-Use this when correctness matters more than raw speed:
+1. `ingest_context` stores the source.
+2. `read_skeleton` with `query` returns an outline for the question.
+3. `search_semantic` with `evidence_aware` reports whether matching sections exist.
+4. `modulate_region` at `RAW` returns the original text of the sections. Base the answer on this text, not on the outline.
+5. `check_blind_spots` lists similar sections that were not read.
 
-1. `ingest_context`
-2. `read_skeleton` with query-guided or evidence-aware settings
-3. `search_semantic`
-4. `recommend_fidelity`
-5. `modulate_region`
-6. `create_handoff_bundle` when another agent or teammate will continue the task
+The checks compare similarity. They can miss errors, so a person must review important answers. See [similarity checks](MCP_TOOLS_GUIDE.md#similarity-checks).
 
-## Prompt and Memory Workflow
+## Hand over work
 
-Use this when the system is acting like a context platform instead of a one-shot compressor:
+1. `create_handoff_bundle` stores the outline of a document and, with `query`, the matching sections. Use `metadata` for decisions and open questions.
+2. The other agent calls `replay_handoff_bundle` with the `bundle_id` and receives the same content.
 
-1. `add_memory` to store durable user or team preferences.
-2. `search_memory` or `get_user_profile` before prompt assembly.
-3. `create_prompt_template` or `update_prompt_template` to keep static prompt sections versioned.
-4. `deploy_prompt_version` to promote known-good prompts.
-5. `optimize_for_model` before final inference when provider-specific costs or cache behavior matter.
+The bundle is kept in the memory of the server, so both agents must use the same server process.
 
-## Connector and Refresh Workflow
+## Use memories and prompt templates
 
-Use this when upstream systems are feeding Token Saver 5000:
+1. `add_memory` stores facts or preferences of a user or a team.
+2. `search_memory` or `get_user_profile` returns them when a prompt is created.
+3. `create_prompt_template` and `update_prompt_template` store versions of a prompt.
+4. `deploy_prompt_version` assigns a label to the version in use.
+5. `render_prompt_template` creates the prompt in an order that suits [prompt caching](PROMPT_CACHING.md).
 
-1. `create_connector_feed`
-2. `sync_connector_feed`
-3. `check_file_sync` before expensive downstream reasoning
-4. `diff_cached_file` or `diff_reingest` when source changes are detected
-5. `get_version_history` when operators need change visibility
+Memories and templates are [kept in memory](MCP_TOOLS_GUIDE.md#data-that-is-kept-in-memory) and are lost when the server stops.
 
-## Multi-Tenant Workflow Guardrails
+## Follow changing sources
 
-When requests come from a shared web or SaaS surface:
+For files that the server can read:
 
-1. Attach `workspace_id` first.
-2. Add `user_id`, `agent_id`, and `session_id` when the workflow needs narrower isolation.
-3. Keep those scope fields stable through memory, prompts, connector feeds, temporal queries, and bundle replay.
+1. `ingest_directory` ingests the files of a directory.
+2. `check_file_sync` reports whether an ingested file has changed.
+3. `diff_cached_file` shows the changes.
+4. `refresh_document` ingests the new content.
+5. `get_version_history` lists the stored versions.
 
-Read `docs/deployment/SAAS_MULTI_TENANT.md` for the full isolation model.
+See [File synchronization](FILE_SYNC.md).
+
+For content that another program exports from a website, GitHub, S3 or Slack, pass it to `create_connector_feed` and then call `sync_connector_feed`. The server does not connect to these services. See [Connector feeds](MCP_TOOLS_GUIDE.md#connector-feeds).
+
+## Separate projects and users
+
+Add `workspace_id` to each call, and `user_id`, `agent_id` or `session_id` when you need a finer separation. Use the same values for all calls that belong together. Different values refer to different documents.
+
+These fields organize data. They do not protect it, because the caller chooses them. See [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) for isolation between customers.

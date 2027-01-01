@@ -1,10 +1,12 @@
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 from src.code_compression_adapter import CodeCompressionAdapter
 
 
 def test_semantic_compressor_purge_document_caches():
     """Verify purge_document_caches clears baseline skeletons, stats, and pagerank caches."""
     compressor = object.__new__(SemanticCompressor)
+    CompressorState.__init__(compressor)
     compressor._baseline_skeleton_cache = {"doc_1": "skeleton_1", "doc_2": "skeleton_2"}
     compressor._baseline_skeleton_stats = {
         "doc_1": {"skeleton_tokens": 10, "ratio": 0.5},
@@ -36,6 +38,7 @@ def test_semantic_compressor_purge_document_caches():
 def test_code_compression_adapter_deletes_document_caches():
     """Verify delete_document_from_memory on CodeCompressionAdapter purges underlying caches."""
     tc = object.__new__(SemanticCompressor)
+    CompressorState.__init__(tc)
     tc.chunks = {}
     tc.graphs = {}
     tc.file_metadata = {}

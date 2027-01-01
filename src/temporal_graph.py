@@ -218,6 +218,9 @@ class TemporalGraph:
                 )
 
             for removed_fact_id in sorted(previous_fact_ids - current_fact_ids):
+                history = self._fact_history.get(removed_fact_id, [])
+                if self._latest_version_before(history, observed_at, active_only=True) is None:
+                    continue  # Invalidated earlier.
                 self._invalidate_active_fact_locked(
                     removed_fact_id,
                     reason="removed_from_document_state",

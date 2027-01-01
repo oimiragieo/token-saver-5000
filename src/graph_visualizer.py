@@ -1,18 +1,4 @@
-"""
-Graph Visualization Module for Token Saver 5000
-
-Provides multiple visualization formats for semantic compression graphs:
-- ASCII text rendering for terminal display
-- JSON export for programmatic access
-- HTML interactive visualization via pyvis
-- GraphML export for graph analysis tools
-
-Key Features:
-- Highlights top-importance nodes (PageRank scores)
-- Shows edge weights (semantic similarity)
-- Explains compression decisions (why nodes were kept/dropped)
-- Supports customizable layouts and filtering
-"""
+"""Render the semantic graph of a document as text, JSON, HTML or GraphML."""
 
 import json
 import logging
@@ -26,25 +12,21 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class VisualizationConfig:
-    """Configuration for graph visualization."""
+    """Options of the visualization."""
 
-    max_nodes: int = 50  # Limit nodes for readability
-    min_importance: float = 0.0  # Filter low-importance nodes
+    max_nodes: int = 50
+    min_importance: float = 0.0
     show_edge_weights: bool = True
-    highlight_skeleton: bool = True  # Highlight nodes in skeleton
-    layout: str = "spring"  # spring, circular, hierarchical
 
 
 class GraphVisualizer:
     """
-    Visualizes semantic compression graphs in multiple formats.
-
-    Supports ASCII rendering, JSON/GraphML export, and interactive HTML.
+    Render and export the graphs of a compressor.
     """
 
     def __init__(self, compressor):
         """
-        Initialize the graph visualizer.
+        Create a visualizer.
 
         Args:
             compressor: SemanticCompressor instance with graphs and chunks
@@ -54,40 +36,32 @@ class GraphVisualizer:
 
     def render_ascii(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
         """
-        Render semantic graph as ASCII text for terminal display.
+        Return the most important nodes and their edges as text.
 
         Args:
             file_id: Document ID to visualize
             config: Optional visualization configuration
 
-        Returns:
-            ASCII representation of the graph
-
-        Example output:
+        Example:
             ```
-            Semantic Graph: quantum_paper (10 nodes, 15 edges)
+            Semantic Graph: paper (10 nodes, 15 edges)
 
             Top Nodes by Importance:
-            ★ quantum_paper_n0 [0.18] "Quantum computing uses qubits..."
-            ★ quantum_paper_n3 [0.14] "Superposition enables parallel..."
-              quantum_paper_n1 [0.09] "Entanglement creates correlations..."
+            * paper_n0 [0.18] "Quantum computing uses qubits..."
+            * paper_n3 [0.14] "Superposition enables parallel..."
 
-            Edge connections:
-            n0 --[0.82]--> n3
-            n0 --[0.75]--> n1
-            n3 --[0.79]--> n5
+            Edge Connections (top nodes):
+              n0 --[0.82]--> n3
             ```
         """
         config = config or self.config
 
-        # Get graph and validate
         if file_id not in self.compressor.graphs:
             raise ValueError(f"No graph found for file_id: {file_id}")
 
         graph = self.compressor.graphs[file_id]
         chunks = self.compressor.chunks
 
-        # Filter nodes by importance
         nodes_with_importance = [
             (node_id, chunks[node_id].importance)
             for node_id in graph.nodes
@@ -95,10 +69,8 @@ class GraphVisualizer:
         ]
         nodes_with_importance.sort(key=lambda x: x[1], reverse=True)
 
-        # Limit nodes for readability
         top_nodes = nodes_with_importance[: config.max_nodes]
 
-        # Build ASCII output
         lines = []
         lines.append(
             f"Semantic Graph: {file_id} ({len(graph.nodes)} nodes, {len(graph.edges)} edges)\n"
@@ -108,21 +80,18 @@ class GraphVisualizer:
         for node_id, importance in top_nodes:
             chunk = chunks[node_id]
             preview = chunk.text[:50] + "..." if len(chunk.text) > 50 else chunk.text
-            preview = preview.replace("\n", " ")  # Single line
+            preview = preview.replace("\n", " ")
 
-            # Highlight skeleton nodes with star
-            marker = "★" if config.highlight_skeleton else " "
-            lines.append(f'{marker} {node_id} [{importance:.2f}] "{preview}"')
+            lines.append(f'  {node_id} [{importance:.2f}] "{preview}"')
 
-        # Show edge connections for top nodes
         lines.append("\nEdge Connections (top nodes):")
-        top_node_ids = {node_id for node_id, _ in top_nodes[:10]}  # Top 10 for edges
+        top_node_ids = {node_id for node_id, _ in top_nodes[:10]}
 
         edge_count = 0
         for u, v, data in graph.edges(data=True):
             if u in top_node_ids or v in top_node_ids:
                 weight = data.get("weight", 0.0)
-                u_short = u.split("_")[-1]  # n0, n1, etc.
+                u_short = u.split("_")[-1]  # The "n0" of "paper_n0"
                 v_short = v.split("_")[-1]
 
                 if config.show_edge_weights:
@@ -131,7 +100,7 @@ class GraphVisualizer:
                     lines.append(f"  {u_short} --> {v_short}")
 
                 edge_count += 1
-                if edge_count >= 20:  # Limit edges for readability
+                if edge_count >= 20:
                     lines.append(f"  ... ({len(graph.edges) - 20} more edges)")
                     break
 
@@ -139,49 +108,47 @@ class GraphVisualizer:
 
     def export_json(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
         """
-        Export semantic graph as JSON for programmatic access.
+        Return the graph as JSON.
 
         Args:
             file_id: Document ID to export
             config: Optional visualization configuration
 
-        Returns:
-            JSON string representation of the graph
-
-        Format:
+        Example:
             ```json
             {
-              "file_id": "quantum_paper",
+              "file_id": "paper",
               "nodes": [
                 {
-                  "id": "quantum_paper_n0",
+                  "id": "paper_n0",
                   "text": "Quantum computing...",
                   "importance": 0.18,
                   "tokens": 45,
-                  "position": 0
+                  "position": 0,
+                  "entities": ["quantum"]
                 }
               ],
               "edges": [
-                {"source": "quantum_paper_n0", "target": "quantum_paper_n3", "weight": 0.82}
+                {"source": "paper_n0", "target": "paper_n3", "weight": 0.82}
               ],
               "stats": {
                 "total_nodes": 10,
                 "total_edges": 15,
-                "avg_importance": 0.10
+                "avg_importance": 0.10,
+                "max_importance": 0.18,
+                "min_importance": 0.02
               }
             }
             ```
         """
         config = config or self.config
 
-        # Get graph and validate
         if file_id not in self.compressor.graphs:
             raise ValueError(f"No graph found for file_id: {file_id}")
 
         graph = self.compressor.graphs[file_id]
         chunks = self.compressor.chunks
 
-        # Build nodes list
         nodes = []
         for node_id in graph.nodes:
             if node_id not in chunks:
@@ -202,14 +169,11 @@ class GraphVisualizer:
                 }
             )
 
-        # Sort by importance
         nodes.sort(key=lambda n: n["importance"], reverse=True)
 
-        # Limit nodes
         nodes = nodes[: config.max_nodes]
         node_ids = {n["id"] for n in nodes}
 
-        # Build edges list (only for included nodes)
         edges = []
         for u, v, data in graph.edges(data=True):
             if u in node_ids and v in node_ids:
@@ -221,7 +185,6 @@ class GraphVisualizer:
                     }
                 )
 
-        # Calculate stats
         importance_values = [n["importance"] for n in nodes]
         avg_importance = (
             sum(importance_values) / len(importance_values) if importance_values else 0.0
@@ -244,28 +207,21 @@ class GraphVisualizer:
 
     def export_graphml(self, file_id: str, output_path: str) -> str:
         """
-        Export semantic graph as GraphML for analysis tools (Gephi, Cytoscape).
+        Write the graph to a GraphML file, for example for Gephi or Cytoscape.
 
         Args:
             file_id: Document ID to export
-            output_path: Path to save GraphML file
+            output_path: Path of the file
 
         Returns:
-            Success message with file path
-
-        GraphML format is a standard XML-based graph format supported by:
-        - Gephi (graph visualization and exploration)
-        - Cytoscape (network analysis)
-        - igraph, NetworkX (programmatic analysis)
+            Message with the path and the size of the graph
         """
-        # Get graph and validate
         if file_id not in self.compressor.graphs:
             raise ValueError(f"No graph found for file_id: {file_id}")
 
         graph = self.compressor.graphs[file_id]
         chunks = self.compressor.chunks
 
-        # Create annotated graph with node data
         annotated_graph = nx.Graph()
 
         for node_id in graph.nodes:
@@ -273,17 +229,15 @@ class GraphVisualizer:
                 chunk = chunks[node_id]
                 annotated_graph.add_node(
                     node_id,
-                    text=chunk.text[:200],  # Truncate for file size
+                    text=chunk.text[:200],  # Limits the size of the file
                     importance=float(chunk.importance),
                     tokens=chunk.metadata.get("tokens", 0),
                     position=chunk.metadata.get("position", 0),
                 )
 
-        # Copy edges
         for u, v, data in graph.edges(data=True):
             annotated_graph.add_edge(u, v, weight=float(data.get("weight", 0.0)))
 
-        # Write GraphML
         nx.write_graphml(annotated_graph, output_path)
 
         return f"Exported graph to {output_path} ({len(annotated_graph.nodes)} nodes, {len(annotated_graph.edges)} edges)"
@@ -292,22 +246,18 @@ class GraphVisualizer:
         self, file_id: str, output_path: str, config: Optional[VisualizationConfig] = None
     ) -> str:
         """
-        Generate interactive HTML visualization using pyvis.
+        Write an interactive HTML page with the graph. This needs the pyvis package.
+
+        The color and size of a node show its importance, and the width of an edge shows the
+        similarity.
 
         Args:
             file_id: Document ID to visualize
-            output_path: Path to save HTML file
+            output_path: Path of the file
             config: Optional visualization configuration
 
         Returns:
-            Success message with file path
-
-        Creates an interactive HTML page with:
-        - Draggable nodes
-        - Zoom and pan
-        - Node tooltips with text preview
-        - Color-coded by importance
-        - Edge thickness by similarity
+            Message with the path and the number of nodes
         """
         try:
             from pyvis.network import Network
@@ -318,20 +268,17 @@ class GraphVisualizer:
 
         config = config or self.config
 
-        # Get graph and validate
         if file_id not in self.compressor.graphs:
             raise ValueError(f"No graph found for file_id: {file_id}")
 
         graph = self.compressor.graphs[file_id]
         chunks = self.compressor.chunks
 
-        # Create pyvis network
         net = Network(
             height="750px", width="100%", notebook=False, heading=f"Semantic Graph: {file_id}"
         )
-        net.barnes_hut()  # Better layout algorithm
+        net.barnes_hut()
 
-        # Filter and add nodes
         nodes_with_importance = [
             (node_id, chunks[node_id].importance)
             for node_id in graph.nodes
@@ -345,62 +292,53 @@ class GraphVisualizer:
             chunk = chunks[node_id]
             preview = chunk.text[:100] + "..." if len(chunk.text) > 100 else chunk.text
 
-            # Color by importance (green = high, red = low)
-            importance_normalized = min(importance * 5, 1.0)  # Scale up for visibility
+            # High importance is green, low importance is red.
+            importance_normalized = min(importance * 5, 1.0)
             color = f"rgba({int(255 * (1 - importance_normalized))}, {int(255 * importance_normalized)}, 0, 0.8)"
 
-            # Size by importance
             size = 10 + (importance * 100)
 
             net.add_node(
                 node_id,
-                label=node_id.split("_")[-1],  # n0, n1, etc.
+                label=node_id.split("_")[-1],
                 title=f"{node_id}\nImportance: {importance:.3f}\n\n{preview}",
                 color=color,
                 size=size,
             )
 
-        # Add edges
         for u, v, data in graph.edges(data=True):
             if u in node_ids and v in node_ids:
                 weight = data.get("weight", 0.0)
-                # Edge thickness by weight
                 width = 1 + (weight * 5)
                 net.add_edge(u, v, value=width, title=f"Similarity: {weight:.2f}")
 
-        # Save HTML
         net.save_graph(output_path)
 
         return f"Generated interactive visualization: {output_path} ({len(node_ids)} nodes)"
 
     def explain_compression_decision(self, file_id: str, node_id: str) -> str:
         """
-        Explain why a specific node was kept or dropped in compression.
+        Return whether a node is in the skeleton, with its importance and its neighbors.
 
         Args:
             file_id: Document ID
-            node_id: Specific node to explain
-
-        Returns:
-            Human-readable explanation of compression decision
+            node_id: Node to explain
 
         Example:
             ```
-            Node: quantum_paper_n3
+            Node: paper_n3
             Status: [KEPT] (in skeleton)
 
             Reasons:
-            - High importance score (0.14, top 20%)
-            - Highly connected (5 edges above threshold)
-            - Central position in semantic cluster
-            - Contains key entities: [superposition, entanglement]
+            - Importance score: 0.140 (rank 2/10, top 20%)
+            - Connectivity: 5 strong edges (7 total)
+            - Key entities: ['superposition', 'entanglement']
+            - Token count: 42
 
-            Connected to:
-            - quantum_paper_n0 (0.82 similarity) - central concept
-            - quantum_paper_n5 (0.79 similarity) - supporting detail
+            Top Connected Nodes:
+              - paper_n0 (similarity: 0.82, importance: 0.180)
             ```
         """
-        # Get graph and validate
         if file_id not in self.compressor.graphs:
             raise ValueError(f"No graph found for file_id: {file_id}")
 
@@ -412,12 +350,11 @@ class GraphVisualizer:
 
         chunk = chunks[node_id]
 
-        # Reuse baseline selection so tied scores and repeated passages match the rendered view.
+        # The selection of the skeleton itself handles equal scores and repeated passages.
         file_nodes = [(nid, chunks[nid]) for nid in graph if nid in chunks]
         _, count = self.compressor._skeleton_budget(file_id, file_nodes)
         in_skeleton = node_id in self.compressor._select_skeleton_nodes(file_nodes, count)
 
-        # Build explanation
         lines = []
         lines.append(f"Node: {node_id}")
         status_marker = "[KEPT] (in skeleton)" if in_skeleton else "[DROPPED] (hidden in skeleton)"
@@ -425,30 +362,25 @@ class GraphVisualizer:
 
         lines.append("Reasons:")
 
-        # Importance ranking
         rank = sum(1 for _, node in file_nodes if node.importance > chunk.importance) + 1
         top_percent = max(1, round(100 * rank / len(file_nodes)))
         lines.append(
             f"- Importance score: {chunk.importance:.3f} (rank {rank}/{len(file_nodes)}, top {top_percent}%)"
         )
 
-        # Connectivity
         edges = list(graph.edges(node_id, data=True))
         high_weight_edges = [
             e for e in edges if e[2].get("weight", 0) > self.compressor.similarity_threshold
         ]
         lines.append(f"- Connectivity: {len(high_weight_edges)} strong edges ({len(edges)} total)")
 
-        # Entities
         entities = chunk.metadata.get("entities", [])
         if entities:
             lines.append(f"- Key entities: {entities}")
 
-        # Token count
         tokens = chunk.metadata.get("tokens", 0)
         lines.append(f"- Token count: {tokens}")
 
-        # Connected nodes
         if edges:
             lines.append("\nTop Connected Nodes:")
             sorted_edges = sorted(edges, key=lambda e: e[2].get("weight", 0), reverse=True)

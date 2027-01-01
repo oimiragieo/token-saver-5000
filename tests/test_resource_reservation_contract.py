@@ -1,10 +1,9 @@
-"""Tests for atomic resource reservation in token-saver-5000 (ARCH-AUDIT-07).
+"""Reservation of resources before a document is ingested.
 
-Proves:
-1. reserve_document / commit_document / release_document contract.
-2. Concurrent reservation prevents two requests from taking the last slot.
-3. Failed ingestion releases uncommitted reservation.
-4. Double commit/release handling and idempotence.
+- reserve_document, commit_document and release_document
+- of two concurrent requests only one gets the last slot
+- a failed ingestion releases its reservation
+- committing or releasing twice has no effect
 """
 
 from __future__ import annotations

@@ -1,22 +1,7 @@
-"""
-Smart Error Message System with Fuzzy Matching
+"""Error messages with suggestions.
 
-This module provides enhanced error messages with "Did you mean?" suggestions
-for common user mistakes like typos in file IDs, node IDs, and enum values.
-
-**Why This Matters:**
-- Users frequently make typos when specifying file_ids, node_ids, fidelity levels
-- Standard errors are unhelpful: "file_id 'quantum_papper' not found"
-- Smart errors suggest corrections: "Did you mean 'quantum_paper'?"
-
-**Features:**
-1. Fuzzy matching using difflib (Python stdlib - no dependencies)
-2. Configurable similarity threshold (default: 0.6 = 60% match)
-3. Multiple suggestion support (top 3 closest matches)
-4. Context-aware error messages with helpful tips
-
-Version: 0.4.1
-Author: Token Saver 5000 Team
+The messages suggest similar values, for example "Did you mean 'quantum_paper'?" for a misspelled
+file ID, node ID or option.
 """
 
 import difflib
@@ -213,10 +198,10 @@ class SmartError:
             ...     "between 1-1000"
             ... )
             ValueError: Invalid num_nodes: -5
-            Tip: Expected: positive integer (between 1-1000)
+            Tip: Expected positive integer (between 1-1000)
         """
         msg = f"Invalid {param_name}: {param_value}"
-        msg += f"\nTip: Expected: {expected_type}"
+        msg += f"\nTip: Expected {expected_type}"
 
         if constraints:
             msg += f" ({constraints})"
@@ -238,10 +223,10 @@ class SmartError:
         Example:
             >>> raise SmartError.missing_required_field("file_id", "ingest_context")
             ValueError: Missing required field 'file_id' in ingest_context
-            Tip: Tip: This field is required and cannot be omitted
+            Tip: This field is required and cannot be omitted
         """
         msg = f"Missing required field '{field_name}' in {parent_object}"
-        msg += "\nTip: Tip: This field is required and cannot be omitted"
+        msg += "\nTip: This field is required and cannot be omitted"
         return ValueError(msg)
 
 

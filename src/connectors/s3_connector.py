@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .base import BaseConnector, ConnectorDocument, source_file_id
+from .base import BaseConnector, ConnectorDocument, require_content, source_file_id
 
 _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 
@@ -31,6 +31,7 @@ class S3Connector(BaseConnector):
             key = obj.get("key")
             if not isinstance(key, str) or not key.strip():
                 raise ValueError("s3 connector objects require non-empty 'key'")
+            require_content(obj, "s3", obj["key"])
 
     def collect_documents(self, config: dict[str, Any]) -> list[ConnectorDocument]:
         self.validate_config(config)
@@ -39,12 +40,12 @@ class S3Connector(BaseConnector):
         documents: list[ConnectorDocument] = []
         for obj in config["objects"]:
             key = obj["key"].strip()
-            content = obj.get("content") or f"Captured S3 object {bucket}/{key}"
+            content = obj["content"]
             documents.append(
                 ConnectorDocument(
                     source_id=f"s3://{bucket}/{key}",
                     file_id=source_file_id(f"s3-{bucket}-{key}", bucket, key),
-                    text=str(content),
+                    text=content,
                     metadata={
                         "connector_type": self.connector_type,
                         "bucket": bucket,

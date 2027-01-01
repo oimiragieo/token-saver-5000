@@ -1,7 +1,4 @@
-"""afm handlers rate limit — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the rate limits of the AFM handlers."""
 
 from unittest.mock import AsyncMock, MagicMock
 import pytest
@@ -38,7 +35,6 @@ class TestAFMHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_afm_add_message_rate_limit(self):
-        """Cover lines 49-50."""
         from src.handlers.afm_handlers import handle_afm_add_message, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -51,7 +47,6 @@ class TestAFMHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_afm_get_context_rate_limit(self):
-        """Cover lines 106-107."""
         from src.handlers.afm_handlers import handle_afm_build_context, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -64,7 +59,6 @@ class TestAFMHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_afm_get_stats_rate_limit(self):
-        """Cover lines 183-184."""
         from src.handlers.afm_handlers import handle_afm_get_stats, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -77,7 +71,6 @@ class TestAFMHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_afm_clear_history_rate_limit(self):
-        """Cover lines 223-224."""
         from src.handlers.afm_handlers import handle_afm_clear_history, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -90,7 +83,6 @@ class TestAFMHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_afm_export_history_rate_limit(self):
-        """Cover lines 270-271."""
         from src.handlers.afm_handlers import handle_afm_export_history, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 
@@ -103,7 +95,6 @@ class TestAFMHandlersRateLimit:
 
     @pytest.mark.asyncio
     async def test_afm_import_history_rate_limit(self):
-        """Cover lines 346-347."""
         from src.handlers.afm_handlers import handle_afm_import_history, RATE_LIMITERS
         from src.rate_limiter import RateLimitExceededError
 

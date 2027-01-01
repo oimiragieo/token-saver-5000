@@ -90,8 +90,10 @@ def normalize_tool_name(tool_name: str) -> str:
 class RouterPolicy:
     """Routing and stubbing policy for schema compression and CacheRouter.
 
-    Core execution tools (``shell``, ``bash``, ``read``, ``read_file``, ``edit``,
-    ``apply_patch``, etc.) are always protected from being stubbed or blacklisted.
+    The blacklist and a non-empty whitelist decide which tools may be called, and they
+    apply to every tool. Pinning only keeps the full schema of a tool in the prompt: it
+    applies to the core execution tools (``shell``, ``bash``, ``read_file``, ``edit``,
+    ``apply_patch``, etc.) and to ``core_pinned_tools``, and never grants access.
     """
 
     blacklist: frozenset[str] | Iterable[str] = field(default_factory=frozenset)
@@ -109,19 +111,13 @@ class RouterPolicy:
             raise ValueError(f"max_schema_tokens must be positive, got {self.max_schema_tokens}")
 
         pinned = frozenset(str(t).strip() for t in self.core_pinned_tools if str(t).strip())
-        # Guarantee core execution tools are never stubbed or omitted.
+        # The schemas of core execution tools are never stubbed.
         self.core_pinned_tools = pinned | DEFAULT_CORE_PINNED_TOOLS
         self._pinned_keys: frozenset[str] = frozenset(
             k for t in self.core_pinned_tools for k in (t.lower(), normalize_tool_name(t)) if k
         )
 
-        raw_blacklist = frozenset(str(t).strip() for t in self.blacklist if str(t).strip())
-        self.blacklist = frozenset(
-            t
-            for t in raw_blacklist
-            if t.lower() not in self._pinned_keys
-            and normalize_tool_name(t) not in self._pinned_keys
-        )
+        self.blacklist = frozenset(str(t).strip() for t in self.blacklist if str(t).strip())
         self._blacklist_keys: frozenset[str] = frozenset(
             k for t in self.blacklist for k in (t.lower(), normalize_tool_name(t)) if k
         )
@@ -141,15 +137,13 @@ class RouterPolicy:
         return lower in DEFAULT_CORE_PINNED_TOOLS or norm in DEFAULT_CORE_PINNED_TOOLS
 
     def is_core_pinned(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is a protected core or pinned execution tool."""
+        """Return ``True`` if the full schema of *tool_name* stays in the prompt."""
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
         return lower in self._pinned_keys or norm in self._pinned_keys
 
     def is_blacklisted(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is blacklisted (never true for core tools)."""
-        if self.is_core_pinned(tool_name):
-            return False
+        """Return ``True`` if *tool_name* is blacklisted."""
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
         return lower in self._blacklist_keys or norm in self._blacklist_keys
@@ -157,8 +151,6 @@ class RouterPolicy:
     def is_whitelisted(self, tool_name: str) -> bool:
         """Return ``True`` if *tool_name* is allowed by the whitelist (or whitelist is empty)."""
         if not self.whitelist:
-            return True
-        if self.is_core_pinned(tool_name):
             return True
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)

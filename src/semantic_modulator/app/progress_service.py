@@ -1,4 +1,4 @@
-"""App-layer progress bar rendering service."""
+"""Renders progress bars as text."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from src.semantic_modulator.app.contract_validation import (
 
 
 class ProgressRequest(TypedDict):
-    """Progress rendering request envelope."""
+    """Arguments of a progress bar."""
 
     percentage: float
     width: int
 
 
 class ProgressRenderService:
-    """Renders compact terminal-friendly progress bars for server diagnostics."""
+    """Renders progress bars as text."""
 
     PROGRESS_REQUEST_KEYS: frozenset[str] = frozenset(ProgressRequest.__annotations__.keys())
 

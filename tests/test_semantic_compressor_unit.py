@@ -1,18 +1,6 @@
-"""
-Unit Tests for SemanticCompressor
+"""Unit tests for SemanticCompressor.
 
-Comprehensive unit tests for semantic_compressor.py module to achieve 95%+ coverage.
-Tests focus on:
-- Chunking logic and boundary cases
-- Graph building and similarity calculations
-- PageRank importance calculation
-- Skeleton generation formatting
-- Entity extraction
-- Search functionality
-- Error handling and edge cases
-
-Run with: pytest tests/test_semantic_compressor_unit.py -v
-Coverage: pytest tests/test_semantic_compressor_unit.py --cov=src.semantic_compressor --cov-report=term-missing -v
+They cover chunks, the graph, PageRank, skeletons, entities, search and errors.
 """
 
 import sys
@@ -52,7 +40,6 @@ class TestSemanticNodeDataclass:
         embedding = np.array([0.1, 0.2, 0.3])
         node = SemanticNode(node_id="test_n0", text="Test", embedding=embedding)
 
-        # This tests line 52: if self.metadata is None
         assert node.metadata is not None
         assert isinstance(node.metadata, dict)
         assert len(node.metadata) == 0
@@ -88,7 +75,6 @@ class TestTokenCounting:
     def test_tiktoken_initialization_failure(self):
         """Test initialization when tiktoken is not available"""
         # Mock tiktoken to raise exception during initialization
-        # This tests lines 107-110
         with patch("src.semantic_compressor.tiktoken.get_encoding") as mock_tiktoken:
             mock_tiktoken.side_effect = Exception("tiktoken not available")
 
@@ -107,7 +93,6 @@ class TestTokenCounting:
         compressor = SemanticCompressor()
 
         # Force fallback by setting use_tiktoken to False
-        # This tests lines 117-122
         compressor.use_tiktoken = False
         compressor.tokenizer = None
 
@@ -115,7 +100,7 @@ class TestTokenCounting:
         tokens = compressor._count_tokens(text)
 
         # Fallback: 1.3 tokens per word
-        # "This is a test sentence." = 5 words → ~6-7 tokens
+        # "This is a test sentence." = 5 words -> ~6-7 tokens
         assert tokens >= 5
         assert isinstance(tokens, int)
 
@@ -124,7 +109,6 @@ class TestTokenCounting:
         compressor = SemanticCompressor()
 
         # Mock tokenizer to raise exception
-        # This tests lines 107-110 and 117-122
         compressor.use_tiktoken = True
         compressor.tokenizer = Mock()
         compressor.tokenizer.encode.side_effect = Exception("Encoding failed")
@@ -167,7 +151,6 @@ Third paragraph is here."""
 
     def test_chunk_empty_paragraphs_filtered(self):
         """Test that empty paragraphs are filtered out"""
-        # This tests line 141: if not para: continue
         text = """First paragraph.
 
 
@@ -180,7 +163,6 @@ Third paragraph."""
 
     def test_chunk_whitespace_paragraphs_filtered(self):
         """Test that whitespace-only paragraphs are filtered"""
-        # Also tests line 141: if not para: continue (after strip())
         text = "First paragraph.\n\n   \n\n\t\t\n\nSecond paragraph."
         chunks = self.compressor._chunk_text(text, max_chunk_size=512)
 
@@ -190,7 +172,6 @@ Third paragraph."""
 
     def test_chunk_large_paragraph_splits_by_sentence(self):
         """Test that large paragraphs split by sentence"""
-        # This tests lines 155-163: sentence splitting logic
         # Create a paragraph that exceeds max_chunk_size
         sentences = [f"This is sentence number {i}. " for i in range(100)]
         large_paragraph = "".join(sentences)
@@ -299,7 +280,6 @@ class TestSummaryGeneration:
 
     def test_generate_summary_truncates_long_sentence(self):
         """Test summary truncation for long sentences"""
-        # This tests line 200: summary[:max_length] + "..."
         long_sentence = "This is a very long sentence that exceeds the maximum length " * 10
         summary = self.compressor._generate_summary(long_sentence, max_length=50)
 
@@ -308,7 +288,6 @@ class TestSummaryGeneration:
 
     def test_generate_summary_truncates_text_without_sentences(self):
         """Test summary truncation for text without sentence boundaries"""
-        # Also tests line 200: text[:max_length] + "..." fallback path
         long_text_no_periods = "word " * 100  # No sentence boundaries
         summary = self.compressor._generate_summary(long_text_no_periods, max_length=30)
 
@@ -504,7 +483,6 @@ Related paragraph two."""
 
     def test_skeleton_nonexistent_file(self):
         """Test skeleton generation for nonexistent file"""
-        # This tests line 305: raise ValueError if file not found
         with pytest.raises(ValueError, match="not found"):
             self.compressor._generate_skeleton("nonexistent_file")
 
@@ -524,7 +502,6 @@ Related paragraph two."""
 
     def test_read_skeleton_method(self):
         """Test read_skeleton method (MCP tool interface)"""
-        # This tests lines 372-373: read_skeleton calls _generate_skeleton
         text = "Test content for read_skeleton method."
         self.compressor.ingest_file(text, "read_skeleton_test")
 
@@ -544,13 +521,12 @@ class TestFidelityModulation:
 
     def test_modulate_nonexistent_node(self):
         """Test modulation with nonexistent node ID"""
-        # This tests lines 402-403: Node not found handling
         text = "Test content."
         self.compressor.ingest_file(text, "modulate_test")
 
         result = self.compressor.modulate_region(["nonexistent_node"], FidelityLevel.STRUCTURE)
 
-        assert "⚠️" in result or "not found" in result.lower()
+        assert "not found" in result.lower()
 
     def test_modulate_abstract_level(self):
         """Test ABSTRACT fidelity level"""
@@ -577,7 +553,6 @@ class TestFidelityModulation:
 
     def test_modulate_outline_with_entities(self):
         """Test OUTLINE level with entities"""
-        # This tests line 422: if entities: (showing Key terms)
         text = "The United Nations and European Union work with NATO on global issues."
         self.compressor.ingest_file(text, "outline_entities_test")
 
@@ -614,7 +589,6 @@ class TestFidelityModulation:
 
     def test_modulate_detailed_long_excerpt_truncation(self):
         """Test DETAILED level truncates long excerpts"""
-        # This tests line 445: excerpt truncation (if len(excerpt) > 300)
         # Create text with many long sentences to trigger truncation
         sentences = [f"This is sentence number {i} with substantial content. " for i in range(20)]
         long_text = "".join(sentences)
@@ -668,7 +642,6 @@ Machine learning uses neural networks."""
 
     def test_search_with_file_filter(self):
         """Test search filtered to specific file"""
-        # This tests line 488: if file_id filter
         self.compressor.ingest_file("Quantum content.", "doc1")
         self.compressor.ingest_file("Machine learning content.", "doc2")
 
@@ -736,7 +709,6 @@ class TestInputValidation:
 
     def test_ingest_empty_file_id(self):
         """Test ingestion with empty file_id"""
-        # This tests line 225: file_id validation
         with pytest.raises(ValueError, match="file_id"):
             self.compressor.ingest_file("Valid text", "")
 
@@ -884,7 +856,7 @@ class TestIntegrationScenarios:
     """Integration tests for common usage scenarios"""
 
     def test_ingest_search_retrieve_workflow(self):
-        """Test complete workflow: ingest → search → retrieve"""
+        """Test complete workflow: ingest -> search -> retrieve"""
         compressor = SemanticCompressor()
 
         # 1. Ingest - use larger text to ensure compression
@@ -941,7 +913,7 @@ Lattice surgery enables logical gate operations between code blocks."""
 
 
 class TestPageRankCaching:
-    """Test PageRank caching for performance optimization (v0.4.4)"""
+    """Test PageRank caching for performance optimization"""
 
     def test_pagerank_cache_hit(self):
         """
@@ -1048,30 +1020,3 @@ class TestPageRankCaching:
         assert (
             estimated_memory_per_entry < 10000
         ), "Memory overhead should be reasonable (<10KB for typical doc)"
-
-
-def run_coverage_report():
-    """Run tests with coverage report"""
-    import subprocess
-
-    print("\n" + "=" * 80)
-    print("RUNNING UNIT TESTS WITH COVERAGE")
-    print("=" * 80 + "\n")
-
-    result = subprocess.run(
-        [
-            "pytest",
-            "tests/test_semantic_compressor_unit.py",
-            "--cov=src.semantic_compressor",
-            "--cov-report=term-missing",
-            "-v",
-        ],
-        capture_output=False,
-    )
-
-    return result.returncode
-
-
-if __name__ == "__main__":
-    exit_code = run_coverage_report()
-    exit(exit_code)

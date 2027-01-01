@@ -1,9 +1,4 @@
-"""
-Comprehensive tests for afm_handlers.py
-
-Coverage target: 80%+ (currently 40%)
-Tests all 6 AFM dialogue memory handlers with success cases, edge cases, and error handling.
-"""
+"""Tests for the MCP handlers of the dialogue memory (AFM)."""
 
 import pytest
 from unittest.mock import Mock
@@ -400,7 +395,8 @@ class TestHandleAfmBuildContext:
         result = await handle_afm_build_context(mock_context, args)
 
         # Verify
-        assert "~60% token savings" in result  # 100 * (1 - 0.4) = 60%
+        assert "300 tokens of the budget are unused" in result  # 500 - 200
+        assert "savings" not in result
         assert "Ready to send to LLM" in result
         assert "arXiv:2511.12712v1" in result  # Paper reference
 
@@ -597,7 +593,6 @@ class TestHandleAfmExportHistory:
         # Verify
         assert "No dialogue history to export" in result
         assert "Add messages with afm_add_message()" in result
-        # save_afm_history should NOT be called
         mock_context["persistence"].save_afm_history.assert_not_called()
 
     @pytest.mark.asyncio

@@ -1,12 +1,11 @@
-"""Tests for SSRF-hardened URL fetcher (src/url_fetcher.py).
+"""Tests for src/url_fetcher.py: its protection against SSRF, successful requests and errors."""
 
-Coverage: one test per SSRF mitigation + happy path + error propagation.
-"""
+import socket
 
 import pytest
 import httpx
 
-from src.url_fetcher import URLFetchError, fetch_url
+from src.url_fetcher import URLFetchError, _resolve_host, fetch_url
 
 # ---------------------------------------------------------------------------
 # Helpers — minimal MockTransport factory
@@ -60,12 +59,12 @@ async def test_fetch_url_returns_json_content():
 
 
 # ---------------------------------------------------------------------------
-# Mitigation 1: HTTPS-ONLY
+# Only HTTPS
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_mitigation_1_http_scheme_rejected():
+async def test_http_scheme_rejected():
     """Plain http:// URLs must be rejected before any network call."""
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
@@ -75,7 +74,7 @@ async def test_mitigation_1_http_scheme_rejected():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_1_ftp_scheme_rejected():
+async def test_ftp_scheme_rejected():
     """ftp:// URLs must be rejected."""
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
@@ -84,21 +83,21 @@ async def test_mitigation_1_ftp_scheme_rejected():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_1_no_hostname_rejected():
+async def test_no_hostname_rejected():
     """URLs with no hostname must be rejected."""
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https:///path/only", _transport=transport)
-    assert exc_info.value.code == "private_ip"
+    assert exc_info.value.code == "invalid_url"
 
 
 # ---------------------------------------------------------------------------
-# Mitigation 3: NO REDIRECTS
+# No redirects
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_mitigation_3_301_redirect_rejected():
+async def test_301_redirect_rejected():
     """301 redirects must be blocked."""
     transport = _make_transport(status_code=301, location="https://example.com/new", body=b"")
     with pytest.raises(URLFetchError) as exc_info:
@@ -107,7 +106,7 @@ async def test_mitigation_3_301_redirect_rejected():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_3_302_redirect_rejected():
+async def test_302_redirect_rejected():
     """302 redirects must be blocked."""
     transport = _make_transport(status_code=302, location="https://example.com/new", body=b"")
     with pytest.raises(URLFetchError) as exc_info:
@@ -116,7 +115,7 @@ async def test_mitigation_3_302_redirect_rejected():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_3_307_redirect_rejected():
+async def test_307_redirect_rejected():
     """307 Temporary Redirect must be blocked."""
     transport = _make_transport(status_code=307, location="https://example.com/new", body=b"")
     with pytest.raises(URLFetchError) as exc_info:
@@ -125,12 +124,12 @@ async def test_mitigation_3_307_redirect_rejected():
 
 
 # ---------------------------------------------------------------------------
-# Mitigation 4: SIZE CAP
+# Size limit
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_mitigation_4_content_length_header_too_large():
+async def test_content_length_header_too_large():
     """Responses with Content-Length > 10 MB must be rejected before download."""
     ten_mb_plus_one = 10 * 1024 * 1024 + 1
     transport = _make_transport(
@@ -144,7 +143,7 @@ async def test_mitigation_4_content_length_header_too_large():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_4_body_too_large_no_content_length():
+async def test_body_too_large_no_content_length():
     """Body bytes > 10 MB must be rejected even without a Content-Length header."""
     big_body = b"x" * (10 * 1024 * 1024 + 1)
     transport = _make_transport(body=big_body)
@@ -154,7 +153,7 @@ async def test_mitigation_4_body_too_large_no_content_length():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_4_exactly_10_mb_is_allowed():
+async def test_exactly_10_mb_is_allowed():
     """Body of exactly 10 MB must pass the size cap."""
     exact_body = b"x" * (10 * 1024 * 1024)
     transport = _make_transport(body=exact_body)
@@ -163,13 +162,8 @@ async def test_mitigation_4_exactly_10_mb_is_allowed():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_4_size_cap_aborts_stream_without_buffering_whole_body():
-    """H2 (supply-chain-hardening): an oversized body with NO Content-Length must
-    abort DURING the stream — the fetcher must NOT read the entire response into
-    memory before checking the cap. A malicious server on an attacker-controlled
-    file_url that omits Content-Length and streams multi-GB of text/plain would
-    otherwise OOM the host before the post-buffer len() check ever runs.
-    """
+async def test_size_cap_aborts_stream_without_buffering_whole_body():
+    """A body without Content-Length is not read beyond the limit."""
     chunk = b"x" * (1024 * 1024)  # 1 MB
     produced = {"bytes": 0}
 
@@ -180,7 +174,7 @@ async def test_mitigation_4_size_cap_aborts_stream_without_buffering_whole_body(
             yield chunk
 
     def handler(request: httpx.Request) -> httpx.Response:
-        # NOTE: deliberately NO content-length header — forces the streaming path.
+        # Without a content-length header, the size is only known while reading.
         return httpx.Response(
             status_code=200,
             headers={"content-type": "text/plain"},
@@ -199,12 +193,12 @@ async def test_mitigation_4_size_cap_aborts_stream_without_buffering_whole_body(
 
 
 # ---------------------------------------------------------------------------
-# Mitigation 6: CONTENT-TYPE ALLOWLIST
+# Allowed content types
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_mitigation_6_binary_content_type_rejected():
+async def test_binary_content_type_rejected():
     """application/octet-stream must be rejected."""
     transport = _make_transport(content_type="application/octet-stream")
     with pytest.raises(URLFetchError) as exc_info:
@@ -213,7 +207,7 @@ async def test_mitigation_6_binary_content_type_rejected():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_6_image_content_type_rejected():
+async def test_image_content_type_rejected():
     """image/png must be rejected."""
     transport = _make_transport(content_type="image/png")
     with pytest.raises(URLFetchError) as exc_info:
@@ -222,7 +216,7 @@ async def test_mitigation_6_image_content_type_rejected():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_6_text_html_allowed():
+async def test_text_html_allowed():
     """text/html; charset=utf-8 must be accepted (text/* prefix)."""
     transport = _make_transport(content_type="text/html; charset=utf-8")
     result = await fetch_url("https://example.com/page.html", _transport=transport)
@@ -230,7 +224,7 @@ async def test_mitigation_6_text_html_allowed():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_6_application_xml_allowed():
+async def test_application_xml_allowed():
     """application/xml must be accepted."""
     transport = _make_transport(content_type="application/xml", body=b"<root/>")
     result = await fetch_url("https://example.com/data.xml", _transport=transport)
@@ -238,7 +232,7 @@ async def test_mitigation_6_application_xml_allowed():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_6_application_yaml_allowed():
+async def test_application_yaml_allowed():
     """application/yaml must be accepted."""
     transport = _make_transport(content_type="application/yaml", body=b"key: value")
     result = await fetch_url("https://example.com/conf.yaml", _transport=transport)
@@ -246,7 +240,7 @@ async def test_mitigation_6_application_yaml_allowed():
 
 
 @pytest.mark.asyncio
-async def test_mitigation_6_application_x_yaml_allowed():
+async def test_application_x_yaml_allowed():
     """application/x-yaml must be accepted."""
     transport = _make_transport(content_type="application/x-yaml", body=b"key: value")
     result = await fetch_url("https://example.com/conf.yml", _transport=transport)
@@ -398,3 +392,30 @@ async def test_gzip_expansion_rejected_before_decompression(monkeypatch):
         await fetch_url("https://example.com/expansion", _transport=transport)
     assert error.value.code == "content_encoding_not_allowed"
     assert measured == {"wire_bytes": 0, "decoded_bytes": 0}, measured
+
+
+@pytest.mark.asyncio
+async def test_an_http_error_is_not_reported_as_a_private_address():
+    with pytest.raises(URLFetchError, match="HTTP 404") as exc_info:
+        await fetch_url("https://example.com/x", _transport=_make_transport(status_code=404))
+    assert exc_info.value.code == "http_error"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_connection_is_not_reported_as_a_private_address():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(URLFetchError) as exc_info:
+        await fetch_url("https://example.com/x", _transport=httpx.MockTransport(handler))
+    assert exc_info.value.code == "network_error"
+
+
+def test_an_unknown_host_is_not_reported_as_a_private_address(monkeypatch):
+    def unknown(*args, **kwargs):
+        raise socket.gaierror("Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unknown)
+    with pytest.raises(URLFetchError) as exc_info:
+        _resolve_host("nowhere.example")
+    assert exc_info.value.code == "dns_error"

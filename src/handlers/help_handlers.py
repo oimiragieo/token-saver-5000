@@ -1,11 +1,4 @@
-"""
-Help Handler Module
-
-This module provides handler functions for tool documentation and help:
-- handle_tool_help: Provides detailed help, examples, and tips for any MCP tool
-
-New in v0.9.0: Part of the Programmer UX Improvement Plan.
-"""
+"""Handler for the tool_help tool."""
 
 import json
 import logging
@@ -115,7 +108,10 @@ def _auto_related_tools(tool_name: str, category: str) -> list[str]:
 
 @lru_cache(maxsize=1)
 def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
-    """Return the merged help registry for all registered MCP tools."""
+    """Return the help of all registered MCP tools.
+
+    Tools without an entry in TOOL_HELP_REGISTRY get one that is derived from their schema.
+    """
     registry = {name: dict(info) for name, info in TOOL_HELP_REGISTRY.items()}
 
     from .mcp_core import setup_mcp_tools
@@ -139,8 +135,8 @@ def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
                 }
             ],
             "tips": [
-                "Use tool_help with verbose=true to inspect arguments before first use.",
-                "Pair this tool with the related tools below when building a longer workflow.",
+                "Use tool_help with verbose=true to see all examples.",
+                "Use the related tools for the next steps of a longer workflow.",
             ],
             "related_tools": _auto_related_tools(tool.name, category),
         }
@@ -150,25 +146,22 @@ def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
 
 async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
-    Handle tool_help MCP tool (v0.9.0).
-
-    Provides detailed help, examples, and tips for any Semantic Modulator tool.
+    Return the help of one tool, or the list of all tools without ``tool_name``.
 
     Args:
         context: Server context (unused for help)
         args: Tool arguments:
-            - tool_name: Name of tool to get help for (required)
-            - verbose: Include full examples (default: False)
+            - tool_name: Name of the tool
+            - verbose: Include all examples instead of the first (default: False)
 
     Returns:
-        JSON string with structured help information
+        JSON string
     """
     tool_name = args.get("tool_name", "")
     verbose = args.get("verbose", False)
     registry = get_tool_help_registry()
 
     if not tool_name:
-        # Return list of all tools with categories
         categories: Dict[str, list] = {}
         for name, info in registry.items():
             cat = info.get("category", "Other")
@@ -184,41 +177,41 @@ async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str
         return json.dumps(
             {
                 "status": "tool_list",
-                "message": "Specify tool_name to get detailed help",
+                "message": "Specify tool_name to get the help of one tool",
                 "available_tools": categories,
                 "total_tools": len(registry),
                 "recommended_workflow": {
-                    "description": "Optimal tool sequence for maximum token savings",
+                    "description": "Typical sequence of tools to compress and read a document",
                     "steps": [
                         {
                             "step": 1,
                             "tool": "should_compress",
-                            "purpose": "Check if compression is worthwhile for your content size",
+                            "purpose": "Check whether compression is useful for the size of the content",
                         },
                         {
                             "step": 2,
                             "tool": "ingest_context",
-                            "purpose": "Ingest document into semantic graph (use chunking_strategy='semantic' for best results)",
+                            "purpose": "Store a document. Set chunking_strategy='semantic' to split it by meaning",
                         },
                         {
                             "step": 3,
                             "tool": "read_skeleton",
-                            "purpose": "Get compressed view (80-95% token reduction). Use anchored_keywords to preserve critical terms",
+                            "purpose": "Read a shortened version. Use anchored_keywords to keep important terms",
                         },
                         {
                             "step": 4,
                             "tool": "search_semantic",
-                            "purpose": "Find specific information within compressed docs",
+                            "purpose": "Find information in the stored documents",
                         },
                         {
                             "step": 5,
                             "tool": "modulate_region",
-                            "purpose": "Zoom into specific nodes at chosen fidelity level",
+                            "purpose": "Read single nodes at a chosen level of detail",
                         },
                         {
                             "step": 6,
                             "tool": "advise_context",
-                            "purpose": "Get model-specific optimization recommendations",
+                            "purpose": "Get recommendations for a model",
                         },
                     ],
                 },
@@ -233,20 +226,18 @@ async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str
                             "list_documents",
                             "delete_document",
                         ],
-                        "description": "7 essential tools (~3K tokens). Best for prompt-cache-friendly setups.",
+                        "description": "The tools for storing, reading and searching documents. Use this profile to keep the tool definitions in the prompt short.",
                     },
                     "full": {
                         "tools": f"All {len(registry)} tools",
-                        "description": "Complete toolkit (~16K tokens). Use when context budget allows.",
+                        "description": "All tools. Their definitions take more space in the prompt.",
                     },
                 },
             },
             indent=2,
         )
 
-    # Look up specific tool
     if tool_name not in registry:
-        # Suggest similar tools
         suggestions = [
             name
             for name in registry.keys()
@@ -264,7 +255,6 @@ async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str
             indent=2,
         )
 
-    # Return help for specific tool
     info = registry[tool_name]
     result = {
         "tool": tool_name,
@@ -280,7 +270,6 @@ async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str
     if verbose:
         result["examples"] = info.get("examples", [])
     else:
-        # Just show first example
         examples = info.get("examples", [])
         if examples:
             result["example"] = examples[0]

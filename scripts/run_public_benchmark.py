@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Public, reproducible-by-anyone compression benchmark for token-saver-5000.
+"""Measure how much shorter the default outline is than its source.
 
-This is the one-command entrypoint referenced by ``BENCHMARK.md``. It measures
-compression ratio and token savings on the committed ``benchmarks/corpus/``
-files (small / medium / large prose docs + a Python code sample) using the
-same word-count methodology as ``tests/test_gtm_benchmarks.py`` (the GTM claim
-regression-lock suite), so the numbers in ``BENCHMARK.md`` can be reproduced
-byte-for-byte by anyone who clones the repo.
+Runs on the samples in ``benchmarks/corpus`` and counts words separated by white space.
+``BENCHMARK.md`` describes the method and a reference run. ``tests/test_public_benchmark.py``
+checks minimum values with the same method.
 
 Usage:
-    PYTHONPATH=. python scripts/run_public_benchmark.py
-    PYTHONPATH=. python scripts/run_public_benchmark.py --output results.json
+    python scripts/run_public_benchmark.py
+    python scripts/run_public_benchmark.py --output results.json
 """
 
 from __future__ import annotations
@@ -26,11 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 
 def _measure(text: str, file_id: str) -> dict:
-    """Measure compression ratio using a fresh compressor instance.
-
-    Mirrors the exact methodology in tests/test_gtm_benchmarks.py so these
-    numbers reproduce the locked GTM regression thresholds.
-    """
+    """Compare the word counts of a text and its outline, with a new compressor."""
     from src.semantic_compressor import SemanticCompressor
 
     compressor = SemanticCompressor()
@@ -50,7 +43,7 @@ def _measure(text: str, file_id: str) -> dict:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run the public reproducible compression benchmark.",
+        description="Measure how much shorter the default outline is than its source.",
     )
     parser.add_argument(
         "--corpus-dir",
@@ -97,7 +90,7 @@ def main() -> int:
         return 2
 
     results = {}
-    print(f"{'Case':<10} {'Orig tokens':>12} {'Skeleton tokens':>16} {'Ratio':>8} {'Savings':>9}")
+    print(f"{'Input':<10} {'Source words':>12} {'Outline words':>16} {'Ratio':>8} {'Reduction':>9}")
     print("-" * 60)
     for name, text in cases:
         result = _measure(text, f"pub_{name}")

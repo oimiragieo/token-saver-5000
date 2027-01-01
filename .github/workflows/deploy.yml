@@ -33,7 +33,7 @@ env:
   IMAGE_DIGEST: ${{ inputs.image_digest }}
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  KUSTOMIZE_VERSION: '5.1.0'  # Pinned version for reproducibility
+  KUSTOMIZE_VERSION: '5.1.0'
   # From checksums.txt of the kustomize/v5.1.0 release; update together with the version.
   KUSTOMIZE_SHA256: '52f4cf1ba34d38fd55a9bef819e329c9a4561f5f57f8f539346038ab5026dda8'
 
@@ -55,7 +55,6 @@ jobs:
       url: https://staging.token-saver-5000.example.com
 
     steps:
-    # Checkout repository code for manifests
     - name: Checkout code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
@@ -72,11 +71,8 @@ jobs:
         set -euo pipefail
         kustomize build deployment/kubernetes | python scripts/render_release.py > /tmp/manifests-staging.yaml
 
-    # =====================================================================
-    # Kubernetes Authentication
-    # =====================================================================
-    # Authenticates to Kubernetes cluster via kubeconfig
-    # For production, use OIDC token exchange instead of long-lived secrets
+    # The secret is a base64-encoded kubeconfig. Prefer OIDC to this long-lived credential where
+    # the cluster supports it.
     - name: Configure Kubernetes credentials
       env:
         KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_STAGING }}
@@ -86,7 +82,6 @@ jobs:
         chmod 600 $HOME/.kube/config
         echo "Kubeconfig configured"
 
-    # Verify cluster connectivity
     - name: Verify Kubernetes cluster access
       run: |
         kubectl cluster-info
@@ -101,25 +96,19 @@ jobs:
           exit 1
         fi
 
-    # Apply manifests to cluster
     - name: Apply Kubernetes manifests
       run: |
         kubectl apply -f /tmp/manifests-staging.yaml
         echo "Manifests applied successfully"
 
-    # =====================================================================
-    # Deployment Validation
-    # =====================================================================
-    # Ensures deployment rolled out successfully
     - name: Wait for deployment rollout
       timeout-minutes: 5
       run: |
         kubectl rollout status deployment/token-saver-5000 \
           --namespace token-saver-5000 \
           --timeout=5m
-        echo "✓ Deployment rolled out successfully"
+        echo "The deployment is complete."
 
-    # Check pod status
     - name: Verify pod status
       run: |
         echo "Pod status:"
@@ -128,10 +117,6 @@ jobs:
         echo "Deployment status:"
         kubectl describe deployment token-saver-5000 -n token-saver-5000
 
-    # =====================================================================
-    # Health Checks
-    # =====================================================================
-    # Verifies the application is responding to requests
     - name: Run health checks
       timeout-minutes: 2
       run: |
@@ -146,18 +131,14 @@ jobs:
         else:
             raise SystemExit('the MCP endpoint answered without a token')
         "
-        echo "✓ Ready, and the MCP endpoint asks for the token"
+        echo "The server is ready and the MCP endpoint requires the token."
 
-    # Check recent logs
     - name: Check deployment logs
       if: always()
       run: |
         echo "Recent pod logs:"
         kubectl logs -n token-saver-5000 -l app=token-saver-5000 --tail=50 || echo "No logs available"
 
-    # =====================================================================
-    # Deployment Report
-    # =====================================================================
     - name: Generate deployment report
       if: always()
       run: |
@@ -171,22 +152,18 @@ jobs:
         echo "### Status" >> $GITHUB_STEP_SUMMARY
         kubectl get deployment -n token-saver-5000 token-saver-5000 -o jsonpath='{.status}' 2>/dev/null | jq . >> $GITHUB_STEP_SUMMARY || echo "Deployment status unavailable" >> $GITHUB_STEP_SUMMARY
 
-  # =========================================================================
-  # Job 2: Deploy to Production (Manual only, requires approval)
-  # =========================================================================
   deploy-production:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: deploy-staging
     if: inputs.environment == 'production'
 
-    # Require manual approval for production deployments
+    # Approval is configured in the protection rules of this environment.
     environment:
       name: production
       url: https://api.token-saver-5000.example.com
 
     steps:
-    # Checkout repository code for manifests
     - name: Checkout code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
@@ -203,10 +180,6 @@ jobs:
         set -euo pipefail
         kustomize build deployment/kubernetes | python scripts/render_release.py > /tmp/manifests-production.yaml
 
-    # =====================================================================
-    # Kubernetes Authentication (Production)
-    # =====================================================================
-    # Uses separate kubeconfig for production cluster (different access level)
     - name: Configure Kubernetes credentials (Production)
       env:
         KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_PRODUCTION }}
@@ -216,7 +189,6 @@ jobs:
         chmod 600 $HOME/.kube/config
         echo "Production kubeconfig configured"
 
-    # Verify cluster connectivity
     - name: Verify production cluster access
       run: |
         kubectl cluster-info
@@ -231,36 +203,27 @@ jobs:
           exit 1
         fi
 
-    # =====================================================================
-    # Pre-deployment Checks
-    # =====================================================================
-    # Additional validation for production
     - name: Validate production environment
       run: |
         echo "Checking cluster resources..."
         kubectl get ns token-saver-5000
 
         echo "Checking persistent volumes..."
-        kubectl get pvc -n token-saver-5000 || echo "⚠ No persistent volumes found"
+        kubectl get pvc -n token-saver-5000 || echo "No persistent volume claims found"
 
-    # Install Kustomize for manifest building
     # Replaces the only pod, so the service is interrupted until the new one is ready
     - name: Apply Kubernetes manifests
       run: |
         kubectl apply -f /tmp/manifests-production.yaml
 
-    # =====================================================================
-    # Deployment Validation
-    # =====================================================================
     - name: Wait for production deployment rollout
       timeout-minutes: 10
       run: |
         kubectl rollout status deployment/token-saver-5000 \
           --namespace token-saver-5000 \
           --timeout=10m
-        echo "✓ Production deployment rolled out successfully"
+        echo "The production deployment is complete."
 
-    # Verify all pods are running
     - name: Verify production pod status
       run: |
         echo "Production pods:"
@@ -270,15 +233,12 @@ jobs:
         DESIRED=$(kubectl get deployment token-saver-5000 -n token-saver-5000 -o jsonpath='{.spec.replicas}')
 
         if [ "$READY" -eq "$DESIRED" ]; then
-          echo "✓ All pods ready ($READY/$DESIRED)"
+          echo "Pods ready: $READY of $DESIRED"
         else
-          echo "✗ Not all pods ready ($READY/$DESIRED)"
+          echo "Pods ready: $READY of $DESIRED"
           exit 1
         fi
 
-    # =====================================================================
-    # Post-deployment Health Checks
-    # =====================================================================
     - name: Run health checks
       timeout-minutes: 2
       run: |
@@ -293,43 +253,20 @@ jobs:
         else:
             raise SystemExit('the MCP endpoint answered without a token')
         "
-        echo "✓ Ready, and the MCP endpoint asks for the token"
+        echo "The server is ready and the MCP endpoint requires the token."
 
-    # Check pod logs for errors
-    - name: Verify no error logs
+    - name: Show errors in the logs
       run: |
         echo "Checking for errors in deployment logs..."
         ERROR_COUNT=$(kubectl logs -n token-saver-5000 -l app=token-saver-5000 --tail=100 | grep -i "error" | wc -l)
 
         if [ "$ERROR_COUNT" -gt 0 ]; then
-          echo "⚠ Found $ERROR_COUNT error messages in logs"
+          echo "Log lines that contain error: $ERROR_COUNT"
           kubectl logs -n token-saver-5000 -l app=token-saver-5000 --tail=100 | grep -i "error" || true
         else
-          echo "✓ No errors found in recent logs"
+          echo "No errors found in recent logs"
         fi
 
-    # =====================================================================
-    # Smoke Tests (Optional)
-    # =====================================================================
-    # Run basic functionality tests after deployment
-    - name: Run smoke tests
-      timeout-minutes: 5
-      run: |
-        echo "Running smoke tests against production..."
-
-        # Get service endpoint
-        SERVICE_IP=$(kubectl get svc token-saver-5000 -n token-saver-5000 -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null)
-
-        if [ ! -z "$SERVICE_IP" ]; then
-          echo "Testing service at $SERVICE_IP"
-          curl -s http://$SERVICE_IP:8080/health/liveness | jq . || echo "Service reachable"
-        else
-          echo "Note: Service IP not yet available (may be pending LoadBalancer assignment)"
-        fi
-
-    # =====================================================================
-    # Deployment Report
-    # =====================================================================
     - name: Generate production deployment report
       if: always()
       run: |
@@ -345,13 +282,10 @@ jobs:
         echo "### Deployment Status" >> $GITHUB_STEP_SUMMARY
         kubectl describe deployment token-saver-5000 -n token-saver-5000 | tail -20 >> $GITHUB_STEP_SUMMARY || echo "Status unavailable" >> $GITHUB_STEP_SUMMARY
 
-    # =====================================================================
-    # Rollback Plan (Documentation)
-    # =====================================================================
     - name: Document rollback procedure
       if: failure()
       run: |
-        echo "## Deployment Failed - Rollback Instructions" >> $GITHUB_STEP_SUMMARY
+        echo "## Deployment failed: how to roll back" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "### Manual Rollback" >> $GITHUB_STEP_SUMMARY
         echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
@@ -362,10 +296,7 @@ jobs:
         echo "kubectl rollout status deployment/token-saver-5000 -n token-saver-5000" >> $GITHUB_STEP_SUMMARY
         echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
-    # Notify on deployment success
     - name: Deployment success notification
       if: success()
       run: |
-        echo "✓ Production deployment completed successfully"
-        echo "✓ All health checks passed"
-        echo "✓ Service is ready to handle traffic"
+        echo "The production deployment is complete and passed the health checks."

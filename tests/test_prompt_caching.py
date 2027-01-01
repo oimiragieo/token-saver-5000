@@ -1,13 +1,8 @@
-"""
-Tests for prompt caching optimization improvements.
+"""Responses are structured so that providers can cache the prompt prefix.
 
-These tests verify that tool responses and context outputs are structured
-to maximize LLM prompt cache hit rates by:
-1. Excluding volatile fields (UUIDs, timestamps) from display output
-2. Placing dynamic content (queries) at the end of output
-3. Separating stable vs volatile content layers
-
-TDD: Written BEFORE implementation (Red phase).
+- Identifiers and timestamps that change are not part of the displayed text.
+- Text that depends on the query is at the end.
+- Stable and changing content are separate.
 """
 
 import json
@@ -45,7 +40,7 @@ class TestACEBulletDisplayDict:
         assert isinstance(result, dict)
 
     def test_to_display_dict_excludes_volatile_fields(self, bullet):
-        """Display dict must NOT contain timestamps or UUIDs."""
+        """The displayed dict contains no timestamps or UUIDs."""
         result = bullet.to_display_dict()
         assert "bullet_id" not in result
         assert "created_at" not in result
@@ -105,13 +100,13 @@ class TestACEContextDisplayDict:
         assert isinstance(result, dict)
 
     def test_to_display_dict_excludes_context_timestamps(self, context_with_bullets):
-        """Context display dict must NOT contain context-level timestamps."""
+        """The displayed context contains no timestamps."""
         result = context_with_bullets.to_display_dict()
         assert "created_at" not in result
         assert "updated_at" not in result
 
     def test_to_display_dict_excludes_context_id(self, context_with_bullets):
-        """Context display dict must NOT contain the UUID context_id."""
+        """The displayed context contains no context_id."""
         result = context_with_bullets.to_display_dict()
         assert "context_id" not in result
 
@@ -186,8 +181,7 @@ class TestACEHandlersCacheOptimized:
             bullet_type_filter=None,
         )
         for bullet_dict in bullets:
-            # bullet_id IS intentionally included — callers need it for ace_refine_context.
-            # See ace_handlers.py line ~205: "Include bullet_id so callers can use it."
+            # Callers need the bullet_id for ace_refine_context.
             assert "bullet_id" in bullet_dict
             # Timestamps are still stripped (pure cache-churn, not needed by callers)
             assert "created_at" not in bullet_dict
@@ -200,7 +194,7 @@ class TestACEHandlersCacheOptimized:
 
 
 class TestSkeletonQueryPlacement:
-    """Query metadata should be at the END of skeleton output, not the top."""
+    """Text that depends on the query is at the end of the skeleton."""
 
     @pytest.fixture
     def compressor(self):
@@ -227,8 +221,8 @@ class TestSkeletonQueryPlacement:
             last_node_line = max(node_line_indices)
             first_query_line = min(query_line_indices)
             assert first_query_line > last_node_line, (
-                f"Query metadata (line {first_query_line}) should come AFTER "
-                f"node content (last node at line {last_node_line}) for cache-friendly ordering"
+                f"the query (line {first_query_line}) must come after the nodes "
+                f"(last node at line {last_node_line})"
             )
 
     def test_skeleton_without_query_unchanged(self, compressor):

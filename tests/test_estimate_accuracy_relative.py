@@ -1,27 +1,7 @@
-"""`estimate_accuracy` must grade RELATIVE error, not absolute ratio points.
+"""`estimate_accuracy` depends on the relative error of the estimate.
 
-Dogfood-found on the live prod MCP, 2026-07-25. Two real
-`ingest_context(file_url=...)` calls:
-
-    pgvector README      estimated 2.177  actual 2.194  -> "excellent"  (right)
-    fastapi oauth2-jwt   estimated 1.253  actual 2.810  -> "excellent"  (WRONG)
-
-The second is a 2.24x under-prediction -- 124% relative error -- reported to the
-calling agent as an excellent estimate. The cause was an ABSOLUTE threshold:
-
-    "excellent" if abs(actual_ratio - estimate.compression_ratio) < 2
-
-Absolute ratio points do not mean the same thing at different scales. A gap of
-1.5 is catastrophic near ratio 1.0 and negligible near ratio 16. Under that
-rule ANY miss smaller than 2.0 ratio-points grades excellent regardless of how
-wrong it is proportionally.
-
-This matters because it sits on the activation surface. #277 fixed the estimate
-itself under-predicting; this is the same harm resurfacing in the LABEL. An
-agent reading accuracy="excellent" will trust a materially wrong number and may
-skip compression that would have paid for itself. On the failing doc the
-`reasoning` string even hedged correctly ("Highly redundant prose can land far
-above this estimate") while the label flatly contradicted it.
+An error of 1.5 is large for a ratio of 1.25 and small for a ratio of 16, so the difference
+between the ratios alone does not describe the accuracy.
 """
 
 from __future__ import annotations
@@ -31,22 +11,20 @@ import pytest
 from src.handlers.compression_handlers import classify_estimate_accuracy
 
 
-class TestLiveDogfoodCases:
-    """The two measured production cases that exposed the bug."""
+class TestMeasuredDocuments:
+    """Estimated and measured ratios of two public documents."""
 
     def test_close_estimate_on_a_large_doc_is_excellent(self):
         # pgvector README: 0.8% relative error.
         assert classify_estimate_accuracy(actual=2.194, estimated=2.177) == "excellent"
 
     def test_the_124_percent_under_prediction_is_not_excellent(self):
-        # fastapi oauth2-jwt: 55.4% relative error. Graded "excellent" before
-        # this fix purely because the absolute gap (1.557) was under 2.0.
+        # The relative error is 55%, the absolute difference only 1.557.
         assert classify_estimate_accuracy(actual=2.810, estimated=1.253) != "excellent"
 
 
 class TestScaleInvariance:
-    """The property the absolute threshold lacked: same proportional miss,
-    same grade, wherever it lands on the ratio scale."""
+    """The same relative error gives the same grade for every ratio."""
 
     @pytest.mark.parametrize(
         "actual,estimated",
@@ -68,8 +46,6 @@ class TestScaleInvariance:
         ],
     )
     def test_a_large_proportional_miss_grades_the_same_at_any_scale(self, actual, estimated):
-        # The old absolute rule called the first of these "excellent" (gap 1.0)
-        # and the last "fair" (gap 10.0) -- for identical proportional error.
         assert classify_estimate_accuracy(actual=actual, estimated=estimated) == "fair"
 
 
@@ -92,30 +68,24 @@ class TestDegenerateInputs:
         assert isinstance(classify_estimate_accuracy(actual=-1.0, estimated=2.0), str)
 
     def test_over_prediction_is_graded_the_same_as_under_prediction(self):
-        # Symmetry: being 50% high is as wrong as being 50% low. Measured
-        # against `actual` in both directions.
+        # The error is relative to `actual` in both directions.
         under = classify_estimate_accuracy(actual=10.0, estimated=5.0)
         over = classify_estimate_accuracy(actual=10.0, estimated=15.0)
         assert under == over == "fair"
 
 
-class TestCodexReviewFindings:
-    """Two defects the narrow codex review found, both verified empirically
-    before fixing rather than taken on faith."""
+class TestZeroAndInfiniteRatios:
+    """Values for which a relative error cannot be computed directly."""
 
-    def test_huge_int_does_not_raise_out_of_the_compression_path(self):
-        # math.isfinite(10**400) raises OverflowError ("int too large to
-        # convert to float"), which the original guard did not catch. A
-        # cosmetic grade must never crash an ingest.
+    def test_huge_int_does_not_raise(self):
+        # math.isfinite(10**400) raises OverflowError.
         assert classify_estimate_accuracy(actual=10**400, estimated=1.0) == "fair"
         assert classify_estimate_accuracy(actual=2.0, estimated=10**400) == "fair"
 
-    def test_an_exact_band_boundary_is_not_demoted_by_float_dust(self):
-        # abs(3.0-4.2)/3.0 == 0.4000000000000001, so a bare `<=` graded an
-        # exact 40% miss "fair" instead of "good".
+    def test_an_exact_band_boundary_allows_for_rounding(self):
+        # abs(3.0-4.2)/3.0 == 0.4000000000000001, which still counts as 40%.
         assert classify_estimate_accuracy(actual=3.0, estimated=4.2) == "good"
 
-    def test_the_epsilon_does_not_widen_the_band_meaningfully(self):
-        # A genuinely worse-than-40% miss must still be "fair" -- the epsilon
-        # absorbs representation error, not real error.
+    def test_the_rounding_tolerance_is_small(self):
+        # An error of more than 40% is "fair".
         assert classify_estimate_accuracy(actual=3.0, estimated=4.25) == "fair"

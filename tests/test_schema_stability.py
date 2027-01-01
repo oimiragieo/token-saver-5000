@@ -1,13 +1,6 @@
-"""
-Tests for schema stability in src/handlers/mcp_core.py.
+"""The tool schemas are the same for every call and contain no changing values.
 
-These tests verify that the MCP tool schemas are stable, deterministic,
-and free of dynamic content that would cause schema drift across invocations.
-
-A stable schema is critical because:
-- Clients cache tool schemas at session start
-- Schema drift forces expensive re-negotiation
-- Determinism is required for schema hashing / change detection
+Clients read the schemas once per session and may compare them by hash.
 """
 
 import hashlib
@@ -90,7 +83,7 @@ def test_schema_hash_stable():
 # No dynamic/runtime content in descriptions
 # ============================================================================
 
-# Patterns that indicate dynamic content that should NOT appear in stable schemas
+# Text that changes between versions or calls and must not be part of a schema
 _DYNAMIC_PATTERNS = [
     r"\bv\d+\.\d+",  # version strings like v0.10, v1.2
     r"\bcurrently\b",  # "currently supports"

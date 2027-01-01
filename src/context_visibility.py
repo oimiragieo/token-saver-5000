@@ -1,7 +1,7 @@
-"""Dynamic Tool Output Control (DTOC) visibility management (Wave 3).
+"""Hide tool outputs behind short placeholders and restore them on request.
 
-Provides compact handle substitution for hidden tool/context outputs and
-exact SHA-256-verified restoration with honest SavingsTracker expansion debits.
+The original text is kept and compared with its SHA-256 hash before it is restored. Restoring an
+output is subtracted from the recorded token savings.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from .bounded_registry import BoundedDict
+from .constants import MAX_SAVINGS_TRACKERS
 from .savings_tracker import SavingsTracker
 from .tee_recovery import TEE_MODE_ALWAYS, TeeStore
 from .token_estimation import TokenEstimator
@@ -24,7 +26,7 @@ _Scope = Tuple[str, str]
 
 @dataclass
 class ContextHandle:
-    """Metadata handle for a context/tool output managed by DTOC."""
+    """Description of a registered tool output."""
 
     tool_key: str
     estimated_tokens: int
@@ -38,7 +40,7 @@ class ContextHandle:
 
 @dataclass
 class ManageContextRequest:
-    """Request payload for enabling/disabling context handles within a scope."""
+    """Keys of the outputs to restore and to hide in one workspace and session."""
 
     enable: list[str] = field(default_factory=list)
     disable: list[str] = field(default_factory=list)
@@ -47,7 +49,7 @@ class ManageContextRequest:
 
 
 def format_hidden_handle(handle: ContextHandle) -> str:
-    """Render the compact placeholder for a hidden context handle."""
+    """Return the placeholder that replaces a hidden output."""
     return (
         f"[CTX_HIDDEN key={handle.tool_key} "
         f"tokens={handle.estimated_tokens} "
@@ -56,7 +58,7 @@ def format_hidden_handle(handle: ContextHandle) -> str:
 
 
 class ContextVisibilityManager:
-    """Manages DTOC context visibility, SHA-256 integrity, and expansion debits."""
+    """Register tool outputs, and hide or restore them per workspace and session."""
 
     def __init__(
         self,
@@ -67,7 +69,7 @@ class ContextVisibilityManager:
         self._tee_store = tee_store if tee_store is not None else TeeStore(mode=TEE_MODE_ALWAYS)
         self._estimator = token_estimator or TokenEstimator()
         self._tracker_factory = savings_tracker_factory
-        self._trackers: Dict[_Scope, SavingsTracker] = {}
+        self._trackers: Dict[_Scope, SavingsTracker] = BoundedDict(MAX_SAVINGS_TRACKERS)
         self._handles: Dict[_ScopedKey, ContextHandle] = {}
         self._originals: Dict[_ScopedKey, str] = {}
         self._tee_ids: Dict[_ScopedKey, str] = {}
@@ -102,7 +104,7 @@ class ContextVisibilityManager:
         session_id: str = "default",
         visible: bool = True,
     ) -> ContextHandle:
-        """Register a tool/context output for DTOC visibility management."""
+        """Store an output under ``tool_key``. An output with the same key is replaced."""
         if not tool_key or not tool_key.strip():
             raise ValueError("tool_key must be non-empty")
 
@@ -120,6 +122,8 @@ class ContextVisibilityManager:
             workspace_id=workspace_id,
             session_id=session_id,
         )
+        for records in (self._handles, self._originals, self._tee_ids):
+            records.pop(scoped_key, None)
         self._handles[scoped_key] = handle
         self._originals[scoped_key] = original_text
 
@@ -136,8 +140,19 @@ class ContextVisibilityManager:
         )
         if tee_id:
             self._tee_ids[scoped_key] = tee_id
+        self._apply_limits()
 
         return handle
+
+    def _apply_limits(self) -> None:
+        """Forget outputs that the store has dropped, then the oldest ones above its limit."""
+        dropped = [key for key, tee_id in self._tee_ids.items() if tee_id not in self._tee_store]
+        excess = len(self._handles) - len(dropped) - self._tee_store.max_entries
+        if excess > 0:
+            dropped += [key for key in self._handles if key not in dropped][:excess]
+        for key in dropped:
+            for records in (self._handles, self._originals, self._tee_ids):
+                records.pop(key, None)
 
     @staticmethod
     def _dedup_keys(keys: list[str]) -> list[str]:
@@ -198,7 +213,9 @@ class ContextVisibilityManager:
                     )
                 except Exception as rollback_exc:
                     logger.warning(
-                        "Failed to rollback tee visibility for %s: %s", tee_id, rollback_exc
+                        "Could not reset the visibility of the saved original %s: %s",
+                        tee_id,
+                        rollback_exc,
                     )
             raise
 
@@ -208,7 +225,7 @@ class ContextVisibilityManager:
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> Dict[str, Any]:
-        """Hide full outputs for *keys*, returning compact handle strings."""
+        """Hide the outputs of *keys* and return their placeholders."""
         dedup_keys = self._dedup_keys(keys)
         validated = self._validate_disable_keys(dedup_keys, workspace_id, session_id)
 
@@ -241,7 +258,7 @@ class ContextVisibilityManager:
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> Dict[str, Any]:
-        """Restore exact original outputs for *keys* and debit SavingsTracker."""
+        """Return the original outputs of *keys* and subtract their tokens from the savings."""
         dedup_keys = self._dedup_keys(keys)
         validated = self._validate_enable_keys(dedup_keys, workspace_id, session_id)
 
@@ -282,7 +299,7 @@ class ContextVisibilityManager:
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> str:
-        """Render either the full output or compact hidden handle for *tool_key*."""
+        """Return the output of *tool_key*, or its placeholder while the output is hidden."""
         handle = self._get_scoped_handle(tool_key, workspace_id, session_id)
         if handle.visible:
             return self._originals[(workspace_id, session_id, tool_key)]
@@ -294,18 +311,18 @@ class ContextVisibilityManager:
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> ContextHandle:
-        """Return the scoped ContextHandle for *tool_key*."""
+        """Return the description of the output of *tool_key*."""
         return self._get_scoped_handle(tool_key, workspace_id, session_id)
 
     def manage(self, request: ManageContextRequest) -> Dict[str, Any]:
-        """Execute a ManageContextRequest (disable + enable) atomically."""
+        """Hide and restore outputs as one operation. An error leaves the visibility unchanged."""
         dedup_disable = self._dedup_keys(request.disable)
         dedup_enable = self._dedup_keys(request.enable)
         overlap = sorted(set(dedup_disable) & set(dedup_enable))
         if overlap:
             raise ValueError(f"Keys cannot appear in both enable and disable: {overlap}")
 
-        # Validate both batches before mutating either
+        # Check all keys before anything changes.
         validated_disable = self._validate_disable_keys(
             dedup_disable, request.workspace_id, request.session_id
         )

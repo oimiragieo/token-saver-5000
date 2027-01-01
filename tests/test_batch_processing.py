@@ -1,18 +1,6 @@
-"""
-Tests for batch processing functionality (v0.6.0)
+"""Tests for BatchCompressionManager and the batch_ingest_documents tool.
 
-This module tests the BatchCompressionManager, batch_ingest_documents MCP tool,
-and related batch processing features added in v0.6.0.
-
-Test Categories:
-- Basic batch ingestion
-- Concurrent operations
-- Error isolation
-- Progress tracking
-- Retry functionality
-- Bounded concurrency
-- Performance characteristics
-- MCP tool integration
+They cover progress, retries, limited concurrency and errors of single documents.
 """
 
 import pytest
@@ -448,6 +436,24 @@ class TestMCPToolIntegration:
         assert response["failed"] == 1
         assert "failed_file_ids" in response
         assert "doc2" in response["failed_file_ids"]
+
+    @pytest.mark.asyncio
+    async def test_directory_failures_are_reported_with_the_ids_of_the_client(
+        self, handler_context, tmp_path, monkeypatch
+    ):
+        import json
+
+        from src.path_validator import PathValidator
+
+        (tmp_path / "empty.py").write_text("")
+        handler_context["path_validator"] = PathValidator([str(tmp_path)])
+
+        args = {"directory": str(tmp_path), "patterns": ["*.py"], "workspace_id": "team"}
+        response = json.loads(
+            await compression_handlers.handle_ingest_directory(handler_context, args)
+        )
+
+        assert response["failed_file_ids"] == ["empty.py"]
 
 
 # ===========================

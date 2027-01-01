@@ -1,14 +1,13 @@
-"""PoC quality predictor for semantic compression.
+"""Estimate the quality of a compression (0.0 to 1.0) without running it.
 
-Predicts compression quality (0.0–1.0) without running the full compression
-pipeline by simulating skeleton selection and measuring:
+The estimate simulates the selection of nodes and combines three values:
 
-* **Entity retention**: fraction of named entities preserved.
-* **Coverage**: fraction of sentences with ≥1 word in compressed text.
-* **Relevance**: optional query-sentence similarity (falls back to coverage).
+* Entity retention: share of the named entities that remain.
+* Coverage: share of the sentences with at least one word in the compressed text.
+* Relevance: similarity of the sentences to the query, or the coverage without a query.
 
-Used by ``auto_select_profile()`` in ``compression_profiles.py`` to pick the
-lightest profile that meets a caller-specified quality floor.
+``auto_select_profile()`` in ``compression_profiles.py`` uses it to choose the lightest profile
+that reaches the quality a caller asks for.
 """
 
 from __future__ import annotations

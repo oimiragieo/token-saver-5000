@@ -1,11 +1,4 @@
-"""
-Tests for server lifespan management (v0.4.4)
-
-Verifies MCP best practice implementation:
-- Async context manager protocol
-- Graceful shutdown with state persistence
-- Error handling during cleanup
-"""
+"""The server saves its state when it shuts down, also after an error."""
 
 import pytest
 from unittest.mock import MagicMock

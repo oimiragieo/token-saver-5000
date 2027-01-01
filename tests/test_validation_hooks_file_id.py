@@ -1,12 +1,4 @@
-"""Tests for ``_validate_ingest`` — file_id character class.
-
-Callers routinely pass realistic identifiers like ``src/auth.py`` or
-``doc-auth-layer``. The historical regex ``^[a-zA-Z0-9_]+$`` was too
-strict and rejected those, bouncing every MCP ``ingest_context`` call
-with a cryptic "must contain only alphanumeric characters and
-underscores" message. These tests pin the relaxed character class so
-it doesn't drift back.
-"""
+"""``_validate_ingest`` accepts file ids such as ``src/auth.py`` and ``doc-auth-layer``."""
 
 from __future__ import annotations
 

@@ -1,9 +1,6 @@
-"""Search-then-compress pipeline: tensor-grep search -> semantic compression.
+"""Search for the files that match a query, then compress only those files.
 
-Implements the research-backed pattern (cAST, SmartChunk, SeleCom):
-1. Search for query-relevant code files
-2. Compress only matched files
-3. Compare against naive (everything) approach
+The result compares this approach with reading and with compressing every file.
 """
 
 from __future__ import annotations
@@ -23,28 +20,26 @@ class SearchCompressResult:
     """Result from a single search-then-compress pipeline run."""
 
     query: str
-    # Search phase
+    # Search
     files_scanned: int = 0
     files_matched: int = 0
     search_method: str = "glob_fallback"
     matched_files: list[str] = field(default_factory=list)
-    # Compress phase (search-first)
+    # Compression of the matched files
     total_original_tokens: int = 0
     total_compressed_tokens: int = 0
     compression_ratio: float = 0.0
     document_savings_pct: float = 0.0
-    # Naive comparison (compress everything)
+    # All files of the directory, for comparison
     naive_all_tokens: int = 0
     naive_compressed_tokens: int = 0
-    # Search-first vs naive
+    # Result of this pipeline compared with all files
     search_compress_tokens: int = 0
     search_vs_naive_savings_pct: float = 0.0
     search_vs_compress_all_savings_pct: float = 0.0
-    # Dead code exclusion (optional phase 2.5)
     dead_files_excluded: int = 0
-    # Structural summary (optional pre-compress phase)
     structural_summary_used: bool = False
-    # Trace
+    # Completed steps
     stages: list[str] = field(default_factory=list)
 
 
@@ -53,7 +48,7 @@ def _glob_search(
     directory: str,
     extensions: list[str] | None = None,
 ) -> list[str]:
-    """Fallback search using glob + simple content grep.
+    """Search file contents for the query terms when tensor-grep is not installed.
 
     Args:
         query: Search query string; individual words are matched independently.
@@ -83,7 +78,7 @@ def _glob_search(
 
 
 def _count_tokens(text: str) -> int:
-    """Fast token count estimate: one token per four characters.
+    """Estimate the number of tokens as one per four characters.
 
     Args:
         text: Input text to estimate.
@@ -102,36 +97,25 @@ def search_then_compress(
     exclude_dead_code: bool = False,
     use_structural_summary: bool = False,
 ) -> SearchCompressResult:
-    """Execute the search-then-compress pipeline.
+    """Search a directory and compress the files that match.
 
-    Phases:
-    1. Collect ALL .py files (for naive baseline measurement).
-    2. Search directory for files relevant to query (tensor-grep or glob fallback).
-    2.5. (Optional) Dead code exclusion: remove unreachable files from matched set.
-    3. Read all files to establish naive token count.
-    4. Compress ALL files (compress-all baseline).
-    5. Read and compress ONLY matched files (search-first path); or generate
-       structural summaries when use_structural_summary=True.
-    6. Calculate and attach comparison metrics.
+    All ``.py`` files are also read and compressed to measure how much the search saves.
 
     Args:
         directory: Path to directory containing code files.
         query: Natural-language or keyword search query.
         max_files: Maximum number of matched files to compress.
-        refine: Whether to apply token-level refinement after compression.
-        exclude_dead_code: If True, remove files not reachable via imports before
-            compression. Reduces noise from unreferenced modules.
-        use_structural_summary: If True, replace semantic compression with a
-            lightweight structural outline (imports + signatures). Much faster
-            and produces smaller output for API-surface exploration.
+        refine: Whether to remove low-information tokens after compression.
+        exclude_dead_code: If True, skip matched files that no other matched file imports.
+        use_structural_summary: If True, return the imports and signatures of each file instead
+            of a semantic compression. This is faster.
 
     Returns:
-        Populated SearchCompressResult with all metrics filled in.
+        Matched files, token counts and savings.
     """
     result = SearchCompressResult(query=query)
     directory = str(Path(directory).resolve())
 
-    # Phase 1: Collect ALL files (for naive baseline)
     all_py_files = sorted(glob.glob(os.path.join(directory, "**", "*.py"), recursive=True))
     result.files_scanned = len(all_py_files)
     result.stages.append("scan")
@@ -139,15 +123,15 @@ def search_then_compress(
     if not all_py_files:
         return result
 
-    # Phase 2: Search for query-relevant files
     if tg_available():
         search_result = code_search(query, directory, use_index=False)
         if search_result.available and search_result.matches:
+            # The best matches come first, and only max_files of them are used.
             matched_paths = list(
-                {m.get("file", "") for m in search_result.matches if m.get("file")}
+                dict.fromkeys(m["file"] for m in search_result.matches if m.get("file"))
             )
-            # Resolve paths: tg may return paths relative to CWD (already including
-            # the directory prefix) or relative to the search directory. Avoid double-joining.
+            # tensor-grep returns absolute paths or paths relative to the working directory or to
+            # the searched directory.
             resolved = []
             for p in matched_paths:
                 if os.path.isabs(p):
@@ -173,7 +157,6 @@ def search_then_compress(
 
     result.files_matched = len(result.matched_files)
 
-    # Phase 2.5: Dead code exclusion
     if exclude_dead_code and result.matched_files:
         from .dead_code_detector import detect_dead_files
 
@@ -184,7 +167,6 @@ def search_then_compress(
             result.dead_files_excluded = dead_report.dead_file_count
             result.stages.append("dead_code_exclusion")
 
-    # Phase 3: Read all files (for naive token count)
     all_content = ""
     for fpath in all_py_files:
         try:
@@ -194,15 +176,13 @@ def search_then_compress(
     result.naive_all_tokens = _count_tokens(all_content)
     result.stages.append("read_all")
 
-    # Phase 4: Compress ALL files (compress-all baseline)
     try:
         all_compressed = compress_text(all_content, refine=refine)
         result.naive_compressed_tokens = all_compressed.compressed_tokens
     except Exception:
-        result.naive_compressed_tokens = result.naive_all_tokens  # fallback
+        result.naive_compressed_tokens = result.naive_all_tokens
     result.stages.append("compress_all")
 
-    # Phase 5: Read and compress ONLY matched files
     if result.matched_files:
         matched_content = ""
         for fpath in result.matched_files:
@@ -240,7 +220,6 @@ def search_then_compress(
 
             result.stages.append("compress_matched")
 
-    # Phase 6: Calculate metrics
     if result.total_original_tokens > 0:
         result.compression_ratio = round(
             result.total_original_tokens / max(1, result.total_compressed_tokens), 1

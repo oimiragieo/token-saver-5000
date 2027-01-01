@@ -1,15 +1,4 @@
-"""Contract tests for app-layer server factory service, part 2/3.
-
-Split 2026-08-24 out of test_server_factory_service.py (backlog N10, pure
-file-size hygiene -- no test logic changed). See test_server_factory_service.py
-(part 1) for the docstring covering the original scope.
-
-This part covers: typed-artifact/class-map/build-kwargs contract declarations
-and their drift-rejection tests, plus the validate_factory_contracts pipeline
-ordering and its delegation chain.
-
-See test_server_factory_service_validation_chain.py (part 3) for the rest.
-"""
+"""Server factory service: declared contracts and the order of their validation."""
 
 from __future__ import annotations
 

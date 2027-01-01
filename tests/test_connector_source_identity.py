@@ -12,7 +12,7 @@ def test_url_queries_and_paths_do_not_collide():
         "https://example.test/a/b?q=2",
         "https://example.test/a-b?q=1",
     ]
-    config = {"pages": [{"url": url} for url in urls]}
+    config = {"pages": [{"url": url, "content": "Text"} for url in urls]}
     documents = WebConnector().collect_documents(config)
     ids = [document.file_id for document in documents]
     assert len(set(ids)) == len(urls)
@@ -28,7 +28,9 @@ def test_github_component_boundaries_and_refs_do_not_collide():
         {"path": "a@b", "ref": "c"},
         {"path": "a", "ref": "b@c"},
     ]
-    documents = GitHubConnector().collect_documents({"repo": "owner/repo", "files": files})
+    documents = GitHubConnector().collect_documents(
+        {"repo": "owner/repo", "files": [{**file, "content": "Text"} for file in files]}
+    )
     assert len({document.file_id for document in documents}) == len(files)
 
 
@@ -37,7 +39,7 @@ def test_sync_rejects_duplicate_source_identity():
     registry.create_feed(
         name="duplicate",
         connector_type="web",
-        config={"pages": [{"url": "https://example.test"}] * 2},
+        config={"pages": [{"url": "https://example.test", "content": "Text"}] * 2},
     )
     with pytest.raises(ValueError, match="Duplicate connector source"):
         registry.collect_documents("duplicate")

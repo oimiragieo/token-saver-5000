@@ -1,7 +1,8 @@
-"""Tee/Recovery system for preserving original content before compression.
+"""Store of original output, so that text removed by compression can be recovered.
 
-When compression drops information, the original is saved for on-demand recovery.
-Storage uses an LRU cache with configurable retention limits.
+The store keeps the most recent entries within a limit for their number and size. With a
+directory, each entry is also a file, which several processes can share. Secrets are
+redacted in the files.
 """
 
 from __future__ import annotations
@@ -15,6 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .atomic_io import read_json, write_json
+from .redaction import redact_secrets
+
 _TOKEN_ESTIMATOR: Any = None
 
 
@@ -25,31 +29,6 @@ def _get_token_estimator() -> Any:
 
         _TOKEN_ESTIMATOR = TokenEstimator()
     return _TOKEN_ESTIMATOR
-
-
-_SECRET_PATTERNS = (
-    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
-    re.compile(
-        r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{12,}|AKIA[0-9A-Z]{16})\b"
-    ),
-    re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]{12,}=*"),
-    re.compile(
-        r"(?i)\b(api[_-]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*['\"]?([^\s'\"]{8,})['\"]?"
-    ),
-)
-
-
-def redact_secrets(text: str) -> str:
-    """Redact credential-shaped tokens before persisting tee entries to disk."""
-    if not text:
-        return text
-    redacted = text
-    for idx, pattern in enumerate(_SECRET_PATTERNS):
-        if idx == 3:
-            redacted = pattern.sub(lambda m: f"{m.group(1)}=[REDACTED_SECRET]", redacted)
-        else:
-            redacted = pattern.sub("[REDACTED_SECRET]", redacted)
-    return redacted
 
 
 _LEGACY_SCOPES = frozenset({"default", "__global__"})
@@ -181,10 +160,7 @@ DEFAULT_MAX_SIZE_MB = 100.0
 
 
 class TeeStore:
-    """LRU-evicting store for original content before compression.
-
-    Supports in-memory operation and optional JSON persistence to disk.
-    """
+    """Keep original output in memory and, with ``persist_dir``, in files."""
 
     def __init__(
         self,
@@ -202,9 +178,7 @@ class TeeStore:
         self.persist_dir = persist_dir
         self._redactor = redactor or redact_secrets
 
-        # Ordered dict behavior via list + dict for LRU
-        self._entries: Dict[str, TeeEntry] = {}
-        self._order: List[str] = []  # oldest first
+        self._entries: Dict[str, TeeEntry] = {}  # Oldest first.
 
         if persist_dir:
             Path(persist_dir).mkdir(parents=True, exist_ok=True)
@@ -268,19 +242,16 @@ class TeeStore:
             session_id=session_id,
         )
 
-        # If already exists, update and move to end (most recent)
-        if entry_id in self._entries:
-            self._order.remove(entry_id)
-
+        self._persist_entry(entry)
+        self._sync()
+        self._entries.pop(entry_id, None)
         self._entries[entry_id] = entry
-        self._order.append(entry_id)
-
         self._evict()
 
-        if self.persist_dir:
-            self._persist_entry(entry)
-
         return entry_id
+
+    def __contains__(self, entry_id: object) -> bool:
+        return entry_id in self._entries
 
     @staticmethod
     def _entry_matches_scope(
@@ -337,12 +308,8 @@ class TeeStore:
     ) -> Optional[TeeEntry]:
         """Retrieve a tee'd entry by ID, enforcing optional scope isolation."""
         _validate_entry_id(entry_id)
+        self._sync()
         entry = self._entries.get(entry_id)
-        if entry is None and self.persist_dir:
-            entry = self._load_entry(entry_id)
-            if entry:
-                self._entries[entry_id] = entry
-                self._order.append(entry_id)
         if entry is not None:
             self._check_scope(entry, workspace_id, session_id)
         return entry
@@ -386,11 +353,9 @@ class TeeStore:
         session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """List recent tee entries (newest first) within the caller's scope."""
-        entries = []
-        for eid in reversed(self._order):
-            entry = self._entries.get(eid)
-            if entry is None:
-                continue
+        self._sync()
+        entries: List[Dict[str, Any]] = []
+        for entry in reversed(self._entries.values()):
             if not self._entry_matches_scope(entry, workspace_id, session_id):
                 continue
             if source and entry.source != source:
@@ -407,15 +372,9 @@ class TeeStore:
         session_id: Optional[str] = None,
     ) -> bool:
         """Delete a specific tee entry, enforcing scope isolation."""
-        _validate_entry_id(entry_id)
-        entry = self._entries.get(entry_id)
-        if entry is None:
+        if self.get(entry_id, workspace_id=workspace_id, session_id=session_id) is None:
             return False
-        self._check_scope(entry, workspace_id, session_id)
-        del self._entries[entry_id]
-        self._order.remove(entry_id)
-        if self.persist_dir:
-            self._entry_path(entry_id).unlink(missing_ok=True)
+        self._remove(entry_id)
         return True
 
     def clear(
@@ -424,18 +383,14 @@ class TeeStore:
         session_id: Optional[str] = None,
     ) -> int:
         """Clear entries matching the caller's scope. Returns count removed."""
+        self._sync()
         to_remove = [
-            eid
-            for eid in list(self._order)
-            if (entry := self._entries.get(eid)) is not None
-            and self._entry_matches_scope(entry, workspace_id, session_id)
+            entry_id
+            for entry_id, entry in self._entries.items()
+            if self._entry_matches_scope(entry, workspace_id, session_id)
         ]
-        for eid in to_remove:
-            self._entries.pop(eid, None)
-            if eid in self._order:
-                self._order.remove(eid)
-            if self.persist_dir:
-                self._entry_path(eid).unlink(missing_ok=True)
+        for entry_id in to_remove:
+            self._remove(entry_id)
         return len(to_remove)
 
     @property
@@ -452,11 +407,11 @@ class TeeStore:
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Get store statistics scoped to the caller's workspace/session."""
+        self._sync()
         scoped_entries = [
-            self._entries[eid]
-            for eid in self._order
-            if eid in self._entries
-            and self._entry_matches_scope(self._entries[eid], workspace_id, session_id)
+            entry
+            for entry in self._entries.values()
+            if self._entry_matches_scope(entry, workspace_id, session_id)
         ]
         return {
             "mode": self.mode,
@@ -479,21 +434,34 @@ class TeeStore:
 
     # --- Internal methods ---
 
-    def _evict(self) -> None:
-        """Evict oldest entries to stay within limits."""
-        # Evict by count
-        while len(self._order) > self.max_entries:
-            oldest_id = self._order.pop(0)
-            entry = self._entries.pop(oldest_id, None)
-            if entry and self.persist_dir:
-                self._entry_path(oldest_id).unlink(missing_ok=True)
+    def _sync(self) -> None:
+        """Make the entries match the files, which other processes can add and delete."""
+        if not self.persist_dir:
+            return
+        present = {
+            path.stem
+            for path in Path(self.persist_dir).glob("*.json")
+            if _ENTRY_ID_RE.fullmatch(path.stem)
+        }
+        entries = [entry for entry_id, entry in self._entries.items() if entry_id in present]
+        loaded = (self._load_entry(entry_id) for entry_id in present - self._entries.keys())
+        entries += [entry for entry in loaded if entry is not None]
+        entries.sort(key=lambda entry: entry.timestamp)
+        self._entries = {entry.entry_id: entry for entry in entries}
 
-        # Evict by total size
-        while self.total_size_bytes > self.max_size_bytes and self._order:
-            oldest_id = self._order.pop(0)
-            entry = self._entries.pop(oldest_id, None)
-            if entry and self.persist_dir:
-                self._entry_path(oldest_id).unlink(missing_ok=True)
+    def _remove(self, entry_id: str) -> None:
+        if self.persist_dir:
+            self._entry_path(entry_id).unlink(missing_ok=True)
+        self._entries.pop(entry_id, None)
+
+    def _evict(self) -> None:
+        """Remove the oldest entries until the number and size are within their limits."""
+        size = self.total_size_bytes
+        for entry_id, entry in list(self._entries.items()):
+            if len(self._entries) <= self.max_entries and size <= self.max_size_bytes:
+                break
+            size -= entry.size_bytes
+            self._remove(entry_id)
 
     def _persist_entry(self, entry: TeeEntry) -> None:
         """Write entry to disk as JSON after running recursive secret redaction."""
@@ -523,19 +491,16 @@ class TeeStore:
             "redacted_on_disk": redacted_on_disk,
             "metadata": r_meta,
         }
-        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        write_json(path, data, ensure_ascii=False)
 
     def _load_entry(self, entry_id: str) -> Optional[TeeEntry]:
         """Load entry from disk if it exists."""
         if not self.persist_dir:
             return None
-        path = self._entry_path(entry_id)
-        if not path.exists():
-            return None
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = read_json(self._entry_path(entry_id))
             return TeeEntry(
-                entry_id=data["entry_id"],
+                entry_id=entry_id,
                 original_text=data["original_text"],
                 compressed_text=data["compressed_text"],
                 compression_pct=data["compression_pct"],
@@ -549,7 +514,7 @@ class TeeStore:
                 session_id=data.get("session_id", "default"),
                 redacted_on_disk=bool(data.get("redacted_on_disk", False)),
             )
-        except (json.JSONDecodeError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
             return None
 
 

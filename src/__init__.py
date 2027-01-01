@@ -1,9 +1,4 @@
-"""
-Semantic Modulator - Adaptive Semantic Fidelity MCP Server
-
-Combining Semantic Communication with Fidelity-Preserving Encoding
-to achieve context-aware compression for AI interactions.
-"""
+"""Compression engine and MCP server of the gotcontext-server distribution."""
 
 from importlib.metadata import version, PackageNotFoundError
 

@@ -1,20 +1,6 @@
-"""
-Integration Workflow Tests for Token Saver 5000 v0.7.0
+"""Workflows across several features, with real components instead of mocks.
 
-Comprehensive end-to-end tests validating complete workflows across all features:
-- Document compression pipelines
-- File sync and version tracking
-- ACE Framework integration
-- AFM dialogue management
-- Batch processing
-- Cross-feature integration
-
-Test Strategy:
-- Use real components (not mocks) for true integration testing
-- Follow existing test patterns from test_async_operations.py and test_batch_processing.py
-- Leverage shared fixtures from conftest.py
-- All tests use @pytest.mark.asyncio for async operations
-- Test both happy paths and error scenarios
+They cover compression, file synchronization, versions, ACE, AFM and batch processing.
 """
 
 import asyncio
@@ -29,9 +15,9 @@ from src.file_sync_manager import FileSyncManager
 from src.version_manager import VersionManager
 from src.handlers import compression_handlers, afm_handlers, ace_handlers, file_sync_handlers
 
-# ===========================
-# 1. BASIC WORKFLOWS (10 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# Basic workflows
+# ---------------------------------------------------------------------------
 
 
 class TestBasicWorkflows:
@@ -41,7 +27,7 @@ class TestBasicWorkflows:
     async def test_complete_ingest_compress_expand_workflow(
         self, handler_context, sample_text_medium
     ):
-        """Test full workflow: ingest → read skeleton → expand nodes → verify semantics."""
+        """Test full workflow: ingest -> read skeleton -> expand nodes -> verify semantics."""
         # Step 1: Ingest document
         ingest_args = {
             "text": sample_text_medium,
@@ -120,7 +106,7 @@ class TestBasicWorkflows:
 
     @pytest.mark.asyncio
     async def test_compress_then_refresh_workflow(self, handler_context, temp_file):
-        """Test workflow: ingest from file → modify file → detect stale → refresh."""
+        """Test workflow: ingest from file -> modify file -> detect stale -> refresh."""
         # Step 1: Ingest from file
         file_content = temp_file.read_text()
         ingest_args = {
@@ -258,7 +244,7 @@ class TestBasicWorkflows:
 
     @pytest.mark.asyncio
     async def test_compress_expand_validate_semantics(self, compressor, sample_text_medium):
-        """Test semantic validation: compressed → expanded content preserves meaning."""
+        """Test semantic validation: compressed -> expanded content preserves meaning."""
         # Ingest and compress
         result = await compressor.ingest_file_async(sample_text_medium, "semantic_test", {})
         original_tokens = result.total_tokens
@@ -338,9 +324,9 @@ class TestBasicWorkflows:
         assert stats_timeline[2]["total_nodes"] >= stats_timeline[0]["total_nodes"]
 
 
-# ===========================
-# 2. FILE SYNC WORKFLOWS (10 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# File synchronization
+# ---------------------------------------------------------------------------
 
 
 class TestFileSyncWorkflows:
@@ -630,9 +616,9 @@ class TestFileSyncWorkflows:
         assert os.path.isabs(metadata.file_path)
 
 
-# ===========================
-# 3. VERSION HISTORY (10 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# Version history
+# ---------------------------------------------------------------------------
 
 
 class TestVersionHistory:
@@ -904,16 +890,14 @@ class TestVersionHistory:
             metadata={},
         )
 
-        # Simulate corruption by direct manipulation (if accessible)
-        # In real test, would test error handling paths
-        # For now, verify normal operation
+        # The context works as usual.
         history = version_manager.get_version_history(unique_doc_id)
         assert len(history) == 1
 
 
-# ===========================
-# 4. ACE WORKFLOWS (5 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# ACE
+# ---------------------------------------------------------------------------
 
 
 class TestACEWorkflows:
@@ -921,7 +905,7 @@ class TestACEWorkflows:
 
     @pytest.mark.asyncio
     async def test_ace_generate_reflect_curate_workflow(self, handler_context):
-        """Test complete ACE cycle: generate → reflect → curate."""
+        """Test complete ACE cycle: generate -> reflect -> curate."""
         # Step 1: Grow context with initial bullets
         grow_args = {
             "bullets": [
@@ -1093,9 +1077,9 @@ class TestACEWorkflows:
         assert len(ace_contexts) == 5
 
 
-# ===========================
-# 5. AFM WORKFLOWS (5 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# AFM
+# ---------------------------------------------------------------------------
 
 
 class TestAFMWorkflows:
@@ -1103,7 +1087,7 @@ class TestAFMWorkflows:
 
     @pytest.mark.asyncio
     async def test_afm_add_retrieve_forget_workflow(self, handler_context):
-        """Test complete AFM workflow: add → build context → clear."""
+        """Test complete AFM workflow: add -> build context -> clear."""
         # Add messages
         messages = [
             {"role": "user", "content": "I have a peanut allergy"},
@@ -1215,9 +1199,9 @@ class TestAFMWorkflows:
         assert "Total messages: 15" in stats_result
 
 
-# ===========================
-# 6. BATCH PROCESSING INTEGRATION (5 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# Batch processing
+# ---------------------------------------------------------------------------
 
 
 class TestBatchProcessingIntegration:
@@ -1334,9 +1318,9 @@ class TestBatchProcessingIntegration:
         assert all(r.success for r in results)
 
 
-# ===========================
-# 7. CROSS-FEATURE INTEGRATION (5 tests)
-# ===========================
+# ---------------------------------------------------------------------------
+# Combined features
+# ---------------------------------------------------------------------------
 
 
 class TestCrossFeatureIntegration:
@@ -1496,7 +1480,7 @@ class TestCrossFeatureIntegration:
 
     @pytest.mark.asyncio
     async def test_full_pipeline_end_to_end(self, handler_context, temp_dir):
-        """Test complete end-to-end pipeline: ingest → compress → sync → version → ACE → AFM."""
+        """Test complete end-to-end pipeline: ingest -> compress -> sync -> version -> ACE -> AFM."""
         # 1. Create and ingest file
         test_file = temp_dir / "pipeline_test.txt"
         v1_content = "Pipeline test version 1 content with sufficient text for compression"
@@ -1550,79 +1534,3 @@ class TestCrossFeatureIntegration:
         assert "pipeline_doc" in stats_result
         assert len(ace_data["trajectory"]) > 0
         assert "processing" in afm_result.lower() or "pipeline" in afm_result.lower()
-
-
-# ===========================
-# Test Execution Summary
-# ===========================
-"""
-Total Integration Tests: 50
-
-1. Basic Workflows (10):
-   - ✓ Complete ingest/compress/expand workflow
-   - ✓ Multiple fidelity levels
-   - ✓ Compress then refresh workflow
-   - ✓ Code compression workflow
-   - ✓ Batch ingest workflow
-   - ✓ Concurrent ingest workflow
-   - ✓ Metadata tracking workflow
-   - ✓ Semantic validation workflow
-   - ✓ Multi-document cross-reference
-   - ✓ Incremental compression workflow
-
-2. File Sync Workflows (10):
-   - ✓ Staleness detection
-   - ✓ Auto-refresh on change
-   - ✓ Checksum validation
-   - ✓ Version history integration
-   - ✓ Concurrent updates
-   - ✓ Large file tracking
-   - ✓ Symlink handling
-   - ✓ LRU eviction
-   - ✓ Metadata persistence
-   - ✓ Cross-platform paths
-
-3. Version History (10):
-   - ✓ Create diff
-   - ✓ View diffs
-   - ✓ Automatic pruning
-   - ✓ Manual pruning
-   - ✓ Rollback
-   - ✓ Concurrent writes
-   - ✓ Large diffs
-   - ✓ Binary content
-   - ✓ LRU limits
-   - ✓ Corruption recovery
-
-4. ACE Workflows (5):
-   - ✓ Generate/reflect/curate cycle
-   - ✓ Context LRU management
-   - ✓ Multi-iteration refinement
-   - ✓ Compression integration
-   - ✓ Concurrent operations
-
-5. AFM Workflows (5):
-   - ✓ Add/retrieve/forget cycle
-   - ✓ Recency weighting
-   - ✓ Critical memory retention
-   - ✓ Budget exhaustion
-   - ✓ Concurrent access
-
-6. Batch Processing Integration (5):
-   - ✓ Progress tracking
-   - ✓ Error isolation
-   - ✓ Retry mechanism
-   - ✓ Bounded concurrency
-   - ✓ File sync integration
-
-7. Cross-Feature Integration (5):
-   - ✓ ACE-enhanced compression
-   - ✓ AFM with semantic compression
-   - ✓ Batch with version tracking
-   - ✓ Multi-modal compression
-   - ✓ Full pipeline end-to-end
-
-Coverage: All major features and their interactions
-Test Pattern: Async integration tests following project standards
-Dependencies: Uses real components (not mocks) for true integration validation
-"""

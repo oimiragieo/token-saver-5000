@@ -1,14 +1,7 @@
 """
-Detection Handler Functions
+Handlers for the check_blind_spots and detect_hallucination tools.
 
-This module contains handler functions for blind spot and hallucination detection:
-- check_blind_spots: Analyze if AI response missed critical context
-- detect_hallucination: Check if response is grounded in source material
-
-These handlers implement self-correcting context loops and response validation
-to ensure fidelity and prevent fabrication.
-
-Version: 0.7.0 - Added file_id validation and rate limiting
+Both tools compare the embedding of an AI response with the nodes of a document.
 """
 
 import logging
@@ -21,7 +14,7 @@ from ..identity_scope import (
     parse_scoped_file_id,
     scope_matches,
 )
-from ..types import HandlerContext  # TypedDict for handler context
+from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
 
@@ -40,44 +33,36 @@ def _scoped_file_id(args: Dict[str, Any]) -> str:
 
 def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None = None) -> None:
     """
-    Validate file_id parameter for security and existence.
+    Check that file_id is well formed and names a document in the scope of the caller.
 
     Args:
         file_id: Document identifier to validate
-        compressor: SemanticCompressor instance with documents dict
-        args: Optional tool arguments carrying tenant scope fields
+        compressor: SemanticCompressor instance with the document graphs
+        args: Optional tool arguments with the scope fields
 
     Raises:
-        ValueError: If file_id is invalid or document not found
-
-    Security checks (v0.7.0):
-        - Empty/whitespace-only file_id rejected
-        - Path traversal sequences (../, ..\\) rejected
-        - Null bytes rejected
-        - Document existence verified in compressor within caller scope
+        ValueError: If file_id is empty, contains a path traversal sequence or a null byte, or
+            if the document does not exist in the scope
     """
-    # Check for empty or whitespace-only
     if not file_id or not file_id.strip():
         raise ValueError(
             "file_id cannot be empty.\n"
-            "Tip: Use ingest_context() to add a document first, then use the returned file_id."
+            "Add a document with ingest_context() first and use the returned file_id."
         )
 
     visible_id = display_file_id(file_id)
 
-    # Check for path traversal attempts (CWE-22 prevention)
     path_traversal_pattern = re.compile(r"(\.\.[/\\]|[/\\]\.\.|\.\.)")
     if path_traversal_pattern.search(file_id) or path_traversal_pattern.search(visible_id):
         raise ValueError(
             f"Invalid file_id: '{visible_id}' contains path traversal sequences.\n"
-            "Tip: Use the file_id returned by ingest_context() directly without modification."
+            "Use the file_id returned by ingest_context() without changes."
         )
 
-    # Check for null bytes (injection prevention)
     if "\x00" in file_id or "\x00" in visible_id:
         raise ValueError(
             "Invalid file_id: contains null bytes.\n"
-            "Tip: Use the file_id returned by ingest_context() directly without modification."
+            "Use the file_id returned by ingest_context() without changes."
         )
 
     if args is not None:
@@ -96,48 +81,39 @@ def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None
             "session_id": parsed["session_id"],
         }
 
-    # Check document existence within caller scope
     if file_id not in compressor.graphs or not scope_matches(file_id, **scope_kw):
         available_docs = [
             display_file_id(d) for d in compressor.graphs.keys() if scope_matches(d, **scope_kw)
-        ][
-            :5
-        ]  # Show first 5 in caller scope
+        ][:5]
         available_str = ", ".join(f"'{d}'" for d in available_docs) if available_docs else "(none)"
         raise ValueError(
             f"Document '{visible_id}' not found.\n"
-            f"[TIP] Available documents: {available_str}\n"
-            "Tip: Use ingest_context() to add the document first."
+            f"Available documents: {available_str}\n"
+            "Add the document with ingest_context() first."
         )
 
 
 async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
-    Handle check_blind_spots tool call.
-
-    Analyzes if AI response missed critical context by comparing response
-    embedding to ALL nodes in the document. If relevant content was not
-    retrieved, alerts and suggests auto-injection.
-
-    This implements the 'Self-Correcting Context Loop' pattern.
+    Handle the check_blind_spots tool.
 
     Args:
         context: Server context containing blind_spot_detector
         args: Tool arguments with 'ai_response', 'file_id', and 'retrieved_nodes'
 
     Returns:
-        Formatted blind spot report with auto-correction suggestions if needed
+        Report of the relevant nodes that the response did not use, with the command that
+        retrieves the critical ones
 
     Raises:
         ValueError: If file_id is invalid or document not found
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for detection operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 detection operations/second to prevent resource exhaustion."
+            "Rate limit exceeded for detection operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     ai_response = args["ai_response"]
@@ -146,7 +122,6 @@ async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]
     blind_spot_detector = context["blind_spot_detector"]
     compressor = context["compressor"]
 
-    # Validate file_id (v0.7.0 security hardening)
     _validate_file_id(scoped_file_id, compressor, args=args)
 
     logger.info(f"Checking blind spots for response about {scoped_file_id}")
@@ -155,9 +130,8 @@ async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]
 
     result = blind_spot_detector.format_report(report)
 
-    # If critical blind spots found, auto-suggest retrieval
     if report.auto_inject:
-        result += "\n\n[FIX] AUTO-CORRECTION SUGGESTED:\n"
+        result += "\n\nAUTO-CORRECTION SUGGESTED:\n"
         result += f"Retrieve these nodes: {report.auto_inject}\n"
         result += f"Command: modulate_region({report.auto_inject}, 'RAW')"
 
@@ -166,29 +140,26 @@ async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]
 
 async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
-    Handle detect_hallucination tool call.
+    Handle the detect_hallucination tool.
 
-    Checks if a response is grounded in source material by comparing response
-    embedding to document graph. Flags responses with low similarity to all
-    nodes (possible fabrication).
+    A response that has a low similarity to every node of the document is flagged.
 
     Args:
         context: Server context containing halo_detector
         args: Tool arguments with 'ai_response' and 'file_id'
 
     Returns:
-        Hallucination detection report with warnings or confirmation
+        Warning with the reasons, or a confirmation
 
     Raises:
         ValueError: If file_id is invalid or document not found
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for detection operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 detection operations/second to prevent resource exhaustion."
+            "Rate limit exceeded for detection operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     ai_response = args["ai_response"]
@@ -196,7 +167,6 @@ async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, A
     halo_detector = context["halo_detector"]
     compressor = context["compressor"]
 
-    # Validate file_id (v0.7.0 security hardening)
     _validate_file_id(scoped_file_id, compressor, args=args)
 
     logger.info(f"Checking for hallucination in response about {scoped_file_id}")
@@ -204,7 +174,7 @@ async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, A
     is_hallucinating, warnings = halo_detector.detect_hallucination(ai_response, scoped_file_id)
 
     if is_hallucinating:
-        result = "[ALERT] HALLUCINATION ALERT [ALERT]\n\n"
+        result = "[ALERT] HALLUCINATION ALERT\n\n"
         result += "The response may contain fabricated information:\n"
         for warning in warnings:
             result += f"  -{warning}\n"

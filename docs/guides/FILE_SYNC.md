@@ -1,395 +1,101 @@
-# File Sync & Version Management - Quick Reference
+# File synchronization and versions
 
-## 🚨 The Problem
+An ingested document is a copy. When the source file changes, the copy stays as it was. This page explains how to compare a document with its file, update it and read its history. It is for users who ingest files that change during their work.
 
-**Without file sync:**
-```
-1. Ingest README.md → Cache compressed version
-2. [Edit README.md in VS Code]
-3. Ask Claude about README → Gets OLD version ❌
-```
+The [tool guide](MCP_TOOLS_GUIDE.md#file-synchronization-and-versions) lists all parameters.
 
-**With file sync:**
-```
-1. Ingest README.md → Cache + track metadata
-2. [Edit README.md in VS Code]
-3. Ask Claude about README → MCP warns: "⚠️ File changed 10min ago"
-4. Claude refreshes cache → Gets CURRENT version ✅
-```
+## Prerequisites
 
----
+The server can only compare a document when it knows the path of the source file:
 
-## ⚡ Quick Commands
-
-### **Check if cached file is up-to-date**
-```python
-# MCP Tool
-check_file_sync(doc_id="readme")
-
-# Output:
-# ✅ readme is in sync
-# OR
-# ⚠️ readme is OUT OF SYNC - file changed 2 hours ago
-```
-
-### **See what changed**
-```python
-# MCP Tool
-diff_cached_file(doc_id="readme", context_lines=3)
-
-# Output:
-# --- readme (cached v1)
-# +++ README.md (current on disk)
-# @@ -10,7 +10,9 @@
-#  ## Features
-#  - Semantic compression
-# -- TOON integration
-# +- TOON integration (NEW!)
-# +- File sync detection
-# +- Version history
-```
-
-### **Update cache from file**
-```python
-# MCP Tool
-refresh_document(doc_id="readme")
-
-# Output:
-# ✅ Refreshed readme from /path/to/README.md
-# New stats: 10,000 tokens → 500 tokens (20x compression)
-# Version history: 3 versions
-```
-
----
-
-## 🎯 Real-World Scenarios
-
-### **Scenario 1: You Edit Files Manually**
-
-```
-You: "Ingest my project documentation"
-→ MCP caches all docs
-
-[You spend 2 hours editing docs in VS Code]
-
-You: "Claude, what's in the architecture doc?"
-
-Claude → read_skeleton("architecture")
-→ MCP: "⚠️ File changed 37 minutes ago"
-
-Claude: "The cache is stale. Let me refresh it first."
-→ Uses refresh_document("architecture")
-→ Answers with current content ✅
-```
-
----
-
-### **Scenario 2: Claude Edits Files**
-
-```
-You: "Claude, refactor main.py to use async/await"
-
-Claude → Uses Edit tool to modify main.py on disk
-
-You: "Show me what you changed"
-
-Claude → diff_cached_file("main_py")
-→ Shows unified diff:
-   - def process(data):
-   + async def process(data):
-       ...
-```
-
----
-
-### **Scenario 3: Rollback After Bad Edit**
-
-```
-Claude: [Edits config.py, breaks the app]
-
-You: "Undo that change!"
-
-Claude → version_manager.get_version("config", version_id=1)
-→ Retrieves original content
-→ Writes back to disk
-→ Refreshes cache
-
-✅ Rolled back to version 1
-```
-
----
-
-## 📊 How It Works
-
-```
-┌────────────────────────────────────┐
-│  Your File: README.md (on disk)    │
-└──────────────┬─────────────────────┘
-               │
-               │ Modified in VS Code
-               ▼
-┌────────────────────────────────────┐
-│  FileSyncManager                   │
-│  - Tracks mtime, checksum          │
-│  - Detects changes                 │
-│  - Warns when stale                │
-└──────────────┬─────────────────────┘
-               │
-               │ On ingestion/refresh
-               ▼
-┌────────────────────────────────────┐
-│  VersionManager                    │
-│  - Stores full content             │
-│  - Maintains version history       │
-│  - Enables diff & rollback         │
-│                                     │
-│  Version 1: Original (2 days ago)  │
-│  Version 2: Updated (1 day ago)    │
-│  Version 3: Latest (now)           │
-└──────────────┬─────────────────────┘
-               │
-               │ Used by
-               ▼
-┌────────────────────────────────────┐
-│  SemanticCompressor (MCP)          │
-│  - read_skeleton() → checks sync   │
-│  - modulate_region() → checks sync │
-│  - refresh_document() → updates    │
-└────────────────────────────────────┘
-```
-
----
-
-## 🛠️ New MCP Tools (3 added)
-
-### **Total: 17 → 20 tools**
-
-**Tool 18: `check_file_sync`**
-- Purpose: Check if cached version matches file on disk
-- Input: `doc_id`
-- Output: Sync status (in_sync: bool, reason: str)
-
-**Tool 19: `diff_cached_file`**
-- Purpose: Show differences between cache and current file
-- Input: `doc_id`, `context_lines` (optional)
-- Output: Unified diff
-
-**Tool 20: `refresh_document`**
-- Purpose: Re-ingest file from disk, update cache
-- Input: `doc_id`
-- Output: New compression stats, version number
-
----
-
-## 💾 Storage Impact
-
-### **File Metadata (FileSyncManager)**
+- `ingest_directory` records the path of each file.
+- `ingest_context` records `file_path` when you pass it. The parameter identifies the source. The server stores the content of `text` and does not read the file during ingestion.
 
 ```json
 {
-  "readme": {
-    "file_path": "/path/to/README.md",
-    "mtime": 1705881600.0,
-    "checksum": "a1b2c3d4...",
-    "ingestion_time": 1705878000.0,
-    "size_bytes": 10240
+  "name": "ingest_context",
+  "arguments": {
+    "file_id": "notes",
+    "text": "...",
+    "file_path": "/home/user/project/notes.md"
   }
 }
 ```
 
-**Storage:** ~200 bytes per document
+The path must be in a [directory that the server may read](../deployment/SECURITY.md#readable-directories). A server that runs on another computer or in a container cannot see your local files. Ingest the changed text again instead.
 
----
+## Check a document
 
-### **Version History (VersionManager)**
+```json
+{"name": "check_file_sync", "arguments": {"file_id": "notes"}}
+```
 
 ```json
 {
-  "version_id": 3,
-  "doc_id": "readme",
-  "content": "Full document content...",
-  "timestamp": 1705881600.0,
-  "checksum": "a1b2c3d4...",
-  "file_path": "/path/to/README.md",
-  "compression_stats": {
-    "original_tokens": 10000,
-    "compressed_tokens": 500,
-    "compression_ratio": 20.0
-  }
+  "file_id": "notes",
+  "in_sync": false,
+  "reason": "File content changed on disk",
+  "file_path": "/home/user/project/notes.md",
+  "cached_checksum": "...",
+  "current_checksum": "..."
 }
 ```
 
-**Storage:** ~100KB per version (typical doc)
+The server compares the modification time first. When it differs, the server compares the checksums of the content, so a file that was only saved again counts as unchanged. A result of `"in_sync": true` with the reason `No source file (text-only document)` means that no path was recorded and nothing was compared.
 
-**Default Limit:** 10 versions per document (configurable)
+`read_skeleton` runs the same check. When the file has changed, the result contains the field `staleness_warning`. The skeleton still shows the stored version.
 
-**Total:** ~1MB per document with full history
+### Read a file again
 
----
+With `diff_on_reread`, `check_file_sync` also returns the content of the file in the field `reread`. The first call returns the full content, and later calls return only what has changed since the previous call. Set `force_full` to receive the full content again. This state is kept in memory for the last 256 files.
 
-## ⚙️ Configuration
-
-Add to `.semantic_modulator_config.json`:
+## Show the differences
 
 ```json
-{
-  "version_management": {
-    "enabled": true,
-    "max_versions_per_doc": 10,
-    "max_version_storage_mb": 500,
-    "auto_cleanup_days": 30
-  },
-  "file_sync": {
-    "enabled": true,
-    "auto_refresh_on_read": false,
-    "warn_on_stale": true,
-    "check_interval_seconds": 300
-  }
-}
+{"name": "diff_cached_file", "arguments": {"file_id": "notes", "context_lines": 3}}
 ```
 
----
+The result is a unified diff between the latest stored version and the file:
 
-## 🔔 Automatic Warnings
-
-When enabled, MCP automatically warns on stale cache:
-
-```python
-# Reading skeleton of stale document
-read_skeleton("config")
-
-# Output:
-⚠️  WARNING: Cache may be stale!
-
-File content changed on disk
-Cached: 2 hours ago
-Current: Modified 10 minutes ago
-
-💡 Use refresh_document('config') to update
-💡 Use diff_cached_file('config') to see changes
-
-Proceeding with cached version...
----
-[skeleton content follows]
+```diff
+--- notes (cached v1)
++++ /home/user/project/notes.md (current on disk)
 ```
 
----
+## Update a document
 
-## 📈 Performance
-
-**Staleness check:**
-- File stat: ~0.1ms
-- Checksum (if needed): ~1ms per MB
-- **Total:** <2ms for typical file
-
-**Diff generation:**
-- Read file: ~5ms per MB
-- Compute diff: ~10ms per MB
-- **Total:** ~15ms for 1MB file
-
-**Refresh document:**
-- Same as initial ingestion
-- Compression: ~100ms per MB
-- Version storage: ~10ms
-- **Total:** ~110ms for 1MB file
-
----
-
-## ✅ Best Practices
-
-1. **Ingest with `file_path`** - Always provide file path when possible
-   ```python
-   ingest_context(
-       content=readme_text,
-       doc_id="readme",
-       file_path="/path/to/README.md"  # Include this!
-   )
-   ```
-
-2. **Check sync before long operations** - Avoid wasted work on stale data
-   ```python
-   # Good: Check first
-   check_file_sync("config")
-   if stale:
-       refresh_document("config")
-   # Now proceed with analysis
-   ```
-
-3. **Refresh after edits** - If Claude edits a file, refresh cache
-   ```python
-   # After editing main.py
-   refresh_document("main_py")
-   ```
-
-4. **Use diffs for review** - Before accepting changes
-   ```python
-   # Before committing
-   diff_cached_file("important_config")
-   # Review changes
-   ```
-
----
-
-## 🐛 Troubleshooting
-
-**"Document not registered"**
-→ File wasn't ingested with `file_path` parameter
-→ Re-ingest with file path
-
-**"Cannot generate diff"**
-→ Version history not enabled
-→ Check storage directory permissions
-
-**"Refresh failed: file not found"**
-→ Source file was moved/deleted
-→ Update file_path or re-ingest from new location
-
----
-
-## 🚀 Future Enhancements
-
-**Phase 2:**
-- Auto-refresh on read (configurable)
-- Watch mode (monitor files for changes)
-- Git integration (track with commits)
-
-**Phase 3:**
-- Compressed version storage (store diffs, not full content)
-- Semantic diffing (show changes at concept level)
-- Conflict resolution (merge changes)
-
----
-
-## 📚 Full Documentation
-
-- **Implementation Guide:** `FILE_SYNC_IMPLEMENTATION.md`
-- **Module Reference:** `src/file_sync_manager.py`, `src/version_manager.py`
-- **Test Suite:** `tests/test_file_sync.py`
-
----
-
-## 💡 Summary
-
-**Before:**
-```
-Ingest file → Cache forever → Hope it doesn't change ❌
+```json
+{"name": "refresh_document", "arguments": {"file_id": "notes"}}
 ```
 
-**After:**
+The server reads the file, replaces the document and adds a version to the history. Embeddings are calculated again for the whole document, so a large file takes as long as the first ingestion. The identifiers of nodes can change. Read the skeleton again afterward.
+
+To update a document from text instead of a file, call `ingest_context` again with the same `file_id`. Pass `file_path` again as well. `diff_reingest` is faster for small changes, but the version that it stores has no path. `diff_cached_file` then reports a missing source file until the document is refreshed or ingested again.
+
+## Read the history
+
+```json
+{"name": "get_version_history", "arguments": {"doc_id": "notes"}}
 ```
-Ingest file → Track metadata → Detect changes → Warn/refresh → Always current ✅
-```
 
-**Impact:**
-- ✅ No more stale cache surprises
-- ✅ See exactly what changed
-- ✅ Rollback bad edits
-- ✅ Audit trail of all versions
-- ✅ Safe file editing workflows
+The result lists the versions with their number, time, checksum, path and token counts. This tool uses the parameter name `doc_id` instead of `file_id`.
 
-**Cost:**
-- +200 bytes per document (metadata)
-- +~1MB per document (version history)
-- +<2ms per read (staleness check)
+Every ingestion and every refresh adds a version, also when the content is unchanged. The server keeps the last 10 versions of each document in `versions/` in the data directory. Each version contains the complete text.
 
-**Trade-off:** Worth it for production use!
+## Limits
+
+- Only text files in UTF-8 are supported.
+- There is no tool that restores an older version. Keep source files in a version control system.
+- Files are not watched. The server compares them only when a tool asks for it.
+- Paths are recorded for up to 1,000 documents. When there are more, the record of the document that was ingested first is removed.
+- Documents with [scope fields](MCP_TOOLS_GUIDE.md#scope-fields) need the same fields in each of these calls.
+
+## Problems
+
+| Message | Cause and solution |
+| --- | --- |
+| `Document not registered (no metadata)` | The document does not exist in this scope, or its record was removed. Check `file_id` and the scope fields, or ingest the document again |
+| `No source file (text-only document)` | The document was ingested without `file_path`. Ingest it again with the path |
+| `Source file deleted` | The file was moved or removed. Ingest it from the new location |
+| `No source file path` | The latest version was stored by `diff_reingest`. Call `refresh_document` |
+| `Invalid source file path` | The directory is not readable for the server. Check `GOTCONTEXT_ALLOWED_DIRS` |

@@ -1,7 +1,7 @@
-"""Searching must work in the Docker image, which leaves out scikit-learn to stay small.
+"""Searching works in the Docker image, which does not contain scikit-learn.
 
-``src.similarity`` replaces the one function that was needed. Five places imported it from
-scikit-learn anyway, inside functions, so the image started and failed on the first search.
+``src.similarity`` replaces the one function that is needed. An import of scikit-learn inside a
+function would only fail on the first search, so the test blocks the import and searches.
 """
 
 from __future__ import annotations

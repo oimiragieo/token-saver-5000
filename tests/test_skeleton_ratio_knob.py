@@ -1,24 +1,7 @@
-"""Regression lock: `ingest_context`'s `skeleton_ratio` param must actually
-change output (2026-07-06, architecture plan Move 5 / knob-honesty fix).
+"""The skeleton_ratio argument of ingest_context changes the result.
 
-Before this fix, ``handle_ingest`` read ``args["skeleton_ratio"]`` into a
-``CompressionAdvisor.estimate_compression`` preview call and then discarded
-it — the real compression always used the shared singleton compressor's
-instance default (``"auto"`` in production, ``0.2`` on a bare
-``SemanticCompressor()``). An agent asking for MORE or LESS compression got a
-silent no-op — the same failure class as the activation-honesty bug the
-2026-07-02 sprint fixed for small-doc estimates.
-
-The fix threads the (validated) caller-supplied ``skeleton_ratio`` through as
-a per-file_id override on the compressor (``SemanticCompressor.
-set_file_skeleton_ratio`` / ``_resolve_skeleton_ratio``) — safe on the shared
-MCP singleton because it's keyed by file_id, not a blanket instance mutation
-(that pattern is only safe on REST's per-thread compressor).
-
-These tests exercise the REAL ``handle_ingest`` handler against a REAL
-``SemanticCompressor`` (via the shared ``handler_context`` fixture) — no
-compressor mocking — because the whole point is proving the ratio actually
-reaches the engine's output, not just that a setter got called.
+The value is stored per file_id, because all documents share one compressor. The tests call the
+real handler with a real ``SemanticCompressor``.
 """
 
 from __future__ import annotations
@@ -42,10 +25,10 @@ _TOPICS = (
 
 
 def _multi_section_doc(n_sections: int = 10) -> str:
-    """Uses genuinely distinct topic WORDS (not just an index number) so
-    intra-doc dedup / SemToken don't collapse the sections into one
-    near-duplicate node — see test_query_adaptive_budget_floor.py for the
-    same lesson learned the hard way."""
+    """A document whose sections use different words.
+
+    Similar sections would be combined into one node.
+    """
     sections = []
     for topic in _TOPICS[:n_sections]:
         body = " ".join(
@@ -62,7 +45,7 @@ def _count_anchors(skeleton_text: str) -> int:
 
 
 class TestSkeletonRatioValidation:
-    """Invalid values are rejected with a clear error, not silently ignored."""
+    """Invalid values are rejected with a clear error."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("bad_ratio", [0.0, -0.1, 1.5, "banana", True, False])
@@ -96,7 +79,7 @@ class TestSkeletonRatioValidation:
 
 
 class TestSkeletonRatioTakesEffect:
-    """LOAD-BEARING: proves skeleton_ratio is no longer a silent no-op."""
+    """A higher skeleton_ratio keeps more of the document."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("default, override", [("auto", None), (0.1, "auto"), ("auto", 0.1)])
@@ -140,18 +123,15 @@ class TestSkeletonRatioTakesEffect:
         high_anchors = _count_anchors(high_skeleton.skeleton_text)
 
         assert low_anchors < high_anchors, (
-            f"skeleton_ratio=0.1 produced {low_anchors} anchors, "
-            f"skeleton_ratio=0.9 produced {high_anchors} anchors — the ratio "
-            "must materially change output; if these are equal the knob is "
-            "still a silent no-op."
+            f"skeleton_ratio=0.1 gives {low_anchors} anchors, "
+            f"skeleton_ratio=0.9 gives {high_anchors}"
         )
         # Same source document -> same total node count either way.
         assert low_skeleton.total_nodes == high_skeleton.total_nodes
 
     @pytest.mark.asyncio
     async def test_override_is_scoped_to_its_own_file_id(self, handler_context):
-        """A ratio requested for one document must not leak onto a sibling
-        document ingested on the same (shared) compressor instance."""
+        """A ratio applies only to the document for which it was given."""
         doc = _multi_section_doc(10)
 
         await handle_ingest(

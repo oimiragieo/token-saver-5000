@@ -1,15 +1,20 @@
-"""MCP router binding helper for server protocol registration."""
+"""Registers the tool, prompt and resource handlers with an MCP server."""
 
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from typing import Any, TypedDict
 
+from mcp.server.lowlevel.helper_types import ReadResourceContents
+from pydantic import AnyUrl
+
+from src.handlers.mcp_core.registry import registered_tool_names
+from src.metrics import get_metrics
 from src.response_formatter import ResponseFormatter
 from src.semantic_modulator.app.contract_validation import validate_contract_keys
 
-# Module-level formatter instance (lazy singleton).
 _formatter: ResponseFormatter | None = None
 
 
@@ -22,7 +27,7 @@ def _get_formatter() -> ResponseFormatter:
 
 
 def _format_result(result: Any, tool_name: str) -> tuple[str, bool]:
-    """Format structured payloads once and retain the handler's error signal."""
+    """Return the response text and whether the tool failed."""
     payload = result
     if isinstance(result, str):
         try:
@@ -40,7 +45,7 @@ def _format_result(result: Any, tool_name: str) -> tuple[str, bool]:
 
 
 class BindRequest(TypedDict):
-    """Router binding request envelope."""
+    """Arguments of bind_mcp_handlers."""
 
     server: Any
     tooling: Any
@@ -71,7 +76,7 @@ def bind_mcp_handlers(
     logger: Any,
     text_content_cls: Any,
 ) -> None:
-    """Bind list-tools and call-tool handlers to an MCP server instance."""
+    """Register the tool, prompt and resource handlers with an MCP server."""
     request = validate_bind_request_map(
         {
             "server": server,
@@ -110,12 +115,13 @@ def bind_mcp_handlers(
         return tooling.list_resource_templates()
 
     @server.read_resource()
-    async def read_resource(uri: str):
-        context = build_context()
-        return await tooling.read_resource(uri, context, profile=tool_profile)
+    async def read_resource(uri: AnyUrl) -> list[ReadResourceContents]:
+        contents = await tooling.read_resource(str(uri), build_context(), profile=tool_profile)
+        return [ReadResourceContents(item.text, item.mimeType) for item in contents]
 
     @server.call_tool()
     async def call_tool(name: str, arguments: Any):
+        started = time.perf_counter()
         try:
             context = build_context()
             result = await tooling.route_tool_call(
@@ -124,9 +130,11 @@ def bind_mcp_handlers(
             text, failed = _format_result(result, tool_name=name)
         except Exception as e:
             if logger is not None:
-                logger.error("tool_handler_error", tool_name=name, error=str(e), exc_info=True)
+                logger.error("tool_handler_error", tool_name=name, error=e, exc_info=True)
             text = json.dumps({"error": type(e).__name__, "message": str(e), "tool": name})
             failed = True
+        metric_name = name if name in registered_tool_names("full") else "unknown"
+        get_metrics().record_tool_call(metric_name, time.perf_counter() - started, failed=failed)
         content = [text_content_cls(type="text", text=text)]
         if failed:
             from mcp.types import CallToolResult

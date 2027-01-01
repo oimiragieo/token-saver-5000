@@ -1,15 +1,4 @@
-"""
-Type definitions for Token Saver 5000 MCP Server.
-
-This module contains TypedDict definitions for complex data structures,
-following 2025 Python best practices (PEP 589, PEP 705, PEP 728).
-
-TypedDict Benefits:
-- Better IDE autocomplete and type checking
-- Clear documentation of expected dictionary structure
-- Mypy/Pyright validation of dictionary access
-- No runtime overhead (type hints only)
-"""
+"""Types of the dictionaries that are passed to the handlers of the tools."""
 
 from typing import TypedDict, Callable, Any, TYPE_CHECKING
 from typing_extensions import NotRequired, ReadOnly  # For read-only fields (Python 3.13+)
@@ -45,8 +34,8 @@ class HandlerContext(TypedDict, total=True):
         compressor: Main semantic compression engine
         blind_spot_detector: Detects missing context in responses
         halo_detector: Detects hallucinations in responses
-        context_window_adapter: JSCCM-inspired context window adaptation
-        multilevel_encoder: JSCCM-inspired multi-level encoding
+        context_window_adapter: Skeletons for a limited number of tokens
+        multilevel_encoder: Skeletons with nodes grouped by importance
         focus_manager: AFM (Adaptive Focus Memory) dialogue manager
         persistence: Document persistence (ChromaDB + JSON fallback)
         resource_manager: Resource limits enforcement (100MB/doc, 1GB total)
@@ -60,22 +49,6 @@ class HandlerContext(TypedDict, total=True):
         validate_token_count: Validation helper for token counts
         save_file_sync_metadata: Helper to save file sync metadata
         retrieval_history: Node IDs expanded so far, per document (mutable, server lifetime)
-
-    Example:
-        ```python
-        def handle_ingest(args: Dict[str, Any], context: HandlerContext) -> str:
-            # Type-safe access with IDE autocomplete
-            compressor = context["compressor"]
-            resource_manager = context["resource_manager"]
-            # Mypy will catch typos like context["comprsesor"]
-            ...
-        ```
-
-    Notes:
-        - All fields are required (total=True)
-        - Callable fields are validation helpers from server
-        - This enables full IDE support and type checking
-        - No runtime overhead (type hints only)
     """
 
     # Core compression components
@@ -83,7 +56,6 @@ class HandlerContext(TypedDict, total=True):
     blind_spot_detector: ReadOnly[BlindSpotDetector]
     halo_detector: ReadOnly[HaloEffectDetector]
 
-    # JSCCM components
     context_window_adapter: ReadOnly[ContextWindowAdapter]
     multilevel_encoder: ReadOnly[MultiLevelSemanticEncoder]
 
@@ -131,11 +103,6 @@ class ToolArguments(TypedDict, total=False):
         fidelity: Fidelity level (RAW, DETAILED, STRUCTURE, OUTLINE, ABSTRACT)
         query: Search query string
         top_k: Number of results to return
-
-    Notes:
-        - All fields are optional (total=False)
-        - Specific handlers may require certain fields
-        - This provides baseline type hints for common patterns
     """
 
     # Document ingestion

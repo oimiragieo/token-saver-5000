@@ -1,31 +1,14 @@
-"""
-Compression Verifier with Contract System
+"""Check the input and output of a compression against a contract.
 
-Implements precondition/postcondition contracts for compression operations,
-inspired by ASG-SI's Verifier-Auditor pattern.
-
-Key Concepts:
-- Contracts define required inputs and guaranteed outputs
-- Verification is independent of runtime (replay-based)
-- Failed contracts produce actionable diagnostics
-- Supports composition integrity checking
+A contract lists the conditions for the input (preconditions) and for the output (postconditions).
+Recorded operations can be checked later from their evidence bundles.
 
 Usage:
-    from src.compression_verifier import CompressionVerifier, CompressionContract
-
     verifier = CompressionVerifier()
 
-    # Check preconditions before compression
-    pre_result = verifier.check_preconditions(document, fidelity_level)
-    if not pre_result.overall_passed:
-        raise ValueError(f"Precondition failed: {pre_result}")
-
-    # Perform compression...
-
-    # Check postconditions after compression
-    post_result = verifier.check_postconditions(skeleton, original_tokens)
-    if not post_result.overall_passed:
-        logger.warning(f"Postcondition failed: {post_result}")
+    before = verifier.check_preconditions(document, fidelity_level)
+    if not before.overall_passed:
+        raise ValueError(f"Precondition failed: {before}")
 """
 
 from __future__ import annotations
@@ -337,7 +320,7 @@ class CompressionContract:
         )
 
         # Look for patterns like [node_123] or (node_abc)
-        node_refs = re.findall(r"\[([^\]]+)\]|\(node_([^\)]+)\)", skeleton_text)
+        node_refs = re.findall(r"\[([^\[\]]+)\]|\(node_([^()]+)\)", skeleton_text)
         if node_refs:
             flat_refs = [r[0] or r[1] for r in node_refs if r[0] or r[1]]
             invalid_refs = [r for r in flat_refs if r not in node_set]

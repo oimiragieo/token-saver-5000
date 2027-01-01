@@ -126,8 +126,12 @@ class ProfileManager:
         Returns:
             Stored CompressionProfile or the default profile if not set.
         """
-        name = self._store.get(session_id, DEFAULT_COMPRESSION_PROFILE)
-        return get_profile(name)
+        return self.selected_profile(session_id) or get_default_profile()
+
+    def selected_profile(self, session_id: str) -> Optional[CompressionProfile]:
+        """Return the profile that was set for *session_id*, or None."""
+        name = self._store.get(session_id)
+        return None if name is None else get_profile(name)
 
 
 _FIDELITY_COMPACTNESS_ORDER = ["RAW", "DETAILED", "STRUCTURE", "OUTLINE", "ABSTRACT"]

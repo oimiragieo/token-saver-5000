@@ -1,8 +1,4 @@
-"""Tool schemas: Model handlers (moh) + Experiment handlers (eh). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the tools for models, prompt caches, datasets and experiments."""
 
 from mcp.types import Tool
 
@@ -11,7 +7,7 @@ from ._constants import SCOPE_PROPERTIES
 MODEL_TOOLS: list = [
     Tool(
         name="get_provider_profile",
-        description="Get provider-aware pricing, cache telemetry fields, and prompt-shaping guidance for a model.",
+        description="Get the prices, prompt cache fields, and prompt advice for a model.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -40,7 +36,7 @@ MODEL_TOOLS: list = [
     ),
     Tool(
         name="optimize_for_model",
-        description="Generate provider-aware cost, fidelity, and prompt-shaping recommendations for a target model.",
+        description="Recommend a level of detail and a prompt layout for a model, and estimate the cost.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -49,6 +45,7 @@ MODEL_TOOLS: list = [
                 "text": {"type": "string", "description": "Representative source text"},
                 "use_case": {
                     "type": "string",
+                    "description": "Purpose of the text",
                     "enum": [
                         "quick_summary",
                         "topic_overview",
@@ -70,6 +67,7 @@ MODEL_TOOLS: list = [
                 },
                 "query_complexity": {
                     "type": "string",
+                    "description": "Complexity of the question about the text",
                     "enum": ["simple", "medium", "complex"],
                     "default": "medium",
                 },
@@ -79,7 +77,7 @@ MODEL_TOOLS: list = [
     ),
     Tool(
         name="assess_cache_compatibility",
-        description="Assess whether a provider and harness combination exposes enough telemetry to validate prompt cache behavior reliably.",
+        description="Check whether a model and client (harness) show enough usage data to confirm prompt cache hits.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -95,16 +93,16 @@ MODEL_TOOLS: list = [
                         "gemini_api",
                         "gemini_cli",
                     ],
-                    "description": "Provider or CLI surface used to make the request",
+                    "description": "API or command-line client that sends the request",
                 },
                 "raw_usage_available": {
                     "type": "boolean",
-                    "description": "Whether raw provider usage payloads are visible",
+                    "description": "Whether the usage data of the provider response is available",
                     "default": False,
                 },
                 "cli_stats_available": {
                     "type": "boolean",
-                    "description": "Whether CLI-exported cache stats are available",
+                    "description": "Whether cache statistics of the command-line client are available",
                     "default": False,
                 },
             },
@@ -113,7 +111,7 @@ MODEL_TOOLS: list = [
     ),
     Tool(
         name="capture_cache_telemetry",
-        description="Normalize provider-side prompt cache telemetry from a real model API response and warn on silent cache misses.",
+        description="Read the prompt cache usage from a model API response, and warn when an expected cache hit is missing.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -121,11 +119,11 @@ MODEL_TOOLS: list = [
                 "model": {"type": "string", "description": "Model identifier"},
                 "api_response": {
                     "type": "object",
-                    "description": "Raw provider response object containing usage telemetry",
+                    "description": "Response of the provider, including its usage data",
                 },
                 "file_id": {
                     "type": "string",
-                    "description": "Optional document or prompt identifier tied to this request",
+                    "description": "Optional document or prompt identifier of this request",
                 },
                 "prompt_id": {
                     "type": "string",
@@ -133,11 +131,11 @@ MODEL_TOOLS: list = [
                 },
                 "session_id": {
                     "type": "string",
-                    "description": "Optional session identifier for aggregating multi-turn cache metrics",
+                    "description": "Optional session identifier, to add up the cache usage of several requests",
                 },
                 "actual_rendered_prefix": {
                     "type": "string",
-                    "description": "Optional exact prefix string actually sent to the provider for cache miss diagnosis",
+                    "description": "Optional exact prompt prefix that was sent to the provider, to explain a cache miss",
                 },
                 "expected_cache_hit": {
                     "type": "boolean",
@@ -151,8 +149,8 @@ MODEL_TOOLS: list = [
     Tool(
         name="diagnose_cache_miss",
         description=(
-            "Diagnose why an expected provider cache hit missed by comparing the recorded prompt "
-            "expectation with the actual rendered prefix that reached the provider."
+            "Explain a missing prompt cache hit by comparing the recorded prompt prefix with the "
+            "prefix that was sent to the provider."
         ),
         inputSchema={
             "type": "object",
@@ -165,11 +163,11 @@ MODEL_TOOLS: list = [
                 "model": {"type": "string", "description": "Model identifier"},
                 "actual_rendered_prefix": {
                     "type": "string",
-                    "description": "Exact rendered prompt prefix actually sent to the provider",
+                    "description": "Exact prompt prefix that was sent to the provider",
                 },
                 "api_response": {
                     "type": "object",
-                    "description": "Raw provider response object containing usage telemetry",
+                    "description": "Response of the provider, including its usage data",
                 },
             },
             "required": ["prompt_id", "model", "actual_rendered_prefix", "api_response"],
@@ -182,8 +180,7 @@ EXPERIMENT_TOOLS: list = [
     Tool(
         name="create_dataset",
         description=(
-            "Create a reusable named benchmark/evaluation dataset from inline cases "
-            "or a JSON corpus fixture."
+            "Create a named benchmark dataset from cases in the request or from a JSON file."
         ),
         inputSchema={
             "type": "object",
@@ -193,11 +190,10 @@ EXPERIMENT_TOOLS: list = [
                 "description": {"type": "string", "description": "Dataset description"},
                 "cases": {
                     "type": "array",
-                    "description": "Optional inline benchmark cases",
+                    "description": "Optional benchmark cases",
                     "items": {
                         "type": "object",
                         "properties": {
-                            **SCOPE_PROPERTIES,
                             "case_id": {"type": "string"},
                             "name": {"type": "string"},
                             "text": {"type": "string"},
@@ -216,7 +212,7 @@ EXPERIMENT_TOOLS: list = [
                 },
                 "source_path": {
                     "type": "string",
-                    "description": "Optional benchmark corpus JSON path",
+                    "description": "Optional path of a JSON file with benchmark cases",
                 },
                 "metadata": {
                     "type": "object",
@@ -228,14 +224,14 @@ EXPERIMENT_TOOLS: list = [
     ),
     Tool(
         name="list_datasets",
-        description="List named datasets available for experiment runs.",
+        description="List the datasets that experiments can use.",
         inputSchema={"type": "object", "properties": {**SCOPE_PROPERTIES}},
     ),
     Tool(
         name="run_experiment",
         description=(
-            "Run a tracked benchmark/evaluation experiment over a named dataset and "
-            "store benchmark, verifier, and reward outputs."
+            "Run a benchmark on a dataset, and store the results with the verification and "
+            "reward scores."
         ),
         inputSchema={
             "type": "object",
@@ -245,7 +241,7 @@ EXPERIMENT_TOOLS: list = [
                 "mode": {
                     "type": "string",
                     "enum": ["baseline", "query_guided", "evidence_aware"],
-                    "description": "Benchmark mode to execute",
+                    "description": "How the skeleton is selected",
                     "default": "baseline",
                 },
                 "case_ids": {
@@ -277,7 +273,7 @@ EXPERIMENT_TOOLS: list = [
     ),
     Tool(
         name="get_experiment_run",
-        description="Fetch a stored experiment run and its per-case evaluation details.",
+        description="Get a stored experiment run with the results of each case.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -290,15 +286,18 @@ EXPERIMENT_TOOLS: list = [
     Tool(
         name="compare_experiment_runs",
         description=(
-            "Compare two experiment runs and report deltas in pass counts, compression, "
-            "verification, and reward quality."
+            "Compare two experiment runs: passed cases, compression, verification, and reward "
+            "scores."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
-                "run_id_a": {"type": "string", "description": "Base run identifier"},
-                "run_id_b": {"type": "string", "description": "Comparison run identifier"},
+                "run_id_a": {"type": "string", "description": "Identifier of the first run"},
+                "run_id_b": {
+                    "type": "string",
+                    "description": "Identifier of the run to compare with the first",
+                },
             },
             "required": ["run_id_a", "run_id_b"],
         },

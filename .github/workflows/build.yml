@@ -1,17 +1,14 @@
 name: Build
 
-# Trigger on:
-# 1. Push to main branch (automatic builds)
-# 2. Tags starting with v* (semantic versioning)
-# 3. Pull requests that change how the image is built (built and tested, never pushed)
-# 4. Manual workflow dispatch for testing
+# Branches and version tags publish the image. Pull requests that change how the image is built
+# only build and test it. A manual run publishes it if push_to_registry is set.
 on:
   push:
     branches:
       - main
       - develop
     tags:
-      - v*  # Semantic versioning tags (v1.0.0, v0.6.1, etc.)
+      - v*
   pull_request:
     paths:
       - Dockerfile
@@ -30,12 +27,11 @@ on:
         type: boolean
         default: false
 
-# Environment variables for Docker builds
 env:
-  REGISTRY: ghcr.io  # GitHub Container Registry
-  IMAGE_NAME: ${{ github.repository }}  # token-saver-5000
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
 
-# Concurrency: Cancel previous builds if new commits are pushed
+# A new commit cancels the build of the previous one. Release builds always finish.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
@@ -61,31 +57,22 @@ jobs:
       packages: write  # push to GHCR
       security-events: write  # upload Trivy results
 
-    # Environment variables specific to this job
     env:
       PUBLISH_IMAGE: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push_to_registry) }}
-      DOCKER_BUILDKIT: 1  # Enable BuildKit for advanced caching
+      DOCKER_BUILDKIT: 1
 
     steps:
-    # Checkout repository code
     - name: Checkout code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       with:
-        fetch-depth: 0  # Full history for better metadata
+        fetch-depth: 0
 
-    # Set up Docker buildx for advanced build features
-    # Enables:
-    # - Multi-stage caching
-    # - Multi-platform builds
-    # - Advanced layer caching
     - name: Set up Docker Buildx
       id: buildx
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       with:
-        buildkitd-flags: --debug  # Enable debug logging for troubleshooting
+        buildkitd-flags: --debug
 
-    # Login to GitHub Container Registry
-    # Uses GITHUB_TOKEN which has automatic permissions
     - name: Log in to GitHub Container Registry
       if: env.PUBLISH_IMAGE == 'true'
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
@@ -94,13 +81,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
 
-    # ========================================================================
-    # Determine Docker Image Tags
-    # ========================================================================
-    # Tags are set based on trigger type:
-    # - Push to main: latest, main, main-<short sha>, date
-    # - Tags (v*): latest, version tags, date
-    # - PR: date only (not pushed)
+    # main: latest, main, main-<short sha> and date. Version tags: latest, version and date.
     - name: Extract metadata
       id: meta
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
@@ -117,9 +98,6 @@ jobs:
           type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
           type=raw,value={{date 'YYYY-MM-DD'}}
 
-    # ========================================================================
-    # Test the Image Before Publishing It
-    # ========================================================================
     # The image installs its own dependency list, so passing CI does not prove that it works.
     # Keep the image and its provenance together through testing and publication.
     - name: Build image for testing
@@ -153,7 +131,7 @@ jobs:
           docker run --rm --network none --read-only "$image" cat "/app/$file" | cmp "$file" -
         done
 
-    - name: Image completes a real MCP session
+    - name: Image completes an MCP session
       run: |
         python3 -m venv "$RUNNER_TEMP/smoke"
         "$RUNNER_TEMP/smoke/bin/pip" install "mcp>=1.30.0,<2"
@@ -175,7 +153,6 @@ jobs:
           -e MCP_TRANSPORT=http -e MCP_HTTP_TOKEN \
           -v "$RUNNER_TEMP/state-http:/data" token-saver-5000:test
 
-    # ========================================================================
     # Publish the tested image without rebuilding or dropping attestations.
     - name: Push the verified image
       id: publish_image
@@ -189,13 +166,7 @@ jobs:
           skopeo copy --all --preserve-digests "oci:$RUNNER_TEMP/image" "docker://$tag"
         done <<< "$TAGS"
 
-    # ========================================================================
-    # Image Scanning with Trivy (Optional but Recommended)
-    # ========================================================================
-    # Trivy scans for:
-    # - CVE vulnerabilities in dependencies
-    # - Misconfigurations
-    # - Secret exposure
+    # The scan reports to the Security tab and never fails the build.
     - name: Scan image for vulnerabilities
       if: env.PUBLISH_IMAGE == 'true'
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
@@ -203,9 +174,8 @@ jobs:
         image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
         format: 'sarif'
         output: 'trivy-results.sarif'
-      continue-on-error: true  # Don't fail build on vulnerabilities (advisory only)
+      continue-on-error: true
 
-    # Upload Trivy scan results to GitHub Security tab
     - name: Upload Trivy scan results
       if: always() && steps.publish_image.outcome == 'success'
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
@@ -214,9 +184,6 @@ jobs:
         category: 'trivy-scan'
       continue-on-error: true
 
-    # ========================================================================
-    # Image Report
-    # ========================================================================
     - name: Report image and license
       env:
         TAGS: ${{ steps.meta.outputs.tags }}
@@ -232,11 +199,6 @@ jobs:
           printf '%s\n' "$TAGS"
         } >> "$GITHUB_STEP_SUMMARY"
 
-    # ========================================================================
-    # Generate SBOM (Software Bill of Materials)
-    # ========================================================================
-    # Creates a detailed list of all dependencies in the image
-    # Useful for compliance, vulnerability scanning, and auditing
     - name: Generate SBOM
       if: env.PUBLISH_IMAGE == 'true'
       uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
@@ -246,7 +208,6 @@ jobs:
         output-file: sbom.spdx.json
       continue-on-error: true
 
-    # Upload SBOM as artifact
     - name: Upload SBOM
       if: always() && steps.publish_image.outcome == 'success'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
@@ -255,23 +216,17 @@ jobs:
         path: sbom.spdx.json
         retention-days: 30
 
-    # ========================================================================
-    # Notify on Build Success
-    # ========================================================================
     - name: Build success notification
       if: success() && env.PUBLISH_IMAGE == 'true'
       run: |
-        echo "✓ Docker image built and pushed successfully"
+        echo "The Docker image was built and published."
         echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
         echo "Tags: ${{ steps.meta.outputs.tags }}"
 
-    # ========================================================================
-    # Notify on Build Failure
-    # ========================================================================
     - name: Build failure notification
       if: failure()
       run: |
-        echo "✗ Docker image build failed"
+        echo "The Docker image was not built."
         exit 1
 
   deploy:

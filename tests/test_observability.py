@@ -1,20 +1,13 @@
-"""
-Tests for OpenTelemetry distributed tracing.
+"""Tests for tracing with OpenTelemetry.
 
-This module validates the observability framework added in v0.7.0, including:
-- OpenTelemetry tracer configuration
-- Span creation and context management
-- Async context propagation via contextvars
-- Exception handling and recording
-- Trace context extraction for logging
-- OTLP export with console fallback
-- Graceful degradation when OTEL unavailable
+They cover the configuration, spans, async context, exceptions, trace ids in logs, the export
+and the behavior without OpenTelemetry.
 """
 
 import asyncio
 import os
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import Mock, patch, MagicMock
 
 # Import observability module
 from src.observability import (
@@ -545,6 +538,28 @@ class TestOTLPExport:
     """Test OTLP export configuration."""
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
+    def test_export_needs_an_endpoint_or_an_explicit_setting(self, monkeypatch):
+        """A production server without a collector must not try to reach one."""
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+        monkeypatch.setenv("OTEL_ENABLE_OTLP", "")
+        assert not ObservabilityManager(environment="production").enable_otlp_export
+        monkeypatch.setenv("OTEL_ENABLE_OTLP", "true")
+        assert ObservabilityManager().enable_otlp_export
+        monkeypatch.setenv("OTEL_ENABLE_OTLP", "")
+        assert ObservabilityManager(otlp_endpoint="http://localhost:4317").enable_otlp_export
+
+    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
+    @pytest.mark.parametrize(
+        "endpoint, insecure", [("http://localhost:4317", True), ("https://traces.example", False)]
+    )
+    def test_https_endpoints_are_encrypted(self, monkeypatch, endpoint, insecure):
+        exporter = Mock()
+        monkeypatch.setattr("src.observability.OTLP_AVAILABLE", True)
+        monkeypatch.setattr("src.observability.OTLPSpanExporter", exporter, raising=False)
+        ObservabilityManager(otlp_endpoint=endpoint)
+        exporter.assert_called_once_with(endpoint=endpoint, insecure=insecure)
+
+    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_otlp_exporter_configuration(self):
         """Test OTLP exporter setup."""
         obs = ObservabilityManager(
@@ -895,84 +910,3 @@ class TestPerformance:
 # ============================================================================
 # Summary
 # ============================================================================
-
-"""
-Test Coverage Summary:
-
-1. Basic Tracing Tests (5 tests):
-   - test_observability_singleton
-   - test_observability_singleton_preserves_config
-   - test_trace_context_manager
-   - test_span_creation
-   - test_span_attributes
-   - test_span_status_success
-
-2. Async Context Propagation Tests (5 tests):
-   - test_async_trace_propagation
-   - test_nested_spans
-   - test_asyncio_gather_propagation
-   - test_context_var_propagation
-   - test_multiple_concurrent_traces
-
-3. Exception Handling Tests (6 tests):
-   - test_record_exception
-   - test_span_error_status
-   - test_exception_reraise
-   - test_record_exception_with_attributes
-   - test_exception_attributes
-
-4. Trace Context Tests (4 tests):
-   - test_get_current_trace_context
-   - test_trace_context_available_in_span
-   - test_trace_context_logging_integration
-   - test_trace_context_empty_outside_span
-
-5. Configuration Tests (7 tests):
-   - test_configure_service_name
-   - test_configure_environment
-   - test_configure_sampling_rate
-   - test_configure_service_version
-   - test_configure_auto_detect_environment
-   - test_configure_auto_detect_sampling_production
-   - test_configure_auto_detect_sampling_development
-
-6. OTLP Export Tests (4 tests):
-   - test_otlp_exporter_configuration
-   - test_console_fallback
-   - test_console_exporter_explicit
-   - test_otlp_endpoint_from_env
-
-7. Graceful Degradation Tests (5 tests):
-   - test_noop_when_otel_unavailable
-   - test_warning_when_otel_unavailable
-   - test_is_enabled_false_when_unavailable
-   - test_set_attribute_noop_when_disabled
-   - test_get_trace_context_empty_when_disabled
-
-8. NoOpSpan Tests (8 tests):
-   - test_noop_span_set_attribute
-   - test_noop_span_set_attributes
-   - test_noop_span_add_event
-   - test_noop_span_set_status
-   - test_noop_span_record_exception
-   - test_noop_span_is_recording
-   - test_noop_span_get_span_context
-   - test_noop_span_context_manager
-
-9. Advanced Features Tests (4 tests):
-   - test_add_event
-   - test_set_attributes_batch
-   - test_shutdown
-   - test_shutdown_when_disabled
-
-10. Integration Tests (3 tests):
-    - test_full_trace_workflow
-    - test_batch_processing_workflow
-    - test_error_handling_workflow
-
-11. Performance Tests (2 tests):
-    - test_span_creation_overhead
-    - test_attribute_setting_overhead
-
-Total: 53 comprehensive tests covering all observability features.
-"""

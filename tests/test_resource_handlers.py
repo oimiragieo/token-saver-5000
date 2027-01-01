@@ -1,11 +1,4 @@
-"""
-Comprehensive tests for resource_handlers.py
-
-Coverage target: 80%+ (currently 16%)
-Tests both helper functions and main handler with various health states.
-v0.9.1: Added tests for should_compress token estimation tool.
-v0.9.2: Added binary detection tests and updated recommendation names.
-"""
+"""Tests for the health and metrics resources and for the should_compress tool."""
 
 import json
 import os
@@ -24,9 +17,8 @@ from src.handlers.resource_handlers import (
     CHARS_PER_TOKEN_CODE,
     SKIP_THRESHOLD_TOKENS,
     DIRECT_READ_THRESHOLD_TOKENS,
-    # COMPRESS_THRESHOLD_TOKENS removed in v0.9.3 (use DIRECT_READ_THRESHOLD_TOKENS)
     STRONG_COMPRESS_THRESHOLD,
-    MUST_COMPRESS_THRESHOLD,  # v0.9.3: new module-level constant
+    MUST_COMPRESS_THRESHOLD,
 )
 from src.path_validator import PathValidator
 
@@ -42,7 +34,6 @@ def mock_context():
     context = {}
 
     # Mock resource manager with default healthy state
-    # v0.8.0: Handler now calls check_health_async() instead of check_health()
     mock_resource_manager = Mock()
     mock_resource_manager.check_health_async = AsyncMock(
         return_value={
@@ -68,12 +59,7 @@ def mock_context():
 
 @pytest.fixture
 def mock_context_with_validator(tmp_path):
-    """
-    Create mock HandlerContext with PathValidator for should_compress tests (v0.9.3).
-
-    v0.9.3 requires PathValidator for handle_should_compress. This fixture provides
-    a context with a PathValidator configured to allow the tmp_path directory.
-    """
+    """A HandlerContext whose PathValidator allows tmp_path."""
     context = {}
     # Create PathValidator allowing the pytest tmp_path directory
     context["path_validator"] = PathValidator(allowed_base_dirs=[str(tmp_path)])
@@ -81,12 +67,7 @@ def mock_context_with_validator(tmp_path):
 
 
 def get_context_for_tempfile():
-    """
-    Create a context with PathValidator allowing system temp directory.
-
-    Used for tests that create temp files via tempfile.NamedTemporaryFile.
-    v0.9.3 requires PathValidator, so we create one allowing the temp dir.
-    """
+    """A context whose PathValidator allows the temporary directory of the system."""
     import tempfile as tf
 
     temp_dir = tf.gettempdir()
@@ -99,7 +80,7 @@ def get_context_for_tempfile():
 
 
 class TestCreateProgressBar:
-    """Test progress bar creation with various percentages and states (v0.9.3: ASCII chars)"""
+    """Test progress bar creation with various percentages and states"""
 
     def test_progress_bar_healthy_low(self):
         """Test progress bar with low percentage (healthy state)"""
@@ -109,8 +90,8 @@ class TestCreateProgressBar:
         assert "]" in result
         assert "[OK]" in result
         assert "25%" in result
-        assert "#" in result  # v0.9.3: ASCII filled blocks
-        assert "-" in result  # v0.9.3: ASCII empty blocks
+        assert "#" in result  # ASCII filled blocks
+        assert "-" in result  # ASCII empty blocks
 
     def test_progress_bar_healthy_medium(self):
         """Test progress bar with medium percentage (still healthy)"""
@@ -118,7 +99,7 @@ class TestCreateProgressBar:
 
         assert "[OK]" in result
         assert "50%" in result
-        # 50% should have half filled (v0.9.3: "#" instead of "█")
+        # 50% should have half filled
         filled_count = result.count("#")
         assert filled_count == 20  # Half of 40
 
@@ -135,7 +116,7 @@ class TestCreateProgressBar:
 
         assert "[WARN]" in result
         assert "80%" in result
-        assert "#" in result  # v0.9.3: ASCII chars
+        assert "#" in result  # ASCII chars
         assert "-" in result
 
     def test_progress_bar_warning_high(self):
@@ -151,7 +132,7 @@ class TestCreateProgressBar:
 
         assert "[CRIT]" in result
         assert "FULL" in result
-        # Should be all filled blocks (v0.9.3: "#" instead of "█")
+        # Should be all filled blocks
         filled_count = result.count("#")
         assert filled_count == 40
 
@@ -168,7 +149,7 @@ class TestCreateProgressBar:
 
         assert "[OK]" in result
         assert "0%" in result
-        # Should be all empty blocks (v0.9.3: "-" instead of "░")
+        # Should be all empty blocks
         empty_count = result.count("-")
         assert empty_count == 40
 
@@ -178,7 +159,7 @@ class TestCreateProgressBar:
 
         assert "[OK]" in result
         assert "50%" in result
-        # Total bar width should be 10 (v0.9.3: ASCII chars)
+        # Total bar width should be 10
         filled = result.count("#")
         empty = result.count("-")
         assert filled + empty == 10
@@ -189,7 +170,7 @@ class TestCreateProgressBar:
 
         assert "[OK]" in result
         assert "75%" in result
-        # v0.9.3: ASCII chars
+        # ASCII chars
         filled = result.count("#")
         empty = result.count("-")
         assert filled + empty == 60
@@ -368,7 +349,7 @@ class TestHandleCheckResourceHealth:
         """Test that resource manager check_health_async is called correctly"""
         await handle_check_resource_health(mock_context, {})
 
-        # Verify (v0.8.0: check_health_async instead of check_health)
+        # Verify
         mock_context["resource_manager"].check_health_async.assert_called_once()
 
     async def test_check_health_handles_missing_optional_fields(self, mock_context):
@@ -450,17 +431,17 @@ class TestHandleCheckEnvironment:
 
 
 # ============================================================================
-# Test handle_should_compress Handler (v0.9.1)
+# Test handle_should_compress Handler
 # ============================================================================
 
 
 @pytest.mark.asyncio
 class TestHandleShouldCompress:
-    """Test should_compress token estimation handler (v0.9.3: PathValidator required)"""
+    """Test should_compress token estimation handler"""
 
-    # v0.9.3: PathValidator requirement tests
+    # PathValidator requirement tests
     async def test_should_compress_no_path_validator_returns_error(self):
-        """Test that missing PathValidator returns error (v0.9.3 security requirement)"""
+        """Test that missing PathValidator returns error"""
         result = await handle_should_compress({}, {"file_path": "/some/file.txt"})
         data = json.loads(result)
 
@@ -485,11 +466,11 @@ class TestHandleShouldCompress:
         data = json.loads(result)
 
         assert "error" in data
-        # v0.9.3: Will now fail on path validation (outside allowed dirs)
+        # Will now fail on path validation (outside allowed dirs)
         assert data["recommendation"] == "UNKNOWN"
 
     async def test_should_compress_small_file_direct_read(self):
-        """Test small file returns DIRECT_READ recommendation (v0.9.2)"""
+        """Test small file returns DIRECT_READ recommendation"""
         # Create a small temp file (~500 bytes = ~130 tokens, between 100-500 threshold)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 500)  # 500 bytes
@@ -505,14 +486,14 @@ class TestHandleShouldCompress:
             assert data["estimated_tokens"] < DIRECT_READ_THRESHOLD_TOKENS
             assert "small" in data["reason"].lower()
             assert data["file_size_bytes"] == 500
-            # v0.9.2: New fields
+            # New fields
             assert data["needs_conversion"] is False
             assert data["is_text_readable"] is True
         finally:
             os.unlink(temp_path)
 
     async def test_should_compress_medium_file_compress(self):
-        """Test medium file returns COMPRESS recommendation (v0.9.2)"""
+        """Test medium file returns COMPRESS recommendation"""
         # Create medium file (~3000 bytes = ~790 tokens at 3.8 chars/token)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 3000)
@@ -525,19 +506,19 @@ class TestHandleShouldCompress:
             data = json.loads(result)
 
             assert data["recommendation"] == "COMPRESS"
-            # v0.9.3: Use DIRECT_READ_THRESHOLD_TOKENS (COMPRESS_THRESHOLD_TOKENS removed)
+            # Use DIRECT_READ_THRESHOLD_TOKENS (COMPRESS_THRESHOLD_TOKENS removed)
             assert (
                 DIRECT_READ_THRESHOLD_TOKENS <= data["estimated_tokens"] < STRONG_COMPRESS_THRESHOLD
             )
             assert "medium" in data["reason"].lower()
-            # v0.9.2: New fields
+            # New fields
             assert data["needs_conversion"] is False
             assert data["is_text_readable"] is True
         finally:
             os.unlink(temp_path)
 
     async def test_should_compress_large_file_compress(self):
-        """Test large file returns COMPRESS (v0.9.2: unified compress recommendation)"""
+        """Test large file returns COMPRESS"""
         # Create large file (~10000 bytes = ~2632 tokens)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 10000)
@@ -552,14 +533,14 @@ class TestHandleShouldCompress:
             assert data["recommendation"] == "COMPRESS"
             assert STRONG_COMPRESS_THRESHOLD <= data["estimated_tokens"] < MUST_COMPRESS_THRESHOLD
             assert "large" in data["reason"].lower()
-            # v0.9.2: New fields
+            # New fields
             assert data["needs_conversion"] is False
             assert data["is_text_readable"] is True
         finally:
             os.unlink(temp_path)
 
     async def test_should_compress_huge_file_compress(self):
-        """Test very large file returns COMPRESS (v0.9.2: unified compress recommendation)"""
+        """Test very large file returns COMPRESS"""
         # Create huge file (~50000 bytes = ~13158 tokens)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 50000)
@@ -574,7 +555,7 @@ class TestHandleShouldCompress:
             assert data["recommendation"] == "COMPRESS"
             assert data["estimated_tokens"] >= MUST_COMPRESS_THRESHOLD
             assert "very large" in data["reason"].lower()
-            # v0.9.2: New fields
+            # New fields
             assert data["needs_conversion"] is False
             assert data["is_text_readable"] is True
         finally:
@@ -716,12 +697,12 @@ class TestHandleShouldCompress:
 
 
 # ============================================================================
-# Test Binary Detection (v0.9.2)
+# Test Binary Detection
 # ============================================================================
 
 
 class TestIsBinaryContent:
-    """Test is_binary_content helper function (v0.9.2 Hardening: returns tuple)"""
+    """is_binary_content returns a tuple."""
 
     def test_binary_content_with_null_bytes(self):
         """Test detection of binary content via null byte ratio"""
@@ -764,7 +745,7 @@ class TestIsBinaryContent:
             os.unlink(temp_path)
 
     def test_nonexistent_file_returns_error(self):
-        """Test nonexistent file returns error message (v0.9.2 Hardening)"""
+        """A path that does not exist returns an error message."""
         is_binary, error = is_binary_content("/nonexistent/path/file.xyz")
         assert is_binary is False
         assert error is not None
@@ -773,7 +754,7 @@ class TestIsBinaryContent:
 
 @pytest.mark.asyncio
 class TestBinaryFileDetection:
-    """Test binary file detection in should_compress (v0.9.2)"""
+    """Test binary file detection in should_compress"""
 
     # Extension-based detection tests
 
@@ -873,7 +854,7 @@ class TestBinaryFileDetection:
             )
             data = json.loads(result)
 
-            # Should NOT be detected as binary since content is text
+            # The content is text, so the file is not binary.
             assert data["recommendation"] != "CONVERT_THEN_COMPRESS"
             assert data["needs_conversion"] is False
             assert data["is_text_readable"] is True
@@ -953,7 +934,7 @@ class TestBinaryFileDetection:
             data = json.loads(result)
 
             assert data["recommendation"] == "COMPRESS"
-            # v0.9.3: Use DIRECT_READ_THRESHOLD_TOKENS (COMPRESS_THRESHOLD_TOKENS removed)
+            # Use DIRECT_READ_THRESHOLD_TOKENS (COMPRESS_THRESHOLD_TOKENS removed)
             assert data["estimated_tokens"] >= DIRECT_READ_THRESHOLD_TOKENS
         finally:
             os.unlink(temp_path)
@@ -978,7 +959,7 @@ class TestBinaryFileDetection:
     # Backward compatibility tests
 
     async def test_existing_fields_unchanged(self):
-        """Test all v0.9.1 response fields still present (backward compat)"""
+        """The response contains the basic fields."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 1000)
             temp_path = f.name
@@ -989,7 +970,6 @@ class TestBinaryFileDetection:
             )
             data = json.loads(result)
 
-            # v0.9.1 fields must be present
             assert "file_path" in data
             assert "file_size_bytes" in data
             assert "estimated_tokens" in data
@@ -1002,7 +982,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_new_fields_added(self):
-        """Test v0.9.2 fields are present"""
+        """The response contains the fields that describe the content."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 1000)
             temp_path = f.name
@@ -1013,7 +993,6 @@ class TestBinaryFileDetection:
             )
             data = json.loads(result)
 
-            # v0.9.2 new fields must be present
             assert "needs_conversion" in data
             assert "is_text_readable" in data
             assert "conversion_tool" in data
@@ -1026,7 +1005,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_binary_new_fields(self):
-        """Test v0.9.2 fields for binary files"""
+        """The response for a binary file contains the fields that describe the content."""
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".pdf", delete=False) as f:
             f.write(b"%PDF-1.4\x00binary")
             temp_path = f.name
@@ -1097,7 +1076,7 @@ class TestBinaryFileDetection:
         finally:
             os.unlink(temp_path)
 
-    # Security tests (v0.9.2 Hardening)
+    # Path validation
 
     async def test_path_traversal_blocked(self):
         """Test that path traversal attempts are blocked (CWE-22 prevention)"""

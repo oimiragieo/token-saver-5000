@@ -1,24 +1,28 @@
+#!/usr/bin/env python3
 """
-Code Compression Example
+Structural compression of Python source code.
 
-Demonstrates how to use Semantic Modulator for source code compression.
+The example ingests a module, prints its skeleton (imports, signatures and docstrings), searches
+it by meaning, retrieves one function and compares token counts.
 
-Features:
-- AST-based intelligent chunking (functions, classes)
-- Code skeleton generation
-- Semantic code search
-- Dependency analysis
+Run from the repository root:
+
+    python examples/code_compression_example.py
+
+Search uses ``microsoft/codebert-base`` when the model can be downloaded and the default text
+model otherwise. The sample module is parsed but not executed.
 """
 
 import sys
-import os
+from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.code_compressor import CodeSemanticCompressor
+from src.token_estimation import TokenEstimator
 
+FILE_ID = "nn_trainer"
 
-# Sample Python code (a complete module)
 SAMPLE_MODULE = '''
 """
 Neural Network Training Module
@@ -174,7 +178,7 @@ class Trainer:
             if val_loss < self.best_val_loss:
                 self.best_val_loss = val_loss
                 patience_counter = 0
-                self.save_checkpoint(f"best_model.pt")
+                self.save_checkpoint("best_model.pt")
             else:
                 patience_counter += 1
                 if patience_counter >= patience:
@@ -192,151 +196,55 @@ class Trainer:
 '''
 
 
-def main():
-    print("=" * 80)
-    print("CODE COMPRESSION EXAMPLE - Neural Network Training Module")
-    print("=" * 80)
+def print_section(title: str) -> None:
+    print(f"\n{title}\n{'-' * len(title)}")
 
-    # Initialize code compressor
+
+def main() -> int:
     compressor = CodeSemanticCompressor()
 
-    # Ingest code
-    print("\n[1] INGESTING CODE FILE")
+    print_section("1. Ingest the module")
     stats = compressor.ingest_code_file(
-        code=SAMPLE_MODULE,
-        file_id="nn_trainer",
-        filepath="nn_trainer.py",
-        metadata={
-            "module": "neural network training",
-            "language": "python",
-            "lines": len(SAMPLE_MODULE.split("\n")),
-        },
+        code=SAMPLE_MODULE, file_id=FILE_ID, filepath=f"{FILE_ID}.py"
     )
+    print(f"Chunks: {stats['total_chunks']}")
+    for chunk_type, count in stats["chunk_types"].items():
+        print(f"  {chunk_type}: {count}")
+    print(f"Graph: {stats['graph_nodes']} nodes, {stats['graph_edges']} edges")
 
-    print("\n📊 Compression Statistics:")
-    print(f"   Total chunks: {stats['total_chunks']}")
-    print(f"   Functions: {stats['chunk_types']['functions']}")
-    print(f"   Classes: {stats['chunk_types']['classes']}")
-    print(f"   Imports: {stats['chunk_types']['imports']}")
-    print(f"   Graph nodes: {stats['graph_nodes']}")
-    print(f"   Graph edges: {stats['graph_edges']}")
-
-    # Generate skeleton
-    print("\n" + "=" * 80)
-    print("[2] CODE SKELETON (High-Level Overview)")
-    print("=" * 80)
-    skeleton = compressor.generate_code_skeleton("nn_trainer", show_top_n=5)
+    print_section("2. Read the skeleton")
+    skeleton = compressor.generate_code_skeleton(FILE_ID, show_top_n=5)
     print(skeleton)
 
-    # Semantic code search examples
-    print("\n" + "=" * 80)
-    print("[3] SEMANTIC CODE SEARCH")
-    print("=" * 80)
-
-    queries = [
-        "How do I train the model?",
-        "How do I evaluate accuracy?",
-        "What is the network architecture?",
-    ]
-
-    for query in queries:
-        print(f"\n🔍 Query: '{query}'")
-        print("-" * 80)
-
-        results = compressor.search_code(query, "nn_trainer", top_k=2)
-
-        for i, (chunk_id, score) in enumerate(results, 1):
+    print_section("3. Search the code")
+    for query in ("How do I train the model?", "How do I evaluate accuracy?"):
+        print(f"Query: {query}")
+        for chunk_id, score in compressor.search_code(query, FILE_ID, top_k=2):
             chunk = compressor.chunks[chunk_id]
-            print(f"\n{i}. {chunk_id} (score: {score:.3f})")
-            print(f"   Type: {chunk.chunk_type}")
-            print(f"   Name: {chunk.name}")
-            if chunk.docstring:
-                doc_preview = chunk.docstring.split("\n")[0][:70]
-                print(f"   Doc: {doc_preview}...")
-            print(f"   Lines: {chunk.start_line}-{chunk.end_line}")
+            print(
+                f"  {chunk_id} ({chunk.chunk_type}, lines {chunk.start_line}-{chunk.end_line}, "
+                f"score {score:.3f})"
+            )
 
-    # Retrieve specific code chunks
-    print("\n" + "=" * 80)
-    print("[4] RETRIEVING SPECIFIC FUNCTIONS")
-    print("=" * 80)
+    print_section("4. Retrieve one function")
+    function = compressor.get_code_chunk(f"{FILE_ID}::train_epoch")
+    print(function)
 
-    # Find the train_epoch function
-    print("\n📦 Retrieving: train_epoch function")
-    print("-" * 80)
+    print_section("5. Token counts")
+    estimator = TokenEstimator()
+    original = estimator.count_tokens(SAMPLE_MODULE)
+    skeleton_only = estimator.count_tokens(skeleton)
+    with_function = skeleton_only + estimator.count_tokens(function)
+    print(f"Original module:           {original:,}")
+    print(
+        f"Skeleton:                  {skeleton_only:,} ({1 - skeleton_only / original:.1%} fewer)"
+    )
+    print(
+        f"Skeleton and one function: {with_function:,} ({1 - with_function / original:.1%} fewer)"
+    )
 
-    # Search for it first
-    results = compressor.search_code("train for one epoch", "nn_trainer", top_k=1)
-    if results:
-        chunk_id = results[0][0]
-        code = compressor.get_code_chunk(chunk_id, include_context=False)
-        print(code)
-
-    # Token savings analysis
-    print("\n" + "=" * 80)
-    print("[5] TOKEN SAVINGS ANALYSIS")
-    print("=" * 80)
-
-    # Count tokens in original code
-    import tiktoken
-
-    tokenizer = tiktoken.get_encoding("cl100k_base")
-    original_tokens = len(tokenizer.encode(SAMPLE_MODULE))
-
-    # Count tokens in skeleton
-    skeleton_tokens = len(tokenizer.encode(skeleton))
-
-    # Count tokens in search results (typical workflow)
-    # User sees skeleton + retrieves 2-3 relevant functions
-    typical_workflow_tokens = skeleton_tokens
-
-    for query in queries[:2]:  # Simulate retrieving 2 functions
-        results = compressor.search_code(query, "nn_trainer", top_k=1)
-        if results:
-            chunk = compressor.chunks[results[0][0]]
-            typical_workflow_tokens += len(tokenizer.encode(chunk.code))
-
-    print("\n📊 Token Usage:")
-    print(f"   Original code: {original_tokens:,} tokens")
-    print(f"   Skeleton only: {skeleton_tokens:,} tokens")
-    print(f"   Typical workflow (skeleton + 2 functions): {typical_workflow_tokens:,} tokens")
-    print(f"\n   Savings with skeleton: {(1 - skeleton_tokens/original_tokens)*100:.1f}%")
-    print(f"   Savings with workflow: {(1 - typical_workflow_tokens/original_tokens)*100:.1f}%")
-
-    # Use case examples
-    print("\n" + "=" * 80)
-    print("[6] PRACTICAL USE CASES")
-    print("=" * 80)
-
-    print("\n✅ Use Case 1: Code Review")
-    print("   - Ingest entire codebase")
-    print("   - Review skeleton to understand structure")
-    print("   - Search for 'security issues' or 'error handling'")
-    print("   - Retrieve only relevant functions for review")
-    print("   → Save 80-90% of tokens vs reading entire codebase")
-
-    print("\n✅ Use Case 2: Documentation Generation")
-    print("   - Ingest source files")
-    print("   - Extract all function signatures + docstrings from skeleton")
-    print("   - Generate API documentation")
-    print("   → Only use docstrings, ignore implementation details")
-
-    print("\n✅ Use Case 3: Debugging")
-    print("   - Ingest project code")
-    print("   - Search for 'where does X get called?'")
-    print("   - Find dependencies automatically")
-    print("   - Retrieve only relevant call chain")
-    print("   → Focus on relevant code, save 90%+ tokens")
-
-    print("\n✅ Use Case 4: AI-Assisted Coding")
-    print("   - Feed skeleton to AI (low tokens)")
-    print("   - AI asks for specific functions when needed")
-    print("   - Progressive retrieval keeps context small")
-    print("   → Work with large codebases in limited context windows")
-
-    print("\n" + "=" * 80)
-    print("✅ Code compression complete!")
-    print("=" * 80)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

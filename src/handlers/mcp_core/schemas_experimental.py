@@ -1,8 +1,4 @@
-"""Tool schemas: Experimental / NOT production-ready (exp). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the experimental tools, which are not intended for production."""
 
 from mcp.types import Tool
 
@@ -12,16 +8,17 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="toon_encode",
         description=(
-            "[EXPERIMENTAL] Encode data to TOON format (~40% smaller than JSON). "
-            "TOON = Token-Oriented Object Notation. Pure Python, always available. "
-            "NOT production-ready. Returns experimental flag."
+            "[EXPERIMENTAL] Write an object or a list of objects as a table with one line for "
+            "each object. This saves tokens when the objects have the same fields. "
+            "The result reports the savings compared with compact JSON."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "data": {
-                    "type": "object",
-                    "description": "Data to encode (dict or list)",
+                    "type": ["object", "array"],
+                    "items": {"type": "object"},
+                    "description": "An object or a list of objects",
                 },
             },
             "required": ["data"],
@@ -30,16 +27,15 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="toon_decode",
         description=(
-            "[EXPERIMENTAL] Decode TOON format back to structured data. "
-            "TOON is lossy - optimized for LLM consumption, not round-trip serialization. "
-            "NOT production-ready. Returns experimental flag."
+            "[EXPERIMENTAL] Return the objects in a table that toon_encode wrote. "
+            "Tables of other TOON tools can use rules that this tool does not support."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "toon_input": {
                     "type": "string",
-                    "description": "TOON-formatted string to decode",
+                    "description": "The toon_output of toon_encode",
                 },
             },
             "required": ["toon_input"],
@@ -48,20 +44,19 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="scar_compress",
         description=(
-            "[EXPERIMENTAL] Compress embeddings using SCAR (learnable compression). "
-            "WARNING: Uses UNTRAINED random weights by default. Requires PyTorch. "
-            "NOT production-ready without model training. Returns experimental flag."
+            "[EXPERIMENTAL] Reduce the dimension of the embeddings of a document with SCAR. "
+            "Requires PyTorch. The model is not trained, so the results have no meaning."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "doc_id": {
                     "type": "string",
-                    "description": "Document ID to compress embeddings for",
+                    "description": "Document ID",
                 },
                 "target_dim": {
                     "type": "integer",
-                    "description": "Target embedding dimension (default: 128)",
+                    "description": "Dimension of the result (default: 128)",
                     "default": 128,
                 },
                 **SCOPE_PROPERTIES,
@@ -72,9 +67,7 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="scar_get_stats",
         description=(
-            "[EXPERIMENTAL] Get SCAR compressor statistics and model state. "
-            "Shows PyTorch availability and model training status. "
-            "NOT production-ready. Returns experimental flag."
+            "[EXPERIMENTAL] Return whether PyTorch is installed and the state of the SCAR model."
         ),
         inputSchema={
             "type": "object",
@@ -84,34 +77,28 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="multimodal_ingest",
         description=(
-            "[EXPERIMENTAL] Ingest mixed content (text, code, images). "
-            "Requires Pillow for image support. Image paths validated for security. "
-            "NOT production-ready. Returns experimental flag."
+            "[EXPERIMENTAL] Ingest text and code into one document. "
+            "Use ingest_multimodal for images and for new work."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "doc_id": {
                     "type": "string",
-                    "description": "Unique document identifier",
+                    "description": "Document ID",
                 },
                 "text_content": {
                     "type": "string",
-                    "description": "Text content to ingest",
+                    "description": "Text",
                 },
                 "code_content": {
                     "type": "string",
-                    "description": "Code content to ingest",
+                    "description": "Source code",
                 },
                 "code_language": {
                     "type": "string",
-                    "description": "Code language (default: python)",
+                    "description": "Programming language of the code (default: python)",
                     "default": "python",
-                },
-                "image_paths": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Paths to images (validated for security)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -121,37 +108,35 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="verify_compression",
         description=(
-            "[EXPERIMENTAL] Verify compression operation using ASG-SI contracts. "
-            "Checks preconditions (valid input, fidelity level) and postconditions "
-            "(compression ratio, skeleton quality). Returns contract violations. "
-            "Based on arxiv.org/abs/2512.23760 Audited Skill-Graph Self-Improvement."
+            "[EXPERIMENTAL] Check the input and output of a compression: valid input and fidelity "
+            "level, compression ratio and skeleton. Returns the violations."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "document": {
                     "type": "string",
-                    "description": "Original document text",
+                    "description": "Original text",
                 },
                 "skeleton_text": {
                     "type": "string",
-                    "description": "Compressed skeleton output",
+                    "description": "Skeleton of the text",
                 },
                 "node_map": {
                     "type": "object",
-                    "description": "Node ID to description mapping",
+                    "description": "Descriptions by node ID",
                 },
                 "original_tokens": {
                     "type": "integer",
-                    "description": "Original token count",
+                    "description": "Number of tokens in the original text",
                 },
                 "skeleton_tokens": {
                     "type": "integer",
-                    "description": "Skeleton token count",
+                    "description": "Number of tokens in the skeleton",
                 },
                 "fidelity_level": {
                     "type": "string",
-                    "description": "Target fidelity (ABSTRACT, OUTLINE, STRUCTURE, DETAILED, RAW)",
+                    "description": "Fidelity level (ABSTRACT, OUTLINE, STRUCTURE, DETAILED, RAW)",
                 },
             },
             "required": [
@@ -166,10 +151,9 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="calculate_reward",
         description=(
-            "[EXPERIMENTAL] Calculate decomposed compression reward using ASG-SI system. "
-            "Computes 5 reward components: Schema (validation), Semantic (meaning preservation), "
-            "Fidelity (ratio adherence), Composition (graph integrity), Memory (efficiency). "
-            "Based on arxiv.org/abs/2512.23760 Audited Skill-Graph Self-Improvement."
+            "[EXPERIMENTAL] Calculate a quality score for a compression. The five components are "
+            "valid input and output, preserved meaning, compression ratio, graph consistency and "
+            "memory use."
         ),
         inputSchema={
             "type": "object",
@@ -180,23 +164,23 @@ EXPERIMENTAL_TOOLS: list = [
                 },
                 "output_text": {
                     "type": "string",
-                    "description": "Compressed output",
+                    "description": "Compressed text",
                 },
                 "input_tokens": {
                     "type": "integer",
-                    "description": "Input token count",
+                    "description": "Number of tokens in the original text",
                 },
                 "output_tokens": {
                     "type": "integer",
-                    "description": "Output token count",
+                    "description": "Number of tokens in the compressed text",
                 },
                 "fidelity_level": {
                     "type": "string",
-                    "description": "Target fidelity level",
+                    "description": "Fidelity level (ABSTRACT, OUTLINE, STRUCTURE, DETAILED, RAW)",
                 },
                 "ssim_score": {
                     "type": "number",
-                    "description": "Pre-calculated SSIM score (optional)",
+                    "description": "SSIM score, if you have calculated one",
                 },
             },
             "required": [
@@ -211,10 +195,8 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="get_evidence_stats",
         description=(
-            "[EXPERIMENTAL] Get evidence store statistics for audit trail. "
-            "The store maintains a tamper-evident blockchain-style chain of all "
-            "compression operations with cryptographic integrity verification. "
-            "Based on arxiv.org/abs/2512.23760 Audited Skill-Graph Self-Improvement."
+            "[EXPERIMENTAL] Return statistics about the evidence store and check that its records "
+            "are unchanged. Each record contains the hash of the previous one."
         ),
         inputSchema={
             "type": "object",
@@ -224,22 +206,20 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="generate_synthetic_tests",
         description=(
-            "[EXPERIMENTAL] Generate synthetic test cases for adversarial testing. "
-            "Uses ASG-SI experience synthesis to create boundary cases, adversarial "
-            "documents, and stress test scenarios for compression validation. "
-            "Based on arxiv.org/abs/2512.23760 Audited Skill-Graph Self-Improvement."
+            "[EXPERIMENTAL] Generate test cases with unusual and extreme inputs for the "
+            "compressor."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "test_type": {
                     "type": "string",
-                    "description": "Test type: boundary, dialogue, ace, or all",
+                    "description": "Type of test: boundary, dialogue, ace or all",
                     "default": "boundary",
                 },
                 "seed": {
                     "type": "integer",
-                    "description": "Random seed for reproducibility (optional)",
+                    "description": "Random seed for repeatable results",
                 },
             },
         },
