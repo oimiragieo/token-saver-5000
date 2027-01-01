@@ -275,9 +275,9 @@ class TestPricing(unittest.TestCase):
         assert self.pricing["grok-3-mini"]["input"] == 0.30
 
     def test_o1_pro_pricing(self) -> None:
-        """o1-pro input cost is $2.00 per million tokens."""
+        """o1-pro input cost is $150 per million tokens."""
         assert "o1-pro" in self.pricing
-        assert self.pricing["o1-pro"]["input"] == 2.0
+        assert self.pricing["o1-pro"]["input"] == 150.0
 
     def test_compute_cost_gpt41(self) -> None:
         """compute_cost returns correct value for gpt-4.1."""

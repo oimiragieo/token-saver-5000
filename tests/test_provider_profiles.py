@@ -1,6 +1,7 @@
 import pytest
 
-from src.provider_profiles import get_provider_profile, list_provider_profiles
+from src.cli_benchmark.pricing import PRICING
+from src.provider_profiles import _PROFILES, get_provider_profile, list_provider_profiles
 
 
 def test_get_provider_profile_returns_known_model():
@@ -223,3 +224,18 @@ def test_gpt_5_5_instant_profile():
     # Check aliases
     assert get_provider_profile("instant").model == "gpt-5.5-instant"
     assert get_provider_profile("chatgpt-instant").model == "gpt-5.5-instant"
+
+
+def test_both_price_tables_agree():
+    """Reports and recommendations must not use different prices for the same model."""
+    profiles = {model.replace(".", "-"): model for model in _PROFILES}
+    shared = {m: profiles[m.replace(".", "-")] for m in PRICING if m.replace(".", "-") in profiles}
+
+    assert len(shared) >= 8
+    for model, name in shared.items():
+        profile = _PROFILES[name]
+        assert PRICING[model] == {
+            "input": profile.input_cost_per_million,
+            "output": profile.output_cost_per_million,
+            "cache_read": profile.cached_input_cost_per_million,
+        }, model

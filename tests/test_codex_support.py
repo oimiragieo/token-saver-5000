@@ -190,12 +190,12 @@ class TestCodexPricing:
         assert "codex-mini" in PRICING
 
     def test_codex_pricing_computation(self):
-        """compute_cost for gpt-5.1-codex uses correct rates ($2.50 input, $10.0 output)."""
+        """compute_cost for gpt-5.1-codex uses correct rates ($1.25 input, $10.0 output)."""
         from src.cli_benchmark.pricing import compute_cost
 
-        # 1M input at $2.50/M = $2.50, 1M output at $10.0/M = $10.0 => $12.50
+        # 1M input at $1.25/M = $1.25, 1M output at $10.0/M = $10.0 => $11.25
         cost = compute_cost("gpt-5.1-codex", 1_000_000, 1_000_000)
-        assert abs(cost - 12.50) < 0.001
+        assert abs(cost - 11.25) < 0.001
 
     def test_codex_mini_pricing_computation(self):
         """compute_cost for codex-mini uses correct rates ($1.50 input, $6.0 output)."""
@@ -206,11 +206,11 @@ class TestCodexPricing:
         assert abs(cost - 7.50) < 0.001
 
     def test_codex_cache_read_pricing(self):
-        """Codex cache read is priced at $0.625/M (25% of input rate)."""
+        """Codex cache read is priced at $0.125/M (10% of input rate)."""
         from src.cli_benchmark.pricing import PRICING
 
         rates = PRICING["gpt-5.1-codex"]
-        assert rates["cache_read"] == pytest.approx(0.625)
+        assert rates["cache_read"] == pytest.approx(0.125)
 
     def test_codex_mini_cache_read_pricing(self):
         """codex-mini cache read is priced at $0.375/M (25% of input rate)."""

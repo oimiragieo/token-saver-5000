@@ -271,10 +271,10 @@ class TestModelPricing:
         assert event.cost_without_compression == pytest.approx(5.0, abs=0.001)
 
     def test_model_pricing_gemini_flash(self):
-        """gemini-2.5-flash input rate must be $0.15/MTok."""
+        """gemini-2.5-flash input rate must be $0.30/MTok."""
         tracker = _make_tracker(model="gemini-2.5-flash")
         event = tracker.record("ingest_context", 1_000_000, 0)
-        assert event.cost_without_compression == pytest.approx(0.15, abs=0.001)
+        assert event.cost_without_compression == pytest.approx(0.30, abs=0.001)
 
     def test_model_pricing_codex(self):
         """codex-mini input rate must be $1.50/MTok."""
