@@ -1,4 +1,4 @@
-"""Compatibility tests for server runtime delegation wrapper."""
+"""SemanticModulatorServer.run() passes the server, logger and streams to the runtime service."""
 
 from __future__ import annotations
 

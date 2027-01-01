@@ -1,7 +1,7 @@
-"""Tests for structured logging.
+"""Structured logging.
 
-They cover the formatters, context in async code, trace ids, operation tracking, sampling of
-debug messages and the shared logger.
+The tests cover the formatters, context in asynchronous code, trace identifiers, tracking of
+operations, sampling of debug messages and the shared logger.
 """
 
 import asyncio
@@ -24,14 +24,12 @@ from src.structured_logging import (
 
 @pytest.fixture(autouse=True)
 def reset_logger():
-    """Reset logger singleton before each test."""
+    """The logger is a singleton, so its state must be reset for each test."""
     StructuredLogger._initialized = False
     StructuredLogger._instance = None
-    # Clear context vars
     _trace_context.set({})
     _operation_stack.set([])
     yield
-    # Cleanup
     StructuredLogger._initialized = False
     StructuredLogger._instance = None
     _trace_context.set({})
@@ -39,7 +37,6 @@ def reset_logger():
 
 
 def get_logger_with_capture(format_type="json", log_level="INFO", debug_sample_rate=1.0):
-    """Helper to get logger with captured output."""
     buffer = StringIO()
     handler = logging.StreamHandler(buffer)
     if format_type == "json":
@@ -47,7 +44,6 @@ def get_logger_with_capture(format_type="json", log_level="INFO", debug_sample_r
     else:
         handler.setFormatter(HumanFormatter())
 
-    # Configure logger first
     configure_structlog(
         format=format_type,
         log_level=log_level,
@@ -63,19 +59,17 @@ def get_logger_with_capture(format_type="json", log_level="INFO", debug_sample_r
 
 class TestBasicLogging:
     def test_logger_singleton(self):
-        """Test that get_logger returns the same instance."""
         logger1 = get_logger("test1")
         logger2 = get_logger("test1")
         assert logger1 is logger2
 
     def test_logger_singleton_different_names(self):
-        """Test that different names return the same singleton."""
+        """The name is ignored after the first call."""
         logger1 = get_logger("logger1")
         logger2 = get_logger("logger2")
-        assert logger1 is logger2  # Singleton pattern
+        assert logger1 is logger2
 
     def test_info_logging(self):
-        """Test INFO level logging with context."""
         logger, buffer = get_logger_with_capture()
 
         logger.info("Test message", doc_id="abc123", token_count=500)
@@ -86,7 +80,6 @@ class TestBasicLogging:
         assert "500" in output
 
     def test_warning_logging(self):
-        """Test WARNING level with context."""
         logger, buffer = get_logger_with_capture()
 
         logger.warning("Warning message", reason="test_warning")
@@ -97,7 +90,6 @@ class TestBasicLogging:
         assert "WARNING" in output
 
     def test_error_logging(self):
-        """Test ERROR level with exception."""
         logger, buffer = get_logger_with_capture()
 
         try:
@@ -117,7 +109,6 @@ class TestBasicLogging:
         assert data["exception"]["type"] == "ValueError"
 
     def test_debug_logging(self):
-        """Test DEBUG level logging."""
         logger, buffer = get_logger_with_capture(log_level="DEBUG", debug_sample_rate=1.0)
 
         logger.debug("Debug message", detail="verbose")
@@ -128,10 +119,7 @@ class TestBasicLogging:
 
 
 class TestJSONFormatter:
-    """Test JSON formatting."""
-
     def test_json_formatter_output(self):
-        """Test JSON formatter produces valid JSON."""
         formatter = JSONFormatter("test-service", "1.0.0", "production")
         record = logging.LogRecord(
             name="test",
@@ -145,7 +133,7 @@ class TestJSONFormatter:
         record._context = {"doc_id": "abc123"}
 
         output = formatter.format(record)
-        data = json.loads(output)  # Should parse as JSON
+        data = json.loads(output)
 
         assert "timestamp" in data
         assert "level" in data
@@ -157,7 +145,6 @@ class TestJSONFormatter:
         assert data["doc_id"] == "abc123"
 
     def test_json_formatter_timestamp(self):
-        """Test JSON formatter includes ISO 8601 timestamp."""
         formatter = JSONFormatter("test", "1.0.0", "dev")
         record = logging.LogRecord(
             name="test",
@@ -172,13 +159,11 @@ class TestJSONFormatter:
         output = formatter.format(record)
         data = json.loads(output)
 
-        # Verify ISO 8601 format with timezone
         timestamp = data["timestamp"]
         assert "T" in timestamp
         assert timestamp.endswith("Z") or "+" in timestamp or "-" in timestamp[-6:]
 
     def test_json_formatter_exception(self):
-        """Test JSON formatter handles exceptions."""
         formatter = JSONFormatter("test", "1.0.0", "dev")
 
         try:
@@ -209,10 +194,7 @@ class TestJSONFormatter:
 
 
 class TestHumanFormatter:
-    """Test human-readable formatting."""
-
     def test_human_formatter_output(self):
-        """Test human formatter produces readable output."""
         formatter = HumanFormatter()
         record = logging.LogRecord(
             name="test",
@@ -233,7 +215,6 @@ class TestHumanFormatter:
         assert "tokens=500" in output
 
     def test_human_formatter_colorization(self):
-        """Test human formatter includes ANSI color codes."""
         formatter = HumanFormatter()
         record = logging.LogRecord(
             name="test",
@@ -247,11 +228,9 @@ class TestHumanFormatter:
 
         output = formatter.format(record)
 
-        # Should contain ANSI color codes
-        assert "\033[31m" in output or "ERROR" in output  # Red color or level name
+        assert "\033[31m" in output or "ERROR" in output  # Red
 
     def test_human_formatter_exception(self):
-        """Test human formatter includes exception traceback."""
         formatter = HumanFormatter()
 
         try:
@@ -279,8 +258,6 @@ class TestHumanFormatter:
 
 
 class TestContextPropagation:
-    """Test async context propagation."""
-
     def test_operation_context_manager(self):
         logger, buffer = get_logger_with_capture()
 
@@ -293,10 +270,9 @@ class TestContextPropagation:
         assert data["operation_name"] == "compress"
         assert data["doc_id"] == "abc123"
         assert data["fidelity"] == "BALANCED"
-        assert "request_id" in data  # Auto-generated
+        assert "request_id" in data
 
     def test_operation_context_propagation(self):
-        """Test context inheritance within operation."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("batch", batch_id="batch-123"):
@@ -307,18 +283,15 @@ class TestContextPropagation:
         data1 = json.loads(lines[0])
         data2 = json.loads(lines[1])
 
-        # Both logs should have batch_id
         assert data1["batch_id"] == "batch-123"
         assert data2["batch_id"] == "batch-123"
         assert data2["item_id"] == "item-1"
 
     @pytest.mark.asyncio
     async def test_async_context_propagation(self):
-        """Test context propagates across async tasks."""
         logger, buffer = get_logger_with_capture()
 
         async def task(doc_id):
-            # Should inherit operation context
             logger.info("Task running", doc_id=doc_id)
 
         with logger.operation("batch", batch_id="batch-123"):
@@ -326,7 +299,6 @@ class TestContextPropagation:
 
         lines = buffer.getvalue().strip().split("\n")
 
-        # All logs should have batch_id
         for line in lines:
             data = json.loads(line)
             assert data["batch_id"] == "batch-123"
@@ -346,46 +318,35 @@ class TestContextPropagation:
         data2 = json.loads(lines[1])
         data3 = json.loads(lines[2])
 
-        # First log: outer context only
         assert data1["operation_name"] == "outer"
         assert data1["outer_id"] == "123"
 
-        # Second log: both contexts (inner overrides)
+        # The context of the inner operation is added to the outer one.
         assert data2["operation_name"] == "inner"
         assert data2["outer_id"] == "123"
         assert data2["inner_id"] == "456"
 
-        # Third log: back to outer
         assert data3["operation_name"] == "outer"
         assert data3["outer_id"] == "123"
 
 
 class TestOpenTelemetryIntegration:
-    """Test OpenTelemetry integration."""
-
     def test_trace_context_extraction(self):
-        """Test extraction of trace_id and span_id from OTEL."""
-        # Since opentelemetry is not installed, this test verifies graceful degradation
-        # We'll skip the actual OTEL test and just verify the method doesn't crash
+        """The trace context is a dictionary with or without OpenTelemetry."""
         logger = get_logger()
         trace_ctx = logger._get_trace_context()
 
-        # Without OTEL installed, should return empty dict
         assert isinstance(trace_ctx, dict)
-        # This test passes as long as it doesn't raise an exception
 
     def test_otel_unavailable_graceful(self):
-        """Test graceful degradation when OTEL unavailable."""
-        # Don't mock opentelemetry - let it fail naturally
+        """Without OpenTelemetry or without an active span, the trace context is empty."""
         logger = get_logger()
         trace_ctx = logger._get_trace_context()
 
-        # Should return empty dict, not raise exception
         assert trace_ctx == {}
 
     def test_trace_context_in_logs(self):
-        """Test trace_id/span_id would appear in log output if OTEL was installed."""
-        # Since opentelemetry is not installed, verify that logs work without it
+        # The entry is written also without a trace context.
         logger, buffer = get_logger_with_capture()
 
         logger.info("Test with trace")
@@ -393,33 +354,26 @@ class TestOpenTelemetryIntegration:
         output = buffer.getvalue()
         data = json.loads(output)
 
-        # Verify basic log structure works without OTEL
         assert data["message"] == "Test with trace"
         assert data["level"] == "INFO"
-        # trace_id and span_id won't be present without OTEL installed
 
 
 class TestConfiguration:
-    """Test logger configuration."""
-
     def test_configure_json_format(self):
         configure_structlog(format="json", log_level="INFO")
 
         logger = get_logger()
         assert logger.logger.level == logging.INFO
 
-        # Check formatter type
         handler = logger.logger.handlers[0]
         assert isinstance(handler.formatter, JSONFormatter)
 
     def test_configure_human_format(self):
-        """Test human-readable format configuration."""
         configure_structlog(format="human", log_level="DEBUG")
 
         logger = get_logger()
         assert logger.logger.level == logging.DEBUG
 
-        # Check formatter type
         handler = logger.logger.handlers[0]
         assert isinstance(handler.formatter, HumanFormatter)
 
@@ -430,7 +384,6 @@ class TestConfiguration:
         assert logger.logger.level == logging.WARNING
 
     def test_configure_environment_auto_detect(self):
-        """Test environment auto-detection from env vars."""
         with patch.dict("os.environ", {"ENVIRONMENT": "staging"}):
             configure_structlog()
 
@@ -446,88 +399,73 @@ class TestConfiguration:
 
 class TestPerformance:
     def test_logging_performance(self):
-        """Test that logging overhead is <10ms per log."""
+        """An entry takes less than 10 ms on average."""
         logger, buffer = get_logger_with_capture()
 
-        # Warmup
         for _ in range(10):
             logger.info("Warmup", key="value")
 
-        # Measure
         start = time.perf_counter()
         for i in range(100):
             logger.info("Test", iteration=i, key="value")
         elapsed = time.perf_counter() - start
 
         avg_time = elapsed / 100
-        assert avg_time < 0.01  # <10ms per log
+        assert avg_time < 0.01  # 10 ms
 
     def test_debug_sampling(self):
-        """Test DEBUG log sampling works."""
+        """A sample rate of 0 suppresses all debug messages."""
         logger, buffer = get_logger_with_capture(log_level="DEBUG", debug_sample_rate=0.0)
 
-        # Log many DEBUG messages
         for i in range(100):
             logger.debug("Debug message", iteration=i)
 
         output = buffer.getvalue()
-        # With 0% sample rate, should get no logs
         assert output == ""
 
     def test_debug_sampling_100_percent(self):
-        """Test DEBUG log sampling at 100% emits all logs."""
+        """A sample rate of 1 writes all debug messages."""
         logger, buffer = get_logger_with_capture(log_level="DEBUG", debug_sample_rate=1.0)
 
-        # Log DEBUG messages
         for i in range(10):
             logger.debug("Debug message", iteration=i)
 
         lines = buffer.getvalue().strip().split("\n")
-        # With 100% sample rate, should get all logs
         assert len(lines) == 10
 
 
 class TestContextVariables:
     def test_trace_context_isolation(self):
-        """Test that trace context is isolated between operations."""
+        """The context contains the trace identifier only as long as it is set."""
         logger = get_logger()
 
-        # Set trace context manually
         _trace_context.set({"trace_id": "trace-123"})
 
         context1 = logger._get_current_context()
         assert context1["trace_id"] == "trace-123"
 
-        # Clear trace context
         _trace_context.set({})
 
         context2 = logger._get_current_context()
         assert "trace_id" not in context2
 
     def test_operation_stack_cleanup(self):
-        """Test operation stack is cleaned up properly."""
         logger, buffer = get_logger_with_capture()
 
-        # Stack should be empty initially
         assert logger._get_current_context() == {}
 
-        # Enter operation
         with logger.operation("op1", key="value1"):
             context = logger._get_current_context()
             assert context["operation_name"] == "op1"
             assert context["key"] == "value1"
 
-        # Stack should be empty after exit
         context_after = logger._get_current_context()
         assert "operation_name" not in context_after
         assert "key" not in context_after
 
 
 class TestErrorHandling:
-    """Test error handling in various scenarios."""
-
     def test_critical_logging(self):
-        """Test CRITICAL level logging."""
         logger, buffer = get_logger_with_capture()
 
         try:
@@ -545,7 +483,6 @@ class TestErrorHandling:
         assert data["component"] == "core"
 
     def test_error_without_exception(self):
-        """Test error logging without exception object."""
         logger, buffer = get_logger_with_capture()
 
         logger.error("Error without exception", reason="test")
@@ -560,26 +497,20 @@ class TestErrorHandling:
 
 
 class TestContextMerging:
-    """Test context merging priority."""
-
     def test_context_priority_order(self):
-        """Test that custom context overrides operation context."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("test", priority="low"):
-            # Custom context should override
             logger.info("Test", priority="high", extra="value")
 
         output = buffer.getvalue()
         data = json.loads(output)
 
-        # Custom context wins
         assert data["priority"] == "high"
         assert data["extra"] == "value"
         assert data["operation_name"] == "test"
 
     def test_nested_context_merging(self):
-        """Test nested operation context merging."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("outer", level_ctx=1, shared="outer"):
@@ -589,16 +520,14 @@ class TestContextMerging:
         output = buffer.getvalue()
         data = json.loads(output)
 
-        # Inner operation overrides shared key
+        # The inner operation has priority.
         assert data["shared"] == "inner"
-        # Inner level context should win
         assert data["level_ctx"] == 2
         assert data["operation_name"] == "inner"
 
 
 class TestLogLevelFiltering:
     def test_info_level_filters_debug(self):
-        """Test that INFO level filters out DEBUG logs."""
         logger, buffer = get_logger_with_capture(log_level="INFO", debug_sample_rate=1.0)
 
         logger.debug("Should not appear")
@@ -610,7 +539,6 @@ class TestLogLevelFiltering:
         assert "Should appear" in output
 
     def test_warning_level_filters_info(self):
-        """Test that WARNING level filters out INFO logs."""
         logger, buffer = get_logger_with_capture(log_level="WARNING")
 
         logger.info("Should not appear")
@@ -623,10 +551,7 @@ class TestLogLevelFiltering:
 
 
 class TestRequestIDGeneration:
-    """Test automatic request ID generation."""
-
     def test_request_id_auto_generated(self):
-        """Test that request_id is auto-generated in operations."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("test"):
@@ -636,12 +561,10 @@ class TestRequestIDGeneration:
         data = json.loads(output)
 
         assert "request_id" in data
-        # Should be a UUID format
-        assert len(data["request_id"]) == 36  # UUID string length
-        assert data["request_id"].count("-") == 4  # UUID has 4 dashes
+        assert len(data["request_id"]) == 36  # Length of a UUID
+        assert data["request_id"].count("-") == 4
 
     def test_request_id_custom(self):
-        """Test that custom request_id is preserved."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("test", request_id="custom-123"):
@@ -654,30 +577,23 @@ class TestRequestIDGeneration:
 
 
 class TestEdgeCases:
-    """Test edge cases and error handling."""
-
     def test_logger_reinitialization(self):
-        """Test that logger doesn't reinitialize if already initialized."""
+        """A second call returns the initialized logger."""
         logger1 = get_logger()
-        # The __init__ method checks _initialized flag and returns early
-        # This test verifies that subsequent calls to get_logger return same instance
         logger2 = get_logger()
         assert logger1 is logger2
         assert StructuredLogger._initialized is True
 
     def test_context_vars_lookup_error(self):
-        """Test graceful handling when context vars are not set."""
+        """An empty context is valid."""
         logger = get_logger()
-        # Clear context vars completely
         _trace_context.set({})
         _operation_stack.set([])
 
-        # Should not raise exception
         context = logger._get_current_context()
         assert context == {}
 
     def test_log_without_context(self):
-        """Test logging without any context."""
         logger, buffer = get_logger_with_capture()
 
         logger.info("Simple log")
@@ -689,27 +605,22 @@ class TestEdgeCases:
         assert data["level"] == "INFO"
 
     def test_info_level_enabled_check(self):
-        """Test that INFO logs respect log level."""
         logger, buffer = get_logger_with_capture(log_level="ERROR")
 
-        # INFO should be filtered out at ERROR level
         logger.info("Should not appear")
 
         output = buffer.getvalue()
         assert output == ""
 
     def test_warning_level_enabled_check(self):
-        """Test that WARNING logs respect log level."""
         logger, buffer = get_logger_with_capture(log_level="ERROR")
 
-        # WARNING should be filtered out at ERROR level
         logger.warning("Should not appear")
 
         output = buffer.getvalue()
         assert output == ""
 
     def test_error_level_enabled_check(self):
-        """Test that ERROR logs work at ERROR level."""
         logger, buffer = get_logger_with_capture(log_level="ERROR")
 
         logger.error("Should appear")

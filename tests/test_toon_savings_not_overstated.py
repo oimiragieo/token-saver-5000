@@ -20,7 +20,7 @@ tiktoken = pytest.importorskip("tiktoken", reason="tiktoken is a declared depend
 
 
 def _payload(n: int = 40) -> dict:
-    """A list of records, the kind of data for which TOON is intended."""
+    """Return a list of records, the kind of data for which TOON is intended."""
     return {
         "results": [
             {
@@ -100,7 +100,7 @@ def test_toon_encode_handler_compares_with_compact_json():
     assert out.get("original_tokens", 0) > 0, f"no baseline tokens to compare: {out}"
     assert out.get("toon_output"), "handler produced no TOON output"
 
-    # The baseline must be compact JSON, byte-for-byte.
+    # The comparison uses compact JSON.
     assert out["original_chars"] == len(
         json.dumps(rows, separators=(",", ":"))
     ), "the baseline must be compact JSON"
@@ -108,7 +108,7 @@ def test_toon_encode_handler_compares_with_compact_json():
         json.dumps(rows, indent=2)
     ), "compact JSON must be shorter than indented JSON"
 
-    # savings_percent is computed from tokens, not from characters.
+    # The percentage is computed from tokens and not from characters.
     expected = round(
         (out["original_tokens"] - out["toon_tokens"]) / out["original_tokens"] * 100, 1
     )

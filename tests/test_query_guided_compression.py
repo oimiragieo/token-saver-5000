@@ -1,4 +1,4 @@
-"""Tests for the query_guided and evidence_aware modes."""
+"""Skeletons for a query show the passages that match it."""
 
 import os
 import sys

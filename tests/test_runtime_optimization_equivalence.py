@@ -35,10 +35,6 @@ from src.proxy.cache_router import CacheRouter, _tokenize
 from src.proxy.schema_levels import RouterPolicy
 from src.toon_serializer import dequantize_numeric_columns, quantize_numeric_columns
 
-# ---------------------------------------------------------------------------
-# Reference implementations (exact pre-optimization semantics)
-# ---------------------------------------------------------------------------
-
 
 def _scalar_knapsack_reference(items: list[CodeBlockItem], budget_tokens: int) -> KnapsackResult:
     if budget_tokens < 0 or not items:
@@ -257,18 +253,13 @@ def _assert_exact_value_and_type(actual: Any, expected: Any) -> None:
     assert actual == expected
 
 
-# ---------------------------------------------------------------------------
-# CLIOutputOptimizer: cached lookup of the rtk executable and precompiled patterns
-# ---------------------------------------------------------------------------
-
-
 class TestCLIOutputOptimizerPerfAndParity:
     def test_rtk_which_cache_hits_and_invalidates_on_monkeypatch_and_path(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         cli_opt_mod._RTK_WHICH_CACHE.clear()
         opt = CLIOutputOptimizer()
-        long_text = "alpha line\n" * 80  # > 500 chars
+        long_text = "alpha line\n" * 80  # rtk is not called for texts of up to 500 characters.
 
         calls = 0
 
@@ -283,17 +274,15 @@ class TestCLIOutputOptimizerPerfAndParity:
         assert opt._try_rtk(long_text) is None
         assert calls == 1
 
-        # Changing PATH invalidates cache even with same shutil.which function
+        # The entry depends on PATH, PATHEXT and the function shutil.which.
         monkeypatch.setenv("PATH", "/custom/bin")
         assert opt._try_rtk(long_text) is None
         assert calls == 2
 
-        # Changing PATHEXT invalidates cache
         monkeypatch.setenv("PATHEXT", ".COM;.EXE")
         assert opt._try_rtk(long_text) is None
         assert calls == 3
 
-        # Monkeypatching shutil.which to a new function invalidates cache
         calls_v2 = 0
 
         def fake_which_hit(cmd: str) -> str | None:
@@ -313,7 +302,7 @@ class TestCLIOutputOptimizerPerfAndParity:
         assert opt._try_rtk(long_text) == "rtk-ok"
         assert calls_v2 == 1
 
-        # Cache stays bounded to _RTK_WHICH_CACHE_MAX entries
+        # The size of the cache is limited.
         for i in range(15):
             monkeypatch.setenv("PATH", f"/custom/bin/{i}")
             opt._try_rtk(long_text)
@@ -344,12 +333,12 @@ class TestCLIOutputOptimizerPerfAndParity:
         monkeypatch.setattr(shutil, "which", fake_which)
         monkeypatch.setattr(subprocess, "run", fake_run)
 
-        # Negative lookup is cached until negative TTL expires
+        # A failed lookup is cached for 60 seconds.
         assert opt._try_rtk(long_text) is None
         assert opt._try_rtk(long_text) is None
         assert which_calls == 1
 
-        # Advance past 60s negative TTL -> re-probes and picks up newly installed binary
+        # After that time the executable is searched again and found.
         now_val[0] += cli_opt_mod._RTK_WHICH_NEGATIVE_TTL_S + 1.0
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(opt._try_rtk, [long_text] * 16))
@@ -510,15 +499,10 @@ class TestCLIOutputOptimizerPerfAndParity:
             assert res.command_detected == expected_cmd
             assert res.filtered_text == expected_filtered
 
-        # Verify no inline re.search/re.match/re.compile remains inside hot methods
+        # The function contains only precompiled patterns.
         src_text = Path(cli_opt_mod.__file__).read_text(encoding="utf-8")
         detect_body = src_text.split("def detect_command(", 1)[1].split("def _strip_ansi(", 1)[0]
         assert not re.search(r"\bre\.(search|match|compile|findall)\b", detect_body)
-
-
-# ---------------------------------------------------------------------------
-# 2. code_budget_knapsack: vectorized DP + batch tiktoken parity
-# ---------------------------------------------------------------------------
 
 
 class TestCodeBudgetKnapsackPerfAndParity:
@@ -528,7 +512,7 @@ class TestCodeBudgetKnapsackPerfAndParity:
             n_items = rng.randint(0, 16)
             items: list[CodeBlockItem] = []
             for i in range(n_items):
-                # Include ties, zero-cost items, zero/negative importance, and varying costs
+                # Equal scores, blocks without cost and scores of zero or below are included.
                 cost = 0 if rng.random() < 0.15 else rng.randint(1, 25)
                 score = rng.choice([0.0, -0.5, 0.25, 0.5, 0.5, 0.75, 1.0, 1.25])
                 if rng.random() < 0.5:
@@ -561,12 +545,12 @@ class TestCodeBudgetKnapsackPerfAndParity:
             )
             for i in range(8)
         ]
-        # Dominance fast-path: huge budget >= sum(pos_costs) finishes in O(N) without DP allocation
+        # A budget that covers the cost of all blocks selects them without the table.
         huge_res = solve_knapsack_exact(items, 10_000_000)
         assert len(huge_res.selected_blocks) == len(items)
         assert huge_res.total_tokens == sum(b.token_cost for b in items)
 
-        # Pathological DP grid exceeding _MAX_DP_CELLS raises ValueError cleanly
+        # A table with more than _MAX_DP_CELLS cells is rejected.
         monkeypatch.setattr(knapsack_mod, "_MAX_DP_CELLS", 10)
         with pytest.raises(ValueError, match="exceeds safety cap"):
             solve_knapsack_exact(items, 14)
@@ -607,14 +591,14 @@ class TestCodeBudgetKnapsackPerfAndParity:
         for b in blocks:
             assert b.token_cost == estimate_code_tokens(b.code)
 
-        # SyntaxError fallback path also preserves identical token costs
+        # Code with a syntax error is split by lines, and the token counts are also equal.
         bad_syntax = "\n".join(f"x_{i} = {i} +" for i in range(25))
         syn_blocks = partition_ast_blocks(bad_syntax, query="x_1")
         assert len(syn_blocks) == 3
         for b in syn_blocks:
             assert b.token_cost == estimate_code_tokens(b.code)
 
-        # compress_code_with_knapsack respects real file budget
+        # The result for a complete file stays within the budget.
         comp = compress_code_with_knapsack(sample, budget_tokens=150, query="solve_knapsack_exact")
         assert comp.total_tokens <= 150
         assert comp.selected_blocks
@@ -627,7 +611,7 @@ class TestCodeBudgetKnapsackPerfAndParity:
 
         est = knapsack_mod._get_estimator()
 
-        # Verify tight sequential encoder.encode path is used (never encode_batch)
+        # The blocks are encoded one by one. encode_batch() is not called.
         encode_calls: list[str] = []
 
         class _SequentialEncoder:
@@ -649,7 +633,7 @@ class TestCodeBudgetKnapsackPerfAndParity:
         assert partition_ast_blocks(src, query="a") == expected
         assert len(encode_calls) == len(expected)
 
-        # Verify encode() exception falls back cleanly to estimate_code_tokens
+        # If encode() fails, the tokens are counted with estimate_code_tokens().
         class _BrokenEncoder:
             def encode(self, text: str) -> list[int]:
                 raise RuntimeError("boom")
@@ -664,7 +648,7 @@ class TestCodeBudgetKnapsackPerfAndParity:
         )
         assert partition_ast_blocks(src, query="a") == expected
 
-        # Verify encoder=None falls back cleanly to estimate_code_tokens
+        # The same applies if there is no encoder.
         monkeypatch.setattr(
             knapsack_mod,
             "_get_estimator",
@@ -674,11 +658,6 @@ class TestCodeBudgetKnapsackPerfAndParity:
         assert [b.token_cost for b in none_blocks] == [
             max(1, len(b.code) // 4) for b in none_blocks
         ]
-
-
-# ---------------------------------------------------------------------------
-# 3. CacheRouter: cached policy + inverted BM25 postings parity
-# ---------------------------------------------------------------------------
 
 
 class TestCacheRouterPerfAndParity:
@@ -755,7 +734,8 @@ class TestCacheRouterPerfAndParity:
             "queue 0 queue 0",
         ]
 
-        # Run across pre-auth and post-auth, with/without preconditions, various top_k & yellowlists
+        # The second round follows a successful login, which satisfies the precondition of
+        # deploy_prod.
         for step in range(2):
             if step == 1:
                 router.commit_tool_effects("auth_login", succeeded=True)
@@ -783,7 +763,7 @@ class TestCacheRouterPerfAndParity:
                 assert [t["name"] for t in actual] == [t["name"] for t in expected]
                 assert actual == expected
 
-        # Mutate policy (whitelist + expanded blacklist) and verify automatic cache invalidation
+        # A different policy replaces the cached list of allowed tools.
         router._policy = RouterPolicy(
             blacklist={"danger_nuke", "svc_op_1"},
             whitelist={"billing_tool_0", "billing_tool_7", "deploy_prod"},
@@ -862,11 +842,6 @@ class TestCacheRouterPerfAndParity:
         assert not errors
 
 
-# ---------------------------------------------------------------------------
-# 4. toon_serializer: quantization / dequantization exact bit parity
-# ---------------------------------------------------------------------------
-
-
 class TestToonQuantizationPerfAndParity:
     def test_quantize_dequantize_bit_identical_parity(self) -> None:
         datasets: list[list[dict[str, Any]]] = [
@@ -901,7 +876,7 @@ class TestToonQuantizationPerfAndParity:
                 {"mixed": 9007199254740996, "const": 42, "opt": 12.5},
             ],
         ]
-        # Add deterministic random tabular batches with repeated values (LUT hits)
+        # Repeated values are included because their quantized values are cached.
         rng = random.Random(20261127)
         big_rows = []
         for i in range(120):

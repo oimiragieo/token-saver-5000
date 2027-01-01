@@ -1,31 +1,17 @@
-"""Tests for src/token_refiner.py.
+"""Removal of filler words.
 
-Covers:
-- Filler word removal (articles, hedge words)
-- Preservation of semantic anchors (numbers, identifiers, URLs, paths, acronyms)
-- Sentence boundary protection
-- Short sentence passthrough
-- Edge cases (empty, whitespace-only, target_ratio=1.0)
-- RefinedResult dataclass fields
-- Compression ratio sanity on realistic tech text
+The tests cover the scores of words, and words that are always kept: numbers, identifiers, URLs,
+paths, acronyms, and the first and last word of a sentence. Sentences of up to three words are not
+changed.
 """
 
 from __future__ import annotations
 
 from src.token_refiner import FILLER_WORDS, PRESERVE_PATTERNS, RefinedResult, TokenRefiner
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def make_refiner() -> TokenRefiner:
     return TokenRefiner()
-
-
-# ---------------------------------------------------------------------------
-# score_token tests
-# ---------------------------------------------------------------------------
 
 
 class TestScoreToken:
@@ -88,19 +74,14 @@ class TestScoreToken:
 
     def test_score_token_short_word(self):
         refiner = make_refiner()
-        # Two-character word that isn't a filler: score == 0.3
+        # The word is short and not a filler word.
         score = refiner.score_token("ox")
         assert score == 0.3
 
     def test_score_token_filler_with_trailing_punctuation(self):
-        # "the," should still be recognised as a filler after stripping punctuation
+        # Punctuation is ignored, so the word is a filler word.
         refiner = make_refiner()
         assert refiner.score_token("the,") == 0.1
-
-
-# ---------------------------------------------------------------------------
-# score_tokens tests
-# ---------------------------------------------------------------------------
 
 
 class TestScoreTokens:
@@ -125,15 +106,9 @@ class TestScoreTokens:
         assert reconstructed == tokens_text
 
 
-# ---------------------------------------------------------------------------
-# refine — basic removal tests
-# ---------------------------------------------------------------------------
-
-
 class TestRefineRemoval:
     def test_refine_removes_articles(self):
         refiner = make_refiner()
-        # Sentence long enough to trigger removal; "the" and "a" are fillers
         text = "the cat sat on a mat here today now"
         result = refiner.refine(text, target_ratio=0.6)
         assert "the" not in result.refined_text.split() or "a" not in result.refined_text.split()
@@ -141,11 +116,9 @@ class TestRefineRemoval:
 
     def test_refine_removes_fillers(self):
         refiner = make_refiner()
-        # Contains multiple filler words that should be candidates
         text = "basically it is very good and essentially works well quite well now"
         result = refiner.refine(text, target_ratio=0.5)
         refined_words = set(result.refined_text.split())
-        # At least one filler should be gone
         fillers_in_original = {"basically", "very", "essentially", "quite"}
         remaining_fillers = fillers_in_original & refined_words
         assert len(remaining_fillers) < len(fillers_in_original)
@@ -155,11 +128,6 @@ class TestRefineRemoval:
         text = "basically the system is very good and will work well quite smoothly"
         result = refiner.refine(text, target_ratio=0.6)
         assert result.refined_tokens < result.original_tokens
-
-
-# ---------------------------------------------------------------------------
-# refine — preservation tests
-# ---------------------------------------------------------------------------
 
 
 class TestRefinePreservation:
@@ -207,24 +175,16 @@ class TestRefinePreservation:
 
     def test_refine_preserves_sentence_boundaries(self):
         refiner = make_refiner()
-        # Each sentence starts with "the" and ends with a content word — boundary
-        # protection means the first and last tokens of each sentence are never removed.
+        # The first and the last word of each sentence are kept.
         text = "the system works well. the process runs fast."
         result = refiner.refine(text, target_ratio=0.5)
-        # Sentences are joined by spaces after split; just verify both final words present
         assert "well." in result.refined_text or "works" in result.refined_text
         assert "fast." in result.refined_text or "runs" in result.refined_text
-
-
-# ---------------------------------------------------------------------------
-# refine — short sentence passthrough
-# ---------------------------------------------------------------------------
 
 
 class TestRefineShortSentences:
     def test_refine_short_sentence_kept_entirely(self):
         refiner = make_refiner()
-        # Exactly 3 tokens — must be kept as-is
         text = "the cat sat"
         result = refiner.refine(text, target_ratio=0.5)
         assert result.refined_text == text
@@ -238,16 +198,10 @@ class TestRefineShortSentences:
 
     def test_refine_does_not_remove_all_tokens(self):
         refiner = make_refiner()
-        # Even with aggressive ratio, at least 2 tokens must remain per sentence
         text = "the the the the the the the the the ten"
         result = refiner.refine(text, target_ratio=0.1)
-        # Last token "ten" is protected as boundary; first "the" also protected.
+        # The first and the last word are kept.
         assert result.refined_tokens >= 2
-
-
-# ---------------------------------------------------------------------------
-# refine — edge cases
-# ---------------------------------------------------------------------------
 
 
 class TestRefineEdgeCases:
@@ -283,22 +237,15 @@ class TestRefineEdgeCases:
         assert result.removed_count == 0
 
 
-# ---------------------------------------------------------------------------
-# refine — compression ratio
-# ---------------------------------------------------------------------------
-
-
 class TestRefineCompressionRatio:
     def test_refine_compression_ratio_typical_tech_text(self):
         refiner = make_refiner()
-        # Realistic tech text with a mix of fillers and content words
         text = (
             "the system basically uses an API that is very fast and will handle "
             "essentially all requests. the architecture should be quite modular and "
             "perhaps can be extended with additional components that are really useful."
         )
         result = refiner.refine(text, target_ratio=0.6)
-        # Expect at least some compression (ratio > 1.0) on filler-heavy text
         assert result.compression_ratio >= 1.1
 
     def test_refine_compression_ratio_field_is_float(self):
@@ -315,18 +262,12 @@ class TestRefineCompressionRatio:
         assert result.compression_ratio == expected
 
 
-# ---------------------------------------------------------------------------
-# RefinedResult dataclass
-# ---------------------------------------------------------------------------
-
-
 class TestRefinedResult:
     def test_refined_result_has_stats(self):
         refiner = make_refiner()
         text = "basically the system is very good indeed for everyone"
         result = refiner.refine(text)
         assert isinstance(result, RefinedResult)
-        # All fields must be populated
         assert isinstance(result.original_text, str)
         assert isinstance(result.refined_text, str)
         assert isinstance(result.original_tokens, int)
@@ -347,21 +288,15 @@ class TestRefinedResult:
         assert result.original_text == text
 
 
-# ---------------------------------------------------------------------------
-# Custom filler / pattern injection
-# ---------------------------------------------------------------------------
-
-
 class TestCustomConfiguration:
     def test_custom_filler_words_applied(self):
         custom_fillers = frozenset({"foo", "bar"})
         refiner = TokenRefiner(filler_words=custom_fillers)
         text = "foo the system bar works architecture pipeline correctly indeed"
         refiner.refine(text, target_ratio=0.6)
-        # "foo" and "bar" are filler words, "the" counts as content.
+        # "foo" and "bar" are filler words. "the" counts as content.
         assert refiner.score_token("foo") == 0.1
         assert refiner.score_token("bar") == 0.1
-        # With this configuration "the" is a content word with a score of 0.7.
         assert refiner.score_token("the") == 0.7
 
     def test_default_filler_words_constant_is_frozenset(self):

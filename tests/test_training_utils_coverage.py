@@ -40,7 +40,7 @@ class _TinyAlignment(nn.Module):
         if use_projection:
             q = self.proj(q)
             d = self.proj(d)
-        # per-sample distance for trainer's contrastive objective
+        # The contrastive loss of the trainer needs one distance for each sample.
         loss = ((q - d) ** 2).mean(dim=1)
         return loss, {"mean": loss.mean().item()}
 

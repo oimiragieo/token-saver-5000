@@ -1,4 +1,4 @@
-"""Property tests for temporal fact lifecycle semantics."""
+"""An invalidated fact is visible before the time of its invalidation and not after it."""
 
 from hypothesis import given, strategies as st
 

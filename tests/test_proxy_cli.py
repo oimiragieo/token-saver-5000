@@ -1,4 +1,4 @@
-"""Tests for the MCP proxy CLI with savings tracking."""
+"""The options of the proxy command and the savings that the proxy records."""
 
 from __future__ import annotations
 

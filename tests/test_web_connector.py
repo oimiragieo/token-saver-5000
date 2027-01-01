@@ -1,4 +1,4 @@
-"""Tests for web connector normalization."""
+"""The web connector converts pages to documents."""
 
 from src.connectors.web_connector import WebConnector
 

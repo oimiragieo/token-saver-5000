@@ -1,4 +1,4 @@
-"""Integration contract tests for server wiring from factory output."""
+"""The server uses the components that its factory returns."""
 
 from __future__ import annotations
 

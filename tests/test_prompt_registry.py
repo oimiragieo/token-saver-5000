@@ -1,4 +1,4 @@
-"""Tests for prompt registry service behavior."""
+"""Prompt templates: versions, deployment labels, comparison and rendering."""
 
 from src.prompt_registry import PromptRegistry
 

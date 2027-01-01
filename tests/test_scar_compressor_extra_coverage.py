@@ -1,4 +1,4 @@
-"""Additional tests for the SCAR compressor."""
+"""Learnable compression, alignment scores, search and adaptive fidelity of the SCAR compressor."""
 
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -45,10 +45,7 @@ class TestScarCompressor:
 
 
 class TestSCAREnhancedCompressor:
-    """Cover SCAR compressor alignment and compression paths."""
-
     def test_alignment_with_projection(self):
-        """Alignment with projection enabled."""
         pytest.importorskip("torch")
         import torch
         from src.scar_compressor import SemanticAlignmentModule
@@ -82,7 +79,6 @@ class TestSCAREnhancedCompressor:
         assert scores.shape == (5,)
 
     def test_compress_embeddings_disabled(self):
-        """Compression disabled."""
         pytest.importorskip("torch")
         import torch
         from src.scar_compressor import SCAREnhancedCompressor
@@ -99,7 +95,7 @@ class TestSCAREnhancedCompressor:
         assert torch.equal(result, embeddings)
 
     def test_search_with_alignment_skips_file(self):
-        """Skip nodes from other files."""
+        """Nodes of other documents are ignored."""
         pytest.importorskip("torch")
         from src.scar_compressor import SCAREnhancedCompressor
 

@@ -80,7 +80,7 @@ def test_expansion_debit_persists_across_journal_recovery(tmp_path):
     tracker._journal.close()
 
     journal = SessionJournal("persist-debit", storage_dir=tmp_path)
-    # Also simulate an explicit ingest event to verify no double-counting.
+    # The tokens of an ingest event must not be counted a second time.
     journal.write_event(
         "ingest",
         {"file_id": "doc1", "original_tokens": 10_000, "compressed_tokens": 2_000},

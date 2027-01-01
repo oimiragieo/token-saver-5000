@@ -1,4 +1,4 @@
-"""Additional tests for persistence."""
+"""Storage without ChromaDB, with a mocked ChromaDB client, and with damaged or old files."""
 
 import json
 from pathlib import Path
@@ -9,8 +9,6 @@ import time
 
 
 class TestSaveGraphDataSafe:
-    """Tests for PersistenceManager._save_graph_data_safe."""
-
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
             from src.persistence import PersistenceManager
@@ -64,8 +62,6 @@ class TestSaveGraphDataSafe:
 
 
 class TestLoadGraphDataSafe:
-    """Tests for PersistenceManager._load_graph_data_safe."""
-
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
             from src.persistence import PersistenceManager
@@ -101,14 +97,13 @@ class TestLoadGraphDataSafe:
         pm._save_graph_data_safe("emb", graph_data)
         loaded = pm._load_graph_data_safe("emb")
         assert loaded is not None
-        # Embedding should be reattached
         node = loaded["nodes"][0]
         assert "embedding" in node
         np.testing.assert_allclose(node["embedding"], emb, atol=1e-5)
 
     def test_legacy_pickle_raises_valueerror(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        # A pickle file of a version before 0.8
+        # Versions before 0.8 stored graphs as pickle files.
         pickle_file = pm.documents_dir / "legacy_graph.pkl"
         pickle_file.write_bytes(b"fake pickle data")
         with pytest.raises(ValueError, match="does not load pickle files"):
@@ -118,7 +113,7 @@ class TestLoadGraphDataSafe:
         pm = self._make_manager(tmp_path)
         graph_file = pm.documents_dir / "bad_graph.json"
         graph_file.write_text("not valid json {{{", encoding="utf-8")
-        # json.JSONDecodeError is a subclass of ValueError, which gets re-raised
+        # `json.JSONDecodeError` is a subclass of `ValueError`, which the method raises again.
         with pytest.raises((ValueError, json.JSONDecodeError)):
             pm._load_graph_data_safe("bad")
 
@@ -133,14 +128,11 @@ class TestLoadGraphDataSafe:
 
 
 class TestChromaDBPaths:
-    """Tests for ChromaDB persistence methods using mocked client."""
-
     def _make_manager_with_chromadb(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
             from src.persistence import PersistenceManager
 
             pm = PersistenceManager(storage_dir=str(tmp_path / "storage"))
-        # Manually set up ChromaDB mock after creation
         mock_client = MagicMock()
         pm.chroma_client = mock_client
         pm.use_chromadb = True
@@ -233,8 +225,6 @@ class TestChromaDBPaths:
 
 
 class TestAfmHistory:
-    """Tests for save_afm_history, load_afm_history, list_afm_sessions."""
-
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
             from src.persistence import PersistenceManager
@@ -274,7 +264,7 @@ class TestAfmHistory:
 
     def test_save_afm_history_error(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        # Atomic writes use tempfile.mkstemp + os.fdopen, so patch that
+        # Files are written atomically through a temporary file from `tempfile.mkstemp`.
         with patch("tempfile.mkstemp", side_effect=OSError("disk full")):
             result = pm.save_afm_history("fail", [], turn_counter=0)
         assert result is False
@@ -322,8 +312,6 @@ class TestAfmHistory:
 
 
 class TestClearAll:
-    """Tests for PersistenceManager.clear_all."""
-
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
             from src.persistence import PersistenceManager
@@ -360,13 +348,12 @@ class TestClearAll:
 
 
 class TestChromaDBInitFailure:
-    """Test ChromaDB initialization failure path."""
-
     def test_chromadb_init_failure_fallback(self, tmp_path):
         from src.persistence import PersistenceManager
 
         with patch("src.persistence.CHROMADB_AVAILABLE", True):
-            # Mock the chromadb module at the point of use in __init__
+            # The manager imports `chromadb` when the module is loaded, so both the import and the
+            # name are replaced.
             mock_chromadb = MagicMock()
             mock_chromadb.PersistentClient.side_effect = Exception("init failed")
             with patch.dict(
@@ -374,7 +361,6 @@ class TestChromaDBInitFailure:
             ):
                 import src.persistence as pers_mod
 
-                # Temporarily set chromadb reference
                 original_chromadb = getattr(pers_mod, "chromadb", None)
                 pers_mod.chromadb = mock_chromadb
                 try:
@@ -395,14 +381,12 @@ class TestPersistenceChromaDB:
 
     def test_list_documents_json_with_exception(self, tmp_path):
         pm = self._make_pm(tmp_path)
-        # Patch Path.glob at the class level
         with patch.object(Path, "glob", side_effect=OSError("fail")):
             result = pm._list_documents_json()
         assert result == []
 
     def test_delete_document_json_success(self, tmp_path):
         pm = self._make_pm(tmp_path)
-        # Create a document file
         doc_file = pm.documents_dir / "test_doc.json"
         doc_file.write_text("{}")
         assert pm._delete_document_json("test_doc") is True
@@ -425,7 +409,6 @@ class TestPersistenceChromaDB:
 
     def test_delete_document_chromadb_with_files(self, tmp_path):
         pm = self._make_pm(tmp_path)
-        # Create graph file to be deleted
         graph_file = pm.documents_dir / "doc1_graph.json"
         graph_file.write_text("{}")
         pm.use_chromadb = True
@@ -454,7 +437,7 @@ class TestPersistenceChromaDB:
     def test_list_documents_chromadb_path(self, tmp_path):
         pm = self._make_pm(tmp_path)
         pm.use_chromadb = True
-        assert pm.list_documents() == []  # _list_documents_chromadb needs chroma_client
+        assert pm.list_documents() == []  # no ChromaDB client is set
 
     def test_get_stats_disk_error(self, tmp_path):
         pm = self._make_pm(tmp_path)
@@ -498,10 +481,10 @@ class TestPersistenceLoadGraphSafe:
 
         emb_file = pm.documents_dir / "test_embeddings.npz"
         embeddings = np.array([[1.0, 2.0]])
-        # Save without ids
         np.savez(emb_file, embeddings=embeddings)
 
-        # No ids.json file either, so should fallback to graph_data nodes
+        # The archive has no ids and there is no ids file, so the ids come from the nodes of the
+        # graph.
         result = pm._load_graph_data_safe("test")
         assert result is not None
 
@@ -510,7 +493,7 @@ class TestPersistenceLoadGraphSafe:
         graph_file = pm.documents_dir / "test_graph.json"
         graph_file.write_text('{"nodes": []}')
 
-        # Cause a non-ValueError exception during processing
+        # Only a `ValueError` reaches the caller. After any other error the method returns None.
         with patch("src.persistence_files.read_json", side_effect=OSError("read fail")):
             result = pm._load_graph_data_safe("test")
         assert result is None
@@ -578,7 +561,6 @@ class TestPersistenceLoadDocJSON:
     def test_load_document_json_with_ids_fallback(self, tmp_path):
         pm = self._make_pm(tmp_path)
 
-        # Create document JSON with proper chunk format
         doc_data = {
             "chunks": {"n1": {"node_id": "n1", "text": "hello", "importance": 0.5, "metadata": {}}},
             "graph_data": {"nodes": [], "edges": []},
@@ -587,7 +569,7 @@ class TestPersistenceLoadDocJSON:
         doc_file = pm.documents_dir / "test.json"
         doc_file.write_text(json.dumps(doc_data))
 
-        # Create embeddings without ids key (exercises fallback path)
+        # The archive has no ids, so the ids come from the chunks of the document.
         emb_file = pm.documents_dir / "test_chunks.npz"
         np.savez(emb_file, embeddings=np.array([[1.0, 2.0]]))
 
@@ -596,16 +578,14 @@ class TestPersistenceLoadDocJSON:
 
 
 class TestPersistence:
-    """Cover persistence edge cases."""
-
     def test_chromadb_not_available(self):
-        """ChromaDB import fallback."""
+        """The module reports with a flag whether ChromaDB is installed."""
         from src.persistence import CHROMADB_AVAILABLE
 
         assert isinstance(CHROMADB_AVAILABLE, bool)
 
     def test_chromadb_init_failure(self, tmp_path):
-        """ChromaDB init failure falls back."""
+        """Documents are stored as files when the ChromaDB client cannot be created."""
         from src.persistence import PersistenceManager
 
         mock_chroma = MagicMock()
@@ -618,7 +598,6 @@ class TestPersistence:
                     assert mgr.use_chromadb is False
 
     def test_serialize_non_ndarray_embedding(self):
-        """Embedding that's not ndarray."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -626,22 +605,21 @@ class TestPersistence:
         node.text = "hello"
         node.importance = 0.5
         node.metadata = {}
-        node.embedding = [0.1, 0.2, 0.3]  # List, not ndarray
+        node.embedding = [0.1, 0.2, 0.3]
         chunks = {"n0": node}
         result = mgr._serialize_chunks_safe(chunks)
         assert result["n0"]["embedding"] == [0.1, 0.2, 0.3]
 
     def test_load_document_json_with_data(self, tmp_path):
-        """Cover JSON load path - valid data."""
+        """A document without a file gives None."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))
-        # Test that loading non-existent doc returns None
         result = mgr._load_document_json("nonexistent")
         assert result is None
 
     def test_load_document_json_legacy_ids(self, tmp_path):
-        """Ids stored as a numpy array of strings are read."""
+        """Ids that are stored as a numpy array of strings are read without an error."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))

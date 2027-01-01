@@ -22,24 +22,19 @@ def _fake_getaddrinfo_for(ip: str):
     return _impl
 
 
-# ---------------------------------------------------------------------------
-# Unit: _pin_request — the TLS-critical rewrite in isolation
-# ---------------------------------------------------------------------------
-
-
 class TestPinRequest:
     def test_rewrites_host_to_ip_preserves_sni_and_host_header(self):
         url, headers, ext = _pin_request(
             "https://example.com/data.txt", "example.com", {"93.184.216.34"}
         )
-        assert url.host == "93.184.216.34"  # connect target is the validated IP
-        assert headers["Host"] == "example.com"  # Host header = original hostname
-        assert ext["sni_hostname"] == "example.com"  # TLS SNI / cert check = hostname
+        assert url.host == "93.184.216.34"  # the validated address
+        assert headers["Host"] == "example.com"  # the original name
+        assert ext["sni_hostname"] == "example.com"  # the name for the TLS certificate check
         assert str(url).startswith("https://93.184.216.34/data.txt")
 
     def test_deterministic_pick_among_multiple_validated_ips(self):
         url, _, _ = _pin_request("https://x.com/", "x.com", {"8.8.8.8", "1.1.1.1", "9.9.9.9"})
-        assert url.host == "1.1.1.1"  # sorted()[0] — stable across processes
+        assert url.host == "1.1.1.1"  # the first address in sorted order
 
     def test_nondefault_port_included_in_host_header(self):
         _, headers, _ = _pin_request("https://x.com:8443/p", "x.com", {"1.2.3.4"})
@@ -70,11 +65,6 @@ class TestPinRequest:
         assert isinstance(ext["sni_hostname"], str)
 
 
-# ---------------------------------------------------------------------------
-# Integration: fetch_url wires the pin into the outgoing request
-# ---------------------------------------------------------------------------
-
-
 class TestFetchUrlPinsConnection:
     @pytest.mark.asyncio
     async def test_fetch_url_pins_validated_ip_to_connection(self):
@@ -95,7 +85,7 @@ class TestFetchUrlPinsConnection:
                 "https://example.com/x.txt", _transport=transport, _skip_dns=False
             )
 
-        assert captured["host"] == "93.184.216.34"  # connection targets the validated IP
-        assert captured["sni"] == "example.com"  # TLS verifies against the hostname
-        assert captured["host_header"] == "example.com"  # Host header preserved
+        assert captured["host"] == "93.184.216.34"  # the validated address
+        assert captured["sni"] == "example.com"  # the name for the TLS certificate check
+        assert captured["host_header"] == "example.com"  # the original name
         assert result == "ok"

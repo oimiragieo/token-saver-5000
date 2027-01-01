@@ -1,4 +1,4 @@
-"""Tests for portable skill external adapter normalization."""
+"""The skill converts LangChain, LlamaIndex and JSON input to text and metadata."""
 
 from __future__ import annotations
 

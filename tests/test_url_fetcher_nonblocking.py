@@ -15,10 +15,10 @@ import src.url_fetcher as uf
 
 @pytest.mark.asyncio
 async def test_dns_resolution_does_not_block_event_loop(monkeypatch):
-    # Simulate a slow authoritative nameserver: the sync resolver sleeps 0.5s.
+    # The name server answers after 0.5 seconds.
     def _slow_resolve(host):
         time.sleep(0.5)
-        return {"93.184.216.34"}  # a public IP so the SSRF check passes
+        return {"93.184.216.34"}  # A public address, which passes the address check
 
     monkeypatch.setattr(uf, "_resolve_and_check_host", _slow_resolve)
     monkeypatch.setattr(uf, "_check_dns_rebinding", lambda host, ips: None)
@@ -38,7 +38,7 @@ async def test_dns_resolution_does_not_block_event_loop(monkeypatch):
     transport = httpx.MockTransport(_handler)
 
     ticker = asyncio.create_task(_ticker())
-    # _slow_resolve takes about 0.5 s. The ticker continues only if it runs outside the loop.
+    # The ticker continues during the name resolution only if it runs outside the event loop.
     body = await uf.fetch_url("https://example.com/x", _transport=transport, _skip_dns=False)
     assert body == "ok"
     assert ticks >= 25, f"event loop was stalled during DNS resolution (ticks={ticks})"

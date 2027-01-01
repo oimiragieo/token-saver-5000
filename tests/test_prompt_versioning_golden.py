@@ -1,4 +1,4 @@
-"""Comparison of prompt versions, compared with stored results."""
+"""The comparison of two prompt versions has the expected fields and values."""
 
 from src.prompt_registry import PromptRegistry
 

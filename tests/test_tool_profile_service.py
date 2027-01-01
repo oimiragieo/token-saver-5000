@@ -1,4 +1,4 @@
-"""Contract tests for app-layer tool profile bootstrap service."""
+"""The profile service returns the active tool profile and logs a warning for an unknown name."""
 
 from __future__ import annotations
 

@@ -1,10 +1,10 @@
-"""Tests for the selection_strategy parameter of read_skeleton.
+"""Selection strategies of read_skeleton.
 
-- "auto": relevance filter if there is a query, then selection by PageRank
-- "mig": ranking by marginal information gain
-- "pagerank": selection by PageRank without the relevance filter
+- ``"auto"``: the less relevant half of the nodes is removed, then importance and relevance count
+- ``"mig"``: like ``"auto"``, with the marginal information gain in place of the importance
+- ``"pagerank"``: like ``"auto"``, without removing nodes first
 
-Each strategy must return a skeleton with content. The results may differ.
+The strategies have no effect without a query, and their results can be equal.
 """
 
 import sys
@@ -14,12 +14,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.semantic_compressor import SemanticCompressor
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-# Repeat sections enough times to guarantee >8 semantic chunks across embedding tiers.
-# Each paragraph becomes a separate chunk in the TF-IDF tier.
 _PARA_1 = (
     "Machine learning is a subfield of artificial intelligence that gives computers the ability to "
     "learn without being explicitly programmed. It is based on pattern recognition and computational "
@@ -93,36 +87,25 @@ QUERY = "What optimization algorithm is used in machine learning?"
 
 
 def _build_compressor_with_doc():
-    """Return a fresh compressor that has already ingested SYNTHETIC_DOCUMENT."""
     compressor = SemanticCompressor()
     compressor.ingest_file(SYNTHETIC_DOCUMENT, file_id="ml_overview")
     return compressor
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 class TestSelectionStrategyToggle:
-    """Functional tests for the three selection_strategy values."""
-
     def test_auto_strategy_returns_non_empty_skeleton(self):
-        """Default 'auto' strategy produces a non-empty skeleton."""
         compressor = _build_compressor_with_doc()
         skeleton = compressor.read_skeleton("ml_overview", query=QUERY, selection_strategy="auto")
         assert skeleton
         assert "SEMANTIC SKELETON" in skeleton
 
     def test_mig_strategy_returns_non_empty_skeleton(self):
-        """'mig' strategy produces a non-empty skeleton."""
         compressor = _build_compressor_with_doc()
         skeleton = compressor.read_skeleton("ml_overview", query=QUERY, selection_strategy="mig")
         assert skeleton
         assert "SEMANTIC SKELETON" in skeleton
 
     def test_pagerank_strategy_returns_non_empty_skeleton(self):
-        """'pagerank' strategy produces a non-empty skeleton."""
         compressor = _build_compressor_with_doc()
         skeleton = compressor.read_skeleton(
             "ml_overview", query=QUERY, selection_strategy="pagerank"
@@ -131,10 +114,7 @@ class TestSelectionStrategyToggle:
         assert "SEMANTIC SKELETON" in skeleton
 
     def test_mig_and_pagerank_produce_distinguishable_skeletons(self):
-        """Both strategies return a valid skeleton.
-
-        The skeletons are equal if the document has a single node, so they are not compared.
-        """
+        """The two skeletons are not compared because they can be equal."""
         compressor = _build_compressor_with_doc()
         mig_skeleton = compressor.read_skeleton(
             "ml_overview", query=QUERY, selection_strategy="mig"
@@ -142,16 +122,13 @@ class TestSelectionStrategyToggle:
         pagerank_skeleton = compressor.read_skeleton(
             "ml_overview", query=QUERY, selection_strategy="pagerank"
         )
-        # Both must be valid skeletons with structural markers
         assert "SEMANTIC SKELETON" in mig_skeleton
         assert "SEMANTIC SKELETON" in pagerank_skeleton
-        # Both must contain node entries (anchor or hidden)
         assert "ml_overview" in mig_skeleton
         assert "ml_overview" in pagerank_skeleton
 
     def test_mig_and_pagerank_use_different_importance_scores(self):
-        """The importance of the nodes stays between 0 and 1 with both strategies."""
-        # Use a very small chunk size to guarantee multiple nodes
+        """The strategy does not change the number of nodes."""
         compressor = SemanticCompressor()
         doc = (
             "Gradient descent optimizes the loss function by following negative gradient. "
@@ -164,7 +141,6 @@ class TestSelectionStrategyToggle:
         stats = compressor.get_stats("small_ml")
         n_nodes = stats.get("total_nodes", 0)
 
-        # Regardless of how many nodes we get, MIG strategy should not crash
         mig_skel = compressor._generate_skeleton(
             "small_ml", query="gradient descent optimization", selection_strategy="mig"
         )
@@ -178,11 +154,7 @@ class TestSelectionStrategyToggle:
         assert pagerank_skel.skeleton_tokens > 0
 
     def test_auto_and_pagerank_both_produce_valid_skeletons(self):
-        """'auto' and 'pagerank' both return a valid skeleton.
-
-        The relevance filter of 'auto' applies only if there are more than three nodes, so the
-        skeletons can be equal and are not compared.
-        """
+        """Documents of up to three nodes keep all nodes, so both skeletons can be equal."""
         compressor = _build_compressor_with_doc()
         auto_skeleton = compressor.read_skeleton(
             "ml_overview", query=QUERY, selection_strategy="auto"
@@ -195,7 +167,6 @@ class TestSelectionStrategyToggle:
             assert "ml_overview" in skeleton, f"{label} skeleton missing file_id"
 
     def test_default_strategy_equals_auto(self):
-        """Calling read_skeleton without selection_strategy defaults to 'auto' behaviour."""
         compressor = _build_compressor_with_doc()
         explicit_auto = compressor.read_skeleton(
             "ml_overview", query=QUERY, selection_strategy="auto"
@@ -204,7 +175,6 @@ class TestSelectionStrategyToggle:
         assert explicit_auto == implicit_default
 
     def test_all_strategies_produce_anchor_nodes(self):
-        """Every strategy marks at least one node as ANCHOR."""
         compressor = _build_compressor_with_doc()
         for strategy in ("auto", "mig", "pagerank"):
             skeleton = compressor.read_skeleton(
@@ -215,22 +185,20 @@ class TestSelectionStrategyToggle:
             ), f"strategy='{strategy}' skeleton contains no ANCHOR nodes"
 
     def test_mig_strategy_without_query_falls_back_gracefully(self):
-        """MIG without a query falls back to uniform heuristic scoring — no crash."""
+        """Without a query, the nodes are ranked by importance."""
         compressor = _build_compressor_with_doc()
-        # No query — MIG scorer will fall back to heuristic mode
         skeleton = compressor.read_skeleton("ml_overview", selection_strategy="mig")
         assert skeleton
         assert "SEMANTIC SKELETON" in skeleton
 
     def test_pagerank_strategy_without_query_works(self):
-        """'pagerank' without a query simply uses importance-ranked selection."""
+        """Without a query, the nodes are ranked by importance."""
         compressor = _build_compressor_with_doc()
         skeleton = compressor.read_skeleton("ml_overview", selection_strategy="pagerank")
         assert skeleton
         assert "SEMANTIC SKELETON" in skeleton
 
     def test_generate_skeleton_accepts_selection_strategy(self):
-        """Internal _generate_skeleton also accepts the selection_strategy parameter."""
         compressor = _build_compressor_with_doc()
         response = compressor._generate_skeleton(
             "ml_overview", query=QUERY, selection_strategy="mig"

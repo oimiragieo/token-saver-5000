@@ -1,4 +1,4 @@
-"""Property-based tests for scope identity normalization and isolation."""
+"""Property-based tests of scoped document identifiers."""
 
 from hypothesis import given, strategies as st
 

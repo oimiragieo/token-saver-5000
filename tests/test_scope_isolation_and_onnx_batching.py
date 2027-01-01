@@ -43,10 +43,6 @@ from src.url_fetcher import (
     fetch_url,
 )
 
-# ---------------------------------------------------------------------------
-# Documents of other tenants
-# ---------------------------------------------------------------------------
-
 
 @pytest.mark.asyncio
 async def test_advise_context_isolates_tenant_docs_and_explain_text(
@@ -139,24 +135,22 @@ async def test_modulate_region_and_validate_node_ids_block_cross_tenant_nodes(
     alice_nodes = [nid for nid in ctx["compressor"].chunks if nid.startswith(scoped_alice)]
     assert alice_nodes
 
-    # Cross-tenant call must fail as not found without leaking foreign IDs or mutating history
+    # The error contains no identifiers of the other user, and the access is not recorded.
     with pytest.raises(ValueError, match="not found"):
         await handle_modulate_region(
             ctx, {"node_ids": [alice_nodes[0]], "fidelity_level": "RAW", "user_id": "bob"}
         )
     assert ctx["retrieval_history"].get(scoped_alice, []) == []
 
-    # Unscoped caller must also be rejected for scoped nodes
+    # A call without a scope has no access to nodes that belong to a user.
     with pytest.raises(ValueError, match="not found"):
         await handle_modulate_region(ctx, {"node_ids": [alice_nodes[0]], "fidelity_level": "RAW"})
     assert ctx["retrieval_history"].get(scoped_alice, []) == []
 
-    # validate_node_ids with args must also reject without leaking foreign nodes
     with pytest.raises(ValueError) as exc_info:
         validate_node_ids([f"{scoped_alice}_n999"], ctx, args={"user_id": "bob"})
     assert alice_nodes[0] not in str(exc_info.value)
 
-    # Same-tenant call succeeds and records retrieval_history
     out = await handle_modulate_region(
         ctx, {"node_ids": [alice_nodes[0]], "fidelity_level": "RAW", "user_id": "alice"}
     )
@@ -194,22 +188,18 @@ async def test_temporal_fact_history_and_invalidate_fact_enforce_scope(
 
     alice_fact_id = alice_history["facts"][0]["fact_id"]
 
-    # Bob cannot invalidate Alice's fact
     with pytest.raises(ValueError, match="not found"):
         await handle_invalidate_fact(
             ctx, {"fact_id": alice_fact_id, "reason": "tamper", "user_id": "bob"}
         )
-    # Unscoped caller cannot invalidate Alice's fact
     with pytest.raises(ValueError, match="not found"):
         await handle_invalidate_fact(ctx, {"fact_id": alice_fact_id, "reason": "tamper"})
 
-    # Fact remains active for Alice
     still_active = json.loads(
         await handle_list_fact_history(ctx, {"user_id": "alice", "include_invalidated": False})
     )
     assert any(f["fact_id"] == alice_fact_id for f in still_active["facts"])
 
-    # Alice can invalidate her own fact
     ok = json.loads(
         await handle_invalidate_fact(
             ctx, {"fact_id": alice_fact_id, "reason": "obsolete", "user_id": "alice"}
@@ -255,11 +245,6 @@ async def test_check_environment_filters_counts_and_stale_documents_by_scope(tmp
     assert unscoped_env["total_documents"] == 1
     assert unscoped_env["total_chunks"] == 1
     assert unscoped_env["stale_documents"] == []
-
-
-# ---------------------------------------------------------------------------
-# AFM history paths and state per account
-# ---------------------------------------------------------------------------
 
 
 def test_persistence_afm_history_rejects_path_traversal_and_isolates_accounts(tmp_path: Path):
@@ -345,7 +330,6 @@ async def test_ace_contexts_and_handlers_isolate_accounts():
         ctx_a,
     )
 
-    # Tenant B spamming contexts must not evict or read Tenant A
     for i in range(4):
         await route_tool_call(
             "ace_grow_context",
@@ -452,7 +436,6 @@ async def test_token_optimization_stores_isolate_accounts(monkeypatch, tmp_path:
             ctx_a,
         )
 
-        # Tenant B must see defaults and 0 budget usage
         prof_b = json.loads(
             await route_tool_call("get_compression_profile", {"session_id": sess}, ctx_b)
         )
@@ -505,11 +488,6 @@ async def test_token_optimization_stores_isolate_accounts(monkeypatch, tmp_path:
                 toh._savings_trackers.pop(sess, None)
             finally:
                 registry_account.reset(tok)
-
-
-# ---------------------------------------------------------------------------
-# URL fetcher: blocked addresses, compressed responses and time limits
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -597,7 +575,7 @@ async def test_fetch_url_rejects_compressed_content_encoding_and_uses_aiter_raw(
         await fetch_url("https://example.com/bomb.txt", _transport=gzip_transport)
     assert exc_info.value.code == "content_encoding_not_allowed"
 
-    # Also verify raw streaming enforces _MAX_BYTES without calling aiter_bytes()
+    # The size limit applies to the received bytes of an uncompressed response.
     oversized_chunk = b"x" * (6 * 1024 * 1024)
 
     async def _raw_stream():
@@ -614,11 +592,6 @@ async def test_fetch_url_rejects_compressed_content_encoding_and_uses_aiter_raw(
     with pytest.raises(URLFetchError) as exc_info2:
         await fetch_url("https://example.com/raw_big.txt", _transport=raw_transport)
     assert exc_info2.value.code == "too_large"
-
-
-# ---------------------------------------------------------------------------
-# ONNX: batches of 32 texts sorted by length
-# ---------------------------------------------------------------------------
 
 
 def _build_heterogeneous_raw_manager():
@@ -651,7 +624,8 @@ def _build_heterogeneous_raw_manager():
             batch_sizes_seen.append(ids.shape[0])
             b, s = ids.shape
             hidden = np.zeros((b, s, 4), dtype=np.float32)
-            # Deterministic function of token ids so padding never alters unmasked slots.
+            # The values depend only on the token ids, so padding does not change the other
+            # positions.
             hidden[:, :, 0] = (ids % 17).astype(np.float32) + 1.0
             hidden[:, :, 1] = (ids % 13).astype(np.float32) + 0.5
             hidden[:, :, 2] = (ids % 7).astype(np.float32) + 0.25
@@ -669,7 +643,7 @@ def _build_heterogeneous_raw_manager():
 def test_onnx_raw_ort_microbatches_length_sorts_and_preserves_order_and_parity():
     m, batch_sizes_seen, max_lens_seen = _build_heterogeneous_raw_manager()
 
-    # 63 short texts + 1 long outlier placed at index 0
+    # One long text at the start and 63 short texts
     texts = ["X" * 400] + [f"s{i:02d}" for i in range(63)]
     batched = m.encode(texts, batch_size=32, normalize=True)
 
@@ -680,7 +654,7 @@ def test_onnx_raw_ort_microbatches_length_sorts_and_preserves_order_and_parity()
     assert max_lens_seen[0] <= 4
     assert max_lens_seen[1] == 400
 
-    # Order & cosine parity against individual per-text encoding
+    # The vectors are in the order of the texts and equal to those of single texts.
     single = np.vstack([m.encode([t], batch_size=32, normalize=True) for t in texts])
     cosines = np.sum(batched * single, axis=1)
     assert np.allclose(cosines, 1.0, atol=1e-6)
@@ -735,11 +709,6 @@ def test_onnx_optimum_fallback_microbatches_length_sorts_and_preserves_order():
     assert np.allclose(batched, single, atol=1e-6)
 
 
-# ---------------------------------------------------------------------------
-# Further cases for the areas above
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_fetch_url_uses_dedicated_dns_workers_and_catches_asyncio_timeout(monkeypatch):
     import asyncio
@@ -763,8 +732,7 @@ async def test_fetch_url_uses_dedicated_dns_workers_and_catches_asyncio_timeout(
     assert out == "ok"
     assert seen_threads and all(name.startswith("url-dns") for name in seen_threads)
 
-    # Explicitly raise asyncio.TimeoutError (distinct from TimeoutError on Python 3.10)
-    # on both first DNS resolution and rebind DNS check.
+    # On Python 3.10, asyncio.TimeoutError and TimeoutError are different classes.
     async def _raise_asyncio_timeout(awaitable, timeout=None):
         close = getattr(awaitable, "close", None)
         if callable(close):
@@ -830,7 +798,7 @@ async def test_afm_owner_ignores_untrusted_user_id_argument(tmp_path: Path):
     )
     await route_tool_call("afm_export_history", {"session_id": "s1"}, ctx_victim)
 
-    # Caller passing user_id="acct-victim" without server-bound _registry_account cannot read victim
+    # The user_id argument does not replace the account that the server sets.
     spoof_stats = await route_tool_call("afm_get_stats", {"user_id": "acct-victim"}, ctx_unauth)
     assert "Total messages: 0" in spoof_stats
     spoof_import = await route_tool_call(
@@ -878,7 +846,7 @@ async def test_validate_file_id_and_detection_never_enumerate_foreign_tenants(
         },
     )
 
-    # 1. compression_handlers_common.validate_file_id + handle_read_skeleton
+    # Errors of read_skeleton and validate_file_id()
     with pytest.raises(ValueError) as bob_exc:
         await handle_read_skeleton(ctx, {"file_id": "missing", "user_id": "bob"})
     bob_msg = str(bob_exc.value)
@@ -895,7 +863,7 @@ async def test_validate_file_id_and_detection_never_enumerate_foreign_tenants(
     assert "scope__" not in unscoped_msg
     assert "public_doc" in unscoped_msg
 
-    # Forging Alice's scoped ID without Alice's scope must fail without leaking Alice's doc
+    # An identifier that already contains the scope of Alice gives no access to her document.
     forged_alice = compose_scoped_file_id("alice_secret", user_id="alice")
     forged_other = compose_scoped_file_id("missing_forged", user_id="alice")
     with pytest.raises(ValueError) as forged_exc:
@@ -907,7 +875,7 @@ async def test_validate_file_id_and_detection_never_enumerate_foreign_tenants(
     assert "alice_secret" not in str(forged_other_exc.value)
     assert "scope__" not in str(forged_other_exc.value)
 
-    # 2. detection_handlers._validate_file_id + handlers
+    # Errors of the detection tools
     with pytest.raises(ValueError) as det_bob_exc:
         await handle_check_blind_spots(
             ctx,
@@ -994,7 +962,6 @@ async def test_evict_stale_check_env_and_replay_insights_isolate_tenants(
     assert evict_unscoped["stale_documents"] == ["public_stale"]
     assert evict_unscoped["evictable"] == ["public_stale"]
 
-    # handle_get_compression_insights scoped by user_id
     alice_insights = json.loads(await handle_get_compression_insights(ctx, {"user_id": "alice"}))
     assert list(alice_insights["insights"].keys()) == ["code"]
 
@@ -1004,7 +971,7 @@ async def test_evict_stale_check_env_and_replay_insights_isolate_tenants(
     unscoped_insights = json.loads(await handle_get_compression_insights(ctx, {}))
     assert list(unscoped_insights["insights"].keys()) == ["general"]
 
-    # CompressionReplayLog isolated by _registry_account even with same doc_id/content_type
+    # Accounts are separated even if the document id and the content type are equal.
     replay = CompressionReplayLog()
     ctx_a = {
         "_registry_account": "acct-a",
@@ -1026,7 +993,7 @@ async def test_evict_stale_check_env_and_replay_insights_isolate_tenants(
     assert a_insights["insights"]["code"]["count"] == 1
     assert a_insights["insights"]["code"]["avg_input_tokens"] == 1234
 
-    # handle_check_environment omits global embedding cache totals when scoped
+    # Totals of the shared embedding cache are returned only for calls without a scope.
     fake_cache = MagicMock()
     fake_cache.get_stats.return_value = {
         "entries": 42,
@@ -1090,21 +1057,21 @@ def test_persistence_afm_history_handles_storage_dir_oserror(tmp_path: Path, mon
 
 
 def test_onnx_encode_batched_empty_input_derives_embedding_dim():
-    # 1. Explicit embedding_dim attribute
+    # The attribute of the manager is used first.
     m1 = ONNXEmbeddingManager()
     m1._initialized = True
     m1._raw_ort = True
     m1.embedding_dim = 768
     assert m1.encode([]).shape == (0, 768)
 
-    # 2. Initialized model config.hidden_size (Optimum path)
+    # For a model loaded with Optimum, the size is in its configuration.
     m2 = ONNXEmbeddingManager()
     m2._initialized = True
     m2._raw_ort = False
     m2._session = SimpleNamespace(config=SimpleNamespace(hidden_size=1024))
     assert m2.encode([]).shape == (0, 1024)
 
-    # 3. Raw ORT session get_outputs() shape
+    # For a raw ONNX Runtime session, the size is the last dimension of the output.
     m3 = ONNXEmbeddingManager()
     m3._initialized = True
     m3._raw_ort = True
@@ -1113,7 +1080,7 @@ def test_onnx_encode_batched_empty_input_derives_embedding_dim():
     )
     assert m3.encode([]).shape == (0, 512)
 
-    # 4. Fallback to 384 when no dimension metadata exists
+    # Without any of these values, the size is 384.
     m4 = ONNXEmbeddingManager()
     m4._initialized = True
     m4._raw_ort = True

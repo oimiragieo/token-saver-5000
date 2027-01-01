@@ -69,7 +69,7 @@ def test_workflow_orchestration_guide_exists_and_covers_core_sequences():
 
 
 def test_gitignore_separates_workspaces_from_public_inputs(tmp_path):
-    # Exercise Git's path and negation rules in a clean repo, including on Linux.
+    # Git evaluates the rules itself, in a repository without other ignore files.
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
     (tmp_path / ".gitignore").write_text(_read(".gitignore"), encoding="utf-8")
     local = {
@@ -110,7 +110,7 @@ def test_gitignore_separates_workspaces_from_public_inputs(tmp_path):
 
 
 def test_public_checkout_has_no_tracked_ignored_files():
-    # Ignore rules alone cannot protect a file already in Git's index.
+    # Ignore rules have no effect on a file that is already tracked.
     tracked = subprocess.check_output(
         ["git", "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore"],
         cwd=REPO_ROOT,

@@ -74,11 +74,11 @@ class TestMultiLevelSkeletonRendersInInputOrder:
             "full tier must be document order, not importance order; got "
             f"{result['full']['nodes']}"
         )
-        # Text must concatenate in the same document order.
+        # The text follows the same order.
         assert result["full"]["text"] == "ALPHA BETA GAMMA DELTA EPSILON"
 
     def test_summary_tier_selects_by_importance_renders_in_input_order(self) -> None:
-        # summary_ratio 0.6 of 5 -> top-3 by importance = {d_n1(.95), d_n3(.80), d_n2(.40)}.
+        # 60% of five nodes are three nodes. The most important ones are n1, n3 and n2.
         result = generate_multi_level_skeleton(self._nodes(), headline_ratio=0.2, summary_ratio=0.6)
         summary_ids = result["summary"]["nodes"]
         assert set(summary_ids) == {
@@ -86,7 +86,7 @@ class TestMultiLevelSkeletonRendersInInputOrder:
             "d_n2",
             "d_n3",
         }, f"summary tier must select the top-3 by importance; got {summary_ids}"
-        # ...but rendered in document (input) order: n1 before n2 before n3.
+        # The selected nodes appear in the order of the document.
         assert summary_ids == [
             "d_n1",
             "d_n2",
@@ -95,5 +95,5 @@ class TestMultiLevelSkeletonRendersInInputOrder:
 
     def test_headline_tier_top_importance_in_input_order(self) -> None:
         result = generate_multi_level_skeleton(self._nodes(), headline_ratio=0.4, summary_ratio=0.6)
-        # top-2 by importance = {d_n1(.95), d_n3(.80)}, rendered n1 then n3 (doc order).
+        # The two most important nodes are n1 and n3.
         assert result["headline"]["nodes"] == ["d_n1", "d_n3"]

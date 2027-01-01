@@ -1,4 +1,4 @@
-"""Additional tests for the rate limiter."""
+"""Basic behavior of the rate limiter."""
 
 import pytest
 
@@ -9,7 +9,7 @@ class TestRateLimiter:
         from src.rate_limiter import RateLimiter
 
         rl = RateLimiter(rate=100.0, capacity=10, name="test")
-        await rl.acquire()  # should succeed
+        await rl.acquire()
 
     @pytest.mark.asyncio
     async def test_acquire_non_blocking_insufficient(self):
@@ -17,7 +17,7 @@ class TestRateLimiter:
         from src.error_types import RateLimitExceededError
 
         rl = RateLimiter(rate=0.001, capacity=1, name="test")
-        await rl.acquire()  # drain the single token
+        await rl.acquire()  # uses the only token
 
         with pytest.raises(RateLimitExceededError):
             await rl.acquire(blocking=False)

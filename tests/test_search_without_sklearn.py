@@ -44,7 +44,7 @@ def call(monkeypatch, tmp_path):
     """Call a tool of a server that has no scikit-learn; fail if the tool reports an error."""
     monkeypatch.setenv("GOTCONTEXT_DATA_DIR", str(tmp_path))
     context = SemanticModulatorServer()._build_context()
-    # Any embedding model will do here, and this one is not a 400 MB download.
+    # The test works with every embedding model. The default code model is a download of 400 MB.
     compressor = context["compressor"]
     compressor._code_compressor = CodeSemanticCompressor(DEFAULT_TEXT_MODEL)
     for name in ("sklearn", "sklearn.metrics", "sklearn.metrics.pairwise"):

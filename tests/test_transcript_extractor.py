@@ -1,4 +1,4 @@
-"""Tests for transcript extraction pipeline (src/transcript_extractor.py)."""
+"""Extraction of decisions and other insights from transcripts."""
 
 import pytest
 
@@ -20,11 +20,6 @@ def reset_memory():
     MemoryAPI.reset_singleton()
 
 
-# ---------------------------------------------------------------------------
-# Sentence splitting
-# ---------------------------------------------------------------------------
-
-
 class TestSplitSentences:
     def test_splits_on_period(self):
         result = _split_sentences("First sentence. Second sentence.")
@@ -40,11 +35,6 @@ class TestSplitSentences:
     def test_single_sentence(self):
         result = _split_sentences("Just one sentence here")
         assert len(result) == 1
-
-
-# ---------------------------------------------------------------------------
-# Signal detection
-# ---------------------------------------------------------------------------
 
 
 class TestHasSignal:
@@ -73,11 +63,6 @@ class TestHasSignal:
         assert _has_signal("Going forward we should run lint before commits")
 
 
-# ---------------------------------------------------------------------------
-# Role prefix stripping
-# ---------------------------------------------------------------------------
-
-
 class TestStripRolePrefix:
     def test_strips_user_prefix(self):
         assert _strip_role_prefix("[user] Hello there") == "Hello there"
@@ -90,11 +75,6 @@ class TestStripRolePrefix:
 
     def test_no_prefix(self):
         assert _strip_role_prefix("Just plain text") == "Just plain text"
-
-
-# ---------------------------------------------------------------------------
-# Insight extraction
-# ---------------------------------------------------------------------------
 
 
 class TestExtractInsights:
@@ -124,7 +104,6 @@ class TestExtractInsights:
         )
         results = extract_insights(transcript, mode="decisions")
         for _, classification in results:
-            # Should only match decision/action signals
             assert classification.category in ("decision", "pattern", "general")
 
     def test_mode_patterns_only(self):
@@ -144,7 +123,7 @@ class TestExtractInsights:
     def test_ignores_short_sentences(self):
         transcript = "Bug. Error. We decided to use a comprehensive approach."
         results = extract_insights(transcript)
-        # "Bug." and "Error." are too short
+        # "Bug." and "Error." are too short.
         texts = [r[0] for r in results]
         assert not any(len(t) < 20 for t in texts)
 
@@ -154,11 +133,6 @@ class TestExtractInsights:
     def test_no_signals_returns_empty(self):
         transcript = "The weather is nice today. I had lunch at noon."
         assert extract_insights(transcript) == []
-
-
-# ---------------------------------------------------------------------------
-# Full ingestion pipeline
-# ---------------------------------------------------------------------------
 
 
 class TestIngestTranscript:

@@ -1,4 +1,4 @@
-"""Contract tests for prompt registry MCP tools and help entries."""
+"""The prompt registry tools are registered, documented in the help and routed to handlers."""
 
 import json
 

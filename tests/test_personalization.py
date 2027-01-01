@@ -1,4 +1,4 @@
-"""Tests for personalization synthesis from explicit memories."""
+"""User profiles that are built from stored memories."""
 
 from src.personalization import build_user_profile, summarize_user_memories
 

@@ -12,11 +12,9 @@ from pathlib import Path
 
 import pytest
 
-# --- Document compression -----------------------------------------------------
-
 
 class TestDocumentCompression:
-    """Minimum compression ratios on the benchmark corpus."""
+    """Minimum compression ratios on the benchmark corpus. Sizes are counted in words."""
 
     @pytest.fixture(autouse=True)
     def _setup_compressor(self):
@@ -39,7 +37,6 @@ class TestDocumentCompression:
         }
 
     def test_medium_document_compression(self):
-        """Medium docs (~500 tokens) achieve >= 2x compression."""
         corpus_path = Path("benchmarks/corpus/medium.txt")
         if not corpus_path.exists():
             pytest.skip("Benchmark corpus not available")
@@ -51,7 +48,6 @@ class TestDocumentCompression:
         assert result["savings_pct"] >= 50.0
 
     def test_large_document_compression(self):
-        """Large docs (~2000 tokens) achieve >= 5x compression."""
         corpus_path = Path("benchmarks/corpus/large.txt")
         if not corpus_path.exists():
             pytest.skip("Benchmark corpus not available")
@@ -61,7 +57,6 @@ class TestDocumentCompression:
         assert result["savings_pct"] >= 80.0
 
     def test_code_compression(self):
-        """Code files achieve meaningful compression."""
         code_dir = Path("benchmarks/corpus/code")
         if not code_dir.exists():
             pytest.skip("Code corpus not available")
@@ -76,16 +71,10 @@ class TestDocumentCompression:
 
 
 class TestMeasuredCompressionRatios:
-    """Keep the compression ratios close to the measured values.
+    """Stricter limits than in ``TestDocumentCompression``, based on measurements.
 
-    The limits are slightly below the measurements, because the summation order of the BLAS
-    library can change the last digits.
-
-      | document | ratio  | reduction |
-      |----------|--------|-----------|
-      | medium   | 3.84x  | 73.98%    |
-      | large    | 9.54x  | 89.52%    |
-      | code     | 11.34x | 91.18%    |
+    The limits leave a margin, because the summation order of the BLAS library can change the last
+    digits. Sizes are counted in words.
     """
 
     @pytest.fixture(autouse=True)
@@ -133,20 +122,15 @@ class TestMeasuredCompressionRatios:
         assert r["savings_pct"] >= 90.0
 
 
-# --- CLI output strategies ----------------------------------------------------
-
-
 class TestCLIOutputOptimizer:
     """The strategies of the command output filter."""
 
     def test_strategy_count(self):
-        """At least ten strategies are available."""
         from src.cli_output_optimizer import STRATEGY_MAP
 
         assert len(STRATEGY_MAP) >= 10, f"Only {len(STRATEGY_MAP)} strategies, expected 10+"
 
     def test_all_strategies_callable(self):
-        """Every strategy in the map is a valid method."""
         from src.cli_output_optimizer import CLIOutputOptimizer, STRATEGY_MAP
 
         optimizer = CLIOutputOptimizer()
@@ -156,7 +140,6 @@ class TestCLIOutputOptimizer:
             assert callable(method), f"Strategy {method_name} is not callable"
 
     def test_git_diff_compression(self):
-        """Git diff strategy produces meaningful compression."""
         from src.cli_output_optimizer import CLIOutputOptimizer
 
         optimizer = CLIOutputOptimizer()
@@ -180,7 +163,7 @@ class TestCLIOutputOptimizer:
         assert len(result.filtered_text) < len(diff_output)
 
     def test_test_failure_compression(self):
-        """Test failure strategy extracts failures from verbose output."""
+        """Failures stay in the filtered output of a test run."""
         from src.cli_output_optimizer import CLIOutputOptimizer
 
         optimizer = CLIOutputOptimizer()
@@ -205,9 +188,6 @@ class TestCLIOutputOptimizer:
         result = optimizer.filter(test_output, command_hint="test_output")
         assert len(result.filtered_text) < len(test_output)
         assert "FAIL" in result.filtered_text or "failed" in result.filtered_text
-
-
-# --- Schema compression -------------------------------------------------------
 
 
 class TestSchemaCompression:
@@ -250,7 +230,6 @@ class TestSchemaCompression:
         return tools
 
     def test_schema_compression_ratio(self):
-        """50 tools -> 3 meta-tools = 94% tool count reduction."""
         from src.proxy.schema_compressor import SchemaCompressor
 
         tools = self._make_tool_schemas(50)
@@ -261,7 +240,7 @@ class TestSchemaCompression:
         assert reduction >= 0.90, f"Tool count reduction only {reduction * 100:.0f}%"
 
     def test_schema_token_savings(self):
-        """Meta-tools use far fewer tokens than full tool list."""
+        """The size is the number of characters of the JSON text."""
         from src.proxy.schema_compressor import SchemaCompressor
 
         tools = self._make_tool_schemas(100)
@@ -276,7 +255,6 @@ class TestSchemaCompression:
         )
 
     def test_meta_tools_have_required_names(self):
-        """Meta-tools include search, get_schema, invoke."""
         from src.proxy.schema_compressor import SchemaCompressor
 
         tools = self._make_tool_schemas(10)
@@ -286,9 +264,6 @@ class TestSchemaCompression:
         assert "search_tools" in names
         assert "get_tool_schema" in names
         assert "invoke_tool" in names
-
-
-# --- ROI calculator -----------------------------------------------------------
 
 
 class TestROICalculator:
@@ -337,7 +312,6 @@ class TestROICalculator:
 
     @pytest.mark.asyncio
     async def test_available_models_comprehensive(self):
-        """ROI calculator exposes all priced models."""
         from src.handlers.token_optimization_handlers import handle_calculate_roi
 
         result = json.loads(await handle_calculate_roi({}, {}))
@@ -348,29 +322,23 @@ class TestROICalculator:
         assert "gemini-2.5-pro" in models
 
 
-# --- Tool profiles ------------------------------------------------------------
-
-
 class TestToolProfiles:
     """Size of the tool profiles."""
 
     def test_tool_count_exceeds_100(self):
-        """The full profile has at least 100 tools."""
         from src.handlers.mcp_core import setup_mcp_tools
 
         tools = setup_mcp_tools("full")
         assert len(tools) >= 100, f"Only {len(tools)} tools, expected 100+"
 
     def test_core_stable_profile_exists(self):
-        """Core stable profile exposes minimal tool set."""
+        """The profile has between 5 and 20 tools."""
         from src.handlers.mcp_core import setup_mcp_tools
 
         tools = setup_mcp_tools("core_stable")
         assert len(tools) >= 5, "Core stable profile too small"
         assert len(tools) <= 20, "Core stable profile too large"
 
-
-# --- Importable features ------------------------------------------------------
 
 _FEATURE_IMPORTS = [
     ("src.savings_tracker", "SavingsTracker"),
@@ -390,8 +358,6 @@ _FEATURE_IMPORTS = [
 
 
 class TestFeatureImports:
-    """The documented features can be imported."""
-
     @pytest.mark.parametrize(
         "module_path,symbol", _FEATURE_IMPORTS, ids=[s for _, s in _FEATURE_IMPORTS]
     )

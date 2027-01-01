@@ -1,4 +1,4 @@
-"""Unit tests for SessionDiffTracker."""
+"""A repeated read of a file returns a marker, a diff or the full content."""
 
 from __future__ import annotations
 
@@ -60,14 +60,14 @@ def test_lru_eviction_at_max_entries():
     tracker.read("s1", "c.py", "3")
     assert len(tracker) == 2
 
-    # a.py was evicted, so re-reading it returns full
+    # a.py was removed, so it is returned in full.
     reread_a = tracker.read("s1", "a.py", "1")
     assert reread_a["mode"] == "full"
 
 
 def test_adding_final_newline_reconstructs_byte_exact():
     tracker = SessionDiffTracker(max_entries=16)
-    base = "\n".join(f"line {i}" for i in range(30))  # no trailing newline
+    base = "\n".join(f"line {i}" for i in range(30))  # The last line has no line break.
     updated = base + "\n"
     tracker.read("s1", "src/nl.py", base)
 

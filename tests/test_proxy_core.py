@@ -11,10 +11,6 @@ from src.proxy.response_interceptor import InterceptionStats, ResponseIntercepto
 from src.proxy.schema_compressor import SchemaCompressor, ToolIndex
 from src.proxy.proxy_server import ProxyConfig, ProxyServer
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 LONG_TEXT = (
     "The quick brown fox jumps over the lazy dog. "
     "This is a rather lengthy piece of text that will definitely exceed the "
@@ -23,9 +19,9 @@ LONG_TEXT = (
     "The system is designed to handle medium to large documents efficiently. "
     "Repeated phrases like 'the quick brown fox' should be deduplicated by "
     "the meta-token stage. The quick brown fox is fast."
-) * 2  # Duplicate to trigger meta-token dedup
+) * 2  # repeated, so that the meta-token stage finds phrases to replace
 
-SHORT_TEXT = "Hello world"  # < 100 chars — must pass through unchanged
+SHORT_TEXT = "Hello world"  # below the minimum length of 100 characters
 
 SAMPLE_TOOLS = [
     {
@@ -72,28 +68,20 @@ SAMPLE_TOOLS = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# ResponseInterceptor tests
-# ---------------------------------------------------------------------------
-
-
 class TestResponseInterceptor:
     def test_intercept_text_compresses_long_text(self) -> None:
-        """Large text should be returned shorter (or equal) after compression."""
         interceptor = ResponseInterceptor()
         compressed, stats = interceptor.intercept_text(LONG_TEXT)
-        # Compression must not expand the text significantly
+        # Phrase definitions can add a few characters.
         assert len(compressed) <= len(LONG_TEXT) + 50
 
     def test_intercept_text_short_passthrough(self) -> None:
-        """Text shorter than 100 chars must pass through unchanged."""
         interceptor = ResponseInterceptor()
         compressed, stats = interceptor.intercept_text(SHORT_TEXT)
         assert compressed == SHORT_TEXT
         assert stats.pipeline_stages == []
 
     def test_intercept_text_empty_string(self) -> None:
-        """Empty string should return empty string with zeroed stats."""
         interceptor = ResponseInterceptor()
         compressed, stats = interceptor.intercept_text("")
         assert compressed == ""
@@ -102,7 +90,6 @@ class TestResponseInterceptor:
         assert stats.tokens_saved_estimate == 0
 
     def test_intercept_text_returns_interception_stats(self) -> None:
-        """Result must be a 2-tuple of (str, InterceptionStats)."""
         interceptor = ResponseInterceptor()
         result = interceptor.intercept_text(LONG_TEXT)
         assert isinstance(result, tuple)
@@ -112,7 +99,6 @@ class TestResponseInterceptor:
         assert isinstance(stats, InterceptionStats)
 
     def test_intercept_text_stats_fields(self) -> None:
-        """InterceptionStats must have correct field types."""
         interceptor = ResponseInterceptor()
         _, stats = interceptor.intercept_text(LONG_TEXT)
         assert isinstance(stats.original_chars, int)
@@ -121,31 +107,27 @@ class TestResponseInterceptor:
         assert isinstance(stats.pipeline_stages, list)
 
     def test_intercept_text_original_chars_correct(self) -> None:
-        """original_chars in stats must equal len(input)."""
         interceptor = ResponseInterceptor()
         _, stats = interceptor.intercept_text(LONG_TEXT)
         assert stats.original_chars == len(LONG_TEXT)
 
     def test_intercept_text_pipeline_stages_non_empty_for_large_text(self) -> None:
-        """At least one pipeline stage should fire on large text."""
         interceptor = ResponseInterceptor(refiner_ratio=0.7)
         _, stats = interceptor.intercept_text(LONG_TEXT)
         assert stats.pipeline_stages == ["token_refiner", "meta_tokens"]
 
     def test_intercept_text_tokens_saved_non_negative(self) -> None:
-        """tokens_saved_estimate must always be >= 0."""
         interceptor = ResponseInterceptor()
         for text in [LONG_TEXT, SHORT_TEXT, "", "x" * 200]:
             _, stats = interceptor.intercept_text(text)
             assert stats.tokens_saved_estimate >= 0
 
     def test_intercept_tool_descriptions_compresses_long_descriptions(self) -> None:
-        """Tools with long descriptions should get shorter descriptions."""
         interceptor = ResponseInterceptor(refiner_ratio=0.6)
         long_desc_tools = [
             {
                 "name": "my_tool",
-                "description": "This is a very long description. " * 20,  # ~640 chars
+                "description": "This is a very long description. " * 20,  # 640 characters
                 "inputSchema": {},
             }
         ]
@@ -154,21 +136,18 @@ class TestResponseInterceptor:
         assert len(result[0]["description"]) < len(long_desc_tools[0]["description"])
 
     def test_intercept_tool_descriptions_preserves_names(self) -> None:
-        """Tool names must never be modified."""
         interceptor = ResponseInterceptor()
         result = interceptor.intercept_tool_descriptions(SAMPLE_TOOLS)
         for original, processed in zip(SAMPLE_TOOLS, result):
             assert processed["name"] == original["name"]
 
     def test_intercept_tool_descriptions_preserves_input_schema(self) -> None:
-        """InputSchema must not be modified by description compression."""
         interceptor = ResponseInterceptor()
         result = interceptor.intercept_tool_descriptions(SAMPLE_TOOLS)
         for original, processed in zip(SAMPLE_TOOLS, result):
             assert processed.get("inputSchema") == original.get("inputSchema")
 
     def test_intercept_tool_descriptions_short_passthrough(self) -> None:
-        """Short descriptions (<= 200 chars) must pass through unchanged."""
         interceptor = ResponseInterceptor()
         tools = [{"name": "t", "description": "Short desc", "inputSchema": {}}]
         result = interceptor.intercept_tool_descriptions(tools)
@@ -179,15 +158,9 @@ class TestResponseInterceptor:
         assert interceptor.intercept_tool_descriptions([]) == []
 
     def test_meta_tokens_disabled(self) -> None:
-        """With enable_meta_tokens=False the meta_tokens stage never fires."""
         interceptor = ResponseInterceptor(enable_meta_tokens=False)
         _, stats = interceptor.intercept_text(LONG_TEXT)
         assert "meta_tokens" not in stats.pipeline_stages
-
-
-# ---------------------------------------------------------------------------
-# ToolIndex tests
-# ---------------------------------------------------------------------------
 
 
 class TestToolIndex:
@@ -210,7 +183,7 @@ class TestToolIndex:
             assert isinstance(r["relevance"], int)
 
     def test_search_empty_query_returns_results(self) -> None:
-        """Empty query should return up to top_k entries (all tools preview)."""
+        """An empty query returns the first `top_k` tools."""
         index = ToolIndex.from_tool_dicts(SAMPLE_TOOLS)
         results = index.search("", top_k=3)
         assert len(results) == 3
@@ -241,11 +214,6 @@ class TestToolIndex:
             assert "description" in item
 
 
-# ---------------------------------------------------------------------------
-# SchemaCompressor tests
-# ---------------------------------------------------------------------------
-
-
 class TestSchemaCompressor:
     def test_meta_tool_schemas_returns_exactly_3(self) -> None:
         sc = SchemaCompressor(SAMPLE_TOOLS)
@@ -264,7 +232,6 @@ class TestSchemaCompressor:
             assert tool["inputSchema"]["type"] == "object"
 
     def test_meta_tool_descriptions_mention_count(self) -> None:
-        """search_tools description should mention how many upstream tools exist."""
         sc = SchemaCompressor(SAMPLE_TOOLS)
         search_tool = next(t for t in sc.meta_tool_schemas() if t["name"] == "search_tools")
         assert str(len(SAMPLE_TOOLS)) in search_tool["description"]
@@ -282,7 +249,6 @@ class TestSchemaCompressor:
         assert result["total_tools"] == len(SAMPLE_TOOLS)
 
     def test_search_tools_empty_query(self) -> None:
-        """Empty query should still return a valid response."""
         sc = SchemaCompressor(SAMPLE_TOOLS)
         result_json = sc.handle_meta_tool("search_tools", {"query": ""})
         result = json.loads(result_json)
@@ -337,16 +303,10 @@ class TestSchemaCompressor:
         assert sc.index.tool_count == len(SAMPLE_TOOLS)
 
     def test_empty_upstream_tools(self) -> None:
-        """SchemaCompressor should work with zero upstream tools."""
         sc = SchemaCompressor([])
         assert sc.original_tool_count == 0
         schemas = sc.meta_tool_schemas()
         assert len(schemas) == 3
-
-
-# ---------------------------------------------------------------------------
-# ProxyConfig tests
-# ---------------------------------------------------------------------------
 
 
 class TestProxyConfig:
@@ -376,11 +336,6 @@ class TestProxyConfig:
         assert config.enable_meta_tokens is False
 
 
-# ---------------------------------------------------------------------------
-# ProxyServer tests
-# ---------------------------------------------------------------------------
-
-
 class TestProxyServer:
     def _make_proxy(self, schema_compression: bool = False) -> ProxyServer:
         config = ProxyConfig(
@@ -390,16 +345,13 @@ class TestProxyServer:
         return ProxyServer(config)
 
     def test_get_tools_without_schema_compression(self) -> None:
-        """Without schema compression, returns compressed upstream tool descriptions."""
         proxy = self._make_proxy(schema_compression=False)
         result = proxy.get_tools(SAMPLE_TOOLS)
-        # Same count as upstream
         assert len(result) == len(SAMPLE_TOOLS)
         names = {t["name"] for t in result}
         assert names == {t["name"] for t in SAMPLE_TOOLS}
 
     def test_get_tools_with_schema_compression(self) -> None:
-        """With schema compression active, returns exactly 3 meta-tools."""
         proxy = self._make_proxy(schema_compression=True)
         proxy.setup_schema_compression(SAMPLE_TOOLS)
         result = proxy.get_tools(SAMPLE_TOOLS)
@@ -408,12 +360,10 @@ class TestProxyServer:
         assert names == {"search_tools", "get_tool_schema", "invoke_tool"}
 
     def test_get_tools_schema_compression_not_initialised_falls_back(self) -> None:
-        """If setup_schema_compression() was not called, fall back to description compression."""
         config = ProxyConfig(upstream_command="python", enable_schema_compression=True)
         proxy = ProxyServer(config)
-        # Without setup_schema_compression, _schema_compressor is None.
+        # `setup_schema_compression` was not called, so only the descriptions are compressed.
         result = proxy.get_tools(SAMPLE_TOOLS)
-        # Should fall back to description-compressed upstream tools
         assert len(result) == len(SAMPLE_TOOLS)
 
     def test_process_tool_result_compresses_text(self) -> None:
@@ -433,7 +383,6 @@ class TestProxyServer:
         assert stats["original_chars"] == len(SHORT_TEXT)
 
     def test_handle_meta_tool_when_schema_compression_disabled(self) -> None:
-        """Returns None when schema compression is not active."""
         proxy = self._make_proxy(schema_compression=False)
         result = proxy.handle_meta_tool_call("search_tools", {"query": "health"})
         assert result is None
@@ -455,18 +404,15 @@ class TestProxyServer:
         assert parsed["status"] == "success"
 
     def test_handle_meta_tool_non_meta_name_returns_none(self) -> None:
-        """A regular upstream tool name should return None (not a meta-tool)."""
         proxy = self._make_proxy(schema_compression=True)
         proxy.setup_schema_compression(SAMPLE_TOOLS)
         result = proxy.handle_meta_tool_call("ingest_document", {"document_id": "x"})
         assert result is None
 
     def test_setup_schema_compression_noop_when_disabled(self) -> None:
-        """Calling setup_schema_compression when disabled keeps compressor at None."""
         config = ProxyConfig(upstream_command="python", enable_schema_compression=False)
         proxy = ProxyServer(config)
         proxy.setup_schema_compression(SAMPLE_TOOLS)
-        # Internal compressor should remain None
         assert proxy._schema_compressor is None
 
     def test_proxy_config_stored_on_server(self) -> None:

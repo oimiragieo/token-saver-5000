@@ -1,4 +1,4 @@
-"""Tests for src/url_fetcher.py: its protection against SSRF, successful requests and errors."""
+"""Protection against SSRF, allowed content types, size limit and errors of the URL fetcher."""
 
 import socket
 
@@ -6,10 +6,6 @@ import pytest
 import httpx
 
 from src.url_fetcher import URLFetchError, _resolve_host, fetch_url
-
-# ---------------------------------------------------------------------------
-# Helpers — minimal MockTransport factory
-# ---------------------------------------------------------------------------
 
 
 def _make_transport(
@@ -20,7 +16,6 @@ def _make_transport(
     content_length: str | None = None,
     location: str | None = None,
 ) -> httpx.MockTransport:
-    """Return an httpx.MockTransport that returns a canned response."""
     headers = {"content-type": content_type}
     if content_length is not None:
         headers["content-length"] = content_length
@@ -37,14 +32,8 @@ def _make_transport(
     return httpx.MockTransport(handler)
 
 
-# ---------------------------------------------------------------------------
-# Happy path
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_fetch_url_happy_path_returns_decoded_text():
-    """fetch_url returns decoded text when all mitigations pass."""
     transport = _make_transport(body=b"Hello, world!", content_type="text/plain")
     result = await fetch_url("https://example.com/doc.txt", _transport=transport)
     assert result == "Hello, world!"
@@ -52,20 +41,14 @@ async def test_fetch_url_happy_path_returns_decoded_text():
 
 @pytest.mark.asyncio
 async def test_fetch_url_returns_json_content():
-    """fetch_url accepts application/json content type."""
     transport = _make_transport(body=b'{"key": "value"}', content_type="application/json")
     result = await fetch_url("https://example.com/data.json", _transport=transport)
     assert result == '{"key": "value"}'
 
 
-# ---------------------------------------------------------------------------
-# Only HTTPS
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_http_scheme_rejected():
-    """Plain http:// URLs must be rejected before any network call."""
+    """The URL is rejected before a connection is made."""
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("http://example.com/doc.txt", _transport=transport)
@@ -75,7 +58,6 @@ async def test_http_scheme_rejected():
 
 @pytest.mark.asyncio
 async def test_ftp_scheme_rejected():
-    """ftp:// URLs must be rejected."""
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("ftp://example.com/file.txt", _transport=transport)
@@ -84,21 +66,14 @@ async def test_ftp_scheme_rejected():
 
 @pytest.mark.asyncio
 async def test_no_hostname_rejected():
-    """URLs with no hostname must be rejected."""
     transport = _make_transport()
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https:///path/only", _transport=transport)
     assert exc_info.value.code == "invalid_url"
 
 
-# ---------------------------------------------------------------------------
-# No redirects
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_301_redirect_rejected():
-    """301 redirects must be blocked."""
     transport = _make_transport(status_code=301, location="https://example.com/new", body=b"")
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/old", _transport=transport)
@@ -107,7 +82,6 @@ async def test_301_redirect_rejected():
 
 @pytest.mark.asyncio
 async def test_302_redirect_rejected():
-    """302 redirects must be blocked."""
     transport = _make_transport(status_code=302, location="https://example.com/new", body=b"")
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/old", _transport=transport)
@@ -116,25 +90,19 @@ async def test_302_redirect_rejected():
 
 @pytest.mark.asyncio
 async def test_307_redirect_rejected():
-    """307 Temporary Redirect must be blocked."""
     transport = _make_transport(status_code=307, location="https://example.com/new", body=b"")
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/old", _transport=transport)
     assert exc_info.value.code == "redirect_blocked"
 
 
-# ---------------------------------------------------------------------------
-# Size limit
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_content_length_header_too_large():
-    """Responses with Content-Length > 10 MB must be rejected before download."""
+    """A response with a size above 10 MB in its header is rejected before the download."""
     ten_mb_plus_one = 10 * 1024 * 1024 + 1
     transport = _make_transport(
         content_length=str(ten_mb_plus_one),
-        # Body can be small — the header check should fire first
+        # The header is checked first, so the body can be short.
         body=b"x",
     )
     with pytest.raises(URLFetchError) as exc_info:
@@ -144,7 +112,7 @@ async def test_content_length_header_too_large():
 
 @pytest.mark.asyncio
 async def test_body_too_large_no_content_length():
-    """Body bytes > 10 MB must be rejected even without a Content-Length header."""
+    """The limit also applies without a Content-Length header."""
     big_body = b"x" * (10 * 1024 * 1024 + 1)
     transport = _make_transport(body=big_body)
     with pytest.raises(URLFetchError) as exc_info:
@@ -154,7 +122,6 @@ async def test_body_too_large_no_content_length():
 
 @pytest.mark.asyncio
 async def test_exactly_10_mb_is_allowed():
-    """Body of exactly 10 MB must pass the size cap."""
     exact_body = b"x" * (10 * 1024 * 1024)
     transport = _make_transport(body=exact_body)
     result = await fetch_url("https://example.com/exact.txt", _transport=transport)
@@ -168,7 +135,7 @@ async def test_size_cap_aborts_stream_without_buffering_whole_body():
     produced = {"bytes": 0}
 
     async def _body():
-        # Would total 32 MB if the consumer drains the whole stream.
+        # The complete body has 32 MB.
         for _ in range(32):
             produced["bytes"] += len(chunk)
             yield chunk
@@ -185,21 +152,15 @@ async def test_size_cap_aborts_stream_without_buffering_whole_body():
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/stream.txt", _transport=transport)
     assert exc_info.value.code == "too_large"
-    # The cap must fire mid-stream — well before the full 32 MB is pulled into memory.
+    # Reading stops at the limit of 10 MB.
     assert produced["bytes"] <= 12 * 1024 * 1024, (
         f"buffered {produced['bytes'] // (1024 * 1024)} MB before the cap fired — "
         "fetch_url must stream + abort at the cap, not read the whole body into memory"
     )
 
 
-# ---------------------------------------------------------------------------
-# Allowed content types
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_binary_content_type_rejected():
-    """application/octet-stream must be rejected."""
     transport = _make_transport(content_type="application/octet-stream")
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/file.bin", _transport=transport)
@@ -208,7 +169,6 @@ async def test_binary_content_type_rejected():
 
 @pytest.mark.asyncio
 async def test_image_content_type_rejected():
-    """image/png must be rejected."""
     transport = _make_transport(content_type="image/png")
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/img.png", _transport=transport)
@@ -217,7 +177,7 @@ async def test_image_content_type_rejected():
 
 @pytest.mark.asyncio
 async def test_text_html_allowed():
-    """text/html; charset=utf-8 must be accepted (text/* prefix)."""
+    """All text types are allowed."""
     transport = _make_transport(content_type="text/html; charset=utf-8")
     result = await fetch_url("https://example.com/page.html", _transport=transport)
     assert result == "hello world"
@@ -225,7 +185,6 @@ async def test_text_html_allowed():
 
 @pytest.mark.asyncio
 async def test_application_xml_allowed():
-    """application/xml must be accepted."""
     transport = _make_transport(content_type="application/xml", body=b"<root/>")
     result = await fetch_url("https://example.com/data.xml", _transport=transport)
     assert result == "<root/>"
@@ -233,7 +192,6 @@ async def test_application_xml_allowed():
 
 @pytest.mark.asyncio
 async def test_application_yaml_allowed():
-    """application/yaml must be accepted."""
     transport = _make_transport(content_type="application/yaml", body=b"key: value")
     result = await fetch_url("https://example.com/conf.yaml", _transport=transport)
     assert result == "key: value"
@@ -241,20 +199,14 @@ async def test_application_yaml_allowed():
 
 @pytest.mark.asyncio
 async def test_application_x_yaml_allowed():
-    """application/x-yaml must be accepted."""
     transport = _make_transport(content_type="application/x-yaml", body=b"key: value")
     result = await fetch_url("https://example.com/conf.yml", _transport=transport)
     assert result == "key: value"
 
 
-# ---------------------------------------------------------------------------
-# Non-2xx responses (not an SSRF mitigation but important hygiene)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_non_2xx_status_raises_error():
-    """4xx responses must raise URLFetchError."""
+    """A response with a 4xx status raises an error."""
     transport = _make_transport(status_code=404, body=b"not found")
     with pytest.raises(URLFetchError):
         await fetch_url("https://example.com/missing.txt", _transport=transport)
@@ -262,20 +214,14 @@ async def test_non_2xx_status_raises_error():
 
 @pytest.mark.asyncio
 async def test_server_error_raises_error():
-    """5xx responses must raise URLFetchError."""
+    """A response with a 5xx status raises an error."""
     transport = _make_transport(status_code=500, body=b"oops")
     with pytest.raises(URLFetchError):
         await fetch_url("https://example.com/broken.txt", _transport=transport)
 
 
-# ---------------------------------------------------------------------------
-# Error attributes
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_urlfetcherror_has_code_attribute():
-    """URLFetchError must expose the 'code' attribute set at construction."""
     transport = _make_transport(content_type="image/jpeg")
     try:
         await fetch_url("https://example.com/photo.jpg", _transport=transport)
@@ -286,7 +232,6 @@ async def test_urlfetcherror_has_code_attribute():
 
 
 def test_urlfetcherror_construction():
-    """URLFetchError stores message and code correctly."""
     err = URLFetchError("test message", code="scheme_not_allowed")
     assert str(err) == "test message"
     assert err.code == "scheme_not_allowed"

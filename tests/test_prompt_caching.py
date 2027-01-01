@@ -14,14 +14,8 @@ import pytest
 
 from src.ace_framework import ACEBullet, ACEContext, BulletType
 
-# ============================================================================
-# Issue 1: ACE Bullet/Context volatile field exclusion
-# ============================================================================
-
 
 class TestACEBulletDisplayDict:
-    """ACEBullet.to_display_dict() should exclude cache-busting volatile fields."""
-
     @pytest.fixture
     def bullet(self):
         return ACEBullet(
@@ -34,20 +28,17 @@ class TestACEBulletDisplayDict:
         )
 
     def test_to_display_dict_exists(self, bullet):
-        """to_display_dict method should exist on ACEBullet."""
         assert hasattr(bullet, "to_display_dict")
         result = bullet.to_display_dict()
         assert isinstance(result, dict)
 
     def test_to_display_dict_excludes_volatile_fields(self, bullet):
-        """The displayed dict contains no timestamps or UUIDs."""
         result = bullet.to_display_dict()
         assert "bullet_id" not in result
         assert "created_at" not in result
         assert "updated_at" not in result
 
     def test_to_display_dict_preserves_semantic_fields(self, bullet):
-        """Display dict must preserve all semantically meaningful fields."""
         result = bullet.to_display_dict()
         assert result["text"] == "Be concise in explanations"
         assert result["bullet_type"] == "principle"
@@ -59,19 +50,18 @@ class TestACEBulletDisplayDict:
         assert result["source"] == "manual"
 
     def test_to_display_dict_excludes_embedding(self, bullet):
-        """Display dict should not include large embedding arrays."""
         result = bullet.to_display_dict()
         assert "embedding" not in result
 
     def test_to_display_dict_is_stable_across_time(self, bullet):
-        """Two calls should produce identical output (no time-dependent fields)."""
+        """The dictionary contains no values that depend on the time of the call."""
         result1 = bullet.to_display_dict()
         time.sleep(0.01)
         result2 = bullet.to_display_dict()
         assert result1 == result2
 
     def test_to_dict_still_includes_volatile_fields(self, bullet):
-        """Original to_dict must remain unchanged for persistence/internal use."""
+        """`to_dict` is used for storage, so it contains all fields."""
         result = bullet.to_dict()
         assert "bullet_id" in result
         assert "created_at" in result
@@ -79,8 +69,6 @@ class TestACEBulletDisplayDict:
 
 
 class TestACEContextDisplayDict:
-    """ACEContext display serialization should exclude volatile fields."""
-
     @pytest.fixture
     def context_with_bullets(self):
         ctx = ACEContext()
@@ -94,24 +82,20 @@ class TestACEContextDisplayDict:
         return ctx
 
     def test_to_display_dict_exists(self, context_with_bullets):
-        """to_display_dict method should exist on ACEContext."""
         assert hasattr(context_with_bullets, "to_display_dict")
         result = context_with_bullets.to_display_dict()
         assert isinstance(result, dict)
 
     def test_to_display_dict_excludes_context_timestamps(self, context_with_bullets):
-        """The displayed context contains no timestamps."""
         result = context_with_bullets.to_display_dict()
         assert "created_at" not in result
         assert "updated_at" not in result
 
     def test_to_display_dict_excludes_context_id(self, context_with_bullets):
-        """The displayed context contains no context_id."""
         result = context_with_bullets.to_display_dict()
         assert "context_id" not in result
 
     def test_to_display_dict_bullets_exclude_volatile(self, context_with_bullets):
-        """Bullets inside context display dict should also exclude volatile fields."""
         result = context_with_bullets.to_display_dict()
         for bullet_dict in result["bullets"].values():
             assert "bullet_id" not in bullet_dict
@@ -119,43 +103,32 @@ class TestACEContextDisplayDict:
             assert "updated_at" not in bullet_dict
 
     def test_delta_history_excludes_timestamps(self, context_with_bullets):
-        """Delta history entries in display dict should not include timestamps."""
         result = context_with_bullets.to_display_dict()
         for delta in result.get("delta_history", []):
             assert "timestamp" not in delta
 
     def test_delta_history_excludes_bullet_ids(self, context_with_bullets):
-        """Delta history entries in display dict should not include bullet_ids."""
         result = context_with_bullets.to_display_dict()
         for delta in result.get("delta_history", []):
             assert "bullet_id" not in delta
 
     def test_to_display_dict_preserves_version(self, context_with_bullets):
-        """Display dict should still contain version for semantic meaning."""
         result = context_with_bullets.to_display_dict()
         assert "version" in result
 
     def test_to_display_dict_preserves_stats(self, context_with_bullets):
-        """Display dict should still contain performance stats."""
         result = context_with_bullets.to_display_dict()
         assert "stats" in result
 
     def test_to_dict_still_includes_volatile_fields(self, context_with_bullets):
-        """Original to_dict must remain unchanged for persistence."""
+        """`to_dict` is used for storage, so it contains all fields."""
         result = context_with_bullets.to_dict()
         assert "context_id" in result
         assert "created_at" in result
         assert "updated_at" in result
 
 
-# ============================================================================
-# Issue 2: ACE handlers use display dict
-# ============================================================================
-
-
 class TestACEHandlersCacheOptimized:
-    """ACE handlers should use display-safe serialization in responses."""
-
     @pytest.fixture
     def ace_context_with_data(self):
         ctx = ACEContext()
@@ -170,9 +143,7 @@ class TestACEHandlersCacheOptimized:
         return ctx
 
     def test_filter_serialize_excludes_volatile(self, ace_context_with_data):
-        """_filter_and_serialize_bullets exposes bullet_id (for MCP refinement usability)
-        but strips high-churn timestamp fields for cache-friendliness.
-        """
+        """Serialized bullets contain the `bullet_id` but no timestamps."""
         from src.handlers.ace_handlers import _filter_and_serialize_bullets
 
         bullets = _filter_and_serialize_bullets(
@@ -184,14 +155,9 @@ class TestACEHandlersCacheOptimized:
         for bullet_dict in bullets:
             # Callers need the bullet_id for ace_refine_context.
             assert "bullet_id" in bullet_dict
-            # Timestamps are still stripped (pure cache-churn, not needed by callers)
+            # Timestamps change often, which prevents prompt caching, and callers do not need them.
             assert "created_at" not in bullet_dict
             assert "updated_at" not in bullet_dict
-
-
-# ============================================================================
-# Issue 3: Skeleton query placement (volatile content at end)
-# ============================================================================
 
 
 class TestSkeletonQueryPlacement:
@@ -204,18 +170,15 @@ class TestSkeletonQueryPlacement:
         return SemanticCompressor()
 
     def test_query_text_at_end_of_skeleton(self, compressor):
-        """When query is provided, query text should appear after node content."""
-        # Ingest a document first
         compressor.ingest_file("This is a test document with some content. " * 20, "test_doc")
 
         skeleton = compressor._generate_skeleton("test_doc", query="find the test")
         lines = skeleton.skeleton_text.strip().split("\n")
 
-        # Find where query-related lines are
         query_line_indices = [
             i for i, line in enumerate(lines) if "Query:" in line or "QUERY_GUIDED" in line
         ]
-        # Find where node content lines are ([node_id] lines)
+        # The line of a node starts with its identifier in brackets.
         node_line_indices = [i for i, line in enumerate(lines) if line.strip().startswith("[")]
 
         if query_line_indices and node_line_indices:
@@ -227,7 +190,6 @@ class TestSkeletonQueryPlacement:
             )
 
     def test_skeleton_without_query_unchanged(self, compressor):
-        """Skeleton without query should not have query metadata at all."""
         compressor.ingest_file("Another test document content. " * 20, "test_doc2")
         skeleton = compressor._generate_skeleton("test_doc2")
         assert "Query:" not in skeleton.skeleton_text
@@ -235,7 +197,7 @@ class TestSkeletonQueryPlacement:
 
     @pytest.mark.asyncio
     async def test_cache_stable_prefix_remains_identical_across_queries(self):
-        """read_skeleton should expose a stable cacheable baseline across queries."""
+        """The skeleton without a query is the stable prefix of every response for the document."""
         from src.handlers.compression_handlers import handle_read_skeleton
         from src.semantic_compressor import SemanticCompressor
 

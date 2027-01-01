@@ -1,4 +1,4 @@
-"""Contract tests for app-layer progress rendering service."""
+"""Text progress bars for token usage."""
 
 from __future__ import annotations
 

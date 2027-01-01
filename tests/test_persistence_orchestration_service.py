@@ -1,4 +1,4 @@
-"""Contract tests for app-layer persistence orchestration service."""
+"""The persistence service restores stored documents and file sync records at start."""
 
 from __future__ import annotations
 

@@ -57,7 +57,7 @@ class TestDetectStructuredContent:
         assert detect_structured_content('[{"id": 1}]') is None
 
     def test_prose_with_commas_not_csv(self):
-        # Uneven comma counts per line -> not a table.
+        # The lines contain different numbers of commas, so the text is not a table.
         assert (
             detect_structured_content("Hello, world, this is prose.\nA single line here.") is None
         )
@@ -96,7 +96,7 @@ class TestSplitJsonRecords:
 
 class TestGroupRecordsBySize:
     def test_groups_within_budget(self):
-        # 4-char records + a 1-char separator -> "aaaa\nbbbb" is 9; budget 9 packs two.
+        # Two records of 4 characters and a line break are 9 characters.
         assert group_records_by_size(["aaaa", "bbbb", "cccc"], 9, len) == ["aaaa\nbbbb", "cccc"]
 
     def test_all_records_preserved_in_order(self):
@@ -119,7 +119,7 @@ class TestSplitJsonlRecords:
         assert split_jsonl_records(text) == ['{"id": 1}', '{"id": 2}', '{"id": 3}']
 
     def test_preserves_original_line_source(self):
-        # span-preserving: keep each line's own JSON text (dup keys, exact numbers).
+        # Duplicate keys and large numbers are kept.
         text = '{"id":1,"id":2}\n{"x": 1e400}'
         assert split_jsonl_records(text) == ['{"id":1,"id":2}', '{"x": 1e400}']
 
@@ -134,7 +134,7 @@ class TestSplitJsonlRecords:
         assert split_jsonl_records("just some prose\nmore prose") is None
 
     def test_line_that_is_not_json_returns_none(self):
-        # one bad line poisons the whole split -> fall back to the text chunker.
+        # The caller then splits the document as text.
         assert split_jsonl_records('{"a": 1}\nnot json\n{"a": 3}') is None
 
     def test_empty_returns_none(self):

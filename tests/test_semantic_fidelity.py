@@ -5,14 +5,9 @@ import tiktoken
 
 from src.semantic_compressor import SemanticCompressor
 
-# ===========================
-# Fixtures
-# ===========================
-
 
 @pytest.fixture
 def sample_document():
-    """Sample quantum computing document for testing."""
     return """
 Quantum Computing Overview
 
@@ -48,43 +43,26 @@ Error correction is complex because measurements collapse quantum states.
 
 @pytest.fixture
 def compressor():
-    """Create SemanticCompressor instance."""
     return SemanticCompressor(
         model_name="all-MiniLM-L6-v2",
         similarity_threshold=0.75,
-        skeleton_ratio=0.2,  # 20% skeleton
+        skeleton_ratio=0.2,
     )
 
 
-# ===========================
-# Helper Functions
-# ===========================
-
-
 def count_tokens(text: str) -> int:
-    """Count tokens using tiktoken (GPT-4 tokenizer)."""
     encoding = tiktoken.get_encoding("cl100k_base")
     return len(encoding.encode(text))
 
 
-# ===========================
-# Compression Validation Tests
-# ===========================
-
-
 class TestCompressionValidation:
-    """Validate compression ratios and quality retention."""
-
     def test_compression_ratio_achieved(self, compressor, sample_document):
-        """Test that meaningful compression is achieved."""
         file_id = "compression_test"
         result = compressor.ingest_file(sample_document, file_id)
 
-        # Count tokens
         original_tokens = count_tokens(sample_document)
         skeleton_tokens = count_tokens(result.skeleton_text)
 
-        # Calculate compression
         compression_ratio = 1 - (skeleton_tokens / original_tokens)
         compression_percent = compression_ratio * 100
 
@@ -94,7 +72,6 @@ class TestCompressionValidation:
         print(f"   Ratio:    {compression_ratio:.1%} ({compression_percent:.0f}% reduction)")
         print(f"   From result: {result.compression_ratio:.1f}x")
 
-        # Verify compression achieved (target: 40%+)
         assert (
             compression_ratio >= 0.3
         ), f"Only {compression_percent:.0f}% compression (target: 30%+)"
@@ -106,7 +83,6 @@ class TestCompressionValidation:
 
         skeleton = result.skeleton_text
 
-        # Verify skeleton structure
         assert len(skeleton) > 0, "Empty skeleton"
         assert result.total_nodes > 0, "No nodes created"
         assert result.skeleton_tokens > 0, "No skeleton tokens"
@@ -117,7 +93,6 @@ class TestCompressionValidation:
         print(f"   First 200 chars: {skeleton[:200]}")
 
     def test_demo_proof_reproducible(self, compressor):
-        """Test that compression works on demo-like content."""
         quantum_text = """
 Quantum computing represents a paradigm shift in computation, harnessing
 quantum mechanical phenomena like superposition and entanglement. Unlike

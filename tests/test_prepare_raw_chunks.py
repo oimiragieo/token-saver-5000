@@ -1,6 +1,6 @@
-"""JSON arrays are split into records, and other text goes to the normal chunker.
+"""JSON arrays, JSON Lines and CSV are split into records. Other text goes to the text chunker.
 
-The method runs without a model. _count_tokens and _chunk_text are replaced.
+No model is loaded, because `_count_tokens` and `_chunk_text` are replaced.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from src.semantic_compressor_types import CompressorState
 def _bare_compressor():
     c = object.__new__(SemanticCompressor)
     CompressorState.__init__(c)
-    # Instance attrs shadow the class methods for this stubbed instance.
+    # These attributes replace the methods of the class for this instance only.
     c._count_tokens = lambda t: len(t.split())
     c._chunk_text = lambda text, **kwargs: ["<TEXT_CHUNKER>"]
     return c
@@ -27,11 +27,10 @@ def test_json_array_uses_record_chunking_not_text_chunker():
     c = _bare_compressor()
     text = json.dumps([{"id": i, "v": i} for i in range(10)])
     chunks = c._prepare_raw_chunks(text, "json_array")
-    assert chunks != ["<TEXT_CHUNKER>"]  # the record path was taken
+    assert chunks != ["<TEXT_CHUNKER>"]  # records were split
     joined = "\n".join(chunks)
     for i in range(10):
-        # Every record keeps its original text.
-        assert f'"id": {i}' in joined  # no data loss
+        assert f'"id": {i}' in joined  # no record is lost or changed
 
 
 def test_prose_falls_through_to_text_chunker():
@@ -40,8 +39,7 @@ def test_prose_falls_through_to_text_chunker():
 
 
 def test_json_array_kind_but_unsplittable_falls_back():
-    # kind claims json_array but the payload is an object -> split returns None
-    # -> fall back to the text chunker rather than raise.
+    # The content is a JSON object and not an array, so there are no records to split.
     c = _bare_compressor()
     assert c._prepare_raw_chunks('{"a": 1}', "json_array") == ["<TEXT_CHUNKER>"]
 
@@ -50,15 +48,14 @@ def test_jsonl_uses_record_chunking_not_text_chunker():
     c = _bare_compressor()
     text = "\n".join(f'{{"id": {i}, "v": {i}}}' for i in range(10))
     chunks = c._prepare_raw_chunks(text, "jsonl")
-    assert chunks != ["<TEXT_CHUNKER>"]  # the record path was taken
+    assert chunks != ["<TEXT_CHUNKER>"]  # records were split
     joined = "\n".join(chunks)
     for i in range(10):
-        assert f'"id": {i}' in joined  # no data loss
+        assert f'"id": {i}' in joined  # no record is lost or changed
 
 
 def test_jsonl_kind_but_unsplittable_falls_back():
-    # kind claims jsonl but it is a single JSON line -> split returns None ->
-    # fall back to the text chunker rather than raise.
+    # A single JSON line has no records to group.
     c = _bare_compressor()
     assert c._prepare_raw_chunks('{"a": 1}', "jsonl") == ["<TEXT_CHUNKER>"]
 
@@ -68,16 +65,16 @@ def test_csv_uses_record_chunking_header_as_own_node():
     rows = [f"{i},name{i},{i * 10}" for i in range(10)]
     text = "id,name,score\n" + "\n".join(rows)
     chunks = c._prepare_raw_chunks(text, "csv")
-    assert chunks != ["<TEXT_CHUNKER>"]  # the record path was taken
-    assert chunks[0] == "id,name,score"  # header is its own first node
-    assert chunks.count("id,name,score") == 1  # not repeated for every group
+    assert chunks != ["<TEXT_CHUNKER>"]  # records were split
+    assert chunks[0] == "id,name,score"  # the header is a separate chunk
+    assert chunks.count("id,name,score") == 1  # the header is not repeated for each group
     joined = "\n".join(chunks)
     for row in rows:
-        assert row in joined  # no data loss
+        assert row in joined  # no row is lost or changed
 
 
 def test_csv_multiline_quoted_falls_through():
-    # A multiline-quoted CSV bails from record-chunking (guard) -> text chunker.
+    # A quoted value with a line break prevents a split by line.
     c = _bare_compressor()
     text = 'a,b\n1,"x\ny"\n3,4'
     assert c._prepare_raw_chunks(text, "csv") == ["<TEXT_CHUNKER>"]

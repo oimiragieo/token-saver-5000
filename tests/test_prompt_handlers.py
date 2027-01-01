@@ -1,4 +1,4 @@
-"""Tests for prompt registry MCP handlers."""
+"""MCP handlers that create, update, deploy, compare, audit and render prompt templates."""
 
 import json
 from unittest.mock import Mock, patch

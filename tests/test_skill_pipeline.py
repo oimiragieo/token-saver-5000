@@ -1,4 +1,4 @@
-"""Unit tests for skill-level composable compression pipeline."""
+"""Order, asynchronous stages and errors of the compression pipeline of the skill."""
 
 from __future__ import annotations
 

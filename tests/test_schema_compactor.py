@@ -1,4 +1,4 @@
-"""Tests for the schema compactor (levels L0 to L3) and the validator of tool arguments."""
+"""Compaction of tool schemas at the levels L0 to L3, and validation of tool arguments."""
 
 from __future__ import annotations
 
@@ -109,10 +109,10 @@ class TestL3AdaptivePinned:
         assert "bash" in names_turn0
         assert "search_tools" in names_turn0
 
-        # Unlock two tail tools across subsequent turns
+        # Unlocked tools are added at the end, so the prefix keeps its hash.
         assert comp.unlock_tool("extra_tool_10") is True
         assert comp.unlock_tool("extra_tool_12") is True
-        assert comp.unlock_tool("extra_tool_10") is False  # idempotent
+        assert comp.unlock_tool("extra_tool_10") is False  # Unlocking a tool twice has no effect.
 
         turn2 = comp.get_tools()
         assert comp.prefix_sha256 == sha_turn0
@@ -184,7 +184,7 @@ class TestPreBindingValidator:
         assert elapsed_ms < 0.5
 
     def test_depth_gt_16_fails_closed(self) -> None:
-        # Build nested object schema and payload of depth 18 (> 16)
+        # Schema and arguments have a depth of 18. The limit is 16.
         schema: dict = {"type": "object", "properties": {"v": {"type": "integer"}}}
         payload: dict = {"v": 1}
         for _ in range(17):

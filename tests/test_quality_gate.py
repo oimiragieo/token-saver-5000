@@ -1,4 +1,4 @@
-"""Tests for the graders in ``src/quality_gate.py``.
+"""The graders in ``src/quality_gate.py`` accept correct skeletons and reject damaged ones.
 
 ``benchmark_harness.py::_quality_overlap_metrics`` defines relevance with
 ``search_semantic_with_scores``, so it cannot grade a change to that ranker. The graders
@@ -53,19 +53,13 @@ from tests.fixtures.quality_gate_fixtures import (
     QualityGateFixture,
 )
 
-# ---------------------------------------------------------------------------
-# Builder for skeletons in the format of Skeleton-Version 2, without the compressor
-# ---------------------------------------------------------------------------
-
 
 def _sections(fixture: QualityGateFixture) -> List[str]:
     return [s.strip() for s in fixture.source_text.split("\n\n") if s.strip()]
 
 
 def _build_correct_skeleton(fixture: QualityGateFixture) -> str:
-    """A skeleton where every section is a full-fidelity ANCHOR node, in
-    original source order -- must pass all 3 pure graders.
-    """
+    """Build a skeleton that shows every section in source order, so that graders 1 to 3 pass."""
     sections = _sections(fixture)
     lines = [
         f"=== SEMANTIC SKELETON: {fixture.fixture_id} ===",
@@ -82,11 +76,6 @@ def _build_correct_skeleton(fixture: QualityGateFixture) -> str:
     return "\n".join(lines)
 
 
-# ===========================================================================
-# Bidirectional tests -- grade_answerability
-# ===========================================================================
-
-
 class TestAnswerabilityGrader:
     @pytest.mark.parametrize("fixture", ALL_FIXTURES, ids=lambda f: f.fixture_id)
     def test_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
@@ -96,18 +85,12 @@ class TestAnswerabilityGrader:
         assert result.score == 1.0
 
     def test_redacted_answer_span_fails(self) -> None:
-        """A skeleton without the answer span must fail."""
         skeleton = _build_correct_skeleton(PROSE_FIXTURE)
         lobotomized = skeleton.replace("$49 per month", "[REDACTED]")
         result = grade_answerability(lobotomized, PROSE_FIXTURE.answer_spans)
         assert not result.passed, "a missing answer must fail"
         assert "Pro plan costs $49 per month" in result.missing
         assert result.score < 1.0
-
-
-# ===========================================================================
-# Bidirectional tests -- grade_byte_identity
-# ===========================================================================
 
 
 class TestByteIdentityGrader:
@@ -119,7 +102,6 @@ class TestByteIdentityGrader:
         assert result.score == 1.0
 
     def test_rounded_number_fails(self) -> None:
-        """A changed number must fail the byte identity check."""
         skeleton = _build_correct_skeleton(PROSE_FIXTURE)
         # A text refiner could round a currency amount like this.
         lobotomized = skeleton.replace("$49", "$50")
@@ -128,17 +110,11 @@ class TestByteIdentityGrader:
         assert "$49" in result.missing
 
     def test_misspelled_identifier_fails(self) -> None:
-        """A misspelled code identifier must fail the byte identity check."""
         skeleton = _build_correct_skeleton(CODE_FIXTURE)
         lobotomized = skeleton.replace("verify_api_key", "verify_apikey")
         result = grade_byte_identity(lobotomized, CODE_FIXTURE.load_bearing_tokens)
         assert not result.passed, "a changed identifier must fail"
         assert "verify_api_key" in result.missing
-
-
-# ===========================================================================
-# Bidirectional tests -- grade_source_order
-# ===========================================================================
 
 
 class TestSourceOrderGrader:
@@ -150,7 +126,6 @@ class TestSourceOrderGrader:
         assert result.score == 1.0
 
     def test_shuffled_sections_fails(self) -> None:
-        """Reordered sections must fail the order check."""
         sections = list(reversed(_sections(MIXED_FIXTURE)))
         lines = [
             f"=== SEMANTIC SKELETON: {MIXED_FIXTURE.fixture_id} ===",
@@ -175,21 +150,11 @@ class TestSourceOrderGrader:
         assert "BETA_GATEWAY_SECTION" in result.missing
 
 
-# ===========================================================================
-# Bidirectional tests -- grade_modulate_region_roundtrip (model-free: only
-# self.chunks is touched, per test_compression_correctness.py's
-# object.__new__(SemanticCompressor) pattern)
-# ===========================================================================
-
-
 def _make_compressor_with_raw_chunks(chunks: Dict[str, str]) -> SemanticCompressor:
-    """Minimal SemanticCompressor backed by hand-built nodes -- no model load.
+    """Build a compressor from the given texts without loading a model.
 
-    ``modulate_region`` only reads ``self.chunks[node_id].text`` /
-    ``.metadata['tokens']`` / ``.importance`` -- it never touches
-    ``self.model`` or ``.embedding``, so this helper is simpler than the
-    ``_make_compressor_with_chunks`` fake-embedder variant in
-    ``test_compression_correctness.py``.
+    ``modulate_region`` reads only the text, the token count and the importance of a node, so the
+    nodes have no embedding.
     """
     compressor = object.__new__(SemanticCompressor)
     CompressorState.__init__(compressor)
@@ -212,7 +177,7 @@ class TestModulateRegionRoundtripGrader:
         )
         result = grade_modulate_region_roundtrip(compressor, "qg_rt_n0", "30 days")
         assert result.passed, f"an existing node must pass: {result.missing}"
-        # Byte-identity check on the recovered content too.
+        # The number in the returned text is unchanged.
         raw = compressor.modulate_region(["qg_rt_n0"], fidelity_level=FidelityLevel.RAW)
         assert "$49" in raw
 
@@ -228,11 +193,6 @@ class TestModulateRegionRoundtripGrader:
         assert "30 days" in result.missing
 
 
-# ---------------------------------------------------------------------------
-# An empty skeleton fails every grader
-# ---------------------------------------------------------------------------
-
-
 class TestGateItselfIsNotBroken:
     def test_empty_skeleton_fails_every_grader(self) -> None:
         empty = "=== SEMANTIC SKELETON: qg_empty ===\nTotal nodes: 0 | Skeleton nodes: 0\n"
@@ -240,11 +200,6 @@ class TestGateItselfIsNotBroken:
             assert not grade_answerability(empty, fixture.answer_spans).passed
             assert not grade_byte_identity(empty, fixture.load_bearing_tokens).passed
             assert not grade_source_order(empty, fixture.order_markers).passed
-
-
-# ---------------------------------------------------------------------------
-# Integration test with the real compressor and the real embedding model
-# ---------------------------------------------------------------------------
 
 
 def _probe_model_load() -> tuple[bool, str]:
@@ -308,9 +263,7 @@ class TestRealCompressorIntegration:
         compressor.ingest_file(INTEGRATION_FIXTURE.source_text, file_id)
         response = compressor._generate_skeleton(file_id, query=None)
 
-        # Concatenate the RAW round-trip of every node the real chunker
-        # produced -- avoids depending on how many nodes it split the doc
-        # into or which node_id maps to which content.
+        # The test reads all nodes, so it does not depend on how the document was split.
         all_raw = "".join(
             compressor.modulate_region([node_id], fidelity_level=FidelityLevel.RAW)
             for node_id in response.node_map
@@ -392,7 +345,7 @@ class TestRealCompressorSourceOrderEndToEnd:
         """Nodes are rendered in document order if importance has the reverse order.
 
         PageRank gives unrelated sections equal importance, and a stable sort would then keep
-        the document order by accident. The test therefore assigns importances that decrease
+        the document order by accident. The test therefore assigns importances that increase
         along the document. PageRank runs at ingest, so they are not overwritten.
         """
         compressor = SemanticCompressor(skeleton_ratio=1.0)
@@ -408,7 +361,7 @@ class TestRealCompressorSourceOrderEndToEnd:
         for idx, node in enumerate(nodes):
             node.importance = float(idx + 1)
 
-        # Precondition holds by construction: importance order != document order.
+        # The test is meaningful only if the two orders differ.
         importance_order = [
             n.metadata["position"] for n in sorted(nodes, key=lambda n: n.importance, reverse=True)
         ]

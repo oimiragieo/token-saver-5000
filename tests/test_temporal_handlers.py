@@ -1,4 +1,4 @@
-"""Tests for temporal MCP handlers and retrieval filtering."""
+"""Tools for the history of facts, and filters of the timeline."""
 
 import json
 

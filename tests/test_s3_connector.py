@@ -1,4 +1,4 @@
-"""Tests for S3 connector normalization."""
+"""The S3 connector converts objects to documents and validates the bucket name."""
 
 import pytest
 

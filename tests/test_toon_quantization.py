@@ -1,4 +1,4 @@
-"""Tests for the quantization of numeric columns in the TOON format."""
+"""Quantization of numeric columns in the TOON format."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def test_quantize_dequantize_within_eps_max_across_bit_widths():
             for orig, rec in zip(rows, restored):
                 assert abs(float(orig[col]) - float(rec[col])) <= eps_max + 1e-12
 
-        # Non-numeric and None fields remain untouched
+        # Other columns and missing values are not changed.
         assert [r["id"] for r in restored] == ["r1", "r2", "r3"]
         assert [r["note"] for r in restored] == [None, "ok", None]
 

@@ -1,4 +1,4 @@
-"""Security and functional tests for scoped document persistence and CWE-22 confinement."""
+"""Storage of scoped documents, and protection against path traversal (CWE-22) and forged scopes."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
     storage_key = storage_key_for_canonical_id(canonical)
     assert storage_key.startswith("sc_") and len(storage_key) == 67
 
-    # (a) Save via raw file_id + scope kwargs
+    # The scope can be given as arguments or as part of the identifier.
     assert pm.save_document(
         long_file,
         _make_chunks(canonical, "alpha content"),
@@ -72,7 +72,7 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
         {"tenant": "alice"},
         **scope,
     )
-    # (b) Also save an unscoped nested document to verify isolation + recursive listing
+    # A document without a scope, in a subdirectory
     assert pm.save_document(
         "docs/guides/public.md",
         _make_chunks("docs/guides/public.md", "public content"),
@@ -85,7 +85,6 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
         assert saved_json.exists()
         assert json.loads(saved_json.read_text(encoding="utf-8"))["file_id"] == canonical
 
-    # Load via both raw+kwargs and pre-composed canonical ID
     loaded_kwargs = pm.load_document(long_file, **scope)
     loaded_pre = pm.load_document(canonical)
     assert loaded_kwargs is not None and loaded_pre is not None
@@ -99,7 +98,6 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
     assert set(pm._list_all_internal_document_ids()) == {canonical, "docs/guides/public.md"}
     assert pm.list_documents(workspace_id=long_ws, user_id="alice_1") == [long_file]
 
-    # Delete via pre-composed canonical ID
     assert pm.delete_document(canonical) is True
     assert pm.load_document(canonical) is None
     assert pm.load_document("docs/guides/public.md") is not None
@@ -153,7 +151,7 @@ def test_hostile_raw_ids_spoofing_and_double_scoping_rejected(tmp_path: Path):
     pm = PersistenceManager(storage_dir=str(tmp_path))
     pm.use_chromadb = False
 
-    # Seed victim doc and verify spoofed raw / double-scoped / sc_-key collision are blocked
+    # The attacker uses identifiers that contain a scope, and names of stored files.
     assert pm.save_document(
         "doc", _make_chunks("doc", "secret"), {}, {"owner": "victim"}, user_id="victim"
     )
@@ -252,7 +250,7 @@ def test_chromadb_sidecar_preflight_confinement_and_legacy_fallback(tmp_path: Pa
     assert pm.delete_document("sym_ids") is False
     assert sentinel.read_text(encoding="utf-8") == '{"secret": "untouched"}'
 
-    # A collection without a scope, as written by earlier versions, and a mismatch
+    # One collection without a scope, and two identifiers that map to the same collection name
     legacy_coll = pm.chroma_client.create_collection(
         name="doc_legacy_doc", metadata={"file_id": "legacy_doc"}
     )

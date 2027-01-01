@@ -1,4 +1,4 @@
-"""Smoke and end-to-end tests for Claude skill utility scripts."""
+"""The command-line scripts of the skill run without the package ``src``."""
 
 import json
 import runpy

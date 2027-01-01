@@ -1,4 +1,4 @@
-"""Additional tests for the version manager."""
+"""Versions, comparisons with the current file, damaged files and statistics of VersionManager."""
 
 import os
 from unittest.mock import patch
@@ -85,13 +85,13 @@ class TestVersionManager:
 
     def test_save_all_versions_no_doc(self, tmp_path):
         vm = self._make_vm(tmp_path)
-        vm._save_all_versions("nonexistent")  # should not raise
+        vm._save_all_versions("nonexistent")  # An unknown document is not an error.
 
     def test_load_index_corrupt_file(self, tmp_path):
         vm = self._make_vm(tmp_path)
         bad_file = vm.storage_dir / "bad.json"
         bad_file.write_text("NOT JSON")
-        vm._load_index()  # should not raise
+        vm._load_index()  # A damaged file is not an error.
 
     def test_get_stats(self, tmp_path):
         vm = self._make_vm(tmp_path)

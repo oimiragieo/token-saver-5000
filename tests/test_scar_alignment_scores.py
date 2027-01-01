@@ -1,4 +1,4 @@
-"""Targeted tests for SCAR alignment score behavior."""
+"""Alignment scores are normalized, and invalid weights are rejected."""
 
 from types import SimpleNamespace
 

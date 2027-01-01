@@ -1,4 +1,4 @@
-"""Additional tests for the resource manager."""
+"""Health checks of the resource manager and diagnostics of the environment."""
 
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -6,7 +6,7 @@ import pytest
 
 
 def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
+    """Return a handler context with mocked services."""
     compressor = MagicMock()
     compressor.chunks = {}
     compressor.graphs = {}
@@ -37,7 +37,7 @@ class TestResourceManager:
 
         limits = ResourceLimits(max_total_storage_mb=10, max_documents=5)
         rm = ResourceManager(limits=limits)
-        rm.document_sizes = {"d1": 5.0, "d2": 6.0}  # exceeds 10MB
+        rm.document_sizes = {"d1": 5.0, "d2": 6.0}  # more than 10 MB
         health = rm.check_health()
         assert not health["healthy"]
 
@@ -46,7 +46,7 @@ class TestResourceManager:
 
         limits = ResourceLimits(max_total_storage_mb=10, max_documents=100, warn_threshold=0.5)
         rm = ResourceManager(limits=limits)
-        rm.document_sizes = {"d1": 6.0}  # 60% > 50% threshold
+        rm.document_sizes = {"d1": 6.0}  # 60%, above the threshold of 50%
         health = rm.check_health()
         assert len(health["warnings"]) > 0
 
@@ -153,20 +153,16 @@ class TestResourceHandlers:
 
 
 class TestResourceHandlersDiagnostics:
-    """Cover resource handler diagnostics paths."""
-
     @pytest.mark.asyncio
     async def test_env_semantic_compressor_model_loaded(self):
-        """SemanticCompressor with model loaded."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
         compressor = MagicMock()
         compressor.model = MagicMock()
-        # Not a CodeCompressionAdapter - using SemanticCompressor directly
         compressor.graphs = {"doc1": MagicMock()}
         compressor.chunks = {"doc1_n0": MagicMock()}
-        del compressor._text_compressor  # Ensure it's not a CCA
+        del compressor._text_compressor  # only a CodeCompressionAdapter has this attribute
         compressor.configure_mock(**{"__class__.__name__": "SemanticCompressor"})
         ctx["compressor"] = compressor
         ctx["sync_manager"].export_metadata.return_value = {}
@@ -178,7 +174,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_env_stale_documents(self, tmp_path):
-        """Stale document detection."""
+        """A file that changed after its ingestion causes a warning."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -202,7 +198,6 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_env_disk_space_check(self):
-        """Low disk space."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -215,16 +210,14 @@ class TestResourceHandlersDiagnostics:
         ctx["sync_manager"].export_metadata.return_value = {}
         ctx["resource_manager"].get_enabled_tool_names.return_value = []
 
-        mock_usage = (1024 * 1024 * 200, 1024 * 1024 * 150, 1024 * 1024 * 50)  # 50MB free
+        mock_usage = (1024 * 1024 * 200, 1024 * 1024 * 150, 1024 * 1024 * 50)  # 50 MB free
         with patch("shutil.disk_usage", return_value=mock_usage):
             result = await handle_check_environment(ctx, {})
             parsed = json.loads(result)
-            # Low disk space warning
             assert parsed["status"] in ("degraded", "unhealthy")
 
     @pytest.mark.asyncio
     async def test_env_no_warnings(self):
-        """No warnings/recommendations."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -240,13 +233,11 @@ class TestResourceHandlersDiagnostics:
         with patch("shutil.disk_usage", return_value=(10**12, 5 * 10**11, 5 * 10**11)):
             result = await handle_check_environment(ctx, {})
             parsed = json.loads(result)
-            # Should have "message" if no warnings
             if "warnings" not in parsed and "recommendations" not in parsed:
                 assert "message" in parsed
 
     @pytest.mark.asyncio
     async def test_should_compress_binary_by_content(self):
-        """Binary detection by content sniffing."""
         from src.handlers.resource_handlers import handle_should_compress
 
         ctx = _make_mock_context()
@@ -263,7 +254,6 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_should_compress_binary_read_error(self):
-        """Read error during binary detection."""
         from src.handlers.resource_handlers import handle_should_compress
 
         ctx = _make_mock_context()
@@ -281,7 +271,6 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_should_compress_unknown_ext_empty(self):
-        """Empty file with unknown extension."""
         from src.handlers.resource_handlers import handle_should_compress
 
         ctx = _make_mock_context()

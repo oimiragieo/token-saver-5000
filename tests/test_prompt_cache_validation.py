@@ -1,4 +1,4 @@
-"""Tests for prompt cache expectation tracking and validation."""
+"""Expected cache hits are recorded and compared with the usage that a provider reports."""
 
 from src.prompt_cache_middleware import PromptCacheMiddleware
 

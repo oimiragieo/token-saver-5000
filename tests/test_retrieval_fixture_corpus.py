@@ -1,4 +1,6 @@
-"""Tests for ``tests/fixtures/retrieval_fixtures.py`` and its comparison harness.
+"""Queries and documents for the comparison of rankers, and the harness that runs them.
+
+The fixtures are in ``tests/fixtures/retrieval_fixtures.py``.
 
 1. The queries are constructed as documented (no model needed): a ``pure_paraphrase`` query
    shares no word other than stopwords with its expected section, and the trap term of a
@@ -29,11 +31,6 @@ from tests.fixtures.retrieval_fixtures import (
 )
 
 _MODEL_AVAILABLE, _MODEL_SKIP_REASON = probe_model_load()
-
-
-# ===========================================================================
-# Model-free construction-validity locks
-# ===========================================================================
 
 
 class TestParaphraseQueriesHaveZeroContentOverlap:
@@ -95,11 +92,6 @@ class TestQueryClassCoverage:
                     assert len(query.answer_spans) == 2
 
 
-# ---------------------------------------------------------------------------
-# Number of nodes with the real engine
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.skipif(not _MODEL_AVAILABLE, reason=_MODEL_SKIP_REASON)
 class TestChunkCountEngagesRanker:
     """Each document has more than 3 nodes, the minimum for the coarse filter of the ranker."""
@@ -149,11 +141,6 @@ class TestChunkCountEngagesRanker:
                 )
 
 
-# ---------------------------------------------------------------------------
-# The harness runs with both rankers
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture(scope="module")
 def by_path():
     """Results of all queries with both rankers, calculated once."""
@@ -198,7 +185,6 @@ class TestHarnessRunsEndToEndOnBothPaths:
             assert summary.wins_c + summary.losses_c + summary.ties == summary.n
 
     def test_per_class_report_prints_without_error(self, by_path, capsys) -> None:
-        """Prints the table per query class. Use ``pytest -s`` to see it."""
         from tests.retrieval_fixture_harness import format_report
 
         summaries = per_class_summary(by_path)

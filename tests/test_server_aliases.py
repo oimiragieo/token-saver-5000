@@ -1,4 +1,4 @@
-"""Contract tests for server alias mapping helpers."""
+"""Class overrides of the server are collected from aliases, and unknown keys are rejected."""
 
 from __future__ import annotations
 
