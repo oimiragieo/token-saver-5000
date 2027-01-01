@@ -485,6 +485,7 @@ class SchemaCompressor:
         self._policy = policy or RouterPolicy()
         self._top_k_pinned = top_k_pinned
         allowed_tools = [t for t in self._raw_tools if self._is_tool_allowed(t.get("name", ""))]
+        self._allowed_count = len(allowed_tools)
         self._index = ToolIndex.from_tool_dicts(allowed_tools)
 
         # State of L3_ADAPTIVE_PINNED
@@ -507,7 +508,7 @@ class SchemaCompressor:
 
     def meta_tool_schemas(self) -> list[dict[str, Any]]:
         """Return the definitions of ``search_tools``, ``get_tool_schema`` and ``invoke_tool``."""
-        count = self._original_count
+        count = self._allowed_count
         return [
             {
                 "name": "search_tools",
@@ -744,7 +745,7 @@ class SchemaCompressor:
                 {
                     "status": "success",
                     "results": results,
-                    "total_tools": self._original_count,
+                    "total_tools": self._allowed_count,
                 }
             )
 

@@ -475,3 +475,14 @@ class TestProxyServer:
         proxy = ProxyServer(config)
         assert proxy.config is config
         assert proxy.config.provider == "google"
+
+
+def test_the_tool_count_leaves_out_blocked_tools():
+    from src.proxy.schema_levels import RouterPolicy
+
+    tools = [{"name": name, "description": name, "inputSchema": {}} for name in ("read", "drop")]
+    compressor = SchemaCompressor(tools, policy=RouterPolicy(blacklist=["drop"]))
+
+    assert "Search 1 available" in compressor.meta_tool_schemas()[0]["description"]
+    answer = json.loads(compressor.handle_meta_tool("search_tools", {"query": "read"}))
+    assert answer["total_tools"] == 1
