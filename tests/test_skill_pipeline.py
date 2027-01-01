@@ -72,5 +72,5 @@ def test_pipeline_error_contains_stage_name():
     def boom(state):
         raise ValueError("nope")
 
-    with pytest.raises(PipelineExecutionError, match="stage='boom'"):
+    with pytest.raises(PipelineExecutionError, match="step 'boom' failed: nope"):
         run_pipeline({"ok": True}, [PipelineStage(name="boom", fn=boom)])

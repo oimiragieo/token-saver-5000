@@ -13,13 +13,13 @@ Set `MCP_TOOL_PROFILE` in the environment of the server or in the `env` object o
 
 | Tool | Purpose |
 | --- | --- |
-| `ingest_context` | Store a document under a `file_id`. |
-| `read_skeleton` | Read its outline and node identifiers. |
-| `search_semantic` | Find relevant nodes using a query. |
-| `modulate_region` | Expand selected nodes, including original text at `RAW` fidelity. |
-| `get_stats` | Inspect compression statistics. |
-| `list_documents` | List stored documents. |
-| `delete_document` | Remove a document with explicit confirmation. |
+| `ingest_context` | Stores a document under a `file_id` |
+| `read_skeleton` | Returns the outline and the node identifiers |
+| `search_semantic` | Finds nodes that match a query |
+| `modulate_region` | Returns selected nodes, with the original text at `RAW` fidelity |
+| `get_stats` | Returns compression statistics |
+| `list_documents` | Lists the stored documents |
+| `delete_document` | Deletes a document after an explicit confirmation |
 
 ## Check your installation
 

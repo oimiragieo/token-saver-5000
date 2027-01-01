@@ -49,19 +49,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--corpus-dir",
         type=Path,
         default=PROJECT_ROOT / "benchmarks" / "corpus",
-        help="Directory containing small.txt / medium.txt / large.txt / code/.",
+        help="Directory containing small.txt / medium.txt / large.txt / code/",
     )
     parser.add_argument(
         "--code-files",
         type=int,
         default=5,
-        help="Number of code/*.py files to concatenate for the code case (default: 5).",
+        help="Number of code/*.py files to concatenate for the code case (default: 5)",
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=None,
-        help="Optional path to write results as JSON.",
+        help="Optional path to write results as JSON",
     )
     return parser
 

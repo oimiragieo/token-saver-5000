@@ -46,7 +46,7 @@ Troubleshooting:      docs/guides/TROUBLESHOOTING.md"""
 def main() -> int:
     parser = argparse.ArgumentParser(description="Set up a source checkout for development")
     parser.add_argument(
-        "--skip-install", action="store_true", help="use the packages that are already installed"
+        "--skip-install", action="store_true", help="Use the packages that are already installed"
     )
     args = parser.parse_args()
 

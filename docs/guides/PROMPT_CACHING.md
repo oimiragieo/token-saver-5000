@@ -78,7 +78,7 @@ A new ingestion, a changed compression ratio or a new server release can change 
 
    `telemetry.cache_hit_detected` and `telemetry.cache_hit_ratio` show the reuse. When you pass both `prompt_id` and `session_id`, `telemetry.session_metrics` shows the values for the session.
 
-4. When the reuse is lower than expected, call `diagnose_cache_miss` with the prefix that was really sent in `actual_rendered_prefix`. The result compares it with the rendered prefix and names the probable cause.
+4. When the reuse is lower than expected, call `diagnose_cache_miss` and pass the prefix that your application sent in `actual_rendered_prefix`. The result compares it with the rendered prefix and names the probable cause.
 
 The first request normally reports no reuse, because it creates the cache. Repeated creation of a cache for the same prefix, without reads, shows that the prefix changes or that the cache expires between requests.
 

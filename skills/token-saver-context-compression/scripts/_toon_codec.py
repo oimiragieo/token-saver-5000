@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""TOON encoding/decoding helpers for self-contained skill usage."""
+"""Conversion to and from Token-Oriented Object Notation (TOON)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Dict, List
-
 
 Primitive = (str, int, float, bool, type(None))
 
@@ -79,7 +78,7 @@ def is_uniform_object_array(value: Any, min_rows: int = 3) -> bool:
 
 
 def _maybe_official_encode(data: Any) -> str | None:
-    """Use official toon-format package when present."""
+    """Return the output of the package toon-format, or None if it is not installed."""
     try:
         from toon_format import dumps as toon_dumps  # type: ignore
 
@@ -108,7 +107,7 @@ def encode_table(name: str, rows: List[Dict[str, Any]], indent: int = 0) -> str:
 
 
 def encode_toon(data: Any, root_name: str = "data", indent: int = 0) -> str:
-    """Encode Python data to TOON-like text (lossless for supported structures)."""
+    """Return ``data`` as TOON. Dictionaries, lists and scalar values are supported."""
     official = _maybe_official_encode(data)
     if official is not None:
         return official
@@ -155,10 +154,7 @@ class DecodeResult:
 
 
 def decode_table(table_toon: str) -> DecodeResult:
-    """Decode a TOON table in the form: name[N]{field1,field2}:<rows>.
-
-    This powers round-trip checks and retrieval benchmarks for uniform arrays.
-    """
+    """Read a TOON table of the form ``name[N]{field1,field2}:`` followed by the rows."""
     lines = [ln.rstrip() for ln in table_toon.splitlines() if ln.strip()]
     if not lines:
         return DecodeResult(rows=[], row_count=0, fields=[])
@@ -169,7 +165,7 @@ def decode_table(table_toon: str) -> DecodeResult:
     lcb = header.find("{")
     rcb = header.find("}")
     if min(lb, rb, lcb, rcb) == -1 or not header.endswith(":"):
-        raise ValueError("Invalid TOON table header.")
+        raise ValueError("Invalid header of a TOON table")
 
     row_count = int(header[lb + 1 : rb])
     fields = header[lcb + 1 : rcb].split(",") if rcb > lcb + 1 else []

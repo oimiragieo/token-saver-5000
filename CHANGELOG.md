@@ -124,7 +124,7 @@ version.
   its data in the volume `/data`. If you mounted a volume at `/app/.semantic_modulator_data`, mount it
   at `/data` instead.
 - The Kubernetes manifests use MCP over HTTP, exactly one replica, a persistent volume and a token from
-  a Secret that you create. The network policy admits only labelled namespaces. The alerts were
+  a Secret that you create. The network policy admits only namespaces with a specific label. The alerts were
   replaced, because several used metrics that did not exist.
 - The minimum version of `mcp` is 1.30.0, which limits the size of HTTP requests.
 - Container images and PyPI releases are built only after the full CI workflow passes. CI installs the
@@ -169,6 +169,8 @@ version.
   the server report `degraded`.
 - The server answers other requests while it splits a large document into chunks.
 - The server reports its own version to MCP clients and not the version of the `mcp` library.
+- `.env.example` states that the server does not load this file, and describes the effect of each
+  setting correctly.
 
 ## [0.11.0] - 2026-04-23
 

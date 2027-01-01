@@ -1,10 +1,10 @@
-# Enforce LF for generated folder guides so Windows checkouts match Linux CI.
+# The generated folder guides need LF line endings, so that checkouts on Windows match CI.
 **/claude.md text eol=lf
 
-# Keep Bash entry points executable from Windows checkouts and Linux archives.
+# Bash scripts need LF line endings to run.
 *.sh text eol=lf
 
-# Keep the legal files identical in Git archives, wheels and container builds.
+# The legal files must be identical in Git archives, wheels and images.
 /LICENSE text eol=lf
 /NOTICE text eol=lf
 /COMMERCIAL.md text eol=lf

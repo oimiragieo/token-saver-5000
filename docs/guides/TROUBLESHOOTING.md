@@ -82,7 +82,7 @@ Small documents do not benefit from compression. The default selection also keep
 
 A skeleton is a selection and not a summary of everything. Search for the information with `search_semantic` and read the node with `RAW`. To keep nodes with specific words, pass `anchored_keywords` to `read_skeleton`.
 
-### Search results do not fit
+### Search results do not match the question
 
 - Use a complete question or several specific words.
 - Increase `top_k` and limit the search to one document with `file_id`.

@@ -1,4 +1,4 @@
-"""Verify version, license and legal files in the exact pair of archives sent to PyPI."""
+"""Check the version, the license and the legal files in the archives for PyPI."""
 
 import os
 import sys
@@ -24,21 +24,23 @@ def _check_metadata(data: bytes) -> None:
         ("License-Expression", "license"),
     ):
         if metadata.get_all(header) != [PROJECT[key]]:
-            raise ValueError(f"{header} disagrees with pyproject.toml")
+            raise ValueError(f"The field {header} differs from pyproject.toml")
     if sorted(metadata.get_all("License-File", [])) != sorted(PROJECT["license-files"]):
-        raise ValueError("License-File list disagrees with pyproject.toml")
+        raise ValueError("The list of license files differs from pyproject.toml")
 
 
 def check_distribution(dist: Path, tag: str) -> None:
     version = PROJECT["version"]
     if tag and tag not in {f"v{version}", f"pypi-{version}"}:
-        raise ValueError(f"Release tag {tag!r} does not match {version}")
+        raise ValueError(f"The release tag {tag!r} does not match version {version}")
 
     stem = f"gotcontext_server-{version}"
     wheel = dist / f"{stem}-py3-none-any.whl"
     source = dist / f"{stem}.tar.gz"
     if set(dist.iterdir()) != {wheel, source}:
-        raise ValueError(f"Expected exactly two files: {wheel.name} and {source.name}")
+        raise ValueError(
+            f"The directory must contain {wheel.name} and {source.name} and no other file"
+        )
 
     with zipfile.ZipFile(wheel) as whl, tarfile.open(source) as sdist:
         _check_metadata(whl.read(f"{stem}.dist-info/METADATA"))
@@ -46,9 +48,9 @@ def check_distribution(dist: Path, tag: str) -> None:
         for name in PROJECT["license-files"]:
             original = (ROOT / name).read_bytes()
             if not original.strip() or whl.read(f"{stem}.dist-info/licenses/{name}") != original:
-                raise ValueError(f"Empty or mismatched {name} in wheel")
+                raise ValueError(f"{name} in the wheel is empty or differs from the repository")
             if sdist.extractfile(f"{stem}/{name}").read() != original:
-                raise ValueError(f"Mismatched {name} in sdist")
+                raise ValueError(f"{name} in the source archive differs from the repository")
 
 
 if __name__ == "__main__":

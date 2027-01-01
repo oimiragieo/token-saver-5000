@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared runtime helpers for portable, self-contained skill scripts."""
+"""Input functions that the scripts of the skill share."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from _external_adapters import adapt_input_to_text
 
 
 def read_text_input(args: argparse.Namespace) -> str:
-    """Read text from --text, --file, or stdin."""
+    """Return the text from ``--text``, ``--file`` or standard input."""
     if getattr(args, "text", ""):
         return args.text
     if getattr(args, "file", None):
@@ -22,19 +22,19 @@ def read_text_input(args: argparse.Namespace) -> str:
 
 
 def read_json_input(args: argparse.Namespace) -> Any:
-    """Read JSON from --json, --json-file, or stdin."""
+    """Return the JSON payload from ``--json``, ``--json-file`` or standard input."""
     if getattr(args, "json", ""):
         return json.loads(args.json)
     if getattr(args, "json_file", None):
         return json.loads(Path(args.json_file).read_text(encoding="utf-8"))
     raw = sys.stdin.read().strip()
     if not raw:
-        raise ValueError("No JSON input provided.")
+        raise ValueError("The JSON input is empty")
     return json.loads(raw)
 
 
 def read_text_or_adapted_input(args: argparse.Namespace) -> tuple[str, dict[str, Any] | None]:
-    """Read text input, optionally adapting external JSON payloads."""
+    """Return the input text. A JSON payload is converted to text first."""
     if getattr(args, "json", "") or getattr(args, "json_file", None):
         payload = read_json_input(args)
         adapter = getattr(args, "input_adapter", "raw_json")

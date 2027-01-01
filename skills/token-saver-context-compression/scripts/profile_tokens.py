@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Profile token counts for raw vs compressed context (self-contained)."""
+"""Measure the token counts of a text before and after compression."""
 
 from __future__ import annotations
 
@@ -13,32 +13,42 @@ from _runtime import read_text_or_adapted_input
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Profile token usage before/after compression.")
-    parser.add_argument("--text", type=str, default="", help="Inline text input.")
-    parser.add_argument("--file", type=Path, help="Path to UTF-8 text file.")
-    parser.add_argument("--json", type=str, default="", help="Inline JSON input to adapt.")
-    parser.add_argument("--json-file", type=Path, help="Path to JSON input to adapt.")
+    parser = argparse.ArgumentParser(
+        description="Measure the token counts of a text before and after compression."
+    )
+    parser.add_argument("--text", type=str, default="", help="Text to process")
+    parser.add_argument("--file", type=Path, help="UTF-8 text file to process")
+    parser.add_argument("--json", type=str, default="", help="JSON payload to process")
+    parser.add_argument("--json-file", type=Path, help="File with a JSON payload to process")
     parser.add_argument(
         "--input-adapter",
         choices=["raw_json", "langchain_json", "llamaindex_json", "auto"],
         default="raw_json",
-        help="Adapter used when --json/--json-file is provided.",
+        help="Format of the JSON payload",
     )
     parser.add_argument(
-        "--file-id", type=str, default="skill_profile_doc", help="Document identifier."
+        "--file-id",
+        type=str,
+        default="skill_profile_doc",
+        help="Identifier of the document in the result",
     )
-    parser.add_argument("--skeleton-ratio", type=float, default=0.2, help="Compression keep ratio.")
+    parser.add_argument(
+        "--skeleton-ratio",
+        type=float,
+        default=0.2,
+        help="Share of the segments to keep, from 0 to 1",
+    )
     parser.add_argument(
         "--output-format",
         choices=["json", "toon", "auto"],
         default="json",
-        help="Output format for the emitted payload.",
+        help="Format of the result. auto selects the shorter one for lists",
     )
     parser.add_argument(
         "--auto-min-rows",
         type=int,
         default=8,
-        help="Minimum uniform rows before auto format selects TOON.",
+        help="Number of similar rows from which auto selects TOON",
     )
     return parser
 
@@ -48,7 +58,7 @@ def main() -> int:
     args = parser.parse_args()
     text, adapter_meta = read_text_or_adapted_input(args)
     if not text.strip():
-        print("No input text provided.", file=sys.stderr)
+        print("The input is empty. Pass --text, --file, --json or --json-file.", file=sys.stderr)
         return 2
 
     compressed = compress_text(

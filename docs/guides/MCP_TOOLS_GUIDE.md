@@ -2,7 +2,7 @@
 
 This guide describes every tool of the `full` profile. Use it to look up what a tool does, which parameters it accepts and what it returns. For installation and client configuration, read [Getting started](../getting-started/GETTING_STARTED.md).
 
-The server has two profiles. `full` registers 130 tools. `core_stable` registers the seven tools in [Documents and retrieval](#documents-and-retrieval) and is the better choice when tool definitions take up too much of the context window. Set `MCP_TOOL_PROFILE` to choose one. To print both lists from a source checkout, run `python -m scripts.count_mcp_tools`.
+The server has two profiles. `full` registers 130 tools. `core_stable` registers the seven tools in [Documents and retrieval](#documents-and-retrieval) and is the better choice when tool definitions take up too much of the context window. Set `MCP_TOOL_PROFILE` to choose one. To print the number of tools in each profile from a source checkout, run `python -m scripts.count_mcp_tools`.
 
 In a client, call [`tool_help`](#tool_help) to read the same information without leaving the conversation.
 
@@ -572,7 +572,7 @@ Adds a message to the history and classifies its importance as critical, relevan
 | `content` | string | Yes |  | Text of the message |
 | `tool_key` | string | No |  | Key that connects the message to a tool output hidden by `manage_context` |
 | `workspace_id` | string | No |  | Workspace |
-| `session_id` | string | No |  | Session identifier |
+| `session_id` | string | No |  | Identifier of the session |
 
 ### `afm_build_context`
 
@@ -596,7 +596,7 @@ Stores the history in the data directory under a session identifier.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `session_id` | string | No | `default` | Session identifier |
+| `session_id` | string | No | `default` | Identifier of the session |
 
 ### `afm_import_history`
 
@@ -604,7 +604,7 @@ Replaces the current history with a stored one.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `session_id` | string | No | `default` | Session identifier |
+| `session_id` | string | No | `default` | Identifier of the session |
 
 ### `afm_clear_history`
 
@@ -714,7 +714,7 @@ Ranks memories by word overlap and text similarity with the query.
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `query` | string | Yes |  | Search query |
-| `top_k` | integer | No | `5` | Maximum results to return |
+| `top_k` | integer | No | `5` | Maximum number of results |
 | `category` | string | No |  | Category filter |
 
 ### `list_memories`
@@ -724,7 +724,7 @@ Lists the memories in a scope.
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `category` | string | No |  | Category filter |
-| `limit` | integer | No |  | Maximum memories to return |
+| `limit` | integer | No |  | Maximum number of memories |
 
 ### `delete_memory`
 
@@ -984,12 +984,12 @@ Creates a new version of a template. Fields that are left out keep their value.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Existing prompt template name |
-| `description` | string | No |  | Updated template description |
-| `system_prompt` | string | No |  | Replacement system prompt |
-| `user_prompt_template` | string | No |  | Replacement user prompt template |
-| `variables` | array of strings | No |  | Replacement variable list |
-| `metadata` | object | No |  | Metadata patch merged into the latest version metadata |
+| `name` | string | Yes |  | Name of the template |
+| `description` | string | No |  | New description |
+| `system_prompt` | string | No |  | New system prompt |
+| `user_prompt_template` | string | No |  | New user prompt |
+| `variables` | array of strings | No |  | New list of variables |
+| `metadata` | object | No |  | Data to add to the metadata of the latest version |
 | `change_note` | string | No |  | Reason for the change |
 
 ### `get_prompt_template`
@@ -998,9 +998,9 @@ Returns a template and the content of one version or label. The latest version i
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Prompt template name |
-| `version` | integer | No |  | Version number to resolve |
-| `deployment_label` | string | No |  | Label to resolve. It cannot be combined with `version` |
+| `name` | string | Yes |  | Name of the template |
+| `version` | integer | No |  | Version to use |
+| `deployment_label` | string | No |  | Label of the version to use. It cannot be combined with `version` |
 
 ### `list_prompt_templates`
 
@@ -1008,7 +1008,7 @@ Lists the templates, including those created from the compression presets.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `include_versions` | boolean | No | `false` | Include all versions for each template |
+| `include_versions` | boolean | No | `false` | Includes all versions of each template |
 
 ### `compare_prompt_versions`
 
@@ -1016,7 +1016,7 @@ Returns the changed fields, a diff and the effect on the cacheable prefix.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Prompt template name |
+| `name` | string | Yes |  | Name of the template |
 | `version_a` | integer | Yes |  | Base version |
 | `version_b` | integer | Yes |  | Comparison version |
 
@@ -1026,7 +1026,7 @@ Moves a label to a version. If the cacheable prefix would change, the call fails
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Prompt template name |
+| `name` | string | Yes |  | Name of the template |
 | `version` | integer | Yes |  | Version to deploy |
 | `deployment_label` | string | Yes |  | Label to move, such as `staging` |
 | `allow_stable_prefix_change` | boolean | No | `false` | Accepts a changed cacheable prefix |
@@ -1037,16 +1037,16 @@ Fills in a template and returns its sections in a cache-friendly order, with a `
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Prompt template name |
+| `name` | string | Yes |  | Name of the template |
 | `variables` | object | No |  | Values of the template variables |
-| `version` | integer | No |  | Version number to resolve |
-| `deployment_label` | string | No |  | Deployment label to resolve |
+| `version` | integer | No |  | Version to use |
+| `deployment_label` | string | No |  | Label of the version to use |
 | `tool_definitions` | string | No |  | Tool definitions for the stable prefix |
 | `rag_context` | string | No |  | Retrieved context that stays the same between requests |
 | `few_shot_examples` | array of strings | No |  | Few-shot examples |
 | `chat_history` | array of strings | No |  | Earlier messages |
 | `metadata` | object | No |  | Changing data, placed near the end |
-| `enforce_stability` | boolean | No | `false` | Reject a prompt whose stable prefix contains changing values |
+| `enforce_stability` | boolean | No | `false` | Rejects a prompt whose stable prefix contains changing values |
 | `max_stable_prefix_chars` | integer | No | `5000` | Number of characters of the stable prefix to check |
 
 ### `audit_prompt_cacheability`
@@ -1158,10 +1158,10 @@ Stores a feed definition. The `config` object contains the exported content.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Connector feed name |
+| `name` | string | Yes |  | Name of the feed |
 | `connector_type` | string | Yes |  | `web`, `github`, `s3` or `slack_export` |
 | `config` | object | Yes |  | See [Feed configuration](#feed-configuration) |
-| `metadata` | object | No |  | Feed metadata |
+| `metadata` | object | No |  | Additional data |
 
 #### Feed configuration
 
@@ -1186,7 +1186,7 @@ Returns one feed definition.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Connector feed name |
+| `name` | string | Yes |  | Name of the feed |
 
 ### `sync_connector_feed`
 
@@ -1194,7 +1194,7 @@ Converts the content of a feed to documents and ingests them.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | Yes |  | Connector feed name |
+| `name` | string | Yes |  | Name of the feed |
 
 ## Handoff bundles
 
@@ -1227,7 +1227,7 @@ Returns one bundle with its contents.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `bundle_id` | string | Yes |  | Handoff bundle identifier |
+| `bundle_id` | string | Yes |  | Identifier of the bundle |
 
 ### `replay_handoff_bundle`
 
@@ -1235,7 +1235,7 @@ Returns a bundle as text for the receiving agent.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `bundle_id` | string | Yes |  | Handoff bundle identifier |
+| `bundle_id` | string | Yes |  | Identifier of the bundle |
 
 ## Timeline and facts
 
@@ -1304,7 +1304,7 @@ Creates a dataset from inline cases or from a JSON file.
 | `description` | string | Yes |  | Dataset description |
 | `cases` | array of objects | No |  | Objects with `case_id`, `name`, `text`, `min_compression_ratio`, `min_token_savings_pct` and optional `query` |
 | `source_path` | string | No |  | Path of a JSON file with cases |
-| `metadata` | object | No |  | Structured dataset metadata |
+| `metadata` | object | No |  | Additional data |
 
 ### `list_datasets`
 
@@ -1324,7 +1324,7 @@ Runs the benchmark on a dataset and stores the results in memory.
 | `similarity_threshold` | number | No | `0.75` | Similarity needed to connect two nodes |
 | `skeleton_ratio` | number | No | `0.2` | Share of the nodes shown as anchors |
 | `baseline_run_id` | string | No |  | Earlier run to compare with |
-| `metadata` | object | No |  | Structured run metadata |
+| `metadata` | object | No |  | Additional data |
 
 ### `get_experiment_run`
 
@@ -1374,7 +1374,7 @@ Searches a project with a text or code query. An image query returns no results,
 | `query` | string | No |  | Text or code query |
 | `query_type` | string | No | `text` | `text` or `code`. `image` is accepted and returns no results |
 | `image_query_path` | string | No |  | Image file for the type `image` |
-| `top_k` | integer | No | `5` | Result count |
+| `top_k` | integer | No | `5` | Number of results |
 | `filter_modality` | string | No |  | Returns only `text`, `code` or `image` results |
 
 ## Help and product documentation
@@ -1460,7 +1460,7 @@ Checks a compression result against a set of conditions and lists violations.
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `document` | string | Yes |  | Original document text |
-| `skeleton_text` | string | Yes |  | Compressed skeleton output |
+| `skeleton_text` | string | Yes |  | Skeleton |
 | `original_tokens` | integer | Yes |  | Original token count |
 | `skeleton_tokens` | integer | Yes |  | Skeleton token count |
 | `fidelity_level` | string | Yes |  | Fidelity level |
@@ -1490,7 +1490,7 @@ Earlier version of `ingest_multimodal` for text and code. Use `ingest_multimodal
 | `doc_id` | string | Yes |  | Identifier of the document |
 | `text_content` | string | No |  | Text |
 | `code_content` | string | No |  | Source code |
-| `code_language` | string | No | `python` | Code language |
+| `code_language` | string | No | `python` | Programming language |
 
 ## Prompts and resources
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail CI if benchmark reports regress below configured thresholds."""
+"""Compare benchmark reports with the configured limits. The exit code is 1 if a limit is missed."""
 
 from __future__ import annotations
 
@@ -17,38 +17,35 @@ from src.benchmark_guard import evaluate_report_against_thresholds, load_json  #
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Check benchmark reports against guard thresholds."
+        description="Compare benchmark reports with the configured limits."
     )
     parser.add_argument(
         "--thresholds",
         type=Path,
         default=PROJECT_ROOT / "artifacts" / "benchmarks" / "golden_thresholds.json",
-        help="Path to benchmark threshold config.",
+        help="JSON file with the limits",
     )
     parser.add_argument(
         "--reports-dir",
         type=Path,
         default=PROJECT_ROOT / "artifacts" / "benchmarks",
-        help="Directory containing latest_<mode>.json reports.",
+        help="Directory with the reports latest_<mode>.json",
     )
     parser.add_argument(
         "--modes",
         type=str,
         default="baseline,query_guided,evidence_aware",
-        help="Comma-separated modes to validate.",
+        help="Modes to check, separated by commas",
     )
     parser.add_argument(
         "--summary-file",
         type=Path,
-        help="Optional path to write markdown summary report.",
+        help="Write a summary in Markdown to this path",
     )
     parser.add_argument(
         "--strict-case-set",
         action="store_true",
-        help=(
-            "Fail when report case IDs differ from threshold per_case IDs "
-            "(missing or unexpected cases)."
-        ),
+        help="Fail if the cases of a report differ from the cases that have a limit",
     )
     return parser
 
@@ -76,11 +73,9 @@ def _evaluate_case_set(
     unexpected_case_ids = sorted(actual_case_ids - expected_case_ids)
     violations: List[str] = []
     if missing_case_ids:
-        violations.append(
-            f"[{mode}] case_set: missing expected cases: {', '.join(missing_case_ids)}"
-        )
+        violations.append(f"[{mode}] cases missing from the report: {', '.join(missing_case_ids)}")
     if unexpected_case_ids:
-        violations.append(f"[{mode}] case_set: unexpected cases: {', '.join(unexpected_case_ids)}")
+        violations.append(f"[{mode}] cases without a limit: {', '.join(unexpected_case_ids)}")
     return violations
 
 
@@ -97,7 +92,7 @@ def _build_markdown_summary(
         report_path = reports_dir / f"latest_{mode}.json"
         lines.append(f"### Mode: `{mode}`")
         if not report_path.exists():
-            lines.append(f"- Status: FAIL (missing report `{report_path}`)")
+            lines.append(f"- FAIL: the report `{report_path}` is missing")
             lines.append("")
             continue
 
@@ -107,10 +102,10 @@ def _build_markdown_summary(
         min_avg_ratio = float(mode_thresholds.get("min_avg_compression_ratio", 0.0))
         min_avg_savings = float(mode_thresholds.get("min_avg_token_savings_pct", 0.0))
         lines.append(
-            f"- avg_compression_ratio: `{avg_ratio:.3f}` (threshold `{min_avg_ratio:.3f}`, delta `{avg_ratio - min_avg_ratio:+.3f}`)"
+            f"- avg_compression_ratio: `{avg_ratio:.3f}` (limit `{min_avg_ratio:.3f}`, difference `{avg_ratio - min_avg_ratio:+.3f}`)"
         )
         lines.append(
-            f"- avg_token_savings_pct: `{avg_savings:.3f}` (threshold `{min_avg_savings:.3f}`, delta `{avg_savings - min_avg_savings:+.3f}`)"
+            f"- avg_token_savings_pct: `{avg_savings:.3f}` (limit `{min_avg_savings:.3f}`, difference `{avg_savings - min_avg_savings:+.3f}`)"
         )
 
         per_case = mode_thresholds.get("per_case", {})
@@ -124,18 +119,18 @@ def _build_markdown_summary(
                 min_ratio = float(case_limits.get("min_compression_ratio", 0.0))
                 min_savings = float(case_limits.get("min_token_savings_pct", 0.0))
                 lines.append(
-                    f"  - `{case_id}` ratio `{ratio:.3f}` vs `{min_ratio:.3f}` (delta `{ratio - min_ratio:+.3f}`), "
-                    f"savings `{savings:.3f}` vs `{min_savings:.3f}` (delta `{savings - min_savings:+.3f}`)"
+                    f"  - `{case_id}` ratio `{ratio:.3f}` vs `{min_ratio:.3f}` (difference `{ratio - min_ratio:+.3f}`), "
+                    f"savings `{savings:.3f}` vs `{min_savings:.3f}` (difference `{savings - min_savings:+.3f}`)"
                 )
         lines.append("")
 
     if all_violations:
-        lines.append("### Violations")
+        lines.append("### Missed limits")
         for violation in all_violations:
             lines.append(f"- {violation}")
     else:
         lines.append("### Result")
-        lines.append("- PASS: all benchmark guard thresholds satisfied")
+        lines.append("- PASS: every limit is met")
     lines.append("")
     return "\n".join(lines)
 
@@ -150,7 +145,7 @@ def main() -> int:
     for mode in modes:
         report_path = args.reports_dir / f"latest_{mode}.json"
         if not report_path.exists():
-            all_violations.append(f"[{mode}] missing report: {report_path}")
+            all_violations.append(f"[{mode}] The report is missing: {report_path}")
             continue
         report = load_json(report_path)
         if args.strict_case_set:
@@ -171,15 +166,15 @@ def main() -> int:
             for violation in violations:
                 all_violations.append(f"[{violation.mode}] {violation.metric}: {violation.message}")
         else:
-            print(f"[PASS] {mode}: benchmark thresholds satisfied")
+            print(f"[PASS] {mode}: every limit is met")
 
     if all_violations:
-        print("[FAIL] Benchmark guard violations detected:", file=sys.stderr)
+        print("[FAIL] The benchmark misses these limits:", file=sys.stderr)
         for item in all_violations:
             print(f"  - {item}", file=sys.stderr)
         exit_code = 1
     else:
-        print("[PASS] Benchmark guard checks passed for all modes")
+        print("[PASS] Every limit is met in all modes")
         exit_code = 0
 
     if args.summary_file:

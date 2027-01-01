@@ -47,10 +47,10 @@ def positive(value: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Measure the latency of the compression engine")
     parser.add_argument(
-        "documents", nargs="*", help=f"samples to use: {', '.join(DOCUMENTS)} (default: all)"
+        "documents", nargs="*", help=f"Samples to use: {', '.join(DOCUMENTS)} (default: all)"
     )
     parser.add_argument(
-        "--iterations", type=positive, default=3, help="measurements per operation (default: 3)"
+        "--iterations", type=positive, default=3, help="Measurements per operation (default: 3)"
     )
     args = parser.parse_args()
     unknown = set(args.documents) - set(DOCUMENTS)

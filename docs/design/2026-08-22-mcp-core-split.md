@@ -16,7 +16,7 @@ Keep [`src.handlers.mcp_core`](../../src/handlers/mcp_core/__init__.py) as the p
 
 ## Consequences
 
-A tool change can affect schema discovery, routing and both profiles. To verify the contract, compare the advertised names with the registry and exercise a client call. Keep existing package imports working when reorganizing the implementation.
+A tool change can affect schema discovery, routing and both profiles. To check a change, compare the published tool names with the registry and call the tool through a client. Existing imports from the package must continue to work.
 
 ```bash
 python -m scripts.count_mcp_tools

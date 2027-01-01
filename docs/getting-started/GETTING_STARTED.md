@@ -27,7 +27,7 @@ If the new commands are missing from your shell, run `uv tool update-shell` and 
 
 ### Python environment for development
 
-For running repository scripts, tests and Python examples, use a virtual environment instead. We recommend Python 3.12. The [package metadata](../../pyproject.toml) accepts Python 3.10 through 3.14.
+For running repository scripts, tests and Python examples, use a virtual environment instead. Use Python 3.12, which CI uses for most checks. The [package metadata](../../pyproject.toml) accepts Python 3.10 to 3.14.
 
 | Platform | Create an environment | Activate it |
 | --- | --- | --- |
@@ -42,9 +42,9 @@ python -m pip check
 <details>
 <summary>Optional storage, code search, graph and ONNX support</summary>
 
-The server can use JSON persistence without ChromaDB. To add ChromaDB, use Python 3.10–3.12 and install `python -m pip install -e ".[chromadb]"`. The `code` extra adds `tensor-grep` for the `search_code` tool, and the `vis` extra adds `pyvis` for HTML graphs.
+The server stores documents as JSON files. To store them in ChromaDB, use Python 3.10 to 3.12 and run `python -m pip install -e ".[chromadb]"`. The `code` extra adds `tensor-grep` for the `search_code` tool, and the `vis` extra adds `pyvis` for HTML graphs.
 
-To export ONNX models locally, start in a fresh virtual environment. Resolve the runtime requirements and the ONNX extra together to keep Transformers and Hugging Face Hub compatible.
+To export ONNX models locally, start in a new virtual environment. Install the requirements and the ONNX extra in one command, so that pip selects compatible versions of Transformers and Hugging Face Hub.
 
 ```bash
 python -m pip install -r requirements.txt -e ".[onnx]"
@@ -65,7 +65,7 @@ token-saver-install-mcp --print-config
 
 1. For clients that accept `mcpServers`, merge the `token-saver` entry into the existing object. Preserve the other servers. For clients with a command field, use the printed executable and arguments.
 2. Set `GOTCONTEXT_DATA_DIR` in the entry’s `env` object to a writable, persistent absolute path. Keep the existing environment entries. This keeps your documents independent of the server’s working directory.
-3. Restart the client and confirm that `ingest_context` appears in the tool list. The client starts the server and communicates over standard input and output. Running `gotcontext-mcp` in a terminal will wait for a client.
+3. Restart the client and confirm that `ingest_context` appears in the tool list. The client starts the server and communicates over standard input and output. If you run `gotcontext-mcp` in a terminal, it waits for a client.
 
 The generated `token-saver-mcp` command and `gotcontext-mcp` start the same server. Both work with the [full or core tool profiles](../reference/MCP_TOOL_COUNTS.md). Set `MCP_TOOL_PROFILE` to `core_stable` to expose only the seven document tools.
 
@@ -119,13 +119,13 @@ For measurements on the bundled corpus, follow the [benchmark guide](../../BENCH
 
 | Setting | Behavior |
 | --- | --- |
-| `GOTCONTEXT_DATA_DIR` | Defaults to `.semantic_modulator_data` under the process working directory. The container uses `/data`. Run a single writer per directory. |
+| `GOTCONTEXT_DATA_DIR` | Defaults to `.semantic_modulator_data` under the process working directory. The container uses `/data`. Run one server for each directory. |
 | `GOTCONTEXT_ALLOWED_DIRS` | Directories that tools may read. The default is the working directory and the home directory without its hidden entries. See [Readable directories](../deployment/SECURITY.md#readable-directories). |
 | `MCP_TRANSPORT=stdio` | Default. The client starts the process. |
 | `MCP_TRANSPORT=http` | Serves MCP at `http://127.0.0.1:8000/mcp` by default outside Docker. Supply `MCP_HTTP_TOKEN` through the environment. Clients send `Authorization: Bearer <token>`. |
 | `HTTP_ENABLED=true` | Starts a separate health and metrics server on port `8080` by default. Keep it on a private interface. |
 
-The HTTP token must be at least 32 characters long. Everyone who holds it can read, change and delete all documents on that server. Use a TLS reverse proxy for remote traffic and separate servers and data stores for groups that need isolation. Review [MCP over HTTP](../deployment/SECURITY.md#mcp-over-http) and [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) before sharing access.
+The HTTP token must be at least 32 characters long. Everyone who has it can read, change and delete all documents on that server. Use a TLS reverse proxy for remote traffic and separate servers and data stores for groups that need isolation. Review [MCP over HTTP](../deployment/SECURITY.md#mcp-over-http) and [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) before sharing access.
 
 The health server exposes `/health/liveness`, `/health/readiness`, `/health/diagnostics` and `/metrics`. See [Docker configuration](../deployment/DOCKER.md) for container bind addresses and [upgrades](../deployment/DEPLOYMENT.md#upgrading) for backup and rollback steps.
 

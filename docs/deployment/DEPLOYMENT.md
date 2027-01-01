@@ -155,28 +155,19 @@ Read the [release notes](../../CHANGELOG.md) first.
 3. Update the package or the container image. Use the same storage backend. If an old container stored data under `/app/.semantic_modulator_data`, mount that volume at `/data`.
 4. Start the new version with a copy of the backup. Check that `list_documents`, `read_skeleton` and `search_semantic` return a known document in its original scope. Ingest a test document, restart the server, read the document and delete it. Then switch the live server.
 
-### Version Compatibility
+### Version compatibility
 
 #### From 0.11.0
 
-The default embedding model changed from `all-MiniLM-L6-v2` to
-`BAAI/bge-small-en-v1.5`. The server recalculates the vectors of a stored document
-before the first search that needs them and saves the result. Expect that search to
-take longer, especially with many documents. Nothing has to be ingested again.
+The default embedding model changed from `all-MiniLM-L6-v2` to `BAAI/bge-small-en-v1.5`. The server calculates the vectors of a stored document again before the first search that needs them, and saves the result. This search takes longer, especially with many documents. You do not have to ingest documents again.
 
-To keep the previous model in a local installation, set
-`DEFAULT_TEXT_MODEL=all-MiniLM-L6-v2`. The container contains only the new model.
+To keep the previous model in a local installation, set `DEFAULT_TEXT_MODEL=all-MiniLM-L6-v2`. The container image contains only the new model.
 
 #### Storage formats
 
-The JSON backend reads older split JSON and NumPy documents. New writes use
-format 3, which puts the graph, text, and vectors in one JSON snapshot. A
-replacement can temporarily require enough space for both revisions.
+The JSON backend reads documents that earlier versions stored as separate JSON and NumPy files. It writes format 3, which contains the graph, the text and the vectors in one JSON file. While a document is replaced, the disk needs space for both versions.
 
-The optional ChromaDB backend reads older collections. New writes publish
-a `.chroma` manifest in `documents/` after writing a new collection and its
-graph. Keep the manifest, graph files, and database together. An interrupted
-process can leave an unpublished revision that is invisible to readers.
+The optional ChromaDB backend reads collections of earlier versions. For each change, it writes a new collection and its graph, and then a `.chroma` manifest in `documents/` that makes the new version visible. Keep the manifests, the graph files and the database together. If the process stops during a change, the incomplete version remains on the disk but is not read.
 
 ### Rollback
 

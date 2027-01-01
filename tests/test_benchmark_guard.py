@@ -199,7 +199,5 @@ def test_check_benchmark_guard_strict_case_set(tmp_path: Path):
     ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == 1
-    assert (
-        "missing expected cases" in result.stderr.lower()
-        or "unexpected cases" in result.stderr.lower()
-    )
+    assert "cases missing from the report: c2" in result.stderr
+    assert "cases without a limit: c3" in result.stderr

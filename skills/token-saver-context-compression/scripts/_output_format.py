@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Output format routing for json/toon/auto with safe fallback behavior."""
+"""Output as JSON or TOON."""
 
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ def render_output(
     output_format: str,
     auto_min_rows: int = 8,
 ) -> Tuple[str, str, Dict[str, Any]]:
-    """Render payload as JSON or TOON.
+    """Return the payload as text, the format that was used, and the token counts.
 
-    Returns tuple: (serialized_text, resolved_format, format_meta)
+    JSON is used when TOON would need more tokens.
     """
     requested = output_format.lower()
     if requested not in {"json", "toon", "auto"}:
@@ -61,7 +61,6 @@ def render_output(
                     "token_savings_pct_vs_json": savings,
                 },
             )
-        # Safe fallback: TOON is not better for this payload.
         return (
             json_text,
             "json",

@@ -1,4 +1,4 @@
-"""Print the tool counts from the live MCP registry for each supported profile."""
+"""Print the number of tools in each profile."""
 
 from src.handlers.mcp_core import SUPPORTED_TOOL_PROFILES, registered_tool_names
 
