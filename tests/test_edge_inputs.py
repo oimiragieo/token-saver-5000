@@ -208,3 +208,30 @@ async def test_files_with_the_same_name_do_not_replace_each_other(tmp_path):
         paths[1]: "Text of the second file.",
         "other.txt": "Another text.",
     }
+
+
+@pytest.mark.asyncio
+async def test_matched_files_keep_the_order_of_the_matches(tmp_path):
+    from src.handlers import compression_handlers_code_flow as module
+
+    names = [f"file_{number}.py" for number in range(20, 0, -1)]
+    search = SimpleNamespace(matches=[{"file": name} for name in names for _ in range(2)])
+    repo_map = SimpleNamespace(files=sorted(names), symbols=[])
+    with (
+        patch("src.tensor_grep_integration.is_available", return_value=True),
+        patch("src.tensor_grep_integration.get_repo_map", return_value=repo_map),
+        patch("src.tensor_grep_integration.code_search", return_value=search),
+    ):
+        result = await module.handle_compress_codebase(
+            {"path_validator": SimpleNamespace(validate=str)},
+            {"directory": str(tmp_path), "query": "name", "max_files": 5},
+        )
+    assert json.loads(result)["selected_files"] == names[:5]
+
+
+@pytest.mark.asyncio
+async def test_stale_documents_have_the_same_keys_without_access_tracking():
+    from src.handlers.compression_handlers import handle_evict_stale
+
+    result = json.loads(await handle_evict_stale({"compressor": SimpleNamespace()}, {}))
+    assert (result["stale_documents"], result["evictable"]) == ([], [])

@@ -633,7 +633,8 @@ async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> s
     if tracker is None:
         return json.dumps(
             {
-                "evicted": [],
+                "stale_documents": [],
+                "evictable": [],
                 "message": "Access tracking is not enabled, so stale documents cannot be found.",
             }
         )

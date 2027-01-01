@@ -194,7 +194,8 @@ async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]
         files = repo_map.files[:max_files]
         if query:
             search = code_search(query, directory)
-            matched_files = list({m.get("file", "") for m in search.matches})
+            # The order of the matches decides which files are within max_files.
+            matched_files = list(dict.fromkeys(m.get("file", "") for m in search.matches))
             result["query_matched_files"] = len(matched_files)
             files = matched_files[:max_files] if matched_files else files
         result["selected_files"] = files
