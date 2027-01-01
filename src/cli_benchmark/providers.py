@@ -66,7 +66,7 @@ def run_prompt(
         )
 
     if provider == "codex":
-        return _parse_codex_result(result.stdout)
+        return _parse_codex_result(result.stdout, model)
     if provider == "opencode":
         return _parse_opencode_result(result.stdout, model)
 
@@ -300,7 +300,7 @@ def _parse_opencode_result(stdout: str, model: str | None) -> CLIResult:
     )
 
 
-def _parse_codex_result(stdout: str) -> CLIResult:
+def _parse_codex_result(stdout: str, model: str | None = None) -> CLIResult:
     """Read the JSON lines of Codex.
 
     The ``turn.completed`` event contains the usage. The last ``item.completed`` event with
@@ -342,12 +342,14 @@ def _parse_codex_result(stdout: str) -> CLIResult:
                 raw_response = "\n".join(texts)
                 break
 
-    # input_tokens already includes the cached tokens.
-    cost = compute_cost("gpt-5.1-codex", input_tokens, output_tokens, cache_read_tokens)
+    model = model or "gpt-5.1-codex"
+    # input_tokens includes the cached tokens, which have their own price.
+    uncached_tokens = max(0, input_tokens - cache_read_tokens)
+    cost = compute_cost(model, uncached_tokens, output_tokens, cache_read_tokens)
 
     return CLIResult(
         provider="codex",
-        model="gpt-5.1-codex",
+        model=model,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=cache_read_tokens,

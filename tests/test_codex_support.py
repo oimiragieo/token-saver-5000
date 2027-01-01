@@ -312,3 +312,13 @@ class TestCodexDryRun:
             result = run_prompt("codex", "Hello", model="codex-mini", dry_run=True)
 
         assert result.model == "codex-mini"
+
+
+def test_codex_cost_counts_cached_tokens_once_and_uses_the_model():
+    from src.cli_benchmark.pricing import compute_cost
+    from src.cli_benchmark.providers import _parse_codex_result
+
+    result = _parse_codex_result(CODEX_JSONL_FIXTURE, "codex-mini")
+
+    assert result.model == "codex-mini"
+    assert result.total_cost_usd == compute_cost("codex-mini", 7000, 500, 8000)
