@@ -1,9 +1,12 @@
 """Smoke and end-to-end tests for Claude skill utility scripts."""
 
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "skill_context_sample.txt"
@@ -119,6 +122,25 @@ def test_validate_evidence_exit_codes():
     assert bad.returncode == 1
     bad_payload = json.loads(bad.stdout)
     assert bad_payload["sufficient"] is False
+
+
+def test_validate_evidence_rejects_an_unrelated_question_by_default():
+    result = _run(
+        "scripts/skills/validate_evidence.py",
+        "--file",
+        str(FIXTURE),
+        "--query",
+        "How do I bake sourdough bread?",
+    )
+    data = json.loads(result.stdout)
+    assert data["sufficient"] is False
+    assert result.returncode == 1
+
+
+@pytest.mark.parametrize("name", ["compress_context", "run_skill_workflow", "validate_evidence"])
+def test_evidence_threshold_follows_the_embedding_model(name):
+    parser = runpy.run_path(str(ROOT / "scripts" / "skills" / f"{name}.py"))["build_parser"]()
+    assert parser.parse_args(["--query", "retry rules"]).min_similarity is None
 
 
 def test_skill_workflow_end_to_end():

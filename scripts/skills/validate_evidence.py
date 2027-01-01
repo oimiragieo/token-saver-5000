@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate evidence sufficiency for a query against compressed context."""
+"""Check with the embedding model of the server whether a text contains evidence for a question."""
 
 from __future__ import annotations
 
@@ -24,15 +24,24 @@ def _read_text(args: argparse.Namespace) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Check evidence sufficiency for a query.")
-    parser.add_argument("--text", type=str, default="", help="Inline text input.")
-    parser.add_argument("--file", type=Path, help="Path to UTF-8 text file.")
-    parser.add_argument(
-        "--file-id", type=str, default="skill_evidence_doc", help="Document identifier."
+    parser = argparse.ArgumentParser(
+        description="Check with the embedding model of the server whether a text contains evidence for a question."
     )
-    parser.add_argument("--query", type=str, required=True, help="Query to validate.")
-    parser.add_argument("--top-k", type=int, default=5, help="Evidence node count.")
-    parser.add_argument("--min-similarity", type=float, default=0.35, help="Sufficiency threshold.")
+    parser.add_argument("--text", type=str, default="", help="Text to process")
+    parser.add_argument("--file", type=Path, help="UTF-8 text file to process")
+    parser.add_argument(
+        "--file-id",
+        type=str,
+        default="skill_evidence_doc",
+        help="Identifier of the document in the result",
+    )
+    parser.add_argument("--query", type=str, required=True, help="Question to check")
+    parser.add_argument("--top-k", type=int, default=5, help="Number of evidence nodes")
+    parser.add_argument(
+        "--min-similarity",
+        type=float,
+        help="Similarity from which the evidence is sufficient (default: depends on the model)",
+    )
     return parser
 
 
@@ -41,7 +50,7 @@ def main() -> int:
     args = parser.parse_args()
     text = _read_text(args)
     if not text.strip():
-        print("No input text provided.", file=sys.stderr)
+        print("The input is empty. Pass --text or --file.", file=sys.stderr)
         return 2
 
     compressor = SemanticCompressor()
