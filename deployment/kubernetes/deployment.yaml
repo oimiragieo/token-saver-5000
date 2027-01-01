@@ -7,7 +7,7 @@ metadata:
     app: token-saver-5000
     component: mcp-server
   annotations:
-    description: "Token Saver 5000 MCP server - Semantic compression engine with 85-90% token reduction"
+    description: "Token Saver 5000 MCP server - document compression and retrieval"
 spec:
   # Exactly one. Each pod holds its documents in memory and saves them to its own volume, so a
   # second pod would not know the documents of the first one.

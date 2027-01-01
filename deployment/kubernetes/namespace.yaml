@@ -7,4 +7,4 @@ metadata:
     app: token-saver-5000
     environment: production  # Change to: staging, development, etc.
   annotations:
-    description: "Token Saver 5000 MCP server - Semantic compression engine with 85-90% token reduction"
+    description: "Token Saver 5000 MCP server - document compression and retrieval"

@@ -250,7 +250,7 @@ class ObservabilityManager:
         self.otlp_endpoint = explicit_otlp_endpoint or "http://localhost:4317"
         self.enable_console_export = enable_console_export
         otlp_env_flag = os.getenv("OTEL_ENABLE_OTLP")
-        if otlp_env_flag is not None:
+        if otlp_env_flag:
             self.enable_otlp_export = otlp_env_flag.strip().lower() in {
                 "1",
                 "true",
@@ -258,7 +258,7 @@ class ObservabilityManager:
                 "on",
             }
         else:
-            self.enable_otlp_export = bool(explicit_otlp_endpoint) or environment == "production"
+            self.enable_otlp_export = bool(explicit_otlp_endpoint)
 
         # Check if OpenTelemetry is available
         if not OPENTELEMETRY_AVAILABLE:
@@ -321,13 +321,13 @@ class ObservabilityManager:
             try:
                 otlp_exporter = OTLPSpanExporter(
                     endpoint=self.otlp_endpoint,
-                    insecure=True,  # Use insecure for local development
+                    insecure=not self.otlp_endpoint.startswith("https://"),
                 )
                 processor = BatchSpanProcessor(otlp_exporter)
                 provider.add_span_processor(processor)
                 logger.info(f"OTLP span exporter configured: {self.otlp_endpoint}")
             except Exception as e:
-                logger.warning(f"Failed to configure OTLP exporter: {e}. Falling back to console.")
+                logger.warning(f"Failed to configure OTLP exporter: {e}. Traces are not exported.")
 
         # Console export is opt-in to avoid background writes to closed stdout/stderr
         if self.enable_console_export:

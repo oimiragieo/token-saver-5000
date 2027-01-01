@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from typing import Any, TypedDict
 
 from mcp.server.lowlevel.helper_types import ReadResourceContents
 from pydantic import AnyUrl
 
+from src.handlers.mcp_core.registry import registered_tool_names
+from src.metrics import get_metrics
 from src.response_formatter import ResponseFormatter
 from src.semantic_modulator.app.contract_validation import validate_contract_keys
 
@@ -119,6 +122,7 @@ def bind_mcp_handlers(
 
     @server.call_tool()
     async def call_tool(name: str, arguments: Any):
+        started = time.perf_counter()
         try:
             context = build_context()
             result = await tooling.route_tool_call(
@@ -127,9 +131,11 @@ def bind_mcp_handlers(
             text, failed = _format_result(result, tool_name=name)
         except Exception as e:
             if logger is not None:
-                logger.error("tool_handler_error", tool_name=name, error=str(e), exc_info=True)
+                logger.error("tool_handler_error", tool_name=name, error=e, exc_info=True)
             text = json.dumps({"error": type(e).__name__, "message": str(e), "tool": name})
             failed = True
+        metric_name = name if name in registered_tool_names("full") else "unknown"
+        get_metrics().record_tool_call(metric_name, time.perf_counter() - started, failed=failed)
         content = [text_content_cls(type="text", text=text)]
         if failed:
             from mcp.types import CallToolResult

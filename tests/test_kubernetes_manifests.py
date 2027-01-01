@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -116,3 +117,43 @@ def test_kustomization_applies_everything_that_any_cluster_accepts():
     )
     # commonLabels also rewrites selectors, among them who the network policy lets in and out.
     assert "commonLabels" not in kustomization
+
+
+def alert_rules() -> list[dict]:
+    groups = load("prometheusrule.yaml")["spec"]["groups"]
+    return [rule for group in groups for rule in group["rules"]]
+
+
+def test_alerts_use_metrics_that_exist():
+    from src.metrics import MetricsCollector
+
+    own = {
+        sample.name
+        for family in MetricsCollector().registry.collect()
+        for sample in [*family.samples, family]
+    }
+    cluster = ("kube_", "kubelet_", "container_")
+    for rule in alert_rules():
+        # A metric is a name before a selector. All expressions select the namespace.
+        names = re.findall(r"([a-z_]+)\{", rule["expr"])
+        assert names, rule["alert"]
+        for name in names:
+            if name == "up" or name.startswith(cluster):
+                continue
+            family = re.sub(r"_(bucket|count|sum|total)$", "", name)
+            assert {name, family} & own, f"{rule['alert']} uses {name}"
+
+
+def test_alerts_link_to_instructions_that_exist():
+    repository = "https://github.com/oimiragieo/token-saver-5000/blob/main/"
+    for rule in alert_rules():
+        path, _, anchor = rule["annotations"]["runbook_url"].removeprefix(repository).partition("#")
+        headings = re.findall(r"^#+ (.+)$", (MANIFESTS.parents[1] / path).read_text("utf-8"), re.M)
+        assert anchor in {
+            re.sub(r"[^\w\- ]", "", heading).lower().replace(" ", "-") for heading in headings
+        }
+
+
+def test_manifests_make_no_promises_about_savings():
+    for path in MANIFESTS.iterdir():
+        assert not re.search(r"\d+% token", path.read_text(encoding="utf-8")), path.name

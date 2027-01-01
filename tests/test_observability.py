@@ -14,7 +14,7 @@ This module validates the observability framework added in v0.7.0, including:
 import asyncio
 import os
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import Mock, patch, MagicMock
 
 # Import observability module
 from src.observability import (
@@ -543,6 +543,28 @@ class TestConfiguration:
 
 class TestOTLPExport:
     """Test OTLP export configuration."""
+
+    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
+    def test_export_needs_an_endpoint_or_an_explicit_setting(self, monkeypatch):
+        """A production server without a collector must not try to reach one."""
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+        monkeypatch.setenv("OTEL_ENABLE_OTLP", "")
+        assert not ObservabilityManager(environment="production").enable_otlp_export
+        monkeypatch.setenv("OTEL_ENABLE_OTLP", "true")
+        assert ObservabilityManager().enable_otlp_export
+        monkeypatch.setenv("OTEL_ENABLE_OTLP", "")
+        assert ObservabilityManager(otlp_endpoint="http://localhost:4317").enable_otlp_export
+
+    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
+    @pytest.mark.parametrize(
+        "endpoint, insecure", [("http://localhost:4317", True), ("https://traces.example", False)]
+    )
+    def test_https_endpoints_are_encrypted(self, monkeypatch, endpoint, insecure):
+        exporter = Mock()
+        monkeypatch.setattr("src.observability.OTLP_AVAILABLE", True)
+        monkeypatch.setattr("src.observability.OTLPSpanExporter", exporter, raising=False)
+        ObservabilityManager(otlp_endpoint=endpoint)
+        exporter.assert_called_once_with(endpoint=endpoint, insecure=insecure)
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_otlp_exporter_configuration(self):

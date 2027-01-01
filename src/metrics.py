@@ -59,6 +59,7 @@ Usage Examples:
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Optional
 
@@ -232,6 +233,20 @@ class MetricsCollector:
             "documents_processed_total",
             "Total number of documents processed",
             labelnames=["operation", "fidelity_level", "status"],
+            registry=self.registry,
+        )
+
+        self.tool_calls = Counter(
+            "tool_calls_total",
+            "Calls of MCP tools",
+            labelnames=["tool", "status"],
+            registry=self.registry,
+        )
+        self.tool_call_duration = Histogram(
+            "tool_call_duration_seconds",
+            "Duration of MCP tool calls in seconds",
+            labelnames=["tool"],
+            buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60],
             registry=self.registry,
         )
 
@@ -470,6 +485,13 @@ class MetricsCollector:
             operation=operation, fidelity_level=fidelity, status=status
         ).inc()
 
+    def record_tool_call(self, tool: str, duration_seconds: float, *, failed: bool) -> None:
+        """Count a call of an MCP tool. ``tool`` must be the name of a registered tool."""
+        if not self._enabled:
+            return
+        self.tool_calls.labels(tool=tool, status="failure" if failed else "success").inc()
+        self.tool_call_duration.labels(tool=tool).observe(duration_seconds)
+
     def set_cache_hit_ratio(self, ratio: float):
         """
         Set cache hit ratio gauge.
@@ -501,6 +523,11 @@ class MetricsCollector:
             return
 
         self.active_documents.set(count)
+
+    def track_active_documents(self, count: Callable[[], int]) -> None:
+        """Ask ``count`` for the number of loaded documents whenever the metrics are read."""
+        if self._enabled:
+            self.active_documents.set_function(count)
 
     def increment_errors(self, error_type: str, operation: str):
         """
@@ -609,67 +636,16 @@ class MetricsCollector:
         return generate_latest(self.registry).decode("utf-8")
 
 
-class NoOpMetricsCollector:
-    """
-    No-op metrics collector when prometheus_client is not available.
-
-    Provides the same interface as MetricsCollector but does nothing, allowing
-    code to use metrics without conditional checks for availability.
-    """
+class NoOpMetricsCollector(MetricsCollector):
+    """Collector without prometheus_client: every recording method returns at once."""
 
     def __init__(self):
-        """Initialize NoOp collector."""
         self._enabled = False
 
     @classmethod
     def get_metrics(cls) -> "NoOpMetricsCollector":
-        """Get NoOp instance."""
+        """Return a new disabled collector."""
         return cls()
-
-    @classmethod
-    def reset_singleton(cls):
-        """NoOp reset."""
-        pass
-
-    def record_compression_ratio(self, ratio: float, fidelity: str):
-        """NoOp compression ratio recording."""
-        pass
-
-    def record_latency(self, operation: str, latency_seconds: float, fidelity: str = None):
-        """NoOp latency recording."""
-        pass
-
-    def increment_documents_processed(self, operation: str, fidelity: str, status: str = "success"):
-        """NoOp documents processed increment."""
-        pass
-
-    def set_cache_hit_ratio(self, ratio: float):
-        """NoOp cache hit ratio setting."""
-        pass
-
-    def set_active_documents(self, count: int):
-        """NoOp active documents setting."""
-        pass
-
-    def increment_errors(self, error_type: str, operation: str):
-        """NoOp error increment."""
-        pass
-
-    def record_batch_size(self, size: int, operation: str = "batch_ingest"):
-        """NoOp batch size recording."""
-        pass
-
-    def record_provider_cache_telemetry(self, telemetry: dict):
-        """NoOp provider cache telemetry recording."""
-        pass
-
-    def reset_all_metrics(self):
-        """NoOp reset."""
-        pass
-
-    def generate_metrics_text(self) -> str:
-        """NoOp metrics text generation."""
-        return "# Prometheus metrics unavailable (prometheus_client not installed)\n"
 
 
 # Global singleton access function

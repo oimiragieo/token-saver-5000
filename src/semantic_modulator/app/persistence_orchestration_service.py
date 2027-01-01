@@ -156,7 +156,7 @@ class PersistenceOrchestrationService:
                             "document_loaded", file_id=file_id, node_count=len(data["chunks"])
                         )
                 except Exception as e:
-                    logger.error("document_load_failed", file_id=file_id, error=str(e))
+                    logger.error("document_load_failed", file_id=file_id, error=e)
 
             logger.info(
                 "persistence_load_complete",
@@ -166,7 +166,7 @@ class PersistenceOrchestrationService:
             )
 
         except Exception as e:
-            logger.error("persistence_load_error", error=str(e), exc_info=True)
+            logger.error("persistence_load_error", error=e, exc_info=True)
 
     @classmethod
     def load_file_sync_metadata(cls, *, persistence: Any, sync_manager: Any, logger) -> None:
@@ -190,7 +190,7 @@ class PersistenceOrchestrationService:
             logger.info("file_sync_load_complete", document_count=len(metadata))
 
         except Exception as e:
-            logger.error("file_sync_load_error", error=str(e), exc_info=True)
+            logger.error("file_sync_load_error", error=e, exc_info=True)
 
     @classmethod
     def save_file_sync_metadata(cls, *, sync_manager: Any, persistence: Any, logger) -> None:
@@ -208,4 +208,4 @@ class PersistenceOrchestrationService:
             else:
                 logger.warning("file_sync_save_warning", detail="No file sync metadata to save")
         except Exception as e:
-            logger.error("file_sync_save_error", error=str(e))
+            logger.error("file_sync_save_error", error=e)

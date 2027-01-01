@@ -309,7 +309,6 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         fidelity_label = args.get("fidelity_level", "BALANCED")
         metrics.record_compression_ratio(skeleton.compression_ratio, fidelity_label)
         metrics.increment_documents_processed("ingest", fidelity_label, "success")
-        metrics.set_active_documents(len(context["compressor"].graphs))
     except Exception as exc:
         logger.warning(f"Metrics recording failed for '{file_id}': {exc}")
 
