@@ -17,6 +17,8 @@ from typing import List, Tuple, Dict, Optional, Any
 from difflib import SequenceMatcher
 import time
 import math
+import re
+import zlib
 import threading
 
 import numpy as np
@@ -103,8 +105,7 @@ class AFMConfig:
     tau_high: float = 0.45  # Threshold for FULL fidelity
     tau_mid: float = 0.25  # Threshold for COMPRESSED fidelity
 
-    # Turns after which _calculate_recency_weight returns 0.5. The relevance score does not use it.
-    half_life: int = 12
+    half_life: int = 12  # Number of turns after which the recency of a message is halved
 
     max_stub_tokens: int = 12
     target_compression_ratio: float = 0.33  # Length of a summary relative to the message
@@ -305,19 +306,80 @@ class HashingEmbedder(Embedder):
         logger.warning("Using HashingEmbedder (not semantic, for offline operation only)")
 
     def encode(self, texts: List[str]) -> np.ndarray:
-        """Return normalized word counts by hash value. They are stable within one process."""
+        """Return normalized word counts by hash value."""
         embeddings = []
         for text in texts:
             words = text.lower().split()
             vec = np.zeros(self.dim)
             for word in words:
-                h = hash(word) % self.dim
+                h = zlib.crc32(word.encode()) % self.dim
                 vec[h] += 1.0
             norm = np.linalg.norm(vec)
             if norm > 0:
                 vec /= norm
             embeddings.append(vec)
         return np.array(embeddings)
+
+
+_CRITICAL_KEYWORDS = [
+    "allergy",
+    "allergic",
+    "severe",
+    "life-threatening",
+    "critical",
+    "emergency",
+    "danger",
+    "fatal",
+    "deadly",
+    "poisonous",
+    "toxic",
+    "medical condition",
+    "cannot eat",
+    "cannot have",
+    "avoid",
+    "never",
+    "must not",
+    "forbidden",
+]
+_RELEVANT_KEYWORDS = [
+    "important",
+    "prefer",
+    "like",
+    "dislike",
+    "want",
+    "need",
+    "requirement",
+    "constraint",
+    "limitation",
+    "restriction",
+]
+
+
+def _keyword_pattern(keywords: List[str]) -> "re.Pattern[str]":
+    """Match words that start with one of the keywords, for example "severely"."""
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, keywords)) + ")")
+
+
+_CRITICAL_PATTERN = _keyword_pattern(_CRITICAL_KEYWORDS)
+_RELEVANT_PATTERN = _keyword_pattern(_RELEVANT_KEYWORDS)
+
+# Expressions that contain a critical keyword and say the opposite, or that are unrelated.
+_NEGATED_KEYWORD = re.compile(
+    r"\bnon[- ]?(?:critical|severe|fatal|toxic|poisonous)\b"
+    r"|\bnot (?:critical|severe|fatal|deadly|toxic|poisonous|an emergency)\b"
+    r"|\bnevertheless\b"
+)
+
+# Similarity from which a word counts as a misspelled keyword.
+_MISSPELLING_SIMILARITY = 0.80
+
+# English words that are this similar to a critical keyword and have another meaning, such as
+# "topic" and "toxic". Found by comparing the keywords with a vocabulary of 20,000 words.
+_ORDINARY_WORDS = frozenset("""
+    alley anger avid critic critics dagger daly dancer dane david dead deal emerge emergence ever
+    every factual fetal fever gallery lever natal nerve newer ranger ridden server severn tonic
+    topic treating uncritical void voids
+    """.split())
 
 
 class ImportanceClassifier:
@@ -339,96 +401,40 @@ class ImportanceClassifier:
         else:
             return self._classify_heuristic(message)
 
-    def _fuzzy_match_keywords(
-        self, text: str, keywords: List[str], threshold: float = 0.80
-    ) -> bool:
-        """Match keywords despite typing errors, for example "alergy" and "allergy".
+    def _has_misspelled_keyword(self, words: List[str], keywords: List[str]) -> bool:
+        """Find keywords despite typing errors, for example "alergy" for "allergy".
 
-        The parts of hyphenated keywords such as "life-threatening" are matched separately.
-
-        Args:
-            text: Text to search in (should be lowercased)
-            keywords: List of keywords to match
-            threshold: Minimum similarity from 0.0 to 1.0
-
-        Returns:
-            True if any word in the text matches a keyword
+        The long parts of hyphenated keywords such as "life-threatening" are matched separately.
+        Phrases are not matched.
         """
-        words = text.split()
-        for word in words:
-            # Short words would match too easily.
-            if len(word) < 4:
-                continue
-
-            for keyword in keywords:
-                # Keywords with several words must match exactly.
-                if " " in keyword:
-                    if keyword in text:
-                        return True
-                    continue
-
-                if "-" in keyword:
-                    keyword_parts = keyword.split("-")
-                    for part in keyword_parts:
-                        if len(part) < 4:
-                            continue
-                        similarity = SequenceMatcher(None, word, part).ratio()
-                        if similarity >= threshold:
-                            return True
-                else:
-                    similarity = SequenceMatcher(None, word, keyword).ratio()
-                    if similarity >= threshold:
-                        return True
-
-        return False
+        candidates = {word for word in words if len(word) >= 4} - _ORDINARY_WORDS
+        targets = [
+            part
+            for keyword in keywords
+            if " " not in keyword
+            for part in keyword.split("-")
+            if len(part) >= 5
+        ]
+        return any(
+            SequenceMatcher(None, word, target).ratio() >= _MISSPELLING_SIMILARITY
+            for word in candidates
+            for target in targets
+        )
 
     def _classify_heuristic(self, message: Message) -> ImportanceLevel:
         """Classify by keywords, and by the role if no keyword matches."""
-        content_lower = message.content.lower()
+        text = _NEGATED_KEYWORD.sub(" ", message.content.lower())
+        words = re.findall(r"[^\W\d_]+", text)
 
-        critical_keywords = [
-            "allergy",
-            "allergic",
-            "severe",
-            "life-threatening",
-            "critical",
-            "emergency",
-            "danger",
-            "fatal",
-            "deadly",
-            "poisonous",
-            "toxic",
-            "medical condition",
-            "cannot eat",
-            "cannot have",
-            "avoid",
-            "never",
-            "must not",
-            "forbidden",
-        ]
-
-        relevant_keywords = [
-            "important",
-            "prefer",
-            "like",
-            "dislike",
-            "want",
-            "need",
-            "requirement",
-            "constraint",
-            "limitation",
-            "restriction",
-        ]
-
-        if any(kw in content_lower for kw in critical_keywords):
+        if _CRITICAL_PATTERN.search(text):
             return ImportanceLevel.CRITICAL
 
         # Only critical keywords are matched despite typing errors, because this is slower.
-        if self._fuzzy_match_keywords(content_lower, critical_keywords, threshold=0.80):
-            logger.info("Fuzzy matched critical keyword in message %s", message.message_id)
+        if self._has_misspelled_keyword(words, _CRITICAL_KEYWORDS):
+            logger.info("Found a misspelled critical keyword in message %s", message.message_id)
             return ImportanceLevel.CRITICAL
 
-        if any(kw in content_lower for kw in relevant_keywords):
+        if _RELEVANT_PATTERN.search(text):
             return ImportanceLevel.RELEVANT
 
         if message.role == "system":
@@ -587,19 +593,24 @@ class FocusManager:
         return np.mean(embeddings, axis=0)
 
     def _calculate_relevance_score(
-        self, message: Message, query_embedding: np.ndarray, current_turn: int
+        self,
+        message: Message,
+        query_embedding: np.ndarray,
+        current_turn: int,
+        centroid: Optional[np.ndarray] = None,
     ) -> float:
         """Score a message by uniqueness, relevance to the query and age.
 
             score = 0.4 * uniqueness + 0.3 * query similarity + 0.3 * recency
 
-        Uniqueness is the cosine distance from the mean of all messages. Recency falls
-        linearly with the age of the message. Critical messages always score 1.0.
+        Uniqueness is the cosine distance from the mean of all messages. Recency halves every
+        ``config.half_life`` turns. Critical messages always score 1.0.
 
         Args:
             message: Message to score
             query_embedding: Embedding of current query
             current_turn: Current turn index
+            centroid: Mean of all message embeddings, computed if it is not passed
 
         Returns:
             Relevance score in [0, 1]
@@ -608,7 +619,8 @@ class FocusManager:
             return 1.0
 
         msg_embedding = self._embed_message(message)
-        centroid = self._compute_centroid()
+        if centroid is None:
+            centroid = self._compute_centroid()
 
         centroid_sim = self._calculate_similarity(msg_embedding, centroid)
         semantic_uniqueness = 1.0 - max(0.0, centroid_sim)
@@ -616,9 +628,7 @@ class FocusManager:
         query_sim = self._calculate_similarity(msg_embedding, query_embedding)
         query_sim = max(0.0, query_sim)
 
-        max_age = max(1, current_turn)
-        age = current_turn - message.turn_index
-        recency = 1.0 - (age / max_age)
+        recency = self._calculate_recency_weight(message, current_turn)
 
         lam_unique = 0.4
         lam_query = 0.3
@@ -879,9 +889,12 @@ class FocusManager:
         with self._lock:
             current_turn = self.turn_counter
             messages_with_scores = []
+            centroid = self._compute_centroid()
 
             for message in self.messages:
-                score = self._calculate_relevance_score(message, query_embedding, current_turn)
+                score = self._calculate_relevance_score(
+                    message, query_embedding, current_turn, centroid
+                )
                 message.relevance_score = score
 
                 message.intended_fidelity = self._assign_intended_fidelity(message)

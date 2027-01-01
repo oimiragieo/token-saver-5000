@@ -209,7 +209,7 @@ Context Messages ({len(ctx)} total):
 {context_display_text}
 
 Ready to send to LLM
-The context stays below the budget: ~{100 * (1 - stats.compression_ratio):.0f}% token savings compared with using all of it.
+{stats.budget_tokens - stats.total_tokens} tokens of the budget are unused.
 
 ---
 Paper: Adaptive Focus Memory (arXiv:2511.12712v1)

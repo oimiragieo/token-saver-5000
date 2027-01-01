@@ -395,7 +395,8 @@ class TestHandleAfmBuildContext:
         result = await handle_afm_build_context(mock_context, args)
 
         # Verify
-        assert "~60% token savings" in result  # 100 * (1 - 0.4) = 60%
+        assert "300 tokens of the budget are unused" in result  # 500 - 200
+        assert "savings" not in result
         assert "Ready to send to LLM" in result
         assert "arXiv:2511.12712v1" in result  # Paper reference
 
