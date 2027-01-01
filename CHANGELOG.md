@@ -6,6 +6,41 @@ version.
 
 ## [Unreleased]
 
+### Changed
+
+- **Proxy options** `--blocklist` and `--allowlist` replace `--blacklist` and `--whitelist`. The old
+  names still work. A refused call now has the reason `blocked` or `not_allowed`. Adapt code that
+  compares the previous values `blacklisted` and `not_whitelisted`.
+- Tool descriptions, messages, command-line help and documentation use the same terms for the same
+  things and state what a tool returns. Adapt code that compares the text of messages.
+- The evidence and blind spot checks of the Claude skill use the similarity limit of the installed
+  embedding model.
+- CI checks documentation, docstrings, comments and messages against the
+  [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard).
+
+### Fixed
+
+- `search_semantic` returns the best results of the caller's scope with every compressor, and messages
+  about documents or hidden outputs refer only to that scope.
+- Proportional truncation stays within `hard_limit`.
+- `advise_cache_strategy` uses the prices and the minimum prefix of the model. It reported the old
+  cache type for Gemini 3.5 and later. `get_provider_profile` accepts `claude-sonnet-4-6`.
+- `detect_dead_code` resolves relative imports, `from package import module` and `import a, b`. Names
+  of directories above the project no longer affect the result.
+- `generate_structural_summary` lists every kind of parameter and relative imports.
+- `discover_savings` applies its exclusions to paths inside the directory and supports patterns.
+- `verify_code_flow_delta` accepts `false` for functions that must not change.
+- `scar_compress` returns the number of dimensions in `target_dim`.
+- Log entries of `ace_execute_cycle` contain the length of the task and not its text.
+- The client benchmark starts the MCP server for Claude Code and ignores other configured servers.
+- `check_environment` reports the statistics of the embedding cache.
+- Batch ingestion keeps files with the same name from different directories.
+- Code compression within a token budget keeps decorators and does not repeat one-line functions.
+- Source files with the extensions `.pyw`, `.mjs`, `.cjs`, `.mts` and `.cts` are recognized.
+- Empty or invalid input to the compression estimate, the benchmark and the verification gives a
+  result instead of an exception.
+- The circuit breaker counts consecutive failures, and training checkpoints can be loaded again.
+
 ## [0.12.0] - 2027-01-01
 
 ### Upgrading from 0.11.0

@@ -46,7 +46,7 @@ def run_prompt(
         print(f"Prompt length: {len(prompt)} characters")
         return CLIResult(provider=provider, model=model or "", is_dry_run=True)
 
-    cmd = _build_command(provider, model)
+    cmd = _build_command(provider, model, cwd)
     stdin_prompt = prompt
 
     result = subprocess.run(
@@ -77,7 +77,7 @@ def run_prompt(
         return _parse_gemini_result(raw_json, result.stdout, model)
 
 
-def _build_command(provider: str, model: str | None) -> list[str]:
+def _build_command(provider: str, model: str | None, cwd: Path | None = None) -> list[str]:
     """Return the command line of a provider.
 
     The prompt is sent on standard input, because Windows limits the length of a command line.
@@ -94,7 +94,11 @@ def _build_command(provider: str, model: str | None) -> list[str]:
             "json",
             "--dangerously-skip-permissions",
             "--no-session-persistence",
+            # Ignore the MCP servers of the user, which would change the number of tokens.
+            "--strict-mcp-config",
         ]
+        if cwd and (cwd / ".mcp.json").exists():
+            cmd.extend(["--mcp-config", str(cwd / ".mcp.json")])
         if model:
             cmd.extend(["--model", model])
         return cmd

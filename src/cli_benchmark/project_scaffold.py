@@ -45,7 +45,7 @@ Do not answer from the original file.
 
 
 def _mcp_settings_claude() -> dict:
-    """Return the content of .claude/settings.json with the MCP server."""
+    """Return the content of .mcp.json with the MCP server."""
     return {
         "mcpServers": {
             "token-saver": {
@@ -88,9 +88,7 @@ def create_with_mcp(corpus_path: Path, provider: str) -> Path:
     shutil.copy2(corpus_path, tmp / "corpus.txt")
 
     if provider == "claude":
-        config_dir = tmp / ".claude"
-        config_dir.mkdir()
-        with open(config_dir / "settings.json", "w") as f:
+        with open(tmp / ".mcp.json", "w") as f:
             json.dump(_mcp_settings_claude(), f, indent=2)
         (tmp / "CLAUDE.md").write_text(CLAUDE_MD_TOKENSAVER, encoding="utf-8")
     elif provider == "gemini":

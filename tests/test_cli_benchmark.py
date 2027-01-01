@@ -701,13 +701,25 @@ class TestProjectScaffold:
 
             shutil.rmtree(scaffold, ignore_errors=True)
 
+    def test_claude_loads_the_server_of_the_scaffold(self, tmp_path):
+        from src.cli_benchmark import providers
+
+        (tmp_path / ".mcp.json").write_text("{}")
+        with patch.object(providers, "_find_cli", return_value="claude"):
+            with_server = providers._build_command("claude", None, tmp_path)
+            without = providers._build_command("claude", None, tmp_path / "other")
+
+        assert with_server[with_server.index("--mcp-config") + 1] == str(tmp_path / ".mcp.json")
+        assert "--mcp-config" not in without
+        assert "--strict-mcp-config" in without  # The servers of the user do not count.
+
     def test_scaffold_mcp_claude_has_settings(self, tmp_path):
         from src.cli_benchmark.project_scaffold import create_with_mcp
 
         corpus_path = CORPUS_DIR / "small.txt"
         scaffold = create_with_mcp(corpus_path, provider="claude")
         try:
-            settings = scaffold / ".claude" / "settings.json"
+            settings = scaffold / ".mcp.json"
             assert settings.exists()
             data = json.loads(settings.read_text())
             assert "mcpServers" in data
@@ -779,7 +791,7 @@ class TestProjectScaffold:
         corpus_path = CORPUS_DIR / "small.txt"
         scaffold = create_with_mcp(corpus_path, provider="claude")
         try:
-            settings_path = scaffold / ".claude" / "settings.json"
+            settings_path = scaffold / ".mcp.json"
             data = json.loads(settings_path.read_text())
             server_config = data["mcpServers"]["token-saver"]
             assert "command" in server_config

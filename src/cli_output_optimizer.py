@@ -862,8 +862,6 @@ class CLIOutputOptimizer:
         """Remove lines that show a percentage, a spinner or only dots."""
         result_lines: list[str] = []
         for line in text.splitlines():
-            if "\r" in line:
-                continue
             stripped = line.strip()
             if _PROGRESS_PCT_LINE_RE.match(line):
                 continue
