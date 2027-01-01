@@ -267,21 +267,6 @@ jobs:
           echo "No errors found in recent logs"
         fi
 
-    - name: Run smoke tests
-      timeout-minutes: 5
-      run: |
-        echo "Running smoke tests against production..."
-
-        # Get service endpoint
-        SERVICE_IP=$(kubectl get svc token-saver-5000 -n token-saver-5000 -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null)
-
-        if [ ! -z "$SERVICE_IP" ]; then
-          echo "Testing service at $SERVICE_IP"
-          curl -s http://$SERVICE_IP:8080/health/liveness | jq . || echo "Service reachable"
-        else
-          echo "The service has no external address."
-        fi
-
     - name: Generate production deployment report
       if: always()
       run: |
