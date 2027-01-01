@@ -22,10 +22,8 @@ classifiers = [
 # Upper bound enforces the supported range stated in CLAUDE.md.
 requires-python = ">=3.10,<3.15"
 dependencies = [
-    # Capped at <2: mcp 2.0.0 removed Server.list_tools and broke 74 tests.
-    # See the long note in requirements.txt before raising this.
-    "mcp>=1.30.0,<2",
-    "sentence-transformers>=3.1.0",  # Security: Fixes CVE-2024-11392/11393/11394
+    "mcp>=1.30.0,<2",  # Version 2 removed Server.list_tools, which the server uses
+    "sentence-transformers>=3.1.0",  # Fixes CVE-2024-11392, CVE-2024-11393 and CVE-2024-11394
     "networkx>=3.0",
     "scikit-learn>=1.3.0",
     "numpy>=1.24.0",
@@ -35,10 +33,13 @@ dependencies = [
     "tomli>=2,<3; python_version < '3.11'",
     "tqdm>=4.65.0",
     "psutil>=5.9.0",
-    "prometheus-client>=0.20.0",  # Required for metrics.py
-    "aiohttp>=3.9.0",  # Required for http_server.py
-    "structlog>=24.1.0",  # Required for structured_logging.py (FINDING-007)
-    "msgpack>=1.0.0",  # Required for embedding_cache.py disk persistence
+    "prometheus-client>=0.20.0",
+    "aiohttp>=3.9.0",
+    "httpx>=0.27.0",
+    "starlette>=0.27",
+    "uvicorn>=0.31.1",
+    "typing-extensions>=4.9.0",
+    "msgpack>=1.0.0",
 ]
 
 [project.urls]
@@ -62,27 +63,20 @@ token-saver-proxy = "src.proxy_cli:main"
 token-saver-stats = "src.savings_dashboard:main"
 
 [project.optional-dependencies]
-# chromadb is optional: server gracefully falls back to JSON persistence when absent.
-# Broken on Python 3.13+ (pydantic-settings conflict). Install only on Python 3.10-3.12.
+# Vector storage. Without it, or with Python 3.13 and later, documents are stored as JSON files.
 chromadb = [
     "chromadb>=0.4.0",
 ]
-# ONNX tier: 60-70% memory reduction, 3-5x faster CPU inference. Optional.
+# Embeddings on the CPU without PyTorch
 onnx = [
     "onnxruntime>=1.16.0",
     "optimum-onnx[onnxruntime]>=0.1.0,<1",
 ]
-# Visualization: interactive HTML graph export via pyvis. Optional.
+# Export of document graphs as interactive HTML pages
 vis = [
     "pyvis>=0.3.2",
 ]
-# AST-aware code search: enables gc_blast_radius, compress_codebase, and the
-# repo-map + ast-search backends in src/tensor_grep_integration.py. Without it,
-# those tools return available=False and fall back to degraded behavior (no AST
-# search, no repo symbol map). The hosted api.gotcontext.ai server always ships
-# tensor-grep; self-hosted users unlock it with:
-#   pip install "gotcontext-server[code]"      (once published on PyPI)
-#   pip install -e ".[code]"                    (from a git checkout)
+# Syntax-aware code search and repository maps
 code = [
     "tensor-grep>=1.8.0",
 ]
@@ -98,7 +92,7 @@ observability = [
     "opentelemetry-sdk>=1.20.0",
     "opentelemetry-exporter-otlp>=1.20.0",
 ]
-# All optional features bundled (use on Python 3.10-3.12 only)
+# All optional features, for Python 3.10 to 3.12
 all = [
     "chromadb>=0.4.0",
     "onnxruntime>=1.16.0",
