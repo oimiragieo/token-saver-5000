@@ -1,4 +1,4 @@
-"""Scoped registry for durable handoff bundles."""
+"""Scoped registry of handoff bundles."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from threading import RLock
 from typing import Any, Optional
 from uuid import uuid4
 
+from .bounded_registry import BoundedDict
+from .constants import MAX_HANDOFF_BUNDLES
 from .evidence_bundle import EvidenceBundle
 from .identity_scope import display_file_id, scope_matches
 from .toon_serializer import TOONSerializer
@@ -26,7 +28,7 @@ def _utc_now() -> str:
 
 @dataclass
 class HandoffBundleRecord:
-    """Durable handoff artifact with scoped ownership and audit reference."""
+    """Handoff artifact with scoped ownership and audit reference."""
 
     bundle_id: str
     scoped_doc_id: str
@@ -60,9 +62,9 @@ class HandoffBundleRegistry:
 
     _instance: Optional["HandoffBundleRegistry"] = None
 
-    def __init__(self):
+    def __init__(self, max_bundles: int = MAX_HANDOFF_BUNDLES):
         self._lock = RLock()
-        self._bundles: dict[str, HandoffBundleRecord] = {}
+        self._bundles: dict[str, HandoffBundleRecord] = BoundedDict(max_bundles)
         self._serializer = TOONSerializer()
 
     @classmethod
@@ -88,6 +90,9 @@ class HandoffBundleRegistry:
     ) -> dict[str, Any]:
         with self._lock:
             resolved_bundle_id = bundle_id or str(uuid4())
+            existing = self._bundles.get(resolved_bundle_id)
+            if existing is not None and existing.scoped_doc_id != scoped_doc_id:
+                raise ValueError(f"Bundle id '{resolved_bundle_id}' is already in use")
             timestamp = created_at or _utc_now()
             artifact_payload = deepcopy(artifact)
             artifact_payload["bundle_id"] = resolved_bundle_id
@@ -109,6 +114,18 @@ class HandoffBundleRegistry:
             )
             self._bundles[resolved_bundle_id] = record
             return record.to_dict(include_artifact=True)
+
+    def forget_document(self, scoped_doc_id: str) -> int:
+        """Delete the bundles of a document and return their number."""
+        with self._lock:
+            bundle_ids = [
+                bundle_id
+                for bundle_id, record in self._bundles.items()
+                if record.scoped_doc_id == scoped_doc_id
+            ]
+            for bundle_id in bundle_ids:
+                del self._bundles[bundle_id]
+            return len(bundle_ids)
 
     def list_bundles(
         self,

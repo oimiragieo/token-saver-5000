@@ -258,7 +258,7 @@ def _assert_exact_value_and_type(actual: Any, expected: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. CLIOutputOptimizer: RTK caching + precompiled regex parity
+# CLIOutputOptimizer: cached lookup of the rtk executable and precompiled patterns
 # ---------------------------------------------------------------------------
 
 
@@ -494,7 +494,7 @@ class TestCLIOutputOptimizerPerfAndParity:
                 json_text,
                 None,
                 "json_output",
-                "ok: True\nitems: [2 items, +1 more]\n    a: 1\nmeta: {1 keys}",
+                "ok: true\nitems: [2 items, +1 more]\n    a: 1\nmeta: {1 keys}",
             ),
             (progress_text, "progress_output", "progress_output", "Start step\nEnd step"),
             (

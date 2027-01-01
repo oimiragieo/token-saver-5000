@@ -203,8 +203,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
         description=(
             "Get a detailed report of token savings for this session. "
             "Shows total tokens saved, dollars saved, compression ratios, "
-            "per-tool breakdown, monthly projection, and ROI vs the Pro plan. "
-            "Use this to justify the value of token compression to your team."
+            "and a breakdown by tool. Costs are estimates from the list price of input tokens. "
+            "A monthly projection is included after 24 hours of data."
         ),
         inputSchema={
             "type": "object",
@@ -222,7 +222,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
         description=(
             "Get a compact one-line savings summary. "
             "Embed this in other tool responses to show real-time savings. "
-            "Example: 'Saved 3,400 tokens ($0.051) | Session: $2.34 saved (8.1x ROI)'"
+            "Example: 'Saved 3,400 tokens ($0.01) across 12 operations'"
         ),
         inputSchema={
             "type": "object",
@@ -306,16 +306,16 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="get_original_output",
         description=(
-            "Retrieve the original (pre-compression) content for a tee entry. "
-            "When compression is aggressive (>80%), the original is automatically saved. "
-            "Use this to recover full output when the compressed version lost important details."
+            "Return the complete text of a command output that filter_cli_output shortened. "
+            "The server saves the original when filtering removes at least 80% of the text. "
+            "Use this when the shortened output lacks a detail that you need."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "entry_id": {
                     "type": "string",
-                    "description": "Tee entry ID (returned in compressed output metadata)",
+                    "description": "The entry_id returned by filter_cli_output or list_tee_entries",
                 },
                 **SCOPE_PROPERTIES,
             },

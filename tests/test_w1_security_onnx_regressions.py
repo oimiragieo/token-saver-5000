@@ -470,7 +470,7 @@ async def test_token_optimization_stores_isolate_accounts(monkeypatch, tmp_path:
         tok_a = registry_account.set("acct-tok-a")
         try:
             assert toh._session_config_store.get_config(sess).model_id == "gpt-4o"
-            store_a = toh._get_tee_store(sess)
+            store_a = toh._get_tee_store()
             entry_id = store_a.store(
                 "secret raw output " * 50,
                 "short",

@@ -7,12 +7,13 @@ calculations, per-model pricing, journal persistence, and JSON serialisability.
 
 from __future__ import annotations
 
+import asyncio
 import json
-import time
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.handlers.token_optimization_handlers import handle_calculate_roi
 from src.savings_tracker import SavingsEvent, SavingsTracker
 from src.cli_benchmark.pricing import PRICING
 
@@ -64,12 +65,14 @@ class TestRecord:
         assert event.tokens_saved == 0
         assert event.dollars_saved == 0.0
 
-    def test_record_zero_savings_when_compressed_exceeds_original(self):
-        """Expansion (compressed > original) must still yield 0 savings, not negative."""
+    def test_longer_result_counts_as_a_loss(self):
+        """A result with more tokens than its source reduces the total."""
         tracker = _make_tracker()
         event = tracker.record("ingest_context", original_tokens=50, compressed_tokens=200)
-        assert event.tokens_saved == 0
-        assert event.dollars_saved == 0.0
+        assert event.tokens_saved == -150
+        assert event.dollars_saved < 0
+        tracker.record("ingest_context", original_tokens=400, compressed_tokens=100)
+        assert tracker.get_report().total_tokens_saved == 150
 
     def test_record_event_stored_in_events_list(self):
         """After calling record(), the event appears in _events."""
@@ -94,9 +97,9 @@ class TestGetReportEmpty:
         assert report.total_dollars_saved == 0.0
         assert report.avg_compression_ratio == 0.0
         assert report.avg_savings_pct == 0.0
-        assert report.monthly_projected_savings == 0.0
-        assert report.roi_vs_pro_plan == 0.0
-        assert report.breakeven_operations == 0
+        assert report.monthly_projected_savings is None
+        assert report.roi_vs_pro_plan is None
+        assert report.breakeven_operations is None
         assert report.first_event_time is None
         assert report.last_event_time is None
         assert report.by_tool == {}
@@ -181,24 +184,35 @@ class TestGetReportMultipleEvents:
 
 
 class TestROICalculations:
-    def test_get_report_roi_calculation(self):
-        """roi_vs_pro_plan = monthly_projected_savings / 29.0."""
+    @staticmethod
+    def _tracker_with_span(hours, saved_per_operation=900_000):
         tracker = _make_tracker()
-        # inject events with a wide enough time span to trigger projection
-        t0 = time.time() - 7200  # 2 hours ago
-        for i in range(10):
-            tracker.record("ingest_context", 10_000, 1_000)
-            # backdate the event by spacing them over the span
-            tracker._events[-1].timestamp = t0 + i * 720  # 12 min apart
+        for index in range(11):
+            tracker.record("ingest_context", 1_000_000, 1_000_000 - saved_per_operation)
+            tracker._events[-1].timestamp = 1_700_000_000 + index * hours * 360
+        return tracker
 
+    def test_projection_uses_the_rate_of_the_recorded_period(self):
+        report = self._tracker_with_span(hours=48).get_report()
+        assert report.monthly_projected_savings == pytest.approx(
+            report.total_dollars_saved * 15, abs=0.01
+        )
+        assert report.roi_vs_pro_plan == pytest.approx(
+            report.monthly_projected_savings / SavingsTracker.PRO_PLAN_PRICE, abs=0.1
+        )
+
+    @pytest.mark.parametrize("hours", [0, 0.1, 23])
+    def test_less_than_a_day_gives_no_projection(self, hours):
+        tracker = self._tracker_with_span(hours)
         report = tracker.get_report()
-        # ROI must be positive and equal to projected / 29
-        assert report.roi_vs_pro_plan >= 0.0
-        if report.monthly_projected_savings > 0:
-            expected_roi = round(
-                report.monthly_projected_savings / SavingsTracker.PRO_PLAN_PRICE, 1
-            )
-            assert report.roi_vs_pro_plan == pytest.approx(expected_roi, abs=0.1)
+        assert report.monthly_projected_savings is None
+        assert report.roi_vs_pro_plan is None
+        assert "projected" not in tracker.get_inline_summary(tracker._events[-1]).lower()
+
+    def test_losses_are_projected_as_losses(self):
+        report = self._tracker_with_span(48, saved_per_operation=-100_000).get_report()
+        assert report.monthly_projected_savings < 0
+        assert report.breakeven_operations is None
 
     def test_get_report_breakeven_operations(self):
         """breakeven_operations = PRO_PLAN_PRICE / savings_per_op (integer)."""
@@ -208,14 +222,14 @@ class TestROICalculations:
         report = tracker.get_report()
 
         assert report.breakeven_operations > 0
-        # breakeven ≈ 29 / 3.0 = 9 (integer floor)
-        assert report.breakeven_operations == int(
-            SavingsTracker.PRO_PLAN_PRICE / report.total_dollars_saved
-        )
+        # 49 / 3.0 = 16.3: the 17th operation covers the price.
+        assert report.breakeven_operations == 17
 
-    def test_pro_plan_price_constant(self):
-        """PRO_PLAN_PRICE must remain $29.0."""
-        assert SavingsTracker.PRO_PLAN_PRICE == 29.0
+    def test_every_report_uses_the_same_price(self):
+        from src.cli_benchmark.pricing import PRO_PLAN_PRICE
+
+        plan = json.loads(asyncio.run(handle_calculate_roi({}, {})))["pro_plan_cost_monthly"]
+        assert SavingsTracker.PRO_PLAN_PRICE == PRO_PLAN_PRICE == plan
 
 
 # ---------------------------------------------------------------------------

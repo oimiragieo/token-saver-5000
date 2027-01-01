@@ -255,7 +255,7 @@ class TestW3AuditRegressions:
     async def test_handle_get_original_output_enforces_scope(self):
         from src.handlers import token_optimization_handlers as toh
 
-        store = toh._get_tee_store("s_scope")
+        store = toh._get_tee_store()
         eid = store.store(
             "scoped original",
             "comp",

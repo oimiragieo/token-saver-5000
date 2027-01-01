@@ -2,6 +2,7 @@
 
 from .. import constants
 from ..account_registry import account_scope
+from ..structured_bundles import HandoffBundleRegistry
 from .compression_handlers_common import (
     chunks_for_file,
     classify_estimate_accuracy,
@@ -1197,6 +1198,7 @@ Tip: Use list_documents() to see all available documents first
     # mutation only when the compressor exposes real dicts (plain
     # SemanticCompressor).
     memory_error: Exception | None = None
+    bundles_deleted = 0
     try:
         compressor = context["compressor"]
         if hasattr(compressor, "delete_document_from_memory"):
@@ -1216,6 +1218,8 @@ Tip: Use list_documents() to see all available documents first
 
         # Remove retrieval history (plain dict on context — safe to mutate directly)
         context["retrieval_history"].pop(scoped_file_id, None)
+        bundles = context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
+        bundles_deleted = bundles.forget_document(scoped_file_id)
         with account_scope(context):
             for store in ("_temporal_graph", "_access_tracker", "_compression_replay"):
                 await _call_explicit_optional_method(
@@ -1272,6 +1276,8 @@ Tip: Use list_documents() to see all available documents first
         ) from memory_error
 
     cleared_items = ["  -In-memory semantic graph"]
+    if bundles_deleted:
+        cleared_items.append(f"  -Handoff bundles: {bundles_deleted}")
     warnings = []
     if persistence_deleted:
         cleared_items.append("  -Persistent storage (ChromaDB/JSON)")

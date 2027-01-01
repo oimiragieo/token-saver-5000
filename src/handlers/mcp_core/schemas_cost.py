@@ -49,9 +49,9 @@ COST_TOOLS: list = [
     Tool(
         name="calculate_roi",
         description=(
-            "Calculate ROI of using gotcontext compression vs raw token usage. "
-            "Shows monthly cost comparison: without vs with compression, Pro plan cost, "
-            "net savings, and ROI multiplier. Powers the website ROI calculator."
+            "Estimate the monthly cost of input tokens with and without compression, "
+            "and compare the savings with the price of the hosted Pro plan. "
+            "The estimate uses the numbers that you supply, not recorded usage."
         ),
         inputSchema={
             "type": "object",
@@ -72,7 +72,7 @@ COST_TOOLS: list = [
                 },
                 "compression_ratio": {
                     "type": "number",
-                    "description": "Expected compression ratio 0-1 (default 0.85 = 85%)",
+                    "description": "Assumed share of tokens that compression removes, 0 to 1 (default 0.85)",
                 },
                 **SCOPE_PROPERTIES,
             },

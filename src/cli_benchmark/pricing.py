@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+# Monthly price in USD of one seat of the hosted Pro plan, for comparison in reports.
+PRO_PLAN_PRICE = 49.0
+
 # Per million tokens pricing
 PRICING: dict[str, dict[str, float]] = {
     # Claude models — verified vs OpenRouter + tokencost.app 2026-06-03.

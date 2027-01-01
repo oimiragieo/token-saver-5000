@@ -384,6 +384,10 @@ MAX_EVIDENCE_BUNDLES = int(os.getenv("MAX_EVIDENCE_BUNDLES", "1000"))
 if MAX_EVIDENCE_BUNDLES < 1:
     raise ValueError("MAX_EVIDENCE_BUNDLES must be >= 1")
 
+MAX_HANDOFF_BUNDLES = int(os.getenv("MAX_HANDOFF_BUNDLES", "500"))
+if MAX_HANDOFF_BUNDLES < 1:
+    raise ValueError("MAX_HANDOFF_BUNDLES must be >= 1")
+
 MAX_REPLAY_LOG_ENTRIES = int(os.getenv("MAX_REPLAY_LOG_ENTRIES", "1000"))
 if MAX_REPLAY_LOG_ENTRIES < 1:
     raise ValueError("MAX_REPLAY_LOG_ENTRIES must be >= 1")

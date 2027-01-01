@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.cli_benchmark.pricing import PRO_PLAN_PRICE
 from scripts.benchmark_cujs import (
     CUJBaseline,
     CUJResult,
@@ -282,25 +283,17 @@ def test_cuj_6_dollars_saved_positive(cuj6: CUJResult) -> None:
     assert saved > 0, f"Expected positive dollars saved, got {saved}"
 
 
-def test_cuj_6_roi_computed(cuj6: CUJResult) -> None:
+def test_cuj_6_has_no_projection_from_seconds_of_data(cuj6: CUJResult) -> None:
     report_step = next(s for s in cuj6.steps if s.name == "get_report")
-    roi = report_step.extra.get("roi_vs_pro_plan", 0.0)
-    assert roi > 0, f"Expected ROI > 0, got {roi}"
+    assert report_step.extra["monthly_projected_savings"] is None
+    assert report_step.extra["roi_vs_pro_plan"] is None
 
 
-def test_cuj_6_breakeven_reasonable(cuj6: CUJResult) -> None:
-    report_step = next(s for s in cuj6.steps if s.name == "get_report")
-    breakeven = report_step.extra.get("breakeven_operations", 999_999)
-    assert breakeven < 1000, f"Expected breakeven < 1000 operations, got {breakeven}"
-
-
-def test_cuj_6_monthly_savings_exceeds_pro_plan(cuj6: CUJResult) -> None:
-    """Projected monthly savings should exceed the $29 Pro plan price."""
-    report_step = next(s for s in cuj6.steps if s.name == "get_report")
-    monthly = report_step.extra.get("monthly_projected_savings", 0.0)
-    assert (
-        monthly > 29.0
-    ), f"Expected monthly projected savings > $29 (Pro plan), got ${monthly:.2f}"
+def test_cuj_6_breakeven_covers_the_plan_price(cuj6: CUJResult) -> None:
+    extra = next(s for s in cuj6.steps if s.name == "get_report").extra
+    saved_per_operation = extra["total_dollars_saved"] / 10
+    assert (extra["breakeven_operations"] - 1) * saved_per_operation < PRO_PLAN_PRICE
+    assert extra["breakeven_operations"] * saved_per_operation >= PRO_PLAN_PRICE
 
 
 def test_cuj_6_compression_ratio_above_10x(cuj6: CUJResult) -> None:

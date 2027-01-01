@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from typing import Any, Dict
 
 from ..token_estimation import TokenEstimator
@@ -352,6 +353,19 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
             )
         except Exception as exc:
             logger.warning(f"SavingsTracker.record failed for filter_cli_output: {exc}")
+        entry_id = None
+        try:
+            entry_id = _get_tee_store().store(
+                original_text=text,
+                compressed_text=result.filtered_text,
+                compression_pct=result.compression_pct,
+                source="cli_optimizer",
+                command_hint=result.command_detected,
+                workspace_id=_ws,
+                session_id=_sid,
+            )
+        except OSError as exc:
+            logger.warning(f"Original output was not saved: {exc}")
 
     tool_key: str | None = None
     if text:
@@ -387,6 +401,8 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
     }
     if tool_key is not None:
         payload["tool_key"] = tool_key
+    if entry_id is not None:
+        payload["entry_id"] = entry_id
     return json.dumps(payload)
 
 
@@ -434,8 +450,11 @@ async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any
             "message": (
                 f"Session savings: {report.total_tokens_saved:,} tokens "
                 f"(${report.total_dollars_saved:.2f}). "
-                f"Projected monthly: ${report.monthly_projected_savings:.2f} "
-                f"({report.roi_vs_pro_plan}x ROI vs $29/mo Pro plan)."
+                + (
+                    "A monthly projection needs at least 24 hours of data."
+                    if report.monthly_projected_savings is None
+                    else f"Projected for 30 days: ${report.monthly_projected_savings:.2f}."
+                )
             ),
         }
     )
@@ -551,23 +570,22 @@ async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any
         f"Saved {report.total_tokens_saved:,} tokens "
         f"(${report.total_dollars_saved:.2f}) across {report.total_operations} operations"
     )
-    if report.roi_vs_pro_plan > 0:
-        summary += f" | {report.roi_vs_pro_plan}x ROI vs Pro plan"
 
     return json.dumps({"status": "success", "summary": summary})
 
 
-# Module-level tee store cache (keyed by session_id, isolated per account)
+# One store for each account and directory. Entries record their session.
 _tee_stores: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
-def _get_tee_store(session_id: str = "default") -> Any:
-    """Return the TeeStore for *session_id*, creating it on first access."""
-    from ..tee_recovery import create_tee_store
+def _get_tee_store() -> Any:
+    """Return the store of original output for the current account."""
+    from ..tee_recovery import create_tee_store, get_default_tee_dir
 
-    if session_id not in _tee_stores:
-        _tee_stores[session_id] = create_tee_store(persist=True)
-    return _tee_stores[session_id]
+    directory = get_default_tee_dir()
+    if directory not in _tee_stores:
+        _tee_stores[directory] = create_tee_store()
+    return _tee_stores[directory]
 
 
 async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
@@ -582,7 +600,7 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     with account_scope(context):
-        store = _get_tee_store(session_id)
+        store = _get_tee_store()
         try:
             entry = store.get(entry_id, workspace_id=workspace_id, session_id=session_id)
         except PermissionError as exc:
@@ -633,7 +651,7 @@ async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any])
     source = args.get("source")
 
     with account_scope(context):
-        store = _get_tee_store(session_id)
+        store = _get_tee_store()
         entries = store.list_entries(
             limit=limit, source=source, workspace_id=workspace_id, session_id=session_id
         )
@@ -655,7 +673,7 @@ async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) 
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     with account_scope(context):
-        store = _get_tee_store(session_id)
+        store = _get_tee_store()
         return json.dumps(
             {"status": "success", **store.stats(workspace_id=workspace_id, session_id=session_id)}
         )
@@ -706,27 +724,25 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
     )
 
 
-# Default compression ratio for ROI calculations (conservative)
+# Share of tokens that the ROI estimate assumes compression removes, unless the caller supplies it
 _DEFAULT_COMPRESSION_RATIO = 0.85
 
-# Pro plan price per user per month — matches the live Polar / pricing-page Pro ($49/mo).
-# Was $29 (the original GTM anchor); raised to reflect hosting-cost reality so the ROI
-# calculator users see does not OVERSTATE savings against a stale, cheaper plan price.
-_PRO_PLAN_PRICE = 49.0
+
+def _number(args: Dict[str, Any], name: str, default: float, low: float, high: float) -> Any:
+    value = args.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        raise ValueError(f"{name} must be a number from {low:g} to {high:g}")
+    return value
 
 
 async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle calculate_roi tool call.
-
-    Calculates ROI of using gotcontext compression vs raw token usage.
-    Shows monthly cost comparison and payback analysis.
-    """
-    from ..cli_benchmark.pricing import PRICING, get_model_rates
+    """Estimate the monthly cost of input tokens with and without compression."""
+    from ..cli_benchmark.pricing import PRICING, PRO_PLAN_PRICE, get_model_rates
 
     model = args.get("model", "claude-sonnet-4-6")
-    tokens_per_day = args.get("tokens_per_day", 500_000)
-    team_size = args.get("team_size", 1)
-    compression_ratio = args.get("compression_ratio", _DEFAULT_COMPRESSION_RATIO)
+    tokens_per_day = _number(args, "tokens_per_day", 500_000, 0, 1e15)
+    team_size = _number(args, "team_size", 1, 1, 1e9)
+    compression_ratio = _number(args, "compression_ratio", _DEFAULT_COMPRESSION_RATIO, 0, 1)
 
     rates = get_model_rates(model)
     input_rate = rates.get("input", 0)  # per million tokens
@@ -741,21 +757,25 @@ async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) ->
     tokens_saved = monthly_tokens - monthly_compressed
     dollars_saved = cost_without - cost_with
 
-    pro_plan_cost = _PRO_PLAN_PRICE * team_size
+    pro_plan_cost = PRO_PLAN_PRICE * team_size
     net_savings = dollars_saved - pro_plan_cost
-    roi_multiplier = dollars_saved / pro_plan_cost if pro_plan_cost > 0 else 0
+    roi_multiplier = dollars_saved / pro_plan_cost
+    payback_days = None
+    payback = "The savings do not cover the price of the plan."
+    if net_savings >= 0:
+        payback_days = math.ceil(pro_plan_cost / (dollars_saved / working_days))
+        payback = f"The savings cover the price of the plan after {payback_days} working days."
 
     available_models = sorted(PRICING.keys() - {"default"})
 
     comparison = (
-        f"Without gotcontext: ${cost_without:,.2f}/mo\n"
-        f"With gotcontext:    ${cost_with:,.2f}/mo "
-        f"({compression_ratio * 100:.0f}% savings)\n"
-        f"Pro plan cost:      ${pro_plan_cost:,.2f}/mo "
-        f"(${_PRO_PLAN_PRICE:.0f}/user × {team_size} users)\n"
-        f"Net savings:        ${net_savings:,.2f}/mo "
-        f"({roi_multiplier:.1f}x ROI)\n"
-        f"Payback period:     Day 1"
+        f"Without compression: ${cost_without:,.2f} per month\n"
+        f"With compression:    ${cost_with:,.2f} per month "
+        f"(assumes {compression_ratio * 100:.0f}% fewer tokens)\n"
+        f"Pro plan:            ${pro_plan_cost:,.2f} per month "
+        f"(${PRO_PLAN_PRICE:.0f} for each of {team_size} users)\n"
+        f"Net savings:         ${net_savings:,.2f} per month\n"
+        f"{payback}"
     )
 
     return json.dumps(
@@ -773,6 +793,7 @@ async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) ->
             "pro_plan_cost_monthly": round(pro_plan_cost, 2),
             "net_savings_monthly": round(net_savings, 2),
             "roi_multiplier": round(roi_multiplier, 1),
+            "payback_working_days": payback_days,
             "comparison": comparison,
             "available_models": available_models,
         }

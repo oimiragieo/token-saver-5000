@@ -58,6 +58,40 @@ async def test_calculate_roi_custom_params():
 
 
 @pytest.mark.asyncio
+async def test_calculate_roi_reports_when_savings_cover_the_price():
+    from src.handlers.token_optimization_handlers import handle_calculate_roi
+
+    # 10 million tokens at $3 per million and a reduction of 50 % save $15 on each working day.
+    args = {"tokens_per_day": 10_000_000, "compression_ratio": 0.5}
+    result = json.loads(await handle_calculate_roi({}, args))
+    assert result["payback_working_days"] == 4
+    assert "4 working days" in result["comparison"]
+
+    result = json.loads(await handle_calculate_roi({}, {**args, "tokens_per_day": 10_000}))
+    assert result["payback_working_days"] is None
+    assert result["net_savings_monthly"] < 0
+    assert "do not cover" in result["comparison"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"compression_ratio": 1.5},
+        {"compression_ratio": -0.1},
+        {"tokens_per_day": -1},
+        {"team_size": 0},
+        {"compression_ratio": "high"},
+    ],
+)
+async def test_calculate_roi_rejects_values_out_of_range(arguments):
+    from src.handlers.token_optimization_handlers import handle_calculate_roi
+
+    with pytest.raises(ValueError, match=next(iter(arguments))):
+        await handle_calculate_roi({}, arguments)
+
+
+@pytest.mark.asyncio
 async def test_calculate_roi_unknown_model_uses_default():
     """Unknown model falls back to default pricing."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
@@ -94,11 +128,8 @@ async def test_calculate_roi_comparison_format():
 
     result = json.loads(await handle_calculate_roi({}, {}))
     comp = result["comparison"]
-    assert "Without gotcontext:" in comp
-    assert "With gotcontext:" in comp
-    assert "Pro plan cost:" in comp
-    assert "Net savings:" in comp
-    assert "ROI" in comp
+    for label in ("Without compression:", "With compression:", "Pro plan:", "Net savings:"):
+        assert label in comp
 
 
 # ─── Budget Monitor unit tests ───────────────────────────────────────────────

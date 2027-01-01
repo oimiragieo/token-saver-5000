@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from .bounded_registry import BoundedDict
+from .constants import MAX_SAVINGS_TRACKERS
 from .savings_tracker import SavingsTracker
 from .tee_recovery import TEE_MODE_ALWAYS, TeeStore
 from .token_estimation import TokenEstimator
@@ -67,7 +69,7 @@ class ContextVisibilityManager:
         self._tee_store = tee_store if tee_store is not None else TeeStore(mode=TEE_MODE_ALWAYS)
         self._estimator = token_estimator or TokenEstimator()
         self._tracker_factory = savings_tracker_factory
-        self._trackers: Dict[_Scope, SavingsTracker] = {}
+        self._trackers: Dict[_Scope, SavingsTracker] = BoundedDict(MAX_SAVINGS_TRACKERS)
         self._handles: Dict[_ScopedKey, ContextHandle] = {}
         self._originals: Dict[_ScopedKey, str] = {}
         self._tee_ids: Dict[_ScopedKey, str] = {}
@@ -120,6 +122,8 @@ class ContextVisibilityManager:
             workspace_id=workspace_id,
             session_id=session_id,
         )
+        for records in (self._handles, self._originals, self._tee_ids):
+            records.pop(scoped_key, None)
         self._handles[scoped_key] = handle
         self._originals[scoped_key] = original_text
 
@@ -136,8 +140,19 @@ class ContextVisibilityManager:
         )
         if tee_id:
             self._tee_ids[scoped_key] = tee_id
+        self._apply_limits()
 
         return handle
+
+    def _apply_limits(self) -> None:
+        """Forget outputs that the store has dropped, then the oldest ones above its limit."""
+        dropped = [key for key, tee_id in self._tee_ids.items() if tee_id not in self._tee_store]
+        excess = len(self._handles) - len(dropped) - self._tee_store.max_entries
+        if excess > 0:
+            dropped += [key for key in self._handles if key not in dropped][:excess]
+        for key in dropped:
+            for records in (self._handles, self._originals, self._tee_ids):
+                records.pop(key, None)
 
     @staticmethod
     def _dedup_keys(keys: list[str]) -> list[str]:

@@ -135,8 +135,6 @@ def compute_cost_savings(
         TokenSavingsTelemetry with cost savings breakdown
     """
     saved = original_tokens - compressed_tokens
-    model_aware = model is not None
-    reportable_saved = max(saved, 0) if model_aware else saved
     if model:
         try:
             profile = get_provider_profile(model)
@@ -151,7 +149,7 @@ def compute_cost_savings(
         input_cost_per_million = DEFAULT_COST_PER_MILLION
         output_cost_per_million = 0.0
         provider = "unknown"
-    cost_savings = (reportable_saved / 1_000_000) * input_cost_per_million
+    cost_savings = (saved / 1_000_000) * input_cost_per_million
     estimated_original_cost = (original_tokens / 1_000_000) * input_cost_per_million
     estimated_compressed_cost = (compressed_tokens / 1_000_000) * input_cost_per_million
     savings_pct = (saved / original_tokens * 100) if original_tokens > 0 else 0.0
@@ -159,7 +157,7 @@ def compute_cost_savings(
     return TokenSavingsTelemetry(
         original_tokens=original_tokens,
         compressed_tokens=compressed_tokens,
-        saved_tokens=reportable_saved,
+        saved_tokens=saved,
         model=model or "default",
         cost_per_million=input_cost_per_million,
         cost_savings_usd=round(cost_savings, 6),

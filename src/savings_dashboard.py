@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .cli_benchmark.pricing import get_model_rates
+from .savings_tracker import project_month
 from .session_journal import default_journal_dir
 
 _SECONDS_PER_DAY = 86_400
@@ -177,19 +178,11 @@ def format_summary(report: AggregatedReport) -> str:
         last = time.strftime("%Y-%m-%d %H:%M", time.localtime(report.last_event_time or 0))
         lines.append(f"Period:        {first} → {last}")
 
-    # ROI vs Pro plan
-    if report.total_events > 0 and report.first_event_time and report.last_event_time:
-        span = max(1.0, (report.last_event_time - report.first_event_time))
-        monthly_proj = report.total_dollars_saved * (30 * _SECONDS_PER_DAY / span)
-        if monthly_proj > 0:
-            roi = monthly_proj / 29.0
-            lines.extend(
-                [
-                    "",
-                    f"Monthly proj:  ${monthly_proj:.2f}",
-                    f"Pro plan ROI:  {roi:.1f}x (vs $29/mo)",
-                ]
-            )
+    projection = project_month(
+        report.total_dollars_saved, report.first_event_time, report.last_event_time
+    )
+    if projection is not None:
+        lines.append(f"Projection:    ${projection:.2f} in 30 days")
 
     return "\n".join(lines)
 
