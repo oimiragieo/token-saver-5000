@@ -1,12 +1,13 @@
-"""Limit on the number of large files.
+"""Limits on the size of files and functions.
 
-Source files should have at most 1000 lines and test files at most 2000. The baselines below
-are the number of files that exceed the limit. A higher count fails. A lower count fails as
-well, so that the baseline is reduced together with the files.
+Source files should have at most 1000 lines, test files at most 2000, and functions in ``src`` at
+most 200. The baselines below are the number of files that exceed the limit. A higher count
+fails. A lower count fails as well, so that the baseline is reduced together with the files.
 """
 
 from __future__ import annotations
 
+import ast
 import pathlib
 
 import pytest
@@ -17,8 +18,10 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _CORE_CEILING = 1000
 _TEST_CEILING = 2000
 
+_FUNCTION_CEILING = 200
+
 # Number of files above the limit. Reduce these values when files are split.
-_CORE_BASELINE = 4
+_CORE_BASELINE = 0
 _TEST_BASELINE = 0
 
 # Lower limit for the number of files found, in case the search finds nothing.
@@ -83,3 +86,16 @@ def test_oversized_file_count_only_ever_shrinks(
         f"{baseline}. Tighten it in this commit: set the baseline in "
         f"{pathlib.Path(__file__).name} to {count}."
     )
+
+
+def test_functions_are_not_longer_than_the_limit():
+    too_long = []
+    for path in _python_files(_ROOT / "src"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                length = node.end_lineno - node.lineno + 1
+                if length > _FUNCTION_CEILING:
+                    too_long.append(
+                        f"{path.relative_to(_ROOT)}:{node.lineno} {node.name}: {length}"
+                    )
+    assert too_long == [], "Split these functions: " + ", ".join(too_long)

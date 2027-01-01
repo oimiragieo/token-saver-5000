@@ -529,7 +529,7 @@ class TestMaskedNearDupCollapse:
 
     def test_uuid_masked_as_one_unit_by_mask_line(self):
         """A UUID is replaced by one placeholder."""
-        from src.cli_output_optimizer import _mask_line
+        from src.cli_generic_cleanup import _mask_line
 
         a = _mask_line("request 550e8400-e29b-41d4-a716-446655440000 done")
         b = _mask_line("request 6ba7b810-9dad-11d1-80b4-00c04fd430c8 done")
@@ -539,7 +539,7 @@ class TestMaskedNearDupCollapse:
     def test_plain_numbers_never_masked_by_mask_line(self):
         """Direct unit check: `_mask_line` leaves plain integers/decimals
         untouched -- only timestamps/UUIDs/long hex blobs are masked."""
-        from src.cli_output_optimizer import _mask_line
+        from src.cli_generic_cleanup import _mask_line
 
         assert _mask_line("processed batch 1: 137 records") != _mask_line(
             "processed batch 2: 274 records"
@@ -599,7 +599,7 @@ class TestDistinctNumericData:
 
     def test_mask_line_keeps_distinct_hex_looking_digit_runs(self):
         """Different numbers of eight digits stay different, although they are valid hex."""
-        from src.cli_output_optimizer import _mask_line
+        from src.cli_generic_cleanup import _mask_line
 
         a = _mask_line("batch 12345678: processing")
         b = _mask_line("batch 12345679: processing")
@@ -649,7 +649,7 @@ class TestStructuredContentBypass:
         assert result == text
 
     def test_is_structured_line_detector_directly(self):
-        from src.cli_output_optimizer import _is_structured_line
+        from src.cli_generic_cleanup import _is_structured_line
 
         assert _is_structured_line('{"id": 1, "name": "alice"}')
         assert _is_structured_line('{"id": 1, "name": "alice"},')
@@ -681,7 +681,7 @@ class TestStructuredContentBypass:
         """Direct unit check: the shape-based detector fires on a
         >2000-char JSON object without needing (or risking) a full
         `json.loads` parse of the whole line."""
-        from src.cli_output_optimizer import _is_structured_line
+        from src.cli_generic_cleanup import _is_structured_line
 
         long_obj = '{"id": 1, "payload": "' + ("x" * 2100) + '"}'
         assert len(long_obj) > 2000
@@ -733,7 +733,7 @@ class TestLengthCeiling:
         assert "similar lines elided" not in result
 
     def test_is_collapsible_content_line_rejects_oversized_lines_directly(self):
-        from src.cli_output_optimizer import _is_collapsible_content_line
+        from src.cli_generic_cleanup import _is_collapsible_content_line
 
         short_line = "a normal log line with plenty of content here"
         long_line = "a normal log line with plenty of content here " + ("x" * 2000)
@@ -741,7 +741,7 @@ class TestLengthCeiling:
         assert not _is_collapsible_content_line(long_line)
 
     def test_line_at_exactly_the_ceiling_is_still_collapsible(self):
-        from src.cli_output_optimizer import _MAX_COLLAPSE_LINE_CHARS, _is_collapsible_content_line
+        from src.cli_generic_cleanup import _MAX_COLLAPSE_LINE_CHARS, _is_collapsible_content_line
 
         exactly_at_ceiling = "x" * _MAX_COLLAPSE_LINE_CHARS
         one_over_ceiling = "x" * (_MAX_COLLAPSE_LINE_CHARS + 1)
