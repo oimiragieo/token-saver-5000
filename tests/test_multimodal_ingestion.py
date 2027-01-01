@@ -40,6 +40,20 @@ def test_build_multimodal_request_normalizes_supported_payloads(tmp_path):
     assert any(entry.get("media_kind") == "image" for entry in manifest)
 
 
+def test_text_documents_keep_their_titles_without_images():
+    documents = [
+        {"title": "Scope", "text": "Keep the full source."},
+        {"title": "Review", "text": "Read each passage.", "image_paths": []},
+    ]
+    content, manifest = build_multimodal_request({"document_items": documents}, path_validator=None)
+
+    assert [(item["metadata"]["title"], item["content"]) for item in content] == [
+        ("Scope", "Keep the full source."),
+        ("Review", "Read each passage."),
+    ]
+    assert manifest == [{"type": "document", "title": doc["title"]} for doc in documents]
+
+
 def test_build_multimodal_request_rejects_video_payloads():
     with pytest.raises(ValueError, match="Video files are not supported"):
         build_multimodal_request(
