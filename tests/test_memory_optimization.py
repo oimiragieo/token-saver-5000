@@ -50,7 +50,6 @@ class TestONNXEmbeddings:
     """Test ONNX-optimized embedding functionality."""
 
     def test_onnx_manager_initialization(self):
-        """Test ONNX embedding manager initialization."""
         manager = ONNXEmbeddingManager(model_name="sentence-transformers/all-MiniLM-L6-v2")
 
         assert manager.model_name == "sentence-transformers/all-MiniLM-L6-v2"
@@ -58,7 +57,6 @@ class TestONNXEmbeddings:
         assert manager._initialized is False  # Lazy initialization
 
     def test_onnx_encode_single_text(self):
-        """Test ONNX encoding of single text."""
         manager = ONNXEmbeddingManager()
 
         embedding = manager.encode("hello world")
@@ -68,7 +66,6 @@ class TestONNXEmbeddings:
         assert np.linalg.norm(embedding) > 0  # Non-zero embedding
 
     def test_onnx_encode_multiple_texts(self):
-        """Test ONNX encoding of multiple texts."""
         manager = ONNXEmbeddingManager()
 
         texts = ["hello world", "foo bar", "test document"]
@@ -79,7 +76,6 @@ class TestONNXEmbeddings:
         assert not np.array_equal(embeddings[0], embeddings[1])  # Different embeddings
 
     def test_onnx_normalization(self):
-        """Test ONNX embedding normalization."""
         manager = ONNXEmbeddingManager()
 
         # Normalized embeddings (default)
@@ -345,7 +341,6 @@ class TestEmbeddingTierSwitching:
         assert manager.get_tier() == EmbeddingTier.TFIDF
 
     def test_standard_tier_encoding(self):
-        """Test encoding with STANDARD tier."""
         manager = EmbeddingManager(tier=EmbeddingTier.STANDARD)
 
         embeddings = manager.encode(["hello world", "foo bar"])
@@ -356,7 +351,6 @@ class TestEmbeddingTierSwitching:
 
     @pytest.mark.skipif(not ONNX_AVAILABLE, reason="ONNX not available")
     def test_onnx_tier_encoding(self):
-        """Test encoding with ONNX tier."""
         manager = EmbeddingManager(tier=EmbeddingTier.ONNX)
 
         embeddings = manager.encode(["hello world", "foo bar"])

@@ -54,12 +54,10 @@ class TestInputValidation:
         assert len(results) == 0  # Should return empty results, not crash
 
     def test_modulate_region_empty_node_list(self):
-        """Test modulating with empty node list"""
         result = self.compressor.modulate_region([], FidelityLevel.RAW)
         assert "MODULATED CONTENT" in result  # Should return header even if empty
 
     def test_modulate_region_invalid_node_id(self):
-        """Test modulating with invalid node ID"""
         result = self.compressor.modulate_region(["invalid_node_id"], FidelityLevel.RAW)
         assert "not found" in result.lower()
 
@@ -73,7 +71,6 @@ class TestResourceLimits:
     """Test resource limit enforcement"""
 
     def test_document_size_limit_exceeded(self):
-        """Test document exceeding size limit"""
         manager = ResourceManager(ResourceLimits(max_document_size_mb=0.001))  # 1KB limit
 
         # Create 2MB document
@@ -84,7 +81,6 @@ class TestResourceLimits:
         assert "exceeds limit" in msg.lower()
 
     def test_total_storage_limit_exceeded(self):
-        """Test total storage limit"""
         manager = ResourceManager(ResourceLimits(max_total_storage_mb=1.0))
 
         # Register several documents
@@ -180,7 +176,6 @@ class TestAFMEdgeCases:
         assert len(self.manager.messages) == 0
 
     def test_very_long_message(self):
-        """Test handling very long messages"""
         # Create 10,000 token message
         long_message = " ".join(["word"] * 10000)
 
@@ -215,7 +210,6 @@ class TestDataIntegrity:
         assert "Second version" in skeleton or "duplicate_test" in skeleton
 
     def test_special_characters_in_text(self):
-        """Test handling special characters"""
         special_text = """
         Document with special chars: <>&"'
         Unicode: 你好 世界 🎉
@@ -299,7 +293,6 @@ Third paragraph here."""
         assert "First paragraph" in chunks[0]
 
     def test_extract_key_entities(self):
-        """Test entity extraction"""
         compressor = SemanticCompressor()
 
         text = "The Quantum Algorithm uses Shor Code for Error Correction in IBM systems."
@@ -492,7 +485,6 @@ class TestFileSyncEdgeCases:
         assert "deleted" in status["reason"].lower()
 
     def test_permission_error_during_read(self):
-        """Test handling of permission errors"""
         import tempfile
         import stat
 
@@ -637,8 +629,6 @@ class TestFileSyncEdgeCases:
 
 
 class TestVersionManagerEdgeCases:
-    """Version manager edge cases"""
-
     def setup_method(self):
         """Initialize for each test"""
         from src.version_manager import VersionManager

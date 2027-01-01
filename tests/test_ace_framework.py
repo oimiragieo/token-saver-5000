@@ -108,7 +108,6 @@ def test_bullet_update_performance_failure(sample_bullet):
 
 
 def test_bullet_success_rate_calculation(sample_bullet):
-    """Test success rate calculation"""
     # Initial state: no usage
     assert sample_bullet.success_rate == 0.5
 
@@ -164,7 +163,6 @@ def test_context_creation():
 
 
 def test_context_add_bullet(embedding_manager):
-    """Test adding bullets to context"""
     context = ACEContext()
     text = "Test bullet"
     text_model = embedding_manager.get_text_embedder()
@@ -208,7 +206,6 @@ def test_context_update_bullet(sample_context):
 
 
 def test_context_remove_bullet(sample_context):
-    """Test removing bullet from context"""
     bullet_id = list(sample_context.bullets.keys())[0]
     old_count = len(sample_context.bullets)
     old_version = sample_context.version
@@ -278,7 +275,6 @@ def test_generator_creation(embedding_manager):
 
 
 def test_generator_trajectory_generation(sample_context, embedding_manager):
-    """Test trajectory generation"""
     generator = ACEGenerator(embedding_manager)
     task = "Explain quantum computing to a beginner"
 

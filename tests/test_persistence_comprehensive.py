@@ -200,7 +200,6 @@ class TestDocumentPersistence:
         assert doc_file.exists()
 
     def test_load_document_json_fallback(self, persistence_manager, sample_document_data):
-        """Test document load using JSON fallback."""
         # Force JSON fallback
         persistence_manager.use_chromadb = False
 
@@ -226,7 +225,6 @@ class TestDocumentPersistence:
         assert loaded_data is None
 
     def test_list_documents_json_fallback(self, persistence_manager, sample_document_data):
-        """Test listing documents using JSON fallback."""
         persistence_manager.use_chromadb = False
 
         # Save multiple documents
@@ -268,7 +266,6 @@ class TestDocumentPersistence:
         assert doc_list == ["test_doc"]
 
     def test_delete_document_json_fallback(self, persistence_manager, sample_document_data):
-        """Test document deletion using JSON fallback."""
         persistence_manager.use_chromadb = False
 
         # Save document
@@ -372,7 +369,6 @@ class TestDocumentPersistence:
     def test_save_document_preserves_importance_scores(
         self, persistence_manager, sample_document_data
     ):
-        """Test that save_document preserves importance scores."""
         persistence_manager.use_chromadb = False
 
         persistence_manager.save_document(
@@ -390,7 +386,6 @@ class TestDocumentPersistence:
     def test_save_document_preserves_graph_structure(
         self, persistence_manager, sample_document_data
     ):
-        """Test that save_document preserves graph structure."""
         persistence_manager.use_chromadb = False
 
         persistence_manager.save_document(
@@ -503,7 +498,6 @@ class TestAFMHistoryPersistence:
         assert loaded_data is None
 
     def test_list_afm_sessions(self, persistence_manager):
-        """Test listing AFM sessions."""
         from src.afm import Message
 
         messages = [Message(role="user", content="Test", turn_index=0)]
@@ -543,7 +537,6 @@ class TestAFMHistoryPersistence:
         assert success is False
 
     def test_save_afm_history_preserves_metadata(self, persistence_manager):
-        """Test that save_afm_history preserves metadata."""
         from src.afm import Message
 
         messages = [Message(role="user", content="Test", turn_index=0)]
@@ -581,10 +574,7 @@ class TestAFMHistoryPersistence:
 
 
 class TestFileSyncMetadataPersistence:
-    """Test file sync metadata persistence."""
-
     def test_save_file_sync_metadata(self, persistence_manager):
-        """Test saving file sync metadata."""
         metadata_dict = {
             "doc1": {
                 "file_path": "/path/to/doc1.txt",
@@ -607,7 +597,6 @@ class TestFileSyncMetadataPersistence:
         assert sync_file.exists()
 
     def test_load_file_sync_metadata(self, persistence_manager):
-        """Test loading file sync metadata."""
         metadata_dict = {
             "doc1": {
                 "file_path": "/path/to/doc1.txt",
@@ -632,7 +621,6 @@ class TestFileSyncMetadataPersistence:
         assert loaded_metadata is None
 
     def test_save_file_sync_metadata_overwrites_existing(self, persistence_manager):
-        """Test that saving file sync metadata overwrites existing."""
         # Save original
         original_metadata = {"doc1": {"mtime": 123}}
         persistence_manager.save_file_sync_metadata(original_metadata)
@@ -648,7 +636,6 @@ class TestFileSyncMetadataPersistence:
         assert "doc2" in loaded_metadata
 
     def test_save_file_sync_metadata_with_empty_dict(self, persistence_manager):
-        """Test saving empty file sync metadata dict."""
         success = persistence_manager.save_file_sync_metadata({})
 
         assert success is True
@@ -657,7 +644,6 @@ class TestFileSyncMetadataPersistence:
         assert loaded_metadata == {}
 
     def test_load_corrupted_file_sync_metadata(self, persistence_manager):
-        """Test loading corrupted file sync metadata."""
         # Manually create corrupted JSON file
         sync_file = persistence_manager.storage_dir / "file_sync_metadata.json"
         with open(sync_file, "w") as f:
@@ -695,7 +681,6 @@ class TestErrorHandlingAndRecovery:
             assert manager.chroma_client is None
 
     def test_save_document_with_permission_error(self, persistence_manager, sample_document_data):
-        """Test save_document with permission error."""
         persistence_manager.use_chromadb = False
 
         # Mock tempfile.mkstemp to raise PermissionError (atomic writes use mkstemp, not open)
@@ -711,7 +696,6 @@ class TestErrorHandlingAndRecovery:
             assert success is False
 
     def test_list_documents_with_unreadable_directory(self, persistence_manager):
-        """Test list_documents with unreadable directory."""
         persistence_manager.use_chromadb = False
 
         # Make directory unreadable
@@ -727,7 +711,6 @@ class TestErrorHandlingAndRecovery:
             os.chmod(persistence_manager.documents_dir, 0o755)
 
     def test_delete_document_with_permission_error(self, persistence_manager, sample_document_data):
-        """Test delete_document with permission error."""
         persistence_manager.use_chromadb = False
 
         # Save document first
@@ -757,7 +740,6 @@ class TestErrorHandlingAndRecovery:
                 os.chmod(doc_file, 0o644)
 
     def test_save_afm_history_with_permission_error(self, persistence_manager):
-        """Test save_afm_history with permission error."""
         from src.afm import Message
 
         messages = [Message(role="user", content="Test", turn_index=0)]
@@ -770,7 +752,6 @@ class TestErrorHandlingAndRecovery:
             assert success is False
 
     def test_save_file_sync_metadata_with_permission_error(self, persistence_manager):
-        """Test save_file_sync_metadata with permission error."""
         metadata = {"doc1": {"mtime": 123}}
 
         denied = PermissionError("Permission denied")
@@ -781,7 +762,6 @@ class TestErrorHandlingAndRecovery:
             assert success is False
 
     def test_load_document_exception_handling(self, persistence_manager):
-        """Test load_document exception handling."""
         # Mock _load_document_json to raise exception
         with patch.object(
             persistence_manager,
@@ -796,7 +776,6 @@ class TestErrorHandlingAndRecovery:
             assert loaded_data is None
 
     def test_save_document_exception_handling(self, persistence_manager, sample_document_data):
-        """Test save_document exception handling."""
         # Mock _save_document_json to raise exception
         with patch.object(
             persistence_manager,
@@ -816,7 +795,6 @@ class TestErrorHandlingAndRecovery:
             assert success is False
 
     def test_list_afm_sessions_with_permission_error(self, persistence_manager):
-        """Test list_afm_sessions with permission error."""
         # Make AFM directory unreadable
         os.chmod(persistence_manager.afm_dir, 0o000)
 
@@ -830,7 +808,6 @@ class TestErrorHandlingAndRecovery:
             os.chmod(persistence_manager.afm_dir, 0o755)
 
     def test_delete_afm_history_exception_handling(self, persistence_manager):
-        """Test delete_afm_history exception handling."""
         # Mock Path.unlink to raise exception
         with patch("pathlib.Path.unlink", side_effect=Exception("Unexpected error")):
             # Create dummy file first
@@ -845,7 +822,6 @@ class TestErrorHandlingAndRecovery:
             assert success is False
 
     def test_load_afm_history_corrupted_file(self, persistence_manager):
-        """Test loading AFM history with corrupted file."""
         # Create corrupted file
         history_file = persistence_manager.afm_dir / "corrupted.json"
         with open(history_file, "w") as f:
@@ -979,7 +955,6 @@ class TestConcurrentAccess:
         assert len(persistence_manager.list_afm_sessions()) == 5
 
     def test_concurrent_list_operations(self, persistence_manager, sample_document_data):
-        """Test concurrent list operations."""
         persistence_manager.use_chromadb = False
 
         # Pre-populate with documents
@@ -1046,7 +1021,6 @@ class TestConcurrentAccess:
         assert results["loads"] == [True] * 5
 
     def test_concurrent_delete_operations(self, persistence_manager, sample_document_data):
-        """Test concurrent delete operations."""
         persistence_manager.use_chromadb = False
 
         # Pre-populate with documents
@@ -1078,7 +1052,6 @@ class TestConcurrentAccess:
         assert len(persistence_manager.list_documents()) == 0
 
     def test_concurrent_file_sync_metadata_saves(self, persistence_manager):
-        """Test concurrent saves to file sync metadata."""
         results = []
 
         def save_metadata(doc_id):
@@ -1167,7 +1140,6 @@ class TestStorageStatsAndUtilities:
     """Test storage stats and utility methods."""
 
     def test_get_storage_stats_empty(self, persistence_manager):
-        """Test get_storage_stats with empty storage."""
         stats = persistence_manager.get_storage_stats()
 
         assert stats["storage_dir"] == str(persistence_manager.storage_dir)
@@ -1232,7 +1204,6 @@ class TestStorageStatsAndUtilities:
         assert stats["disk_usage_mb"] > 0.1  # At least 100KB
 
     def test_clear_all_json_fallback(self, persistence_manager, sample_document_data):
-        """Test clear_all using JSON fallback."""
         from src.afm import Message
 
         persistence_manager.use_chromadb = False
@@ -1265,7 +1236,6 @@ class TestStorageStatsAndUtilities:
         assert len(persistence_manager.list_afm_sessions()) == 0
 
     def test_clear_all_with_permission_error(self, persistence_manager, sample_document_data):
-        """Test clear_all with permission error."""
         persistence_manager.use_chromadb = False
 
         # Add document

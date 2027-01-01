@@ -150,7 +150,6 @@ class TestObservability_boost4b:
                 assert mgr._enabled is False
 
     def test_sampling_rate_always_off(self):
-        """Sampling rate 0."""
         # Just verify the flag is handled correctly
         from src.observability import ObservabilityManager
 
@@ -168,7 +167,6 @@ class TestObservability_boost4b:
         assert isinstance(OTLP_AVAILABLE, bool)
 
     def test_add_event_disabled(self):
-        """add_event when disabled."""
         from src.observability import ObservabilityManager
 
         mgr = ObservabilityManager.__new__(ObservabilityManager)
@@ -226,7 +224,6 @@ class TestStructuredLogging:
             assert result == {} or isinstance(result, dict)
 
     def test_get_current_context_empty_stacks(self):
-        """Empty context stacks."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -236,7 +233,6 @@ class TestStructuredLogging:
         assert isinstance(result, dict)
 
     def test_error_disabled(self):
-        """Error logging when disabled."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -246,7 +242,6 @@ class TestStructuredLogging:
         logger.error("test error")  # Should return early
 
     def test_operation_context_manager(self):
-        """Operation context."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -277,7 +272,6 @@ class TestHealth_boost4b:
             assert result.status.value == "unhealthy"
 
     def test_persistence_unexpected_data(self):
-        """Persistence returns unexpected data."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
@@ -300,7 +294,6 @@ class TestHealth_boost4b:
         assert result.details["error"] == "offline"
 
     def test_disk_space_failure(self):
-        """Disk space check failure."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
@@ -309,7 +302,6 @@ class TestHealth_boost4b:
             assert result.status.value == "degraded"
 
     def test_memory_usage_no_psutil(self):
-        """No psutil."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)

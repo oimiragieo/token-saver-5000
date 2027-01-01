@@ -263,7 +263,6 @@ class TestTokenThresholdMonitor:
         assert result.should_compress is False
 
     def test_80k_threshold_suggests_compression(self):
-        """At 80K tokens should suggest compression."""
         from src.token_threshold import check_context_budget
 
         result = check_context_budget(80_000, context_limit=200_000)
@@ -271,7 +270,6 @@ class TestTokenThresholdMonitor:
         assert result.should_compress is True
 
     def test_120k_threshold_urgent(self):
-        """At 120K tokens should be urgent."""
         from src.token_threshold import check_context_budget
 
         result = check_context_budget(120_000, context_limit=200_000)
@@ -279,7 +277,6 @@ class TestTokenThresholdMonitor:
         assert result.should_compress is True
 
     def test_150k_threshold_critical(self):
-        """At 150K tokens should be critical."""
         from src.token_threshold import check_context_budget
 
         result = check_context_budget(150_000, context_limit=200_000)

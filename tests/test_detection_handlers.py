@@ -87,8 +87,6 @@ def mock_rate_limiter():
 
 
 class TestHandleCheckBlindSpots:
-    """Test blind spot detection handler"""
-
     @pytest.mark.asyncio
     async def test_check_blind_spots_no_blind_spots_found(self, mock_context, mock_rate_limiter):
         """Test blind spot check when no issues found"""
@@ -284,8 +282,6 @@ class TestHandleCheckBlindSpots:
 
 
 class TestHandleDetectHallucination:
-    """Test hallucination detection handler"""
-
     @pytest.mark.asyncio
     async def test_detect_hallucination_not_hallucinating(self, mock_context, mock_rate_limiter):
         """Test hallucination detection when response is grounded"""
@@ -313,7 +309,6 @@ class TestHandleDetectHallucination:
     async def test_detect_hallucination_is_hallucinating_single_warning(
         self, mock_context, mock_rate_limiter
     ):
-        """Test hallucination detection with single warning"""
         # Setup
         mock_context["halo_detector"].detect_hallucination.return_value = (
             True,
@@ -341,7 +336,6 @@ class TestHandleDetectHallucination:
     async def test_detect_hallucination_is_hallucinating_multiple_warnings(
         self, mock_context, mock_rate_limiter
     ):
-        """Test hallucination detection with multiple warnings"""
         # Setup
         mock_context["halo_detector"].detect_hallucination.return_value = (
             True,

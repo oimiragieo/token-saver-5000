@@ -182,7 +182,6 @@ def test_paginated_response_contains_preview():
 
 
 def test_continuation_token_is_none_when_not_paginated(formatter):
-    """Non-paginated responses have _continuation_token=None."""
     out = formatter.format_response({"msg": "tiny"})
 
     assert out.get("_continuation_token") is None

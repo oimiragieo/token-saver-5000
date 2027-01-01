@@ -76,8 +76,6 @@ def _make_semantic_node(text="test", importance=0.5, embedding=None):
 
 
 class TestHandleVisualizeGraphHtml:
-    """Tests for handle_visualize_graph_html."""
-
     @pytest.mark.asyncio
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_visualize_graph_html
@@ -140,8 +138,6 @@ class TestHandleVisualizeGraphHtml:
 
 
 class TestHandleExportGraphGraphml:
-    """Tests for handle_export_graph_graphml."""
-
     @pytest.mark.asyncio
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_export_graph_graphml
@@ -283,8 +279,6 @@ class TestGraphVisualizerHtml:
 
 
 class TestGraphVisualizerExportGraphml:
-    """Tests for export_graphml."""
-
     def test_export_graphml_success(self):
         from src.graph_visualizer import GraphVisualizer
 
@@ -425,7 +419,6 @@ class TestGraphVisualizer_boost4:
         assert "more edges" in result
 
     def test_export_json_with_edges(self):
-        """JSON export with edges."""
         viz, _ = self._make_visualizer()
         result = viz.export_json("doc")
         parsed = json.loads(result)

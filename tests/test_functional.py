@@ -44,7 +44,6 @@ class TestBasicFunctionality:
         self.compressor = SemanticCompressor()
 
     def test_document_ingestion(self):
-        """Test that documents can be ingested successfully"""
         result = self.compressor.ingest_file(SAMPLE_DOCUMENT, "test_doc")
 
         assert result is not None
@@ -96,7 +95,6 @@ class TestBasicFunctionality:
                 print(f"   {node_id}: importance={importance:.3f}")
 
     def test_semantic_search(self):
-        """Test semantic search functionality"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "search_test")
 
         # Search for relevant content
@@ -182,15 +180,12 @@ class TestBasicFunctionality:
 
 
 class TestBlindSpotDetection:
-    """Test blind spot detection functionality"""
-
     def setup_method(self):
         """Initialize compressor and blind spot detector"""
         self.compressor = SemanticCompressor()
         self.detector = BlindSpotDetector(self.compressor)
 
     def test_blind_spot_detection_basic(self):
-        """Test that blind spots are detected"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "blindspot_test")
 
         # Simulate AI response that only used some nodes
@@ -296,7 +291,6 @@ class TestSCARFunctionality:
             print(f"   {key}: {value}")
 
     def test_embedding_compression(self):
-        """Test that embeddings can be compressed"""
         sample_texts = [
             "Quantum error correction is essential",
             "Surface codes have high thresholds",
@@ -323,7 +317,6 @@ class TestSCARFunctionality:
         assert compression_ratio >= 3.0
 
     def test_alignment_guided_search(self):
-        """Test that alignment-guided search works"""
         self.base.ingest_file(SAMPLE_DOCUMENT, "alignment_search_test")
 
         query = "What are the challenges in quantum error correction?"
@@ -376,7 +369,6 @@ class TestEdgeCases:
         self.compressor = SemanticCompressor()
 
     def test_empty_document(self):
-        """Test handling of empty document"""
         # Empty documents should raise ValueError (strict validation)
         with pytest.raises(ValueError, match="empty|text"):
             self.compressor.ingest_file("", "empty_doc")
@@ -384,7 +376,6 @@ class TestEdgeCases:
         print("\nEmpty Document Handling: Correctly rejects empty input")
 
     def test_very_short_document(self):
-        """Test handling of very short document"""
         result = self.compressor.ingest_file("Quantum computing.", "short_doc")
 
         assert result is not None

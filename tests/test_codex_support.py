@@ -150,7 +150,6 @@ class TestCodexCompressionTriggers:
         assert KNOWN_MODEL_COMPRESSION_TRIGGERS["gpt-5.1-codex"] == pytest.approx(0.80)
 
     def test_codex_mini_trigger(self):
-        """codex-mini has compression_trigger=0.80."""
         from src.constants import KNOWN_MODEL_COMPRESSION_TRIGGERS
 
         assert "codex-mini" in KNOWN_MODEL_COMPRESSION_TRIGGERS

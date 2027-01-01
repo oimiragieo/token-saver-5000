@@ -237,7 +237,6 @@ class TestAutoSelectProfile:
         assert profile in ("full", "detailed"), f"Got: {profile}"
 
     def test_auto_select_low_floor_returns_minimal(self):
-        """quality_floor=0.1 returns 'minimal' profile."""
         profile = auto_select_profile(SAMPLE_TEXT, quality_floor=0.1)
         assert profile == "minimal"
 

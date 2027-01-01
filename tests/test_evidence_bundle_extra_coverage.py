@@ -44,7 +44,6 @@ class TestEvidenceBundle_boost4b:
     """Cover evidence bundle edge cases."""
 
     def test_quality_metrics_to_dict_partial(self):
-        """Partial metrics."""
         from src.evidence_bundle import QualityMetrics
 
         metrics = QualityMetrics(
@@ -73,7 +72,6 @@ class TestEvidenceBundle_boost4b:
         assert result == 0.0
 
     def test_store_chain_integrity_violation(self):
-        """Chain integrity violation."""
         from src.evidence_bundle import EvidenceStore, EvidenceBundle
 
         store = EvidenceStore()
@@ -135,7 +133,6 @@ class TestEvidenceBundle_boost4b:
         assert (tmp_path / "evidence.json").exists()
 
     def test_store_load_failure(self, tmp_path):
-        """Load failure."""
         from src.evidence_bundle import EvidenceStore
 
         bad_file = tmp_path / "bad.json"

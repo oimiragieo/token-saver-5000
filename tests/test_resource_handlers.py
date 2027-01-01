@@ -111,7 +111,6 @@ class TestCreateProgressBar:
         assert "79%" in result
 
     def test_progress_bar_warning_threshold(self):
-        """Test progress bar at warning threshold (80%)"""
         result = create_progress_bar(80.0, width=40)
 
         assert "[WARN]" in result
@@ -144,7 +143,6 @@ class TestCreateProgressBar:
         assert "FULL" in result
 
     def test_progress_bar_zero(self):
-        """Test progress bar at 0%"""
         result = create_progress_bar(0.0, width=40)
 
         assert "[OK]" in result
@@ -154,7 +152,6 @@ class TestCreateProgressBar:
         assert empty_count == 40
 
     def test_progress_bar_custom_width_small(self):
-        """Test progress bar with small custom width"""
         result = create_progress_bar(50.0, width=10)
 
         assert "[OK]" in result
@@ -165,7 +162,6 @@ class TestCreateProgressBar:
         assert filled + empty == 10
 
     def test_progress_bar_custom_width_large(self):
-        """Test progress bar with large custom width"""
         result = create_progress_bar(75.0, width=60)
 
         assert "[OK]" in result
@@ -300,7 +296,6 @@ class TestHandleCheckResourceHealth:
         assert "Memory" not in result  # Should not show memory section
 
     async def test_check_health_no_warnings_or_recommendations(self, mock_context):
-        """Test health check with no warnings or recommendations"""
         result = await handle_check_resource_health(mock_context, {})
         assert "Resource Health" in result
         assert "Healthy" in result
@@ -518,7 +513,6 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_large_file_compress(self):
-        """Test large file returns COMPRESS"""
         # Create large file (~10000 bytes = ~2632 tokens)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 10000)
@@ -821,7 +815,6 @@ class TestBinaryFileDetection:
     # Content-based detection tests (CRITICAL)
 
     async def test_unknown_extension_binary_content(self):
-        """Test unknown extension with binary content detected as binary"""
         # .xyz is not in TEXT_EXTENSIONS, so content will be sniffed
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".xyz", delete=False) as f:
             # Write content with >1% null bytes
@@ -842,7 +835,6 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_unknown_extension_text_content(self):
-        """Test unknown extension with text content detected as text"""
         # .xyz is not in TEXT_EXTENSIONS, but content has no null bytes
         with tempfile.NamedTemporaryFile(mode="w", suffix=".xyz", delete=False) as f:
             f.write("This is plain text in an unknown extension file.\n" * 50)
@@ -940,7 +932,6 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_empty_file_skip(self):
-        """Test empty file returns SKIP"""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             temp_path = f.name  # Don't write anything
 

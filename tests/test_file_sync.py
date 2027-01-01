@@ -62,7 +62,6 @@ class TestFileSyncManager:
         assert metadata.size_bytes == len("Just text, no file".encode("utf-8"))
 
     def test_check_file_sync_unchanged(self):
-        """Test sync check for unchanged file"""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Original content")
             temp_path = f.name
@@ -81,7 +80,6 @@ class TestFileSyncManager:
             os.unlink(temp_path)
 
     def test_check_file_sync_modified(self):
-        """Test sync check for modified file"""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Original content")
             temp_path = f.name
@@ -111,7 +109,6 @@ class TestFileSyncManager:
             os.unlink(temp_path)
 
     def test_check_file_sync_deleted(self):
-        """Test sync check for deleted file"""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Content")
             temp_path = f.name
@@ -226,7 +223,6 @@ class TestFileSyncManager:
             os.unlink(temp_path)
 
     def test_remove_metadata(self):
-        """Test removing metadata"""
         self.sync_manager.register_file("remove_doc", None, "Content")
 
         assert "remove_doc" in self.sync_manager.file_metadata
@@ -236,7 +232,6 @@ class TestFileSyncManager:
         assert "remove_doc" not in self.sync_manager.file_metadata
 
     def test_export_import_metadata(self):
-        """Test exporting and importing metadata"""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Content")
             temp_path = f.name
@@ -346,7 +341,6 @@ class TestFileSyncManager:
         assert "doc4" in sync.file_metadata
 
     def test_get_stats_empty(self):
-        """Test get_stats on empty sync manager"""
         sync = FileSyncManager(max_entries=100)
         stats = sync.get_stats()
 
@@ -357,7 +351,6 @@ class TestFileSyncManager:
         assert stats["approaching_limit"] is False
 
     def test_get_stats_with_entries(self):
-        """Test get_stats with file entries"""
         sync = FileSyncManager(max_entries=100)
 
         # Register files with different characteristics
@@ -497,7 +490,6 @@ class TestVersionManager:
         assert "+Modified Line 2" in diff
 
     def test_diff_versions_invalid(self):
-        """Test diffing with invalid versions"""
         self.version_manager.add_version("doc", "V1", "c1")
 
         # Invalid version numbers
@@ -640,7 +632,6 @@ class TestVersionManager:
         assert vm2.versions["test_doc"][-1].version_id == 5
 
     def test_manual_pruning_single_document(self):
-        """Test manual pruning for a single document"""
         # Use unlimited initially to accumulate versions, then manually prune
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=0)
 
@@ -661,7 +652,6 @@ class TestVersionManager:
         assert vm.versions["doc1"][-1].version_id == 15
 
     def test_manual_pruning_all_documents(self):
-        """Test manual pruning for all documents"""
         # Use unlimited initially to accumulate versions
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=0)
 
@@ -819,7 +809,6 @@ class TestACEContextManager:
         assert "ctx4" in manager
 
     def test_update_existing_key_moves_to_end(self):
-        """Test that updating an existing key moves it to end"""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=3)
@@ -858,7 +847,6 @@ class TestACEContextManager:
         assert "ctx19" in manager
 
     def test_get_stats(self):
-        """Test get_stats method"""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=5)
@@ -1101,7 +1089,6 @@ class TestThreadSafety:
         """Test concurrent mixed operations (register, check, remove, export)"""
 
         def register_worker(thread_id):
-            """Register files"""
             try:
                 for i in range(10):
                     self.sync_manager.register_file(
@@ -1111,7 +1098,6 @@ class TestThreadSafety:
                 self.errors.append(f"Register thread {thread_id}: {e}")
 
         def check_worker(thread_id):
-            """Check file sync"""
             try:
                 for i in range(10):
                     self.sync_manager.check_file_sync(f"check_doc_{i}")
@@ -1135,7 +1121,6 @@ class TestThreadSafety:
                 self.errors.append(f"Export thread {thread_id}: {e}")
 
         def get_summary_worker(thread_id):
-            """Get sync summary"""
             try:
                 for _ in range(10):
                     self.sync_manager.get_sync_summary()

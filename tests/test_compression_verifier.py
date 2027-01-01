@@ -395,7 +395,6 @@ class TestVerificationResult:
         assert result.all_contracts_passed
 
     def test_violations_tracking(self):
-        """Test violation tracking"""
         result = VerificationResult(verified=False)
         result.violations.append(
             ContractViolation(

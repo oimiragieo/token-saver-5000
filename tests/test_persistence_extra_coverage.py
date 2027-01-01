@@ -658,7 +658,6 @@ class TestPersistence:
         mgr._load_document_json("doc1")
 
     def test_delete_document_error(self, tmp_path):
-        """Delete error."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -687,7 +686,6 @@ class TestPersistence:
         assert result is not None
 
     def test_load_afm_state_with_embeddings(self, tmp_path):
-        """AFM state with embeddings."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))

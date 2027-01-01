@@ -14,8 +14,6 @@ from src.health import (
 
 
 class TestBasicHealthChecks:
-    """Test basic health check functionality."""
-
     def test_health_singleton(self):
         """Test singleton pattern."""
         health1 = get_health()
@@ -81,7 +79,6 @@ class TestComponentHealth:
     """Test individual component health checks."""
 
     def test_check_embedding_manager(self):
-        """Test embedding manager health check."""
         health = get_health()
         health.reset_metrics()
 
@@ -185,7 +182,6 @@ class TestComponentHealth:
         }
 
     def test_check_disk_space(self):
-        """Test disk space health check."""
         health = get_health()
         health.reset_metrics()
 
@@ -206,7 +202,6 @@ class TestComponentHealth:
             assert "total_gb" in component.details
 
     def test_check_disk_space_low(self):
-        """Test disk space health with low space."""
         health = get_health()
         health.reset_metrics()
 
@@ -223,7 +218,6 @@ class TestComponentHealth:
             assert "low disk space" in component.message.lower()
 
     def test_check_disk_space_critical(self):
-        """Test disk space health with critical space."""
         health = get_health()
         health.reset_metrics()
 
@@ -405,8 +399,6 @@ class TestHealthStatus:
 
 
 class TestCaching:
-    """Test health check caching."""
-
     def test_readiness_caching(self):
         """Test readiness results cached for 10 seconds."""
         health = get_health()
@@ -489,7 +481,6 @@ class TestCaching:
             health.cache_duration = original_duration
 
     def test_reset_metrics_clears_cache(self):
-        """Test reset_metrics clears cache."""
         health = get_health()
 
         # Populate cache
@@ -510,7 +501,6 @@ class TestPerformanceMetrics:
     """Test performance metrics tracking."""
 
     def test_record_operation_latency(self):
-        """Test latency recording."""
         health = get_health()
         health.reset_metrics()  # Clear metrics
 
@@ -544,7 +534,6 @@ class TestPerformanceMetrics:
         assert 0.098 <= percentiles["test"]["p99"] <= 0.10
 
     def test_latency_percentiles_edge_cases(self):
-        """Test latency percentiles with edge cases."""
         health = get_health()
         health.reset_metrics()
 

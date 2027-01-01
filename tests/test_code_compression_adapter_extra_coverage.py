@@ -311,7 +311,6 @@ class TestCodeCompressionAdapterProperties:
             assert "code_doc" in result
 
     def test_chunks_with_code_compressor(self):
-        """Chunks property with code compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -325,7 +324,6 @@ class TestCodeCompressionAdapterProperties:
             assert "c1" in result
 
     def test_file_metadata_with_code_compressor(self):
-        """file_metadata with code compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -348,7 +346,6 @@ class TestCodeCompressionAdapterProperties:
             assert adapter.model == "mock_model"
 
     def test_is_code_model_available_not_tried(self):
-        """is_code_model_available when not tried."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -362,7 +359,6 @@ class TestCodeCompressionAdapterProperties:
                 assert adapter.is_code_model_available() is False
 
     def test_is_code_model_available_already_tried(self):
-        """Already tried and available."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 

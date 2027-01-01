@@ -61,7 +61,6 @@ class TestSCAREnhancedCompressor:
         assert "l2_distance" in metrics
 
     def test_alignment_without_projection(self):
-        """Alignment without projection."""
         pytest.importorskip("torch")
         import torch
         from src.scar_compressor import SemanticAlignmentModule

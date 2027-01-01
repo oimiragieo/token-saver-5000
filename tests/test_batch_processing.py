@@ -72,11 +72,8 @@ def handler_context(compressor):
 
 
 class TestBasicBatchIngestion:
-    """Test basic batch ingestion functionality."""
-
     @pytest.mark.asyncio
     async def test_batch_ingest_three_documents(self, compressor, sample_documents):
-        """Test basic batch ingestion with 3 documents."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         results = await manager.compress_batch(sample_documents)
@@ -103,7 +100,6 @@ class TestBasicBatchIngestion:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_single_document(self, compressor):
-        """Test batch ingestion with a single document."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         documents = [
@@ -190,8 +186,6 @@ class TestConcurrentOperations:
 
 
 class TestErrorIsolation:
-    """Test error isolation in batch processing."""
-
     @pytest.mark.asyncio
     async def test_mixed_success_failure(self, compressor):
         """Test that failures don't block successful ingestions."""
@@ -243,11 +237,8 @@ class TestErrorIsolation:
 
 
 class TestProgressTracking:
-    """Test progress tracking functionality."""
-
     @pytest.mark.asyncio
     async def test_progress_tracker_updates(self, compressor):
-        """Test that progress tracker updates correctly."""
         progress_updates = []
 
         def on_progress(progress):
@@ -268,7 +259,6 @@ class TestProgressTracking:
 
     @pytest.mark.asyncio
     async def test_progress_percentage_calculation(self, compressor):
-        """Test progress percentage calculation."""
         tracker = BatchProgressTracker(total=10)
 
         # Initial state
@@ -288,7 +278,6 @@ class TestProgressTracking:
 
     @pytest.mark.asyncio
     async def test_success_rate_calculation(self, compressor):
-        """Test success rate calculation."""
         tracker = BatchProgressTracker(total=10)
 
         # 7 successes, 3 failures
@@ -306,8 +295,6 @@ class TestProgressTracking:
 
 
 class TestRetryFunctionality:
-    """Test batch retry functionality."""
-
     @pytest.mark.asyncio
     async def test_retry_on_failure(self, compressor):
         """Test that failed documents are retried."""
@@ -333,11 +320,8 @@ class TestRetryFunctionality:
 
 
 class TestUtilityFunctions:
-    """Test batch processing utility functions."""
-
     @pytest.mark.asyncio
     async def test_batch_ingest_from_dict(self, compressor):
-        """Test batch_ingest_from_dict utility function."""
         documents_dict = {
             "doc1": "Quantum entanglement enables quantum communication.",
             "doc2": "Deep learning uses neural networks with multiple layers.",
@@ -405,7 +389,6 @@ class TestMCPToolIntegration:
 
     @pytest.mark.asyncio
     async def test_handle_batch_ingest_max_concurrent_validation(self, handler_context):
-        """Test max_concurrent validation."""
         args = {
             "documents": [{"file_id": "doc1", "text": "Test"}],
             "max_concurrent": 10,  # Invalid: max is 8
@@ -462,8 +445,6 @@ class TestMCPToolIntegration:
 
 
 class TestPerformanceCharacteristics:
-    """Test performance characteristics of batch processing."""
-
     @pytest.mark.asyncio
     async def test_batch_faster_than_sequential(self, compressor):
         """Test that batch processing overlaps work rather than fully serializing."""
@@ -489,7 +470,6 @@ class TestPerformanceCharacteristics:
 
     @pytest.mark.asyncio
     async def test_processing_time_tracking(self, compressor):
-        """Test that processing times are tracked correctly."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         documents = [BatchDocument("doc1", "Test document for timing.", {})]

@@ -292,7 +292,6 @@ class TestDecompress:
         assert "interpreter" in decompressed
 
     def test_decompress_empty_string(self):
-        """Empty string returns empty string."""
         c = make_compressor()
         assert c.decompress("") == ""
 

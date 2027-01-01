@@ -475,7 +475,6 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_encode_with_cache_partial_hit(self):
-        """Partial cache hit."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance

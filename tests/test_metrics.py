@@ -125,7 +125,6 @@ class TestBasicMetrics:
             assert "cache_hit_ratio 0.75" in text
 
     def test_set_cache_hit_ratio_clamping(self, metrics):
-        """Test cache hit ratio clamping to [0.0, 1.0]."""
         # Test values outside range
         metrics.set_cache_hit_ratio(1.5)  # Should clamp to 1.0
 
@@ -181,7 +180,6 @@ class TestBasicMetrics:
             assert "# TYPE batch_size histogram" in text
 
     def test_record_batch_size_default_operation(self, metrics):
-        """Test batch size with default operation."""
         # Record batch size without operation (should default to batch_ingest)
         metrics.record_batch_size(50)
 
@@ -252,7 +250,6 @@ class TestCardinalityControl:
             # Should not raise exception or log warning
 
     def test_reject_invalid_operation(self, metrics, caplog):
-        """Test that invalid operations are rejected."""
         with caplog.at_level(logging.WARNING):
             metrics.record_latency("invalid_operation", 0.5, "BALANCED")
 
@@ -483,8 +480,6 @@ class TestGracefulDegradation:
 
 
 class TestReset:
-    """Test metrics reset functionality."""
-
     def test_reset_all_metrics(self, metrics):
         """Test metrics reset for testing."""
         # Record some metrics

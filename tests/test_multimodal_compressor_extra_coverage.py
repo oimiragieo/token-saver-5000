@@ -68,7 +68,6 @@ class TestMultimodalCompressor_boost4:
             assert result is None
 
     def test_encode_image_exception(self):
-        """Image encoding exception."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -119,7 +118,6 @@ class TestMultimodalCompressor_boost4:
             assert comp.code_encoder == mock_mgr.get_code_embedder.return_value
 
     def test_generate_summary_with_code_and_image_nodes(self):
-        """Summary with code, image nodes."""
         import networkx as nx
         from src.multimodal_compressor import MultiModalCompressor, ModalityType, MultiModalNode
 

@@ -121,7 +121,6 @@ class TestPythonCodeChunking:
             self.compressor = CodeSemanticCompressor()
 
     def test_chunk_python_code_extracts_imports(self):
-        """Test that Python imports are extracted correctly"""
         chunks = self.compressor.chunk_python_code(SAMPLE_PYTHON_CODE, "test_file")
 
         # Should have import chunk
@@ -324,7 +323,6 @@ class TestJavaScriptCodeChunking:
             self.compressor = CodeSemanticCompressor()
 
     def test_chunk_javascript_code_extracts_imports(self):
-        """Test that JavaScript imports are extracted"""
         chunks = self.compressor.chunk_javascript_code(SAMPLE_JAVASCRIPT_CODE, "app.js")
 
         # Should have import chunk
@@ -337,7 +335,6 @@ class TestJavaScriptCodeChunking:
         assert len(import_chunk.dependencies) >= 1
 
     def test_chunk_javascript_code_extracts_functions(self):
-        """Test that JavaScript functions are extracted"""
         chunks = self.compressor.chunk_javascript_code(SAMPLE_JAVASCRIPT_CODE, "app.js")
 
         # Should have function chunks
@@ -378,7 +375,6 @@ class TestLineBasedChunking:
             self.compressor = CodeSemanticCompressor()
 
     def test_chunk_by_lines_creates_blocks(self):
-        """Test that line-based chunking creates block chunks"""
         code = "\n".join([f"line {i}" for i in range(100)])
         chunks = self.compressor._chunk_by_lines(code, "test_file", lines_per_chunk=25)
 
@@ -414,7 +410,6 @@ class TestLineBasedChunking:
         assert chunks[1].end_line == 50
 
     def test_chunk_by_lines_handles_small_files(self):
-        """Test that small files are handled correctly"""
         code = "line 1\nline 2\nline 3"
         chunks = self.compressor._chunk_by_lines(code, "small_file", lines_per_chunk=50)
 
@@ -616,7 +611,6 @@ class TestCodeSkeleton:
         assert "FUNCTION" in skeleton or "CLASS" in skeleton
 
     def test_generate_code_skeleton_includes_importance_scores(self, mock_embedding_manager_class):
-        """Test that skeleton includes importance scores"""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()

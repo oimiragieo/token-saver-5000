@@ -19,8 +19,6 @@ from src.semantic_compressor import SemanticCompressor
 
 
 class TestHandleCheckFileSync:
-    """Tests for handle_check_file_sync handler"""
-
     @pytest.fixture
     def mock_context(self):
         """Create mock handler context for testing"""
@@ -48,7 +46,6 @@ class TestHandleCheckFileSync:
 
     @pytest.mark.asyncio
     async def test_check_file_sync_in_sync(self, mock_context):
-        """Test check_file_sync when file is in sync"""
         import json
 
         # Setup
@@ -68,7 +65,6 @@ class TestHandleCheckFileSync:
 
     @pytest.mark.asyncio
     async def test_check_file_sync_out_of_sync(self, mock_context):
-        """Test check_file_sync when file is out of sync"""
         import json
 
         # Setup
@@ -157,8 +153,6 @@ class TestHandleCheckFileSync:
 
 
 class TestHandleDiffCachedFile:
-    """Tests for handle_diff_cached_file handler"""
-
     @pytest.fixture
     def mock_context(self):
         """Create mock handler context"""
@@ -294,8 +288,6 @@ class TestHandleDiffCachedFile:
 
 
 class TestHandleRefreshDocument:
-    """Tests for handle_refresh_document handler"""
-
     @pytest.fixture
     def temp_file(self):
         """Create temporary file for testing"""
@@ -514,8 +506,6 @@ class TestHandleRefreshDocument:
 
 
 class TestHandleGetVersionHistory:
-    """Tests for handle_get_version_history handler"""
-
     @pytest.fixture
     def mock_context(self):
         """Create mock handler context with isolated version manager"""
@@ -589,7 +579,6 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_multiple_versions(self, mock_context):
-        """Test get_version_history with multiple versions"""
         import json
 
         # Setup

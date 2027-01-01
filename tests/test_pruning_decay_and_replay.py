@@ -137,7 +137,6 @@ class TestSemanticChunking:
         assert all("dogs" in s for s in chunks[1])
 
     def test_single_sentence(self):
-        """Single sentence returns single chunk."""
         from src.semantic_chunking import chunk_by_semantics
 
         def mock_encode(texts):
@@ -147,7 +146,6 @@ class TestSemanticChunking:
         assert len(chunks) == 1
 
     def test_empty_input(self):
-        """Empty input returns empty chunks."""
         from src.semantic_chunking import chunk_by_semantics
 
         def mock_encode(texts):
@@ -349,7 +347,6 @@ class TestFidelityScoring:
         assert 0.0 <= score <= 1.0
 
     def test_fidelity_empty_input(self):
-        """Empty input should return 0.0 fidelity."""
         from src.fidelity_scoring import compute_fidelity_score
 
         def mock_encode(texts):
@@ -430,7 +427,6 @@ class TestMultiLevelSkeleton:
         assert "text" in result["full"]
 
     def test_empty_nodes(self):
-        """Empty nodes should return empty levels."""
         from src.multi_level_skeleton import generate_multi_level_skeleton
 
         result = generate_multi_level_skeleton([])
@@ -489,7 +485,6 @@ class TestQueryAdaptiveCompression:
         assert ratios[0] == pytest.approx(0.4, abs=0.2)
 
     def test_ratios_clamped(self):
-        """Ratios should be clamped to [0.05, 1.0]."""
         from src.query_adaptive import compute_section_ratios
 
         sections = [

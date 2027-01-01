@@ -62,8 +62,6 @@ def get_logger_with_capture(format_type="json", log_level="INFO", debug_sample_r
 
 
 class TestBasicLogging:
-    """Test basic logging functionality."""
-
     def test_logger_singleton(self):
         """Test that get_logger returns the same instance."""
         logger1 = get_logger("test1")
@@ -284,7 +282,6 @@ class TestContextPropagation:
     """Test async context propagation."""
 
     def test_operation_context_manager(self):
-        """Test operation() context manager."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("compress", doc_id="abc123", fidelity="BALANCED"):
@@ -336,7 +333,6 @@ class TestContextPropagation:
             assert data["operation_name"] == "batch"
 
     def test_nested_operations(self):
-        """Test nested operation contexts."""
         logger, buffer = get_logger_with_capture()
 
         with logger.operation("outer", outer_id="123"):
@@ -407,7 +403,6 @@ class TestConfiguration:
     """Test logger configuration."""
 
     def test_configure_json_format(self):
-        """Test JSON format configuration."""
         configure_structlog(format="json", log_level="INFO")
 
         logger = get_logger()
@@ -429,7 +424,6 @@ class TestConfiguration:
         assert isinstance(handler.formatter, HumanFormatter)
 
     def test_configure_log_level(self):
-        """Test log level configuration."""
         configure_structlog(log_level="WARNING")
 
         logger = get_logger()
@@ -444,7 +438,6 @@ class TestConfiguration:
             assert logger.environment == "staging"
 
     def test_configure_debug_sample_rate(self):
-        """Test debug sample rate configuration."""
         configure_structlog(debug_sample_rate=0.5)
 
         logger = get_logger()
@@ -452,8 +445,6 @@ class TestConfiguration:
 
 
 class TestPerformance:
-    """Test logging performance."""
-
     def test_logging_performance(self):
         """Test that logging overhead is <10ms per log."""
         logger, buffer = get_logger_with_capture()
@@ -497,8 +488,6 @@ class TestPerformance:
 
 
 class TestContextVariables:
-    """Test context variable handling."""
-
     def test_trace_context_isolation(self):
         """Test that trace context is isolated between operations."""
         logger = get_logger()
@@ -608,8 +597,6 @@ class TestContextMerging:
 
 
 class TestLogLevelFiltering:
-    """Test log level filtering."""
-
     def test_info_level_filters_debug(self):
         """Test that INFO level filters out DEBUG logs."""
         logger, buffer = get_logger_with_capture(log_level="INFO", debug_sample_rate=1.0)

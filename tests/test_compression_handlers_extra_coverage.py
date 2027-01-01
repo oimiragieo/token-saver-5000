@@ -34,8 +34,6 @@ def _make_mock_context(**overrides):
 
 
 class TestHandleExplainCompressionDecision:
-    """Tests for handle_explain_compression_decision."""
-
     @pytest.mark.asyncio
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
@@ -102,8 +100,6 @@ class TestHandleExplainCompressionDecision:
 
 
 class TestHandleVerifyCompression:
-    """Tests for handle_verify_compression."""
-
     @pytest.mark.asyncio
     async def test_missing_required_args(self):
         from src.handlers.experimental_handlers import handle_verify_compression
@@ -162,8 +158,6 @@ class TestHandleVerifyCompression:
 
 
 class TestHandleCalculateReward:
-    """Tests for handle_calculate_reward."""
-
     @pytest.mark.asyncio
     async def test_missing_args(self):
         from src.handlers.experimental_handlers import handle_calculate_reward
@@ -221,8 +215,6 @@ class TestHandleCalculateReward:
 
 
 class TestHandleGenerateSyntheticTests:
-    """Tests for handle_generate_synthetic_tests."""
-
     @pytest.mark.asyncio
     async def test_boundary_type(self):
         from src.handlers.experimental_handlers import handle_generate_synthetic_tests
@@ -324,8 +316,6 @@ class TestHandleGenerateSyntheticTests:
 
 
 class TestStressTestCompression:
-    """Tests for stress_test_compression."""
-
     def test_stress_test_all_succeed(self):
         from src.experience_synthesis import ExperienceSynthesizer
 
@@ -563,7 +553,6 @@ class TestCompressionHandlersValidation:
     """Cover validation helper edge cases."""
 
     def test_validate_file_id_empty(self):
-        """Empty file_id."""
         from src.handlers.compression_handlers import validate_file_id
 
         ctx = _make_mock_context()
@@ -624,7 +613,6 @@ class TestCompressionHandlersValidation:
 
     @pytest.mark.asyncio
     async def test_ingest_path_validation_error(self):
-        """Path validation error."""
         from src.handlers.compression_handlers import handle_ingest
 
         ctx = _make_mock_context()
@@ -748,7 +736,6 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_tracks_retrieval_history(self):
-        """Retrieval history tracking."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()
@@ -768,7 +755,6 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_staleness_warning(self):
-        """Staleness warning."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()

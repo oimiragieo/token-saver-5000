@@ -91,7 +91,6 @@ class TestStressTestResult:
         assert result.iterations == 100
 
     def test_with_errors(self):
-        """Test result with errors"""
         result = StressTestResult(
             test_name="failed_test",
             passed=False,
@@ -104,7 +103,6 @@ class TestStressTestResult:
         assert len(result.errors) == 2
 
     def test_with_metrics(self):
-        """Test result with metrics"""
         result = StressTestResult(
             test_name="metrics_test",
             passed=True,
@@ -157,7 +155,6 @@ class TestExperienceSynthesizerDocuments:
         assert empty_docs[0].content == ""
 
     def test_single_token(self):
-        """Test single token document"""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 
@@ -176,7 +173,6 @@ class TestExperienceSynthesizerDocuments:
         assert max_docs[0].token_estimate > 1000
 
     def test_highly_repetitive(self):
-        """Test repetitive document"""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 
@@ -185,7 +181,6 @@ class TestExperienceSynthesizerDocuments:
         assert repetitive[0].category == TestCategory.ADVERSARIAL
 
     def test_adversarial_unicode(self):
-        """Test adversarial Unicode document"""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 
@@ -195,7 +190,6 @@ class TestExperienceSynthesizerDocuments:
         assert any(ord(c) > 127 for c in unicode_doc[0].content)
 
     def test_code_only(self):
-        """Test code-only document"""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 
@@ -237,7 +231,6 @@ class TestExperienceSynthesizerDialogues:
         assert len(empty) == 1
 
     def test_single_turn(self):
-        """Test single turn dialogue"""
         synth = ExperienceSynthesizer()
         dialogues = synth.generate_dialogue_cases()
 
@@ -288,7 +281,6 @@ class TestExperienceSynthesizerACE:
         assert all(isinstance(c, dict) for c in cases)
 
     def test_conflicting_principles(self):
-        """Test conflicting principles case"""
         synth = ExperienceSynthesizer()
         cases = synth.generate_ace_cases()
 
@@ -297,7 +289,6 @@ class TestExperienceSynthesizerACE:
         assert len(conflicting[0]["bullets"]) >= 2
 
     def test_duplicate_bullets(self):
-        """Test duplicate bullets case"""
         synth = ExperienceSynthesizer()
         cases = synth.generate_ace_cases()
 
@@ -305,7 +296,6 @@ class TestExperienceSynthesizerACE:
         assert len(duplicates) == 1
 
     def test_empty_context(self):
-        """Test empty context case"""
         synth = ExperienceSynthesizer()
         cases = synth.generate_ace_cases()
 
@@ -314,7 +304,6 @@ class TestExperienceSynthesizerACE:
         assert len(empty[0]["bullets"]) == 0
 
     def test_max_bullets(self):
-        """Test max bullets case"""
         synth = ExperienceSynthesizer()
         cases = synth.generate_ace_cases()
 
@@ -358,7 +347,6 @@ class TestRandomGeneration:
     """Tests for random generation utilities"""
 
     def test_generate_paragraph(self):
-        """Test paragraph generation"""
         synth = ExperienceSynthesizer(seed=42)
 
         # Access private method through instance
@@ -368,7 +356,6 @@ class TestRandomGeneration:
         assert para.endswith(".")
 
     def test_random_word(self):
-        """Test random word generation"""
         synth = ExperienceSynthesizer(seed=42)
 
         word = synth._random_word()
@@ -383,7 +370,6 @@ class TestTestCategories:
     """Tests for TestCategory enum"""
 
     def test_all_categories_exist(self):
-        """Test all expected categories exist"""
         assert hasattr(TestCategory, "BOUNDARY")
         assert hasattr(TestCategory, "ADVERSARIAL")
         assert hasattr(TestCategory, "STRESS")
@@ -391,7 +377,6 @@ class TestTestCategories:
         assert hasattr(TestCategory, "REGRESSION")
 
     def test_category_values(self):
-        """Test category values"""
         assert TestCategory.BOUNDARY.value == "boundary"
         assert TestCategory.ADVERSARIAL.value == "adversarial"
 
@@ -438,8 +423,6 @@ class TestStressTestInfrastructure:
 
 
 class TestMixedLanguageDocument:
-    """Tests for mixed language document"""
-
     def test_contains_multiple_languages(self):
         """Test mixed language doc has multiple scripts"""
         synth = ExperienceSynthesizer()
@@ -461,7 +444,6 @@ class TestDeepNestedStructure:
     """Tests for deeply nested document"""
 
     def test_has_multiple_heading_levels(self):
-        """Test deeply nested has multiple heading levels"""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 

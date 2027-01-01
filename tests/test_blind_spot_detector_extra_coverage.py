@@ -92,7 +92,6 @@ class TestBlindSpotDetector:
             assert "incomplete" in msg
 
     def test_hallucination_detector_no_graph(self):
-        """Hallucination detector with no graph."""
         from src.blind_spot_detector import HaloEffectDetector
 
         compressor = MagicMock()

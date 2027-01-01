@@ -26,38 +26,29 @@ from src.compression_rewards import (
 
 
 class TestSchemaValidationResult:
-    """Tests for schema validation"""
-
     def test_all_valid(self):
-        """Test all valid result"""
         result = SchemaValidationResult()
         assert result.all_valid
         assert result.score == 1.0
 
     def test_input_invalid(self):
-        """Test invalid input"""
         result = SchemaValidationResult(input_valid=False, input_errors=["Empty input"])
         assert not result.all_valid
         assert result.score == 0.5
 
     def test_output_invalid(self):
-        """Test invalid output"""
         result = SchemaValidationResult(output_valid=False, output_errors=["Malformed output"])
         assert not result.all_valid
         assert result.score == 0.5
 
     def test_both_invalid(self):
-        """Test both invalid"""
         result = SchemaValidationResult(input_valid=False, output_valid=False)
         assert not result.all_valid
         assert result.score == 0.0
 
 
 class TestSemanticPreservationResult:
-    """Tests for semantic preservation"""
-
     def test_perfect_preservation(self):
-        """Test perfect semantic preservation"""
         result = SemanticPreservationResult(
             ssim_score=1.0,
             embedding_similarity=1.0,
@@ -84,10 +75,7 @@ class TestSemanticPreservationResult:
 
 
 class TestFidelityAdherenceResult:
-    """Tests for fidelity adherence"""
-
     def test_perfect_adherence(self):
-        """Test perfect fidelity adherence"""
         result = FidelityAdherenceResult(
             target_fidelity="BALANCED",
             achieved_ratio=5.0,
@@ -108,27 +96,21 @@ class TestFidelityAdherenceResult:
         assert result.score > 0.9
 
     def test_budget_exceeded(self):
-        """Test budget exceeded"""
         result = FidelityAdherenceResult(achieved_ratio=5.0, target_ratio=5.0, within_budget=False)
         # Perfect ratio (1.0) but budget missed (0.5)
         assert result.score == 0.75
 
 
 class TestCompositionIntegrityResult:
-    """Tests for composition integrity"""
-
     def test_perfect_integrity(self):
-        """Test perfect composition integrity"""
         result = CompositionIntegrityResult()
         assert result.score == 1.0
 
     def test_edge_inconsistency(self):
-        """Test edge inconsistency"""
         result = CompositionIntegrityResult(edge_consistency=False)
         assert result.score < 1.0
 
     def test_orphan_nodes_penalty(self):
-        """Test orphan nodes penalty"""
         result = CompositionIntegrityResult(orphan_nodes=3)
         # Penalty is 0.1 per orphan
         assert result.score < 1.0
@@ -141,8 +123,6 @@ class TestCompositionIntegrityResult:
 
 
 class TestMemoryDisciplineResult:
-    """Tests for memory discipline"""
-
     def test_no_growth(self):
         """Test no context growth"""
         result = MemoryDisciplineResult(
@@ -167,7 +147,6 @@ class TestMemoryDisciplineResult:
         assert result.score < 1.0
 
     def test_memory_over_budget(self):
-        """Test memory over budget"""
         result = MemoryDisciplineResult(
             context_growth_rate=0.0,
             eviction_efficiency=1.0,
@@ -327,7 +306,6 @@ class TestCompressionRewardCalculator:
         assert reward.semantic.ssim_score == 0.95
 
     def test_with_graph_edges(self):
-        """Test with graph edges"""
         calc = CompressionRewardCalculator()
 
         node_map = {"n1": "desc1", "n2": "desc2"}
@@ -408,7 +386,6 @@ class TestProgressiveRewardShaper:
         assert weights[RewardComponent.MEMORY] >= 0.15
 
     def test_phase_advancement(self):
-        """Test phase advancement"""
         shaper = ProgressiveRewardShaper(total_phases=4)
         assert shaper.current_phase == 0
 
@@ -437,8 +414,6 @@ class TestProgressiveRewardShaper:
 
 
 class TestFidelityConstants:
-    """Tests for fidelity constants"""
-
     def test_target_ratios(self):
         """Test target ratios are defined"""
         assert "ABSTRACT" in FIDELITY_TARGET_RATIOS

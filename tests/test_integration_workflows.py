@@ -444,7 +444,6 @@ class TestFileSyncWorkflows:
 
     @pytest.mark.asyncio
     async def test_file_sync_concurrent_updates(self, handler_context, temp_dir):
-        """Test concurrent file updates and sync checks."""
         # Create multiple temp files (text must be >= 20 chars)
         files = []
         for i in range(3):
@@ -622,8 +621,6 @@ class TestFileSyncWorkflows:
 
 
 class TestVersionHistory:
-    """Test version history workflows."""
-
     @pytest.mark.asyncio
     async def test_version_history_create_diff(self, handler_context, temp_file):
         """Test creating version with diff tracking."""
@@ -726,7 +723,6 @@ class TestVersionHistory:
 
     @pytest.mark.asyncio
     async def test_version_history_manual_pruning(self, handler_context):
-        """Test manual version pruning."""
         # Create version manager with max_versions limit
         vm_with_limit = VersionManager(max_versions=2)
 
@@ -1205,8 +1201,6 @@ class TestAFMWorkflows:
 
 
 class TestBatchProcessingIntegration:
-    """Test batch processing integration workflows."""
-
     @pytest.mark.asyncio
     async def test_batch_with_progress_tracking(self, handler_context, sample_documents):
         """Test batch processing with progress callback tracking."""

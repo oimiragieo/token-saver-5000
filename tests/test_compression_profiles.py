@@ -135,7 +135,6 @@ def test_list_profiles_no_duplicates():
 
 
 def test_all_skeleton_ratios_in_range():
-    """All profiles have skeleton_ratio in (0, 1]."""
     for name in list_profiles():
         p = get_profile(name)
         assert (
@@ -144,7 +143,6 @@ def test_all_skeleton_ratios_in_range():
 
 
 def test_all_chunk_sizes_positive():
-    """All profiles have chunk_size > 0."""
     for name in list_profiles():
         p = get_profile(name)
         assert p.chunk_size > 0, f"Profile '{name}' chunk_size={p.chunk_size} is not positive"

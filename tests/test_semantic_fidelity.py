@@ -101,7 +101,6 @@ class TestCompressionValidation:
         assert result.compression_ratio >= 1.3, "Compression ratio below 1.3x"
 
     def test_skeleton_format_valid(self, compressor, sample_document):
-        """Test that skeleton has valid format."""
         file_id = "format_test"
         result = compressor.ingest_file(sample_document, file_id)
 

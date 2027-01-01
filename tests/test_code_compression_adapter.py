@@ -217,7 +217,6 @@ class TestModulateRegionForCodeFiles:
     """Test modulate_region output for code files"""
 
     def test_modulate_code_returns_markdown_fences(self):
-        """Test that modulate_region returns Markdown fences for code"""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -282,7 +281,6 @@ class TestModulateRegionForCodeFiles:
             assert "```" in result
 
     def test_modulate_code_structure_fidelity(self):
-        """Test STRUCTURE fidelity for code"""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
             from src.semantic_compressor import FidelityLevel
@@ -406,7 +404,6 @@ class TestFidelityLevelBalancedDoesNotExist:
     """The adapter uses only members of FidelityLevel."""
 
     def test_balanced_fidelity_not_in_enum(self):
-        """BALANCED is not a fidelity level."""
         from src.semantic_compressor import FidelityLevel
 
         assert not hasattr(FidelityLevel, "BALANCED")

@@ -47,7 +47,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_toon_decode_exception(self):
-        """TOON decode exception."""
         from src.handlers.experimental_handlers import handle_toon_decode
 
         ctx = _make_mock_context()
@@ -82,7 +81,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_compress_import_error(self):
-        """SCAR import error."""
         from src.handlers.experimental_handlers import handle_scar_compress
 
         ctx = _make_mock_context()
@@ -193,7 +191,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_lazy_import_helpers(self):
-        """Lazy imports."""
         from src.handlers.experimental_handlers import _get_compression_verifier
 
         with patch("src.compression_verifier.CompressionVerifier", create=True) as mock_cv:
@@ -204,7 +201,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_evidence_stats_exception(self):
-        """Evidence stats exception."""
         from src.handlers.experimental_handlers import handle_get_evidence_stats
 
         ctx = _make_mock_context()

@@ -59,7 +59,6 @@ class TestFidelityAdvisor:
         ]
 
     def test_complex_query_upgrade(self):
-        """Complex queries should upgrade fidelity"""
         advisor = FidelityAdvisor()
 
         # Medium complexity: OUTLINE for topic overview

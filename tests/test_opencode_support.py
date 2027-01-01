@@ -176,7 +176,6 @@ class TestCacheStrategyAdvisor(unittest.TestCase):
         assert strategy.provider == "xai"
 
     def test_grok_cache_type_none(self) -> None:
-        """Grok cache_type is 'none'."""
         strategy = self.advise("grok-3-mini")
         assert strategy.cache_type == "none"
 

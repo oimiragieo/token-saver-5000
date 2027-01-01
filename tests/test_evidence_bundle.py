@@ -21,14 +21,12 @@ class TestContractCheck:
     """Tests for ContractCheck dataclass"""
 
     def test_create_passed_check(self):
-        """Test creating a passed check"""
         check = ContractCheck(name="test_check", status=ContractStatus.PASSED, message="All good")
         assert check.name == "test_check"
         assert check.status == ContractStatus.PASSED
         assert check.message == "All good"
 
     def test_create_failed_check(self):
-        """Test creating a failed check"""
         check = ContractCheck(
             name="validation",
             status=ContractStatus.FAILED,
@@ -57,14 +55,12 @@ class TestContractResult:
     """Tests for ContractResult"""
 
     def test_empty_result(self):
-        """Test empty contract result"""
         result = ContractResult()
         assert result.overall_passed
         assert result.passed_count == 0
         assert result.failed_count == 0
 
     def test_add_passing_check(self):
-        """Test adding passing checks"""
         result = ContractResult()
         result.add_check("check1", True, "Passed")
         result.add_check("check2", True)
@@ -84,7 +80,6 @@ class TestContractResult:
         assert result.failed_count == 1
 
     def test_add_error_check(self):
-        """Test adding error check"""
         result = ContractResult()
         result.add_error("error_check", "Something went wrong")
 
@@ -108,13 +103,11 @@ class TestQualityMetrics:
     """Tests for QualityMetrics"""
 
     def test_empty_metrics(self):
-        """Test empty metrics"""
         metrics = QualityMetrics()
         assert metrics.ssim_score is None
         assert metrics.compression_ratio is None
 
     def test_partial_metrics(self):
-        """Test partial metrics"""
         metrics = QualityMetrics(ssim_score=0.92, compression_ratio=5.5)
         assert metrics.ssim_score == 0.92
         assert metrics.embedding_similarity is None
@@ -144,7 +137,6 @@ class TestEvidenceBundle:
     """Tests for EvidenceBundle"""
 
     def test_create_bundle(self):
-        """Test creating evidence bundle"""
         bundle = EvidenceBundle.create(
             operation="ingest",
             input_data="Hello world",
@@ -183,7 +175,6 @@ class TestEvidenceBundle:
         assert bundle1.output_hash == bundle2.output_hash
 
     def test_integrity_verification(self):
-        """Test bundle integrity check"""
         bundle = EvidenceBundle.create(
             operation="test",
             input_data="data",
@@ -296,13 +287,11 @@ class TestEvidenceStore:
     """Tests for EvidenceStore"""
 
     def test_empty_store(self):
-        """Test empty store"""
         store = EvidenceStore()
         assert len(store) == 0
         assert store.chain_valid
 
     def test_append_bundle(self):
-        """Test appending bundles"""
         store = EvidenceStore()
 
         bundle1 = EvidenceBundle.create(
@@ -318,7 +307,6 @@ class TestEvidenceStore:
         assert len(store) == 1
 
     def test_chain_linking(self):
-        """Test that bundles are chain-linked"""
         store = EvidenceStore()
 
         bundle1 = EvidenceBundle.create(
@@ -345,7 +333,6 @@ class TestEvidenceStore:
         assert bundle2.previous_bundle_hash == bundle1.bundle_hash
 
     def test_chain_verification(self):
-        """Test chain verification"""
         store = EvidenceStore()
 
         for i in range(5):
@@ -364,7 +351,6 @@ class TestEvidenceStore:
         assert len(errors) == 0
 
     def test_tampered_chain_detection(self):
-        """Test detection of tampered chain"""
         store = EvidenceStore()
 
         bundle1 = EvidenceBundle.create(
@@ -515,7 +501,6 @@ class TestEvidenceStore:
         assert operations == ["op0", "op1", "op2"]
 
     def test_indexing(self):
-        """Test indexing store"""
         store = EvidenceStore()
 
         bundle = EvidenceBundle.create(

@@ -8,10 +8,7 @@ from src.handlers import mcp_core
 
 
 class TestSetupMCPTools:
-    """Tests for setup_mcp_tools() function"""
-
     def test_returns_list_of_tools(self):
-        """Test that setup_mcp_tools returns a list"""
         tools = mcp_core.setup_mcp_tools()
         assert isinstance(tools, list)
         assert len(tools) > 0
@@ -200,8 +197,6 @@ class TestSetupMCPTools:
 
 
 class TestRouteToolCall:
-    """Tests for route_tool_call() function"""
-
     def setup_method(self):
         """Set up mock context for routing tests"""
         self.mock_context = {
@@ -236,7 +231,6 @@ class TestRouteToolCall:
 
     @pytest.mark.asyncio
     async def test_core_stable_profile_blocks_non_core_tool(self):
-        """Test that non-core tools are blocked when profile is core_stable."""
         with pytest.raises(ValueError) as exc_info:
             await mcp_core.route_tool_call(
                 "afm_add_message",
@@ -316,7 +310,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.resource_handlers.handle_check_resource_health", new_callable=AsyncMock)
     async def test_routes_check_resource_health_correctly(self, mock_handler):
-        """Test that check_resource_health routes correctly"""
         mock_handler.__name__ = "handle_check_resource_health"
         mock_handler.__module__ = "src.handlers.resource_handlers"
         mock_handler.return_value = "healthy"

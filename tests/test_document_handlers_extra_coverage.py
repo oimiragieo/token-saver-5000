@@ -73,8 +73,6 @@ def _make_mock_context(**overrides):
 
 
 class TestHandleDeleteDocument:
-    """Tests for handle_delete_document handler."""
-
     @pytest.mark.asyncio
     async def test_delete_no_confirm_returns_prompt(self):
         from src.handlers.compression_handlers import handle_delete_document
@@ -141,8 +139,6 @@ class TestHandleDeleteDocument:
 
 
 class TestHandleMultilevelEncode:
-    """Tests for handle_multilevel_encode handler."""
-
     @pytest.mark.asyncio
     async def test_multilevel_encode_success(self):
         from src.handlers.compression_handlers import handle_multilevel_encode
@@ -181,8 +177,6 @@ class TestHandleMultilevelEncode:
 
 
 class TestHandleBatchIngest:
-    """Tests for handle_batch_ingest handler."""
-
     @pytest.mark.asyncio
     async def test_batch_ingest_empty_documents_raises(self):
         from src.handlers.compression_handlers import handle_batch_ingest
@@ -306,8 +300,6 @@ class TestHandleBatchIngest:
 
 
 class TestHandleIngestDirectory:
-    """Tests for handle_ingest_directory handler."""
-
     @pytest.mark.asyncio
     async def test_ingest_directory_missing_dir(self):
         from src.handlers.compression_handlers import handle_ingest_directory

@@ -46,7 +46,6 @@ class TestPathTraversalPrevention:
     """Critical security tests for path traversal prevention"""
 
     def test_reject_parent_directory_traversal(self, validator_with_temp_dir, temp_project_dir):
-        """Test rejection of ../ path traversal"""
         # Try to escape temp directory using ../
         malicious_path = os.path.join(temp_project_dir, "..", "etc", "passwd")
 
@@ -57,7 +56,6 @@ class TestPathTraversalPrevention:
         assert "allowed directories" in str(exc_info.value).lower()
 
     def test_reject_multiple_parent_traversal(self, validator_with_temp_dir, temp_project_dir):
-        """Test rejection of ../../ path traversal"""
         # Try multiple levels of traversal
         malicious_path = os.path.join(temp_project_dir, "..", "..", "..", "etc", "passwd")
 
@@ -223,7 +221,6 @@ class TestRelativePathHandling:
             os.chdir(old_cwd)
 
     def test_normalize_redundant_separators(self, temp_project_dir):
-        """Test normalization of redundant path separators"""
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])
 
         # Path with redundant separators (foo//bar)
@@ -245,21 +242,18 @@ class TestInputValidation:
     """Test input validation and error handling"""
 
     def test_reject_empty_path(self, validator_with_temp_dir):
-        """Test rejection of empty path"""
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate("")
 
         assert "cannot be empty" in str(exc_info.value)
 
     def test_reject_none_path(self, validator_with_temp_dir):
-        """Test rejection of None path"""
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate(None)
 
         assert "cannot be empty" in str(exc_info.value)
 
     def test_reject_non_string_path(self, validator_with_temp_dir):
-        """Test rejection of non-string path"""
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate(123)
 
@@ -285,7 +279,6 @@ class TestDefaultBehavior:
     """Test PathValidator default behavior (cwd only)"""
 
     def test_default_allows_current_directory(self):
-        """Test that default validator allows current working directory"""
         validator = PathValidator()  # No args = cwd only
 
         # Should allow files in current directory
@@ -301,7 +294,6 @@ class TestDefaultBehavior:
             pass
 
     def test_default_rejects_parent_directory(self):
-        """Test that default validator rejects parent directory"""
         validator = PathValidator()
 
         # Try to access parent of cwd
@@ -329,19 +321,16 @@ class TestHelperMethods:
     def test_is_allowed_returns_true_for_valid_path(
         self, validator_with_temp_dir, temp_project_dir
     ):
-        """Test is_allowed() returns True for valid path"""
         allowed_file = os.path.join(temp_project_dir, "docs", "test.txt")
 
         assert validator_with_temp_dir.is_allowed(allowed_file) is True
 
     def test_is_allowed_returns_false_for_invalid_path(self, validator_with_temp_dir):
-        """Test is_allowed() returns False for invalid path"""
         malicious_path = "/etc/passwd"
 
         assert validator_with_temp_dir.is_allowed(malicious_path) is False
 
     def test_is_allowed_returns_false_for_empty_path(self, validator_with_temp_dir):
-        """Test is_allowed() returns False for empty path"""
         assert validator_with_temp_dir.is_allowed("") is False
 
     def test_get_allowed_directories(self, validator_with_temp_dir, temp_project_dir):
@@ -373,7 +362,6 @@ class TestHelperMethods:
         assert "does not exist" in str(exc_info.value)
 
     def test_remove_allowed_directory(self, validator_with_temp_dir, temp_project_dir):
-        """Test removing an allowed directory"""
         # Remove the temp directory from allowed list
         validator_with_temp_dir.remove_allowed_directory(temp_project_dir)
 
@@ -411,7 +399,6 @@ class TestMultipleAllowedDirectories:
                 assert validator.is_allowed(file2) is True
 
     def test_reject_paths_outside_all_allowed_directories(self):
-        """Test rejection of paths outside all allowed directories"""
         with tempfile.TemporaryDirectory() as dir1:
             with tempfile.TemporaryDirectory() as dir2:
                 validator = PathValidator(allowed_base_dirs=[dir1, dir2])

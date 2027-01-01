@@ -111,8 +111,6 @@ def mock_context(mock_ace_framework, mock_ace_context):
 
 
 class TestHelperFunctions:
-    """Test ACE handler helper functions"""
-
     def test_get_or_create_context_existing(self, mock_ace_framework, mock_ace_context):
         """Test getting existing context"""
         ace_contexts = {"test_id": mock_ace_context}
@@ -123,7 +121,6 @@ class TestHelperFunctions:
         mock_ace_framework.create_initial_context.assert_not_called()
 
     def test_get_or_create_context_new(self, mock_ace_framework, mock_ace_context):
-        """Test creating new context"""
         ace_contexts = {}
 
         result = _get_or_create_context(ace_contexts, mock_ace_framework, "new_id")
@@ -149,7 +146,6 @@ class TestHelperFunctions:
         assert _calculate_avg_confidence([{"confidence": 0.5}]) == 0.5
 
     def test_build_success_response(self):
-        """Test building success response"""
         data = {"result": "test", "count": 42}
 
         response = _build_success_response(data)
@@ -160,7 +156,6 @@ class TestHelperFunctions:
         assert parsed["count"] == 42
 
     def test_build_error_response(self):
-        """Test building error response"""
         response = _build_error_response("Test error", "test operation")
 
         parsed = json.loads(response)
@@ -168,7 +163,6 @@ class TestHelperFunctions:
         assert parsed["message"] == "Test error"
 
     def test_add_bullet_to_context(self, mock_ace_context):
-        """Test adding bullet to context"""
         bullet_data = {
             "text": "Test bullet content",
             "bullet_type": "strategy",
@@ -188,7 +182,6 @@ class TestHelperFunctions:
         assert bullet.confidence == 0.7
 
     def test_add_bullet_default_confidence(self, mock_ace_context):
-        """Test adding bullet with default confidence"""
         bullet_data = {"text": "Test", "bullet_type": "principle"}
         text_model = Mock()
         text_model.encode = Mock(return_value=np.array([0.1]))
@@ -218,7 +211,6 @@ class TestHelperFunctions:
             _add_bullet_to_context(mock_ace_context, bullet_data, text_model)
 
     def test_update_bullets_performance_success(self, mock_ace_context):
-        """Test updating bullet performance for success"""
         # Setup mock bullets
         bullet1 = Mock()
         bullet1.confidence = 0.5
@@ -303,7 +295,6 @@ class TestHelperFunctions:
         assert len(result) == 1
 
     def test_filter_and_serialize_bullets_with_type_filter(self, mock_ace_context):
-        """Test filtering bullets by type"""
         bullet1 = Mock()
         bullet1.confidence = 0.7
         bullet1.bullet_type = BulletType.STRATEGY
@@ -327,7 +318,6 @@ class TestHelperFunctions:
         assert len(result) == 1
 
     def test_filter_and_serialize_bullets_include_embeddings(self, mock_ace_context):
-        """Test including embeddings in serialized bullets"""
         bullet1 = Mock()
         bullet1.confidence = 0.7
         bullet1.bullet_type = BulletType.STRATEGY
@@ -446,7 +436,6 @@ class TestHandleAceReflect:
 
     @pytest.mark.asyncio
     async def test_reflect_error_handling(self, mock_context):
-        """Test error handling in reflection"""
         mock_context["ace_framework"].reflector.reflect_on_trajectory.side_effect = Exception(
             "Reflection failed"
         )
@@ -763,7 +752,6 @@ class TestHandleAceExecuteCycle:
 
     @pytest.mark.asyncio
     async def test_execute_cycle_failure_scenario(self, mock_context):
-        """Test cycle execution with failure"""
         args = {"task": "Test task", "outcome": "Failed", "success": False}
 
         result = await handle_ace_execute_cycle(mock_context, args)
@@ -776,7 +764,6 @@ class TestHandleAceExecuteCycle:
 
     @pytest.mark.asyncio
     async def test_execute_cycle_error_handling(self, mock_context):
-        """Test error handling in cycle execution"""
         mock_context["ace_framework"].execute_ace_cycle.side_effect = Exception("Cycle failed")
 
         args = {"task": "Test", "outcome": "Test", "success": True}

@@ -56,8 +56,6 @@ class TestSemanticNodeDataclass:
 
 
 class TestTokenCounting:
-    """Test token counting functionality"""
-
     def test_token_counting_with_tiktoken(self):
         """Test token counting using tiktoken (normal path)"""
         compressor = SemanticCompressor()
@@ -129,7 +127,6 @@ class TestTextChunking:
         self.compressor = SemanticCompressor()
 
     def test_chunk_single_paragraph(self):
-        """Test chunking a single paragraph"""
         text = "This is a single paragraph with several sentences. It should stay together. No splitting needed."
         chunks = self.compressor._chunk_text(text, max_chunk_size=512)
 
@@ -137,7 +134,6 @@ class TestTextChunking:
         assert chunks[0] == text
 
     def test_chunk_multiple_paragraphs(self):
-        """Test chunking multiple paragraphs"""
         text = """First paragraph is here.
 
 Second paragraph is here.
@@ -171,7 +167,6 @@ Third paragraph."""
         assert all(chunk.strip() for chunk in chunks)
 
     def test_chunk_large_paragraph_splits_by_sentence(self):
-        """Test that large paragraphs split by sentence"""
         # Create a paragraph that exceeds max_chunk_size
         sentences = [f"This is sentence number {i}. " for i in range(100)]
         large_paragraph = "".join(sentences)
@@ -205,7 +200,6 @@ Third paragraph."""
             assert tokens <= small_limit + 10
 
     def test_chunk_combines_small_paragraphs(self):
-        """Test that small paragraphs are combined"""
         text = """Para 1.
 
 Para 2.
@@ -222,8 +216,6 @@ Para 3."""
 
 
 class TestEntityExtraction:
-    """Test entity extraction functionality"""
-
     def setup_method(self):
         """Initialize compressor"""
         self.compressor = SemanticCompressor()
@@ -265,8 +257,6 @@ class TestEntityExtraction:
 
 
 class TestSummaryGeneration:
-    """Test summary generation"""
-
     def setup_method(self):
         """Initialize compressor"""
         self.compressor = SemanticCompressor()
@@ -310,7 +300,6 @@ class TestGraphBuilding:
         self.compressor = SemanticCompressor()
 
     def test_graph_creation_basic(self):
-        """Test basic graph creation"""
         text = """Quantum computing uses quantum mechanics.
 
 Surface codes are error correction codes.
@@ -341,7 +330,6 @@ Quantum systems need error correction."""
         assert graph.number_of_edges() >= 0
 
     def test_graph_high_similarity_threshold(self):
-        """Test graph with high similarity threshold"""
         compressor = SemanticCompressor(similarity_threshold=0.95)
 
         text = """Topic A is about one thing.
@@ -359,7 +347,6 @@ Topic C is completely different."""
         assert graph.number_of_edges() >= 0
 
     def test_graph_node_metadata(self):
-        """Test that nodes have correct metadata"""
         text = "Test paragraph for metadata."
         self.compressor.ingest_file(text, "metadata_test")
 
@@ -482,7 +469,6 @@ Related paragraph two."""
             assert "[ANCHOR]" in result.skeleton_text
 
     def test_skeleton_nonexistent_file(self):
-        """Test skeleton generation for nonexistent file"""
         with pytest.raises(ValueError, match="not found"):
             self.compressor._generate_skeleton("nonexistent_file")
 
@@ -520,7 +506,6 @@ class TestFidelityModulation:
         self.compressor = SemanticCompressor()
 
     def test_modulate_nonexistent_node(self):
-        """Test modulation with nonexistent node ID"""
         text = "Test content."
         self.compressor.ingest_file(text, "modulate_test")
 
@@ -529,7 +514,6 @@ class TestFidelityModulation:
         assert "not found" in result.lower()
 
     def test_modulate_abstract_level(self):
-        """Test ABSTRACT fidelity level"""
         text = "This is a test paragraph with multiple sentences. It should be summarized."
         self.compressor.ingest_file(text, "abstract_test")
 
@@ -540,7 +524,6 @@ class TestFidelityModulation:
         assert "ABSTRACT" in result
 
     def test_modulate_outline_level(self):
-        """Test OUTLINE fidelity level"""
         text = "Test paragraph for outline."
         self.compressor.ingest_file(text, "outline_test")
 
@@ -564,7 +547,6 @@ class TestFidelityModulation:
         # (may or may not have entities depending on extraction)
 
     def test_modulate_structure_level(self):
-        """Test STRUCTURE fidelity level"""
         text = "Test paragraph for structure."
         self.compressor.ingest_file(text, "structure_test")
 
@@ -577,7 +559,6 @@ class TestFidelityModulation:
         assert "Importance:" in result
 
     def test_modulate_detailed_level(self):
-        """Test DETAILED fidelity level"""
         text = "First sentence. Second sentence. Third sentence. Fourth sentence."
         self.compressor.ingest_file(text, "detailed_test")
 
@@ -603,7 +584,6 @@ class TestFidelityModulation:
         # (may or may not truncate depending on chunk size)
 
     def test_modulate_raw_level(self):
-        """Test RAW fidelity level"""
         text = "Full content paragraph."
         self.compressor.ingest_file(text, "raw_test")
 
@@ -617,14 +597,11 @@ class TestFidelityModulation:
 
 
 class TestSemanticSearch:
-    """Test semantic search functionality"""
-
     def setup_method(self):
         """Initialize compressor"""
         self.compressor = SemanticCompressor()
 
     def test_search_basic(self):
-        """Test basic semantic search"""
         text = """Quantum computing uses quantum mechanics.
 
 Classical computing uses binary logic.
@@ -698,17 +675,14 @@ class TestInputValidation:
         self.compressor = SemanticCompressor()
 
     def test_ingest_empty_text(self):
-        """Test ingestion with empty text"""
         with pytest.raises(ValueError, match="empty"):
             self.compressor.ingest_file("", "test_doc")
 
     def test_ingest_whitespace_only_text(self):
-        """Test ingestion with whitespace-only text"""
         with pytest.raises(ValueError, match="empty|whitespace"):
             self.compressor.ingest_file("   \n\n   ", "test_doc")
 
     def test_ingest_empty_file_id(self):
-        """Test ingestion with empty file_id"""
         with pytest.raises(ValueError, match="file_id"):
             self.compressor.ingest_file("Valid text", "")
 
@@ -718,7 +692,6 @@ class TestInputValidation:
             self.compressor.ingest_file("Valid text", "   ")
 
     def test_get_stats_nonexistent_file(self):
-        """Test stats for nonexistent file"""
         with pytest.raises(ValueError, match="not found"):
             self.compressor.get_stats("nonexistent")
 
@@ -762,13 +735,11 @@ class TestCompressorConfiguration:
     """Test compressor configuration options"""
 
     def test_custom_similarity_threshold(self):
-        """Test custom similarity threshold"""
         compressor = SemanticCompressor(similarity_threshold=0.9)
 
         assert compressor.similarity_threshold == 0.9
 
     def test_custom_skeleton_ratio(self):
-        """Test custom skeleton ratio"""
         compressor = SemanticCompressor(skeleton_ratio=0.3)
 
         assert compressor.skeleton_ratio == 0.3
@@ -782,14 +753,11 @@ class TestCompressorConfiguration:
 
 
 class TestEdgeCasesAndRobustness:
-    """Test edge cases and robustness"""
-
     def setup_method(self):
         """Initialize compressor"""
         self.compressor = SemanticCompressor()
 
     def test_single_sentence_document(self):
-        """Test with single sentence"""
         text = "Single sentence."
         result = self.compressor.ingest_file(text, "single_sentence")
 
@@ -797,7 +765,6 @@ class TestEdgeCasesAndRobustness:
         assert result.compression_ratio > 0
 
     def test_document_with_special_characters(self):
-        """Test document with special characters"""
         text = """Special chars: @#$%^&*()
 
 Symbols: < > / \\ |
@@ -809,7 +776,6 @@ Unicode: café résumé naïve"""
         assert result.total_nodes > 0
 
     def test_document_with_numbers(self):
-        """Test document with numbers"""
         text = """The value is 42.
 
 Approximately 3.14159.
@@ -834,7 +800,6 @@ Year 2024."""
         assert len(nodes) > 0
 
     def test_very_long_document(self):
-        """Test with very long document"""
         # Generate long document with more substantial paragraphs to force chunking
         paragraphs = []
         for i in range(50):

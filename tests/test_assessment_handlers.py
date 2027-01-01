@@ -235,7 +235,6 @@ class TestShouldCompressEdgeCases:
 
     @pytest.mark.asyncio
     async def test_empty_file(self, mock_context, tmp_path):
-        """Test handling of empty files."""
         from src.handlers.resource_handlers import handle_should_compress
 
         empty_file = tmp_path / "empty.txt"

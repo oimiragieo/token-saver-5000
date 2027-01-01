@@ -43,7 +43,6 @@ def test_fast_estimate_on_short_text(estimator):
 
 
 def test_fast_estimate_on_empty_string(estimator):
-    """estimate_fast returns 0 for empty string."""
     assert estimator.estimate_fast("") == 0
 
 
@@ -60,7 +59,6 @@ def test_json_estimate_uses_len_div_2(estimator):
 
 
 def test_json_estimate_on_empty_string(estimator):
-    """estimate_json returns 0 for empty string."""
     assert estimator.estimate_json("") == 0
 
 
@@ -76,7 +74,6 @@ def test_byte_count_is_exact(estimator):
 
 
 def test_byte_count_on_empty_string(estimator):
-    """count_bytes returns 0 for empty string."""
     assert estimator.count_bytes("") == 0
 
 
@@ -162,7 +159,6 @@ def test_empty_string_returns_zeros(estimator):
 
 
 def test_estimate_all_values_are_non_negative(estimator):
-    """All estimate_all values are >= 0."""
     result = estimator.estimate_all("Hello there!")
     for key, value in result.items():
         assert value >= 0, f"estimate_all[{key!r}] is negative"

@@ -22,8 +22,6 @@ from src.http_server import (
 
 
 class TestHTTPEndpoints(AioHTTPTestCase):
-    """Test HTTP server endpoints."""
-
     async def get_application(self):
         """Create test application."""
         return await create_app()
@@ -51,7 +49,6 @@ class TestHTTPEndpoints(AioHTTPTestCase):
         assert "components" in data
 
     async def test_readiness_endpoint_unhealthy_returns_503(self):
-        """Test readiness endpoint returns 503 when unhealthy."""
         with patch("src.http_server.get_health") as mock_health:
             mock_health_instance = MagicMock()
             mock_health_instance.check_readiness.return_value = {
@@ -73,7 +70,6 @@ class TestHTTPEndpoints(AioHTTPTestCase):
             assert data["status"] == "unhealthy"
 
     async def test_readiness_endpoint_degraded_returns_200(self):
-        """Test readiness endpoint returns 200 when degraded."""
         with patch("src.http_server.get_health") as mock_health:
             mock_health_instance = MagicMock()
             mock_health_instance.check_readiness.return_value = {
@@ -95,7 +91,6 @@ class TestHTTPEndpoints(AioHTTPTestCase):
             assert data["status"] == "degraded"
 
     async def test_diagnostics_endpoint_returns_detailed_metrics(self):
-        """Test diagnostics endpoint returns detailed metrics."""
         resp = await self.client.request("GET", "/health/diagnostics")
         assert resp.status == 200
         assert resp.content_type == "application/json"
@@ -168,7 +163,6 @@ class TestHTTPEndpoints(AioHTTPTestCase):
         assert "timestamp" in data
 
     async def test_metrics_content_type_header(self):
-        """Test metrics endpoint has correct content-type header."""
         resp = await self.client.request("GET", "/metrics")
 
         # Prometheus text format with version
@@ -248,7 +242,6 @@ class TestHTTPConfiguration(AioHTTPTestCase):
         return await create_app()
 
     def test_is_http_enabled_true(self):
-        """Test is_http_enabled returns True when HTTP_ENABLED=true."""
         with patch.dict(os.environ, {"HTTP_ENABLED": "true"}):
             # Need to reload module to pick up new env vars
 
@@ -257,7 +250,6 @@ class TestHTTPConfiguration(AioHTTPTestCase):
             assert callable(is_http_enabled)
 
     def test_is_http_enabled_false(self):
-        """Test is_http_enabled returns False when HTTP_ENABLED=false."""
         with patch.dict(os.environ, {"HTTP_ENABLED": "false"}):
 
             assert callable(is_http_enabled)
@@ -287,7 +279,6 @@ class TestHTTPConfiguration(AioHTTPTestCase):
         assert len(config["host"]) > 0
 
     async def test_create_app_configures_all_routes(self):
-        """Test create_app configures all expected routes."""
         app = await create_app()
 
         # Get all routes (aiohttp creates HEAD routes automatically for GET)
@@ -397,7 +388,6 @@ class TestHTTPLifecycle(AioHTTPTestCase):
 
 
 def test_get_http_config_structure():
-    """Test get_http_config returns correct structure."""
     config = get_http_config()
 
     assert "enabled" in config

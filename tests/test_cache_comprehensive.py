@@ -205,7 +205,6 @@ class TestPersistenceErrorHandling:
         assert len(cache._cache) == 0
 
     def test_load_from_disk_with_corrupted_file(self, temp_cache_file):
-        """Test handling of corrupted cache files."""
         # Create corrupted file
         with open(temp_cache_file, "wb") as f:
             f.write(b"CORRUPTED DATA")
@@ -343,7 +342,6 @@ class TestSingletonAndMemory:
     """Test singleton pattern and memory management."""
 
     def test_get_embedding_cache_singleton(self):
-        """Test that get_embedding_cache returns singleton."""
         # Reset singleton
         import src.embedding_cache
 

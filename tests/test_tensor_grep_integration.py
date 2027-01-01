@@ -608,7 +608,6 @@ class TestScanRuleset:
         assert result.total_findings == 0
 
     def test_scan_passes_ruleset_flag(self) -> None:
-        """The --ruleset flag is passed to tg scan."""
         cp = _make_completed_process(json.dumps({"findings": [], "total_findings": 0}))
 
         with (

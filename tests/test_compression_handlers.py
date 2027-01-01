@@ -21,8 +21,6 @@ from src.semantic_compressor import FidelityLevel
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
 @patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngest:
-    """Test handle_ingest handler (15 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -385,7 +383,6 @@ class TestHandleIngestF4ChunkingStrategy:
     async def test_explicit_semantic_strategy_not_overridden(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """An explicit chunking_strategy='semantic' is not overridden."""
         structured_text = (
             "## Section 1\n\n"
             "1. Item one\n"
@@ -852,8 +849,6 @@ class TestHandleReadSkeletonRecordsSavings:
 
 @patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleReadSkeleton:
-    """Test handle_read_skeleton handler (6 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -878,7 +873,6 @@ class TestHandleReadSkeleton:
 
     @pytest.mark.asyncio
     async def test_successful_skeleton_read(self, mock_validate_file):
-        """Test successful skeleton reading"""
         args = {"file_id": "doc1"}
 
         result = await ch.handle_read_skeleton(self.context, args)
@@ -1046,8 +1040,6 @@ class TestHandleModulateRegionSingularNodeId:
 
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
 class TestHandleModulateRegion:
-    """Test handle_modulate_region handler (12 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -1064,7 +1056,6 @@ class TestHandleModulateRegion:
 
     @pytest.mark.asyncio
     async def test_successful_modulation_raw_fidelity(self, mock_validate_nodes):
-        """Test successful modulation with RAW fidelity"""
         args = {
             "node_ids": ["doc1_n0", "doc1_n1"],
             "fidelity_level": "RAW",
@@ -1118,8 +1109,6 @@ class TestHandleModulateRegion:
 
 
 class TestHandleSearchSemantic:
-    """Test handle_search_semantic handler (6 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -1140,7 +1129,6 @@ class TestHandleSearchSemantic:
 
     @pytest.mark.asyncio
     async def test_successful_search(self):
-        """Test successful semantic search"""
         args = {"query": "quantum computing"}
 
         result = await ch.handle_search_semantic(self.context, args)
@@ -1250,8 +1238,6 @@ class TestRecommendFidelityOutputFields:
 
 
 class TestHandleGetStats:
-    """Test handle_get_stats handler (4 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -1294,8 +1280,6 @@ class TestHandleGetStats:
 
 
 class TestHandleListDocuments:
-    """Test handle_list_documents handler (4 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -1330,8 +1314,6 @@ class TestHandleListDocuments:
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
 class TestHandleDeleteDocument:
-    """Test handle_delete_document handler (6 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_compressor = Mock()
@@ -1386,8 +1368,6 @@ class TestHandleDeleteDocument:
 @patch("src.handlers.compression_handlers_read.validate_token_count")
 @patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleAdaptToContextWindow:
-    """Test handle_adapt_to_context_window handler (6 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_adapter = Mock()
@@ -1400,7 +1380,6 @@ class TestHandleAdaptToContextWindow:
 
     @pytest.mark.asyncio
     async def test_successful_adaptation(self, mock_validate_file, mock_validate_token):
-        """Test successful context window adaptation"""
         args = {"file_id": "doc1", "available_tokens": 5000}
 
         result = await ch.handle_adapt_to_context_window(self.context, args)
@@ -1428,8 +1407,6 @@ class TestHandleAdaptToContextWindow:
 @patch("src.handlers.compression_handlers_read.validate_token_count")
 @patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleMultilevelEncode:
-    """Test handle_multilevel_encode handler (4 tests)"""
-
     def setup_method(self):
         """Set up mocks for each test"""
         self.mock_encoder = Mock()
@@ -1452,11 +1429,8 @@ class TestHandleMultilevelEncode:
 
 
 class TestHandleRecommendFidelity:
-    """Test handle_recommend_fidelity handler (8 tests)"""
-
     @pytest.mark.asyncio
     async def test_successful_recommendation(self):
-        """Test successful fidelity recommendation"""
         args = {"use_case": "question_answering", "num_nodes": 3}
 
         result = await ch.handle_recommend_fidelity({}, args)
@@ -1483,7 +1457,6 @@ class TestHandleRecommendFidelity:
 
     @pytest.mark.asyncio
     async def test_invalid_use_case_raises_error(self):
-        """Test that invalid use_case raises error"""
         args = {"use_case": "invalid_case", "num_nodes": 3}
 
         with pytest.raises(ValueError) as exc_info:
@@ -1493,7 +1466,6 @@ class TestHandleRecommendFidelity:
 
     @pytest.mark.asyncio
     async def test_negative_num_nodes_raises_error(self):
-        """Test that negative num_nodes raises error"""
         args = {"use_case": "question_answering", "num_nodes": -5}
 
         with pytest.raises(ValueError) as exc_info:
@@ -1503,7 +1475,6 @@ class TestHandleRecommendFidelity:
 
     @pytest.mark.asyncio
     async def test_very_high_num_nodes_raises_error(self):
-        """Test that very high num_nodes raises error"""
         args = {"use_case": "question_answering", "num_nodes": 5000}
 
         with pytest.raises(ValueError) as exc_info:
@@ -1527,7 +1498,6 @@ class TestHandleRecommendFidelity:
 
     @pytest.mark.asyncio
     async def test_invalid_query_complexity_raises_error(self):
-        """Test that invalid query_complexity raises error"""
         args = {
             "use_case": "question_answering",
             "num_nodes": 3,

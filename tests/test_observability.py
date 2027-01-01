@@ -93,8 +93,6 @@ def observability_disabled():
 
 
 class TestBasicTracing:
-    """Test basic tracing functionality."""
-
     def test_observability_singleton(self):
         """Test singleton pattern."""
         obs1 = get_observability()
@@ -112,7 +110,6 @@ class TestBasicTracing:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_trace_context_manager(self, recording_observability):
-        """Test trace() context manager."""
         obs = recording_observability
 
         with obs.trace("test_operation", doc_id="abc123") as span:
@@ -189,8 +186,6 @@ class TestBasicTracing:
 
 
 class TestAsyncContextPropagation:
-    """Test async context propagation."""
-
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_async_trace_propagation(self, observability_enabled):
@@ -468,7 +463,6 @@ class TestTraceContext:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_trace_context_empty_outside_span(self, observability_enabled):
-        """Test trace context empty when outside span."""
         obs = observability_enabled
 
         # Outside any trace context
@@ -483,28 +477,24 @@ class TestConfiguration:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_service_name(self):
-        """Test service name configuration."""
         obs = configure_observability(service_name="custom-service")
 
         assert obs.service_name == "custom-service"
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_environment(self):
-        """Test environment configuration."""
         obs = configure_observability(environment="production")
 
         assert obs.environment == "production"
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_sampling_rate(self):
-        """Test sampling rate configuration."""
         obs = configure_observability(sampling_rate=0.5)
 
         assert obs.sampling_rate == 0.5
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_service_version(self):
-        """Test service version configuration."""
         obs = configure_observability(service_version="1.2.3")
 
         assert obs.service_version == "1.2.3"
@@ -705,8 +695,6 @@ class TestNoOpSpan:
 
 
 class TestAdvancedFeatures:
-    """Test advanced features."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_add_event(self, observability_enabled):
         """Test adding events to span."""
@@ -758,7 +746,6 @@ class TestAdvancedFeatures:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_shutdown_when_disabled(self):
-        """Test shutdown when observability disabled."""
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
             obs = ObservabilityManager(service_name="test-service")
 

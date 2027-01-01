@@ -138,7 +138,6 @@ class TestACEContextManager:
         assert stats["approaching_limit"] is False  # 2/5 = 40%, not > 90%
 
     def test_get_stats_approaching_limit_warning(self):
-        """Test get_stats warns when approaching limit (>90%)"""
         manager = ACEContextManager(max_contexts=10)
 
         # Add 9 contexts (90% of limit)
@@ -241,7 +240,6 @@ class TestSemanticModulatorServerInitialization:
         mock_blind_spot,
         mock_compressor,
     ):
-        """Test that AFM config is properly set"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -448,8 +446,6 @@ class TestSemanticModulatorServerInitialization:
 
 
 class TestLoadPersistedDocuments:
-    """Tests for _load_persisted_documents method"""
-
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
@@ -626,8 +622,6 @@ class TestLoadPersistedDocuments:
 
 
 class TestLoadFileSyncMetadata:
-    """Tests for _load_file_sync_metadata method"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     @patch("src.server.FileSyncManager")
@@ -714,8 +708,6 @@ class TestLoadFileSyncMetadata:
 
 
 class TestSaveFileSyncMetadata:
-    """Tests for _save_file_sync_metadata method"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     @patch("src.server.FileSyncManager")
@@ -756,7 +748,6 @@ class TestSaveFileSyncMetadata:
     def test_save_sync_metadata_failure(
         self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test handling of save failure"""
         mock_sync = Mock()
         mock_sync.export_metadata.return_value = {}
         mock_sync_cls.return_value = mock_sync
@@ -799,8 +790,6 @@ class TestSaveFileSyncMetadata:
 
 
 class TestBuildContext:
-    """Tests for _build_context method"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_build_context_includes_all_components(self, mock_persistence_cls, mock_compressor_cls):
@@ -948,7 +937,6 @@ class TestValidateFileId:
     def test_validate_file_id_must_exist_false_allows_new(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that must_exist=False allows new file_id"""
         mock_compressor = Mock()
         mock_compressor.chunks = {}
         mock_compressor_cls.return_value = mock_compressor

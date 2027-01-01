@@ -25,7 +25,6 @@ class TestTokenCounter:
     """Test token counting functionality"""
 
     def test_count_basic(self):
-        """Test basic token counting"""
         counter = TokenCounter()
         text = "This is a test sentence."
         tokens = counter.count(text)
@@ -58,7 +57,6 @@ class TestMessage:
         assert msg.message_id == "msg_0"
 
     def test_message_with_custom_id(self):
-        """Test message with custom ID"""
         msg = Message(role="assistant", content="Hi there", turn_index=1, message_id="custom_id")
         assert msg.message_id == "custom_id"
 
@@ -78,14 +76,12 @@ class TestImportanceClassifier:
         assert importance == ImportanceLevel.CRITICAL
 
     def test_relevant_classification(self):
-        """Test relevant classification"""
         classifier = ImportanceClassifier(use_llm=False)
         msg = Message(role="user", content="I prefer vegetarian food.", turn_index=0)
         importance = classifier.classify(msg)
         assert importance == ImportanceLevel.RELEVANT
 
     def test_trivial_classification(self):
-        """Test trivial classification"""
         classifier = ImportanceClassifier(use_llm=False)
         msg = Message(role="user", content="ok", turn_index=0)
         importance = classifier.classify(msg)
@@ -219,7 +215,6 @@ class TestFocusManager:
         assert len(manager.messages) == 0
 
     def test_add_message(self):
-        """Test adding messages"""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -489,7 +484,6 @@ class TestRecencyWeighting:
         assert 0.2 <= recency <= 0.3, f"Expected ~{expected}, got {recency}"
 
     def test_recent_message_high_weight(self):
-        """Test that recent messages have high recency weight"""
         config = AFMConfig(half_life=12)
         manager = FocusManager(config)
 

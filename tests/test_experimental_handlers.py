@@ -300,8 +300,6 @@ class TestSCARGetStats:
 
 
 class TestMultimodalIngest:
-    """Tests for multimodal_ingest handler."""
-
     @pytest.mark.asyncio
     async def test_ingest_returns_experimental_flag(self, mock_handler_context):
         """Verify multimodal_ingest returns experimental: true."""
@@ -424,10 +422,7 @@ class TestMultimodalIngest:
 
 
 class TestExperimentalHandlerRegistry:
-    """Tests for EXPERIMENTAL_HANDLERS registry."""
-
     def test_registry_contains_all_handlers(self):
-        """Verify all experimental handlers are in the registry."""
         from src.handlers.experimental_handlers import EXPERIMENTAL_HANDLERS
 
         expected = [

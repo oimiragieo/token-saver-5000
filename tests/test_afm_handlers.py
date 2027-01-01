@@ -72,11 +72,8 @@ def mock_message():
 
 
 class TestHandleAfmAddMessage:
-    """Test AFM add message handler"""
-
     @pytest.mark.asyncio
     async def test_add_message_user_role(self, mock_context, mock_message):
-        """Test adding a user message"""
         # Setup
         mock_context["focus_manager"].add_message.return_value = mock_message
         mock_context["focus_manager"].messages = [mock_message]
@@ -100,7 +97,6 @@ class TestHandleAfmAddMessage:
 
     @pytest.mark.asyncio
     async def test_add_message_assistant_role(self, mock_context, mock_message):
-        """Test adding an assistant message"""
         # Setup
         mock_message.role = "assistant"
         mock_message.importance = ImportanceLevel.RELEVANT
@@ -121,7 +117,6 @@ class TestHandleAfmAddMessage:
 
     @pytest.mark.asyncio
     async def test_add_message_system_role(self, mock_context, mock_message):
-        """Test adding a system message"""
         # Setup
         mock_message.role = "system"
         mock_message.importance = ImportanceLevel.CRITICAL
@@ -212,8 +207,6 @@ class TestHandleAfmAddMessage:
 
 
 class TestHandleAfmBuildContext:
-    """Test AFM build context handler"""
-
     @pytest.mark.asyncio
     async def test_build_context_success(self, mock_context):
         """Test successful context building"""
@@ -407,8 +400,6 @@ class TestHandleAfmBuildContext:
 
 
 class TestHandleAfmGetStats:
-    """Test AFM get stats handler"""
-
     @pytest.mark.asyncio
     async def test_get_stats_basic(self, mock_context):
         """Test getting basic dialogue statistics"""
@@ -481,8 +472,6 @@ class TestHandleAfmGetStats:
 
 
 class TestHandleAfmClearHistory:
-    """Test AFM clear history handler"""
-
     @pytest.mark.asyncio
     async def test_clear_history_with_messages(self, mock_context):
         """Test clearing non-empty dialogue history"""
@@ -531,8 +520,6 @@ class TestHandleAfmClearHistory:
 
 
 class TestHandleAfmExportHistory:
-    """Test AFM export history handler"""
-
     @pytest.mark.asyncio
     async def test_export_history_success(self, mock_context, mock_message):
         """Test successful export of dialogue history"""
@@ -561,7 +548,6 @@ class TestHandleAfmExportHistory:
 
     @pytest.mark.asyncio
     async def test_export_history_default_session_id(self, mock_context, mock_message):
-        """Test export with default session ID"""
         # Setup
         mock_context["focus_manager"].messages = [mock_message]
         mock_context["focus_manager"].turn_counter = 1
@@ -620,8 +606,6 @@ class TestHandleAfmExportHistory:
 
 
 class TestHandleAfmImportHistory:
-    """Test AFM import history handler"""
-
     @pytest.mark.asyncio
     async def test_import_history_success(self, mock_context, mock_message):
         """Test successful import of dialogue history"""
@@ -651,7 +635,6 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_default_session_id(self, mock_context, mock_message):
-        """Test import with default session ID"""
         # Setup
         import_data = {
             "messages": [mock_message],

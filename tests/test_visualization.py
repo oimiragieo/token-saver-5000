@@ -111,7 +111,6 @@ class TestASCIIRendering:
 
     @pytest.mark.asyncio
     async def test_render_ascii_nonexistent_file(self, visualizer):
-        """Test ASCII rendering with nonexistent file ID."""
         with pytest.raises(ValueError, match="No graph found"):
             visualizer.render_ascii("nonexistent_file")
 
@@ -201,7 +200,6 @@ class TestGraphMLExport:
 
     @pytest.mark.asyncio
     async def test_export_graphml_basic(self, compressor, visualizer, sample_document):
-        """Test basic GraphML export."""
         await compressor.ingest_file_async(sample_document, "test_doc")
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".graphml", delete=False) as f:
@@ -226,7 +224,6 @@ class TestGraphMLExport:
 
     @pytest.mark.asyncio
     async def test_export_graphml_nonexistent_file(self, visualizer):
-        """Test GraphML export with nonexistent file ID."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".graphml", delete=False) as f:
             output_path = f.name
 
@@ -280,13 +277,10 @@ class TestHTMLVisualization:
 
 
 class TestCompressionDecisionExplanation:
-    """Test compression decision explanation functionality."""
-
     @pytest.mark.asyncio
     async def test_explain_compression_decision_basic(
         self, compressor, visualizer, sample_document
     ):
-        """Test basic compression decision explanation."""
         await compressor.ingest_file_async(sample_document, "test_doc")
 
         # Get first node ID
@@ -320,7 +314,6 @@ class TestCompressionDecisionExplanation:
     async def test_explain_compression_nonexistent_node(
         self, compressor, visualizer, sample_document
     ):
-        """Test explanation with nonexistent node ID."""
         await compressor.ingest_file_async(sample_document, "test_doc")
 
         with pytest.raises(ValueError, match="not found in chunks"):

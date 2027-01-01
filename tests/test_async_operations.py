@@ -115,7 +115,6 @@ class TestHandlerAsyncConversion:
 
     @pytest.mark.asyncio
     async def test_handle_ingest_async(self, handler_context):
-        """Test that handle_ingest is async and works correctly."""
         args = {
             "text": "Quantum computing leverages superposition and entanglement.",
             "file_id": "test_async_doc",
@@ -131,7 +130,6 @@ class TestHandlerAsyncConversion:
 
     @pytest.mark.asyncio
     async def test_route_tool_call_async(self, handler_context):
-        """Test that route_tool_call is async and routes correctly."""
         args = {
             "text": "Neural networks consist of interconnected layers.",
             "file_id": "route_test_doc",
@@ -239,8 +237,6 @@ class TestAsyncErrorHandling:
 
 
 class TestPerformanceCharacteristics:
-    """Test performance characteristics of async operations."""
-
     @pytest.mark.asyncio
     async def test_async_overhead_minimal(self, compressor):
         """Test that async wrapper adds minimal overhead."""

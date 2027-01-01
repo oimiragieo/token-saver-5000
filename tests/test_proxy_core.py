@@ -175,7 +175,6 @@ class TestResponseInterceptor:
         assert result[0]["description"] == "Short desc"
 
     def test_intercept_tool_descriptions_empty_list(self) -> None:
-        """Empty tool list should return empty list."""
         interceptor = ResponseInterceptor()
         assert interceptor.intercept_tool_descriptions([]) == []
 
