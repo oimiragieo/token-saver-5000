@@ -8,7 +8,7 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `check_benchmark_guard.py`
 
-Fail CI if benchmark reports regress below configured thresholds.
+Compare benchmark reports with the configured limits. The exit code is 1 if a limit is missed.
 
 | Kind | Name |
 |------|------|
@@ -19,7 +19,7 @@ Fail CI if benchmark reports regress below configured thresholds.
 
 #### `run_benchmarks.py`
 
-Run fixed-corpus token-savings benchmarks and emit JSON report.
+Measure the token savings for a fixed corpus and write a JSON report.
 
 | Kind | Name |
 |------|------|

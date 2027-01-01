@@ -8,7 +8,7 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `compress_context.py`
 
-Compress context with baseline/query-guided/evidence-aware modes.
+Compress a text with the embedding model of the server, optionally for a question.
 
 | Kind | Name |
 |------|------|
@@ -18,7 +18,7 @@ Compress context with baseline/query-guided/evidence-aware modes.
 
 #### `profile_tokens.py`
 
-Profile token counts for raw vs compressed context.
+Measure the token counts of a text and its skeleton.
 
 | Kind | Name |
 |------|------|
@@ -28,7 +28,7 @@ Profile token counts for raw vs compressed context.
 
 #### `run_skill_workflow.py`
 
-Run end-to-end token-saver skill workflow in one command.
+Measure and compress a text with the embedding model of the server, and check the evidence.
 
 | Kind | Name |
 |------|------|
@@ -38,7 +38,7 @@ Run end-to-end token-saver skill workflow in one command.
 
 #### `validate_evidence.py`
 
-Validate evidence sufficiency for a query against compressed context.
+Check with the embedding model of the server whether a text contains evidence for a question.
 
 | Kind | Name |
 |------|------|

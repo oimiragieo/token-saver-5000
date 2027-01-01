@@ -82,7 +82,7 @@ class TestDependencyEdgeComplexity:
             for i in range(40)
         )
         edges = CodeSemanticCompressor._build_dependency_edges(chunks)
-        assert edges, "sanity: the dense dep graph must produce edges"
+        assert edges, "the dense dependency graph must have edges"
         assert chunks.iter_count <= 2, (
             f"chunks iterated {chunks.iter_count} times; "
             "they must not be scanned for every dependency"

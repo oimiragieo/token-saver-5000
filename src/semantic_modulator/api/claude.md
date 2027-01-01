@@ -8,7 +8,7 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../../CLAUDE.m
 
 #### `__init__.py`
 
-Transport/API layer namespace.
+Interfaces through which clients use the server.
 
 _No top-level classes or functions._
 

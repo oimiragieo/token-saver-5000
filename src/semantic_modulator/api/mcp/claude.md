@@ -8,7 +8,7 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../../../CLAUD
 
 #### `__init__.py`
 
-MCP API facade namespace.
+Tool definitions and tool routing for the MCP interface.
 
 _No top-level classes or functions._
 

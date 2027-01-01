@@ -8,13 +8,13 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../../CLAUDE.m
 
 #### `__init__.py`
 
-Application layer package.
+Services that create, start and run the MCP server.
 
 _No top-level classes or functions._
 
 #### `ace_context_manager.py`
 
-ACE context storage with per-account LRU eviction semantics.
+In-memory storage of ACE contexts with a limit for each account.
 
 | Kind | Name |
 |------|------|
@@ -23,7 +23,7 @@ ACE context storage with per-account LRU eviction semantics.
 
 #### `bootstrap.py`
 
-Bootstrap entrypoints for application wiring.
+Start and stop of the server process.
 
 | Kind | Name |
 |------|------|
@@ -35,7 +35,7 @@ Bootstrap entrypoints for application wiring.
 
 #### `context_service.py`
 
-App-layer service for handler context assembly and input validation.
+Creation of the handler context and checks of tool arguments.
 
 | Kind | Name |
 |------|------|
@@ -43,7 +43,7 @@ App-layer service for handler context assembly and input validation.
 
 #### `contract_validation.py`
 
-Shared contract-validation utilities for the app layer.
+Checks that a dictionary has exactly the keys of its type.
 
 | Kind | Name |
 |------|------|
@@ -52,7 +52,7 @@ Shared contract-validation utilities for the app layer.
 
 #### `lifecycle_service.py`
 
-App-layer lifecycle service for startup and shutdown orchestration.
+Steps that the server runs when it starts and stops.
 
 | Kind | Name |
 |------|------|
@@ -77,7 +77,7 @@ Prompts and resources of the Token Saver MCP server.
 
 #### `persistence_orchestration_service.py`
 
-App-layer persistence/sync orchestration service for server lifecycle.
+Loading of stored documents, and loading and saving of the file sync metadata.
 
 | Kind | Name |
 |------|------|
@@ -88,7 +88,7 @@ App-layer persistence/sync orchestration service for server lifecycle.
 
 #### `progress_service.py`
 
-Renders progress bars as text.
+Progress bars as text.
 
 | Kind | Name |
 |------|------|
@@ -97,7 +97,7 @@ Renders progress bars as text.
 
 #### `router_binding.py`
 
-Registers the tool, prompt and resource handlers with an MCP server.
+Registration of the tool, prompt and resource handlers with an MCP server.
 
 | Kind | Name |
 |------|------|
@@ -109,7 +109,7 @@ Registers the tool, prompt and resource handlers with an MCP server.
 
 #### `runtime_service.py`
 
-App-layer runtime execution service for MCP stdio serving.
+Execution of the MCP server over standard input and output.
 
 | Kind | Name |
 |------|------|
@@ -118,7 +118,7 @@ App-layer runtime execution service for MCP stdio serving.
 
 #### `server_aliases.py`
 
-Helpers for server class alias mapping and wiring overrides.
+Names of the classes that can be replaced when the server objects are created.
 
 | Kind | Name |
 |------|------|
@@ -144,7 +144,7 @@ Creation of the objects that SemanticModulatorServer uses.
 
 #### `server_service_adapter.py`
 
-Adapter that centralizes helper delegation for SemanticModulatorServer.
+Connection between SemanticModulatorServer and the application services.
 
 | Kind | Name |
 |------|------|
@@ -152,7 +152,7 @@ Adapter that centralizes helper delegation for SemanticModulatorServer.
 
 #### `tool_profile_service.py`
 
-App-layer tool profile bootstrap and diagnostics service.
+Selection of the tool profile when the server starts.
 
 | Kind | Name |
 |------|------|
@@ -161,7 +161,7 @@ App-layer tool profile bootstrap and diagnostics service.
 
 #### `tooling.py`
 
-Application-layer MCP tooling gateway.
+Access of the application services to the MCP tools, prompts and resources.
 
 | Kind | Name |
 |------|------|

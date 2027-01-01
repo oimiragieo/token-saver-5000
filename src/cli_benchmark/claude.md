@@ -8,13 +8,13 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `__init__.py`
 
-CLI benchmark harness for Token Saver 5000.
+Measure the token savings of compression with coding agents on the command line.
 
 _No top-level classes or functions._
 
 #### `compressor.py`
 
-Wraps Token Saver skill scripts for pre-compression.
+Compress benchmark documents with the script of the context compression skill.
 
 | Kind | Name |
 |------|------|
@@ -24,7 +24,7 @@ Wraps Token Saver skill scripts for pre-compression.
 
 #### `corpus.py`
 
-Corpus loader for benchmark harness.
+Load the documents and the prompt of the CLI benchmark.
 
 | Kind | Name |
 |------|------|
@@ -36,7 +36,7 @@ Corpus loader for benchmark harness.
 
 #### `pricing.py`
 
-Cost computation for benchmark results.
+Prices of models and the cost of token counts.
 
 | Kind | Name |
 |------|------|
@@ -45,7 +45,7 @@ Cost computation for benchmark results.
 
 #### `project_scaffold.py`
 
-MCP-mode project folder generator.
+Create temporary project directories for the MCP mode of the CLI benchmark.
 
 | Kind | Name |
 |------|------|
@@ -73,7 +73,7 @@ Run prompts with coding agents on the command line and read their token usage.
 
 #### `results.py`
 
-Benchmark result dataclasses and output formatters.
+Results of the CLI benchmark and their output as JSON or as a table.
 
 | Kind | Name |
 |------|------|
