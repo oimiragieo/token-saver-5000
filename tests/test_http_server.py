@@ -203,12 +203,10 @@ class TestHTTPConfiguration(AioHTTPTestCase):
     async def get_application(self):
         return await create_app()
 
-    def test_is_http_enabled_true(self):
-        with patch.dict(os.environ, {"HTTP_ENABLED": "true"}):
-
-            # HTTP_ENABLED is read when the module is imported, so the patched variable has no
-            # effect.
-            assert callable(is_http_enabled)
+    def test_is_http_enabled_returns_the_setting(self):
+        for enabled in (True, False):
+            with patch("src.http_server.HTTP_ENABLED", enabled):
+                assert is_http_enabled() is enabled
 
     def test_is_http_enabled_false(self):
         with patch.dict(os.environ, {"HTTP_ENABLED": "false"}):
@@ -383,9 +381,9 @@ class TestHTTPEdgeCases(AioHTTPTestCase):
             assert data["status"] == "healthy"
 
     async def test_endpoints_handle_head_requests(self):
-        # This test sends only GET requests.
-        resp = await self.client.request("GET", "/health/liveness")
+        resp = await self.client.request("HEAD", "/health/liveness")
         assert resp.status == 200
+        assert await resp.read() == b""
 
     async def test_readiness_components_field_always_present(self):
         resp = await self.client.request("GET", "/health/readiness")

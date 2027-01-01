@@ -122,31 +122,17 @@ class TestExperimentalHandlers:
             await handle_scar_get_stats(ctx, {})
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(not _has_pillow(), reason="Pillow not installed")
-    async def test_multimodal_ingest_with_images(self):
+    async def test_multimodal_ingest_refuses_images(self):
         from src.handlers.experimental_handlers import handle_multimodal_ingest
 
-        ctx = _make_mock_context()
-        # The handler passes the validated path on, so the mock must return a string.
-        ctx["path_validator"].validate = MagicMock(side_effect=lambda p: p)
-        mock_compressor = MagicMock()
-        mock_compressor.ingest_mixed_content.return_value = {"node_count": 3}
-        with patch(
-            "src.handlers.experimental_handlers._get_multimodal_compressor",
-            return_value=mock_compressor,
-        ):
-            with patch("os.path.exists", return_value=True):
-                result = await handle_multimodal_ingest(
-                    ctx,
-                    {
-                        "doc_id": "mixed1",
-                        "text_content": "hello",
-                        "code_content": "def f(): pass",
-                        "image_paths": ["/tmp/img.png"],
-                    },
-                )
-                parsed = json.loads(result)
-                assert "image" in parsed["content_types"]
+        with patch("src.handlers.experimental_handlers._get_multimodal_compressor") as get:
+            result = await handle_multimodal_ingest(
+                _make_mock_context(),
+                {"doc_id": "mixed1", "text_content": "hello", "image_paths": ["/tmp/img.png"]},
+            )
+
+        assert "does not support images" in json.loads(result)["error"]
+        get.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_multimodal_ingest_exception(self):

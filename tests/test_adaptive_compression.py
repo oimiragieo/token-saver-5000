@@ -71,27 +71,19 @@ class TestAdaptiveRatioIntegration:
         compressor = SemanticCompressor()
         assert compressor.skeleton_ratio == 0.2
 
-    def test_auto_ratio_adapts_to_small_doc(self):
-        """A small document is compressed without an error."""
+    @pytest.mark.parametrize(("sections", "ratio"), [(40, 0.8), (100, 0.5)])
+    def test_auto_ratio_depends_on_the_size_of_the_document(self, sections, ratio):
         compressor = SemanticCompressor(skeleton_ratio="auto")
-        text = "Short sentence. " * 30
-        compressor.ingest_file(text, "small_doc")
-        skeleton = compressor._generate_skeleton("small_doc")
-        shown_ratio = skeleton.total_nodes - skeleton.skeleton_text.count("[HIDDEN]")
-        assert shown_ratio >= 0
+        text = "\n\n".join(
+            f"## Part {i}\n\n" + f"Topic {i} describes subject {i * 7} with its own details. " * 12
+            for i in range(sections)
+        )
+        compressor.ingest_file(text, "doc")
 
-    def test_auto_ratio_adapts_to_large_doc(self):
-        """A large document is compressed without an error."""
-        compressor = SemanticCompressor(skeleton_ratio="auto")
-        text = (
-            "This is a detailed paragraph about software engineering best practices. " * 50 + "\n"
-        ) * 20
-        compressor.ingest_file(text, "large_doc")
-        skeleton = compressor._generate_skeleton("large_doc")
-        assert skeleton.total_nodes > 0
-        # Repetitive text leaves few nodes, which can be shorter than the header of the
-        # skeleton, so the test does not require a saving.
-        assert skeleton.compression_ratio >= 0
+        skeleton = compressor._generate_skeleton("doc")
+
+        shown = skeleton.total_nodes - skeleton.skeleton_text.count("[HIDDEN]")
+        assert shown == int(skeleton.total_nodes * ratio)
 
 
 class TestComputeCostSavings:

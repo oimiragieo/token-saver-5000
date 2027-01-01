@@ -9,6 +9,7 @@ import os
 import shutil
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import numpy as np
@@ -944,59 +945,25 @@ class TestConcurrentAccess:
         assert all(results)
 
     def test_concurrent_mixed_operations(self, persistence_manager, sample_document_data):
+        """Reads, saves and deletions in several threads do not affect each other's documents."""
         persistence_manager.use_chromadb = False
-
+        parts = [sample_document_data[key] for key in ("chunks", "graph_data", "metadata")]
         for i in range(3):
-            persistence_manager.save_document(
-                f"doc{i}",
-                sample_document_data["chunks"],
-                sample_document_data["graph_data"],
-                sample_document_data["metadata"],
-            )
+            assert persistence_manager.save_document(f"doc{i}", *parts)
 
-        results = {"saves": [], "loads": [], "lists": [], "deletes": []}
+        operations = [
+            lambda: persistence_manager.save_document("new_doc", *parts),
+            lambda: persistence_manager.load_document("doc0") is not None,
+            lambda: {"doc0", "doc1"} <= set(persistence_manager.list_documents()),
+            lambda: persistence_manager.delete_document("doc2"),
+        ]
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(pool.map(lambda i: operations[i % 4](), range(12)))
 
-        def save_op():
-            success = persistence_manager.save_document(
-                "new_doc",
-                sample_document_data["chunks"],
-                sample_document_data["graph_data"],
-                sample_document_data["metadata"],
-            )
-            results["saves"].append(success)
-
-        def load_op():
-            data = persistence_manager.load_document("doc0")
-            results["loads"].append(data is not None)
-
-        def list_op():
-            docs = persistence_manager.list_documents()
-            results["lists"].append(len(docs) >= 0)  # depends on the order
-
-        def delete_op():
-            success = persistence_manager.delete_document("doc2")
-            results["deletes"].append(success)
-
-        threads = []
-        for i in range(12):
-            if i % 4 == 0:
-                t = threading.Thread(target=save_op)
-            elif i % 4 == 1:
-                t = threading.Thread(target=load_op)
-            elif i % 4 == 2:
-                t = threading.Thread(target=list_op)
-            else:
-                t = threading.Thread(target=delete_op)
-            threads.append(t)
-            t.start()
-
-        for t in threads:
-            t.join()
-
-        assert len(results["saves"]) > 0
-        assert len(results["loads"]) > 0
-        assert len(results["lists"]) > 0
-        assert len(results["deletes"]) > 0
+        saves, loads, lists, deletes = (results[i::4] for i in range(4))
+        assert all(saves) and all(loads) and all(lists)
+        assert any(deletes)
+        assert persistence_manager.load_document("doc2") is None
 
 
 class TestStorageStatsAndUtilities:

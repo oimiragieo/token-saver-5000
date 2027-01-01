@@ -459,15 +459,16 @@ class TestCodeIngestion:
             assert chunk.embedding.shape == (384,)  # Dimension of the embeddings from the mock
 
     def test_ingest_code_builds_dependency_graph(self, mock_embedding_manager_class):
+        """A function that calls another one has an edge to it."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
+        code = "def load():\n    return 1\n\n\ndef report():\n    return load()\n"
 
         compressor = CodeSemanticCompressor()
+        compressor.ingest_code_file(code=code, file_id="dep_test", filepath="test.py")
 
-        compressor.ingest_code_file(code=SAMPLE_PYTHON_CODE, file_id="dep_test", filepath="test.py")
-
-        graph = compressor.graphs["dep_test"]
-
-        assert graph.number_of_edges() > 0
+        edges = compressor._build_dependency_edges(list(compressor.chunks.values()))
+        assert edges == [("dep_test::report", "dep_test::load")]
+        assert compressor.graphs["dep_test"].has_edge(*edges[0])
 
     def test_ingest_code_calculates_importance_scores(self, mock_embedding_manager_class):
         mock_embedding_manager_class.return_value = self.mock_embedding_manager

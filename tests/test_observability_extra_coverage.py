@@ -4,6 +4,8 @@ import logging
 import sys
 from unittest.mock import mock_open
 
+import pytest
+
 
 class TestObservability:
     def test_manager_not_enabled(self):
@@ -107,10 +109,15 @@ class TestHealth:
 
 
 class TestObservability_boost4b:
-    def test_otel_not_available_flag(self):
-        from src.observability import OPENTELEMETRY_AVAILABLE
+    def test_tracing_is_disabled_without_opentelemetry(self):
+        from src.observability import NoOpSpan, ObservabilityManager
 
-        assert isinstance(OPENTELEMETRY_AVAILABLE, bool)
+        with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
+            manager = ObservabilityManager()
+
+        assert manager.tracer is None
+        with manager.trace("operation") as span:
+            assert isinstance(span, NoOpSpan)
 
     def test_version_fallback(self):
         from src.observability import __version__
@@ -118,40 +125,42 @@ class TestObservability_boost4b:
         assert isinstance(__version__, str)
 
     def test_configure_tracer_failure(self):
+        """A failed configuration disables tracing instead of stopping the server."""
         from src.observability import ObservabilityManager
 
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", True):
             with patch.object(
-                ObservabilityManager, "_configure_tracer", side_effect=Exception("boom")
+                ObservabilityManager, "_configure_tracer", side_effect=ValueError("x")
             ):
-                mgr = ObservabilityManager.__new__(ObservabilityManager)
-                mgr.service_name = "test"
-                mgr.service_version = "1.0"
-                mgr.environment = "test"
-                mgr.sampling_rate = 1.0
-                mgr.otlp_endpoint = None
-                mgr.enable_console_export = False
-                mgr.tracer = None
-                mgr._enabled = False
-                try:
-                    mgr._configure_tracer()
-                except Exception:
-                    mgr.tracer = None
-                    mgr._enabled = False
-                assert mgr._enabled is False
+                manager = ObservabilityManager()
+
+        assert manager._enabled is False
+        assert manager.tracer is None
 
     def test_sampling_rate_always_off(self):
+        sdk = pytest.importorskip("opentelemetry.sdk.trace.sampling")
         from src.observability import ObservabilityManager
 
-        mgr = ObservabilityManager.__new__(ObservabilityManager)
-        mgr._enabled = False
-        mgr.sampling_rate = 0.0
-        assert mgr.sampling_rate == 0.0
+        with patch("src.observability.TracerProvider") as provider:
+            with patch("src.observability.trace"):
+                ObservabilityManager(sampling_rate=0.0)
+
+        assert provider.call_args.kwargs["sampler"] is sdk.ALWAYS_OFF
 
     def test_otlp_exporter_failure(self):
-        from src.observability import OTLP_AVAILABLE
+        """Tracing stays enabled if the exporter cannot be created."""
+        pytest.importorskip("opentelemetry.sdk.trace")
+        from src.observability import ObservabilityManager
 
-        assert isinstance(OTLP_AVAILABLE, bool)
+        with patch("src.observability.OTLP_AVAILABLE", True):
+            with patch(
+                "src.observability.OTLPSpanExporter", create=True, side_effect=ValueError("x")
+            ) as exporter:
+                with patch("src.observability.trace"):
+                    manager = ObservabilityManager(otlp_endpoint="http://localhost:4317")
+
+        exporter.assert_called_once()
+        assert manager._enabled is True
 
     def test_add_event_disabled(self):
         from src.observability import ObservabilityManager
@@ -168,14 +177,22 @@ class TestObservability_boost4b:
         result = mgr.shutdown()
         assert result is True
 
-    def test_auto_detect_sampling_rate(self):
+    @pytest.mark.parametrize(
+        ("environment", "rate"),
+        [
+            ({"OTEL_SAMPLING_RATE": "0.5", "ENVIRONMENT": "production"}, 0.5),
+            ({"OTEL_SAMPLING_RATE": "", "ENVIRONMENT": "production"}, 0.1),
+            ({"OTEL_SAMPLING_RATE": "", "ENVIRONMENT": "development"}, 1.0),
+        ],
+    )
+    def test_auto_detect_sampling_rate(self, environment, rate):
         from src.observability import configure_observability
 
-        with patch("src.observability.ObservabilityManager") as mock_cls:
-            mock_instance = MagicMock()
-            mock_cls.get_observability.return_value = mock_instance
-            with patch.dict(os.environ, {"OTEL_SAMPLING_RATE": "0.5", "ENVIRONMENT": "production"}):
+        with patch("src.observability.ObservabilityManager") as manager:
+            with patch.dict(os.environ, environment):
                 configure_observability()
+
+        assert manager.get_observability.call_args.kwargs["sampling_rate"] == rate
 
 
 class TestStructuredLogging:

@@ -1,7 +1,9 @@
 """Behavior when disks, models or the network fail or data is corrupt."""
 
 import asyncio
+import errno
 import json
+import os
 import pytest
 from unittest.mock import patch
 import numpy as np
@@ -13,112 +15,71 @@ from src.reliability import CircuitBreaker, RetryPolicy
 from src.handlers import compression_handlers
 
 
+def _failing_disk(code):
+    """Make the creation of every file for a save fail with an operating system error."""
+    return patch("src.atomic_io.tempfile.mkstemp", side_effect=OSError(code, os.strerror(code)))
+
+
 class TestDiskFailures:
     @pytest.mark.asyncio
-    async def test_disk_full_during_persistence(self, handler_context, sample_text_short):
-        """An ingest and a read succeed while ``open`` fails with ENOSPC for writing."""
-        original_open = open
+    @pytest.mark.parametrize(
+        "code", [errno.ENOSPC, errno.EACCES], ids=["disk-full", "no-permission"]
+    )
+    async def test_failed_save_is_reported_and_the_document_stays_readable(
+        self, handler_context, sample_text_short, code
+    ):
+        args = {"text": sample_text_short, "file_id": "unsaved"}
+        with _failing_disk(code) as create_file:
+            result = json.loads(await compression_handlers.handle_ingest(handler_context, args))
+            create_file.assert_called()
 
-        def failing_open(*args, **kwargs):
-            mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
-            if "w" in mode:
-                raise OSError(28, "No space left on device")  # ENOSPC
-            return original_open(*args, **kwargs)
-
-        with patch("builtins.open", side_effect=failing_open):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_disk_full",
-                "fidelity": "BALANCED",
-            }
-
-            result = await compression_handlers.handle_ingest(handler_context, ingest_args)
-
-            assert isinstance(result, str)
-            result_dict = json.loads(result)
-            assert result_dict["file_id"] == "test_disk_full"
-
-            read_args = {"file_id": "test_disk_full"}
-            skeleton = await compression_handlers.handle_read_skeleton(handler_context, read_args)
-            assert "test_disk_full" in skeleton
+        assert result["persisted"] is False
+        assert "may be lost on restart" in result["persistence_warning"]
+        assert handler_context["persistence"].load_document("unsaved") is None
+        skeleton = await compression_handlers.handle_read_skeleton(
+            handler_context, {"file_id": "unsaved"}
+        )
+        assert "neural networks" in skeleton
 
     @pytest.mark.asyncio
-    async def test_disk_permission_denied(self, handler_context, sample_text_short):
-        """An ingest succeeds while ``open`` fails with EACCES for writing."""
+    async def test_corrupt_document_does_not_affect_other_documents(
+        self, handler_context, sample_text_short
+    ):
+        persistence = handler_context["persistence"]
+        for file_id in ("damaged", "intact"):
+            args = {"text": sample_text_short, "file_id": file_id}
+            result = json.loads(await compression_handlers.handle_ingest(handler_context, args))
+            assert result["persisted"] is True
 
-        def failing_open(*args, **kwargs):
-            mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
-            if "w" in mode:
-                raise OSError(13, "Permission denied")  # EACCES
-            return open(*args, **kwargs)
+        persistence._json_document_path("damaged").write_text("{invalid json", encoding="utf-8")
 
-        with patch("builtins.open", side_effect=failing_open):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_permission_denied",
-                "fidelity": "BALANCED",
-            }
-
-            result = await compression_handlers.handle_ingest(handler_context, ingest_args)
-            assert isinstance(result, str)
-            result_dict = json.loads(result)
-            assert result_dict["file_id"] == "test_permission_denied"
-
-    @pytest.mark.asyncio
-    async def test_corrupted_persistence_file(self, handler_context, temp_dir):
-        """The storage statistics are available."""
-        corrupt_file = temp_dir / ".semantic_modulator_data" / "skeletons" / "corrupted.json"
-        corrupt_file.parent.mkdir(parents=True, exist_ok=True)
-        corrupt_file.write_text("{invalid json content!!!")
-
-        from src.persistence import PersistenceManager
-
-        persistence = PersistenceManager()
-
-        stats = persistence.get_storage_stats()
-        assert isinstance(stats, dict)
+        assert persistence.load_document("damaged") is None
+        assert persistence.load_document("intact")["chunks"]
 
     @pytest.mark.asyncio
     async def test_disk_slow_io(self, handler_context, sample_text_short):
+        """The result of a slow save is awaited and reported."""
+
         async def slow_save(*args, **kwargs):
-            await asyncio.sleep(15.0)
+            await asyncio.sleep(0.2)
             return True
 
         with patch.object(handler_context["persistence"], "save_document", side_effect=slow_save):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_slow_io",
-            }
+            args = {"text": sample_text_short, "file_id": "test_slow_io"}
+            result = json.loads(await compression_handlers.handle_ingest(handler_context, args))
 
-            result = await compression_handlers.handle_ingest(handler_context, ingest_args)
-
-            assert isinstance(result, str)
-            result_dict = json.loads(result)
-            assert result_dict["file_id"] == "test_slow_io"
+        assert result["persisted"] is True
 
     @pytest.mark.asyncio
     async def test_disk_recovery_after_failure(self, handler_context, sample_text_short):
-        """Two ingests succeed while ``open`` is set to fail on its first call."""
-        call_count = 0
+        """A second ingest stores a document whose first save failed."""
+        args = {"text": sample_text_short, "file_id": "recovered"}
+        with _failing_disk(errno.ENOSPC):
+            failed = json.loads(await compression_handlers.handle_ingest(handler_context, args))
+        stored = json.loads(await compression_handlers.handle_ingest(handler_context, args))
 
-        def intermittent_open(*args, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
-            if "w" in mode and call_count == 1:
-                raise OSError(28, "No space left on device")
-            return open(*args, **kwargs)
-
-        with patch("builtins.open", side_effect=intermittent_open):
-            ingest_args1 = {"text": sample_text_short, "file_id": "test_recovery_1"}
-            result1 = await compression_handlers.handle_ingest(handler_context, ingest_args1)
-            assert isinstance(result1, str)
-
-            ingest_args2 = {"text": sample_text_short, "file_id": "test_recovery_2"}
-            result2 = await compression_handlers.handle_ingest(handler_context, ingest_args2)
-            assert isinstance(result2, str)
-            result2_dict = json.loads(result2)
-            assert result2_dict["file_id"] == "test_recovery_2"
+        assert (failed["persisted"], stored["persisted"]) == (False, True)
+        assert handler_context["persistence"].load_document("recovered")["chunks"]
 
 
 class TestModelCrashes:
@@ -293,7 +254,7 @@ class TestDataCorruption:
                 "file_id": "test_nan_embeddings",
             }
 
-            with pytest.raises((ValueError, Exception)):
+            with pytest.raises(RuntimeError, match="non-finite embedding"):
                 await compression_handlers.handle_ingest(handler_context, ingest_args)
 
     @pytest.mark.asyncio
@@ -313,16 +274,8 @@ class TestDataCorruption:
                 "file_id": "test_inf_embeddings",
             }
 
-            with pytest.raises((ValueError, Exception)):
+            with pytest.raises(RuntimeError, match="non-finite embedding"):
                 await compression_handlers.handle_ingest(handler_context, ingest_args)
-
-    @pytest.mark.asyncio
-    async def test_corrupted_skeleton_json(self, handler_context):
-        """``json.loads`` rejects an incomplete document."""
-        invalid_skeleton = '{"file_id": "test", "nodes": [invalid json}}'
-
-        with pytest.raises(json.JSONDecodeError):
-            json.loads(invalid_skeleton)
 
     @pytest.mark.asyncio
     async def test_corrupted_version_history(self, handler_context, sample_text_short):

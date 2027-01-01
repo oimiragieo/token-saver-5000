@@ -570,10 +570,8 @@ class TestIngestDirectory:
 
         sub = tmp_path / "sub"
         sub.mkdir()
-        (sub / "a.py").write_text("print('a')")
-        (tmp_path / "b.py").write_text("print('b')")
-        (tmp_path / "c.pyc").write_text("bytecode")
-
+        for path in (tmp_path / "b.py", sub / "a.py", sub / "a_generated.py", sub / "a.txt"):
+            path.write_text("print('text')")
         ctx = _make_mock_context()
         ctx["path_validator"].validate.side_effect = lambda p: p
 
@@ -582,14 +580,13 @@ class TestIngestDirectory:
             {
                 "directory": str(tmp_path),
                 "patterns": ["**/*.py"],
-                "exclude_patterns": ["*.pyc"],
-                "max_files": 50,
-                "max_concurrent": 2,
+                "exclude_patterns": ["*_generated.py"],
             },
         )
 
         data = json.loads(result)
         assert data["status"] == "complete"
+        assert (data["total_files_found"], data["files_ingested"]) == (3, 2)
 
     @pytest.mark.asyncio
     async def test_ingest_directory_no_matching_files(self, tmp_path):
@@ -633,34 +630,11 @@ class TestIngestDirectory:
 
         for i in range(5):
             (tmp_path / f"f{i}.py").write_text(f"content {i}")
-
         ctx = _make_mock_context()
         ctx["path_validator"].validate.side_effect = lambda p: p
 
         result = await handle_ingest_directory(
-            ctx,
-            {"directory": str(tmp_path), "patterns": ["*.py"], "max_files": 2},
+            ctx, {"directory": str(tmp_path), "patterns": ["*.py"], "max_files": 2}
         )
 
-        data = json.loads(result)
-        assert data["status"] == "complete"
-
-    @pytest.mark.asyncio
-    async def test_ingest_directory_invalid_exclude_pattern(self, tmp_path):
-        from src.handlers.compression_handlers import handle_ingest_directory
-
-        (tmp_path / "x.py").write_text("content")
-        ctx = _make_mock_context()
-        ctx["path_validator"].validate.side_effect = lambda p: p
-
-        result = await handle_ingest_directory(
-            ctx,
-            {
-                "directory": str(tmp_path),
-                "patterns": ["*.py"],
-                "exclude_patterns": ["*.pyc"],
-                "max_files": 50,
-            },
-        )
-        data = json.loads(result)
-        assert data["status"] == "complete"
+        assert json.loads(result)["files_ingested"] == 2

@@ -1,3 +1,4 @@
+import inspect
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
 from mcp.types import Tool
@@ -382,60 +383,14 @@ class TestRouteToolCall:
 
 class TestRouterIntegrity:
     @pytest.mark.asyncio
-    async def test_router_count_matches_tool_count(self):
+    async def test_every_listed_tool_has_a_handler(self):
+        from src.handlers.mcp_core.registry import get_registered_tool
+
         tools = mcp_core.setup_mcp_tools()
 
-        # Every tool name is routed without the error "Unknown tool".
-        tool_names = {tool.name for tool in tools}
-
-        mock_context = {
-            "compressor": Mock(),
-            "ace_framework": Mock(),
-            "ace_contexts": Mock(),
-        }
-
-        routable_count = 0
-        for tool_name in tool_names:
-            try:
-                with patch(
-                    "src.handlers.compression_handlers.handle_ingest",
-                    new_callable=AsyncMock,
-                    return_value="ok",
-                ):
-                    with patch(
-                        "src.handlers.afm_handlers.handle_afm_add_message",
-                        new_callable=AsyncMock,
-                        return_value="ok",
-                    ):
-                        with patch(
-                            "src.handlers.ace_handlers.handle_ace_generate",
-                            new_callable=AsyncMock,
-                            return_value="ok",
-                        ):
-                            try:
-                                await mcp_core.route_tool_call(tool_name, {}, mock_context)
-                                routable_count += 1
-                            except ValueError as e:
-                                if "Unknown tool" in str(e):
-                                    # The router does not know the tool.
-                                    pass
-                                else:
-                                    # The handler refused the arguments, so the router found it.
-                                    routable_count += 1
-                            except Exception:
-                                # The handler failed, so the router found it.
-                                routable_count += 1
-            except Exception:
-                # An error while a handler is patched also counts as found.
-                routable_count += 1
-
-        assert routable_count == len(
-            tools
-        ), f"Router has {routable_count} handlers but setup_mcp_tools returns {len(tools)} tools"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+        assert len({tool.name for tool in tools}) == len(tools)
+        for tool in tools:
+            assert inspect.iscoroutinefunction(get_registered_tool(tool.name).handler), tool.name
 
 
 def test_schemas_list_the_scope_fields():

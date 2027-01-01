@@ -260,17 +260,16 @@ class TestErrorRecovery:
         assert len(results) == 0
 
     def test_modulate_region_with_mixed_valid_invalid_nodes(self):
+        """Unknown nodes do not prevent the output of the known ones."""
         compressor = SemanticCompressor()
         compressor.ingest_file("Sample document for testing modulation", "test_doc")
+        valid_node = next(iter(compressor.chunks))
 
-        all_nodes = [nid for nid in compressor.chunks.keys() if nid.startswith("test_doc")]
-        valid_node = all_nodes[0] if all_nodes else "test_doc_n0"
+        result = compressor.modulate_region(
+            [valid_node, "invalid_node_123", "another_invalid"], FidelityLevel.RAW
+        )
 
-        mixed_nodes = [valid_node, "invalid_node_123", "another_invalid"]
-
-        result = compressor.modulate_region(mixed_nodes, FidelityLevel.RAW)
-
-        assert "not found" in result.lower() or valid_node in result
+        assert "Sample document for testing modulation" in result
 
 
 class TestSemanticCompressorAdvanced:
@@ -307,10 +306,15 @@ class TestSemanticCompressorAdvanced:
         assert "circular_doc" in skeleton
 
     def test_duplicate_node_content(self):
+        """A document that repeats one sentence is stored completely."""
         repetitive = "This exact sentence appears many times. " * 100
 
-        result = self.compressor.ingest_file(repetitive, "repetitive_doc")
-        assert result is not None
+        self.compressor.ingest_file(repetitive, "repetitive_doc")
+
+        nodes = [
+            n.text for i, n in self.compressor.chunks.items() if i.startswith("repetitive_doc")
+        ]
+        assert sum(text.count("This exact sentence") for text in nodes) == 100
 
 
 class TestAFMAdvanced:
@@ -443,16 +447,10 @@ class TestFileSyncEdgeCases:
 
         assert not status["in_sync"]
 
-    def test_checksum_collision_detection(self):
-        content1 = "First content"
-        content2 = "Different content"
-
-        self.sync_manager.register_file("doc5", None, content1)
-        meta = self.sync_manager.file_metadata["doc5"]
-
-        # Different content gives different checksums.
-        meta2 = self.sync_manager.register_file("doc6", None, content2)
-        assert meta.checksum != meta2.checksum
+    def test_different_content_has_different_checksums(self):
+        first = self.sync_manager.register_file("doc5", None, "First content")
+        second = self.sync_manager.register_file("doc6", None, "Different content")
+        assert first.checksum != second.checksum
 
     def test_file_path_with_special_characters(self):
         special_name = "file with spaces & üñíçödé 你好.txt"

@@ -125,37 +125,36 @@ class TestONNXEmbeddingManager:
         assert mgr.quantized is True
         assert mgr._initialized is False
 
-    def test_initialize_success(self, tmp_path):
+    def test_initialize_loads_an_exported_model(self, tmp_path):
+        """A model with its tokenizer file is loaded once and without optimum."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
-        mgr = ONNXEmbeddingManager(cache_dir=str(tmp_path / "cache"))
-
+        runtime, tokenizers = MagicMock(), MagicMock()
+        mgr = ONNXEmbeddingManager(cache_dir=str(tmp_path))
         with patch.dict(
-            "sys.modules",
-            {
-                "onnxruntime": MagicMock(),
-                "transformers": MagicMock(),
-                "optimum": MagicMock(),
-                "optimum.onnxruntime": MagicMock(),
-            },
+            "sys.modules", {"onnxruntime": runtime, "tokenizers": tokenizers, "optimum": None}
         ):
-            with patch("src.embeddings_onnx.ONNXEmbeddingManager._initialize") as mock_init:
-                mock_init.side_effect = lambda: setattr(mgr, "_initialized", True)
+            with (
+                patch.object(mgr, "_find_onnx_file", return_value=tmp_path / "model.onnx"),
+                patch.object(mgr, "_find_tokenizer_file", return_value=tmp_path / "tokenizer.json"),
+                patch.object(mgr, "_read_config_hidden_size", return_value=384),
+            ):
                 mgr._initialize()
-                assert mgr._initialized is True
+                mgr._initialize()
+
+        runtime.InferenceSession.assert_called_once()
+        assert mgr._initialized is True
+        assert mgr._raw_ort is True
 
     def test_initialize_import_error(self, tmp_path):
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager(cache_dir=str(tmp_path / "cache"))
-
-        def mock_init(self_ref):
-            self_ref._initialized = False
-            raise ImportError("No onnxruntime")
-
-        with patch.object(ONNXEmbeddingManager, "_initialize", mock_init):
+        with patch.dict("sys.modules", {"onnxruntime": None}):
             with pytest.raises(ImportError):
                 mgr._initialize()
+
+        assert mgr._initialized is False
 
     def test_initialize_already_initialized(self, tmp_path):
         from src.embeddings_onnx import ONNXEmbeddingManager
@@ -388,41 +387,8 @@ class TestONNXEmbeddings:
         mgr._tokenizer.model_max_length = 512
         assert mgr.get_embedding_dim() == 384
 
-    def test_onnx_get_memory_usage(self):
-        from src.embeddings_onnx import ONNXEmbeddingManager
-
-        mgr = ONNXEmbeddingManager()
-        mgr._session = None
-        with patch("psutil.Process") as MockProc:
-            mock_proc = MagicMock()
-            mock_proc.memory_info.return_value = MagicMock(
-                rss=100 * 1024 * 1024, vms=200 * 1024 * 1024
-            )
-            mock_proc.memory_percent.return_value = 5.0
-            MockProc.return_value = mock_proc
-
-            stats = mgr.get_memory_usage()
-            assert "rss_mb" in stats
-
 
 class TestEmbeddingsImports:
-    def test_onnx_import_fallback(self):
-        # The flag is set when the module is imported.
-        from src.embeddings import ONNX_AVAILABLE
-
-        # The value depends on the installed packages, so only its type is checked.
-        assert isinstance(ONNX_AVAILABLE, bool)
-
-    def test_tfidf_import_fallback(self):
-        from src.embeddings import TFIDF_AVAILABLE
-
-        assert isinstance(TFIDF_AVAILABLE, bool)
-
-    def test_cache_import_fallback(self):
-        from src.embeddings import CACHE_AVAILABLE
-
-        assert isinstance(CACHE_AVAILABLE, bool)
-
     def test_cache_warning_when_unavailable(self):
         from src.embeddings import EmbeddingManager
 
@@ -527,32 +493,28 @@ class TestEmbeddingsImports:
 
 
 class TestONNXEmbeddings_boost4b:
-    def test_init_first_time_download(self):
+    def test_init_first_time_download(self, tmp_path):
+        """The first start exports the model and saves it with its tokenizer for later starts."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
-        mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
-        mgr.model_name = "test-model"
-        mgr.cache_dir = Path("/tmp/onnx_cache")
-        mgr._initialized = False
-        mgr._init_lock = threading.Lock()
-        mgr._tokenizer = None
-        mgr._session = None
+        transformers, optimum = MagicMock(), MagicMock()
+        modules = {
+            "onnxruntime": MagicMock(),
+            "transformers": transformers,
+            "optimum": MagicMock(),
+            "optimum.onnxruntime": optimum,
+        }
+        mgr = ONNXEmbeddingManager(model_name="org/test-model", cache_dir=str(tmp_path))
+        with patch.dict("sys.modules", modules):
+            mgr._initialize()
 
-        mock_tokenizer = MagicMock()
-        mock_model = MagicMock()
-
-        with patch("src.embeddings_onnx.ort", create=True):
-            with patch("src.embeddings_onnx.AutoTokenizer", create=True) as mock_at:
-                with patch(
-                    "src.embeddings_onnx.ORTModelForFeatureExtraction", create=True
-                ) as mock_ort:
-                    mock_at.from_pretrained.return_value = mock_tokenizer
-                    mock_ort.from_pretrained.return_value = mock_model
-                    with patch.object(Path, "exists", return_value=False):
-                        try:
-                            mgr._initialize()
-                        except Exception:
-                            pass  # An error is accepted, because the mocks are incomplete.
+        load = optimum.ORTModelForFeatureExtraction.from_pretrained
+        load.assert_called_once_with("org/test-model", export=True, cache_dir=str(tmp_path))
+        target = str(tmp_path / "org_test-model")
+        load.return_value.save_pretrained.assert_called_once_with(target)
+        tokenizer = transformers.AutoTokenizer.from_pretrained.return_value
+        tokenizer.save_pretrained.assert_called_once_with(target)
+        assert mgr._session is load.return_value
 
     def test_init_import_error(self):
         from src.embeddings_onnx import ONNXEmbeddingManager

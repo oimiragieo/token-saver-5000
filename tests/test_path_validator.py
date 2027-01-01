@@ -203,17 +203,9 @@ class TestInputValidation:
 
 class TestDefaultBehavior:
     def test_default_allows_current_directory(self):
-        validator = PathValidator()  # allows only the working directory
-
-        cwd_file = os.path.join(os.getcwd(), "test.txt")
-
-        try:
-            result = validator.validate(cwd_file)
-            assert os.path.isabs(result)
-            assert result.startswith(os.getcwd())
-        except ValueError:
-            # The validator checks the directory and not whether the file exists.
-            pass
+        """A path in the working directory is valid, whether the file exists or not."""
+        cwd_file = os.path.join(os.getcwd(), "file_that_does_not_exist.txt")
+        assert PathValidator().validate(cwd_file) == os.path.realpath(cwd_file)
 
     def test_default_rejects_parent_directory(self):
         validator = PathValidator()
@@ -304,37 +296,24 @@ class TestMultipleAllowedDirectories:
 
                 assert validator.is_allowed(outside_path) is False
 
-    def test_longest_match_first(self):
-        with tempfile.TemporaryDirectory() as parent_dir:
-            child_dir = os.path.join(parent_dir, "child")
-            os.makedirs(child_dir)
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_nested_base_directories_work_in_any_order(self, tmp_path, reverse):
+        child = tmp_path / "child"
+        child.mkdir()
+        bases = sorted([str(tmp_path), str(child)], reverse=reverse)
+        validator = PathValidator(allowed_base_dirs=bases)
 
-            validator = PathValidator(allowed_base_dirs=[parent_dir, child_dir])
-
-            child_file = os.path.join(child_dir, "file.txt")
-
-            result = validator.validate(child_file)
-            assert result.startswith(os.path.normpath(child_dir))
+        for path in (tmp_path / "file.txt", child / "file.txt"):
+            assert validator.validate(str(path)) == os.path.realpath(path)
 
 
 class TestIntegration:
     def test_typical_project_structure(self, temp_project_dir):
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])
 
-        valid_paths = [
-            os.path.join(temp_project_dir, "docs", "README.md"),
-            os.path.join(temp_project_dir, "src", "main.py"),
-            os.path.join(temp_project_dir, "tests", "test_foo.py"),
-        ]
-
-        for path in valid_paths:
-            try:
-                result = validator.validate(path)
-                assert os.path.isabs(result)
-                assert result.startswith(os.path.normpath(temp_project_dir))
-            except ValueError:
-                # Normalization can change the path.
-                pass
+        for name in ("docs/README.md", "src/main.py", "tests/test_foo.py"):
+            path = os.path.join(temp_project_dir, *name.split("/"))
+            assert validator.validate(path) == os.path.realpath(path)
 
     def test_exploit_scenarios(self, temp_project_dir):
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])

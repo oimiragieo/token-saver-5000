@@ -345,21 +345,6 @@ class TestHandleDetectHallucination:
         assert "grounded" in result.lower()
 
     @pytest.mark.asyncio
-    async def test_detect_hallucination_handler_logging(self, mock_context, mock_rate_limiter):
-        mock_context["halo_detector"].detect_hallucination.return_value = (False, [])
-
-        args = {
-            "ai_response": "Test response",
-            "file_id": "test_doc",
-        }
-
-        result = await handle_detect_hallucination(mock_context, args)
-
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) > 0
-
-    @pytest.mark.asyncio
     async def test_detect_hallucination_scoped_file_id(self, mock_context, mock_rate_limiter):
         scoped_file_id = compose_scoped_file_id("test_doc", workspace_id="acme")
         mock_context["compressor"].graphs[scoped_file_id] = Mock()

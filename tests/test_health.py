@@ -1,4 +1,3 @@
-import os
 import pytest
 import time
 from datetime import datetime, timedelta, timezone
@@ -93,22 +92,16 @@ class TestComponentHealth:
             assert "unavailable" in component.message.lower()
             assert "error" in component.details
 
-    def test_check_persistence(self):
-        health = get_health()
-        health.reset_metrics()
+    def test_check_persistence(self, tmp_path, monkeypatch):
+        """The check writes to the data directory and removes its file."""
+        monkeypatch.setenv("GOTCONTEXT_DATA_DIR", str(tmp_path / "data"))
 
-        component = health._check_persistence()
+        component = get_health()._check_persistence()
 
         assert component.name == "persistence"
-        assert component.status in [
-            HealthStatus.HEALTHY,
-            HealthStatus.DEGRADED,
-            HealthStatus.UNHEALTHY,
-        ]
+        assert component.status is HealthStatus.HEALTHY
         assert isinstance(component.last_check, datetime)
-
-        test_file = ".semantic_modulator_data/health_check.tmp"
-        assert not os.path.exists(test_file)
+        assert list((tmp_path / "data").iterdir()) == []
 
     def test_check_persistence_failure(self):
         health = get_health()

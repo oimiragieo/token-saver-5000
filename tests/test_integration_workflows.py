@@ -511,30 +511,22 @@ class TestFileSyncWorkflows:
 class TestVersionHistory:
     @pytest.mark.asyncio
     async def test_version_history_create_diff(self, handler_context, temp_file):
+        """The diff compares the source file with the ingested version."""
         v1 = "Version 1 content line 1\nVersion 1 content line 2"
         temp_file.write_text(v1)
         await compression_handlers.handle_ingest(
             handler_context,
             {"text": v1, "file_id": "diff_doc", "file_path": str(temp_file.absolute())},
         )
+        temp_file.write_text("Version 1 content line 1\nVersion 2 MODIFIED line 2")
 
-        # The pause gives the file another modification time.
-        await asyncio.sleep(0.2)
-        v2 = "Version 1 content line 1\nVersion 2 MODIFIED line 2\nVersion 2 NEW line 3"
-        temp_file.write_text(v2)
-
-        diff_args = {"file_id": "diff_doc", "context_lines": 3}
-        result = await file_sync_handlers.handle_diff_cached_file(handler_context, diff_args)
-
-        # The handler compares the file with the cached version.
-        assert isinstance(result, str)
-        assert (
-            "MODIFIED" in result
-            or "NEW" in result
-            or "---" in result
-            or "No differences" in result
-            or "diff" in result.lower()
+        result = await file_sync_handlers.handle_diff_cached_file(
+            handler_context, {"file_id": "diff_doc", "context_lines": 3}
         )
+
+        assert "-Version 1 content line 2" in result
+        assert "+Version 2 MODIFIED line 2" in result
+        assert "-Version 1 content line 1" not in result
 
     @pytest.mark.asyncio
     async def test_version_history_view_diffs(self, handler_context, temp_file):

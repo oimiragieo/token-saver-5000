@@ -118,16 +118,9 @@ def test_format_response_with_provider_applies_ordering():
 
 
 def test_format_response_provider_none_no_reordering():
-    """Without a provider all content keys are returned."""
-    fmt = ResponseFormatter()
-    data = {"z_last": "value", "a_first": "value2"}
-    out = fmt.format_response(data)
-    # These keys are metadata, not content.
-    out_content_keys = [
-        k for k in out.keys() if k not in {"_token_estimates", "_truncated", "_continuation_token"}
-    ]
-    assert "z_last" in out_content_keys
-    assert "a_first" in out_content_keys
+    """Without a provider the keys keep their order."""
+    out = ResponseFormatter().format_response({"z_last": "value", "a_first": "value2"})
+    assert [key for key in out if not key.startswith("_")] == ["z_last", "a_first"]
 
 
 def test_format_response_provider_does_not_break_truncation():

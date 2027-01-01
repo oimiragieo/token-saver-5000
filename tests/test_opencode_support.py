@@ -276,7 +276,7 @@ class TestBenchmarkProvider(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _build_command("opencode", None)
 
-    def test_unknown_provider_raises(self) -> None:
+    def test_unknown_provider_is_not_available(self) -> None:
         from src.cli_benchmark.providers import is_available
 
         assert is_available("notareal_provider") is False

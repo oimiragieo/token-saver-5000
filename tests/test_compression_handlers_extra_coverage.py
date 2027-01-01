@@ -4,7 +4,6 @@ import json
 from unittest.mock import MagicMock, Mock, patch
 import pytest
 from unittest.mock import AsyncMock
-from pathlib import PurePath
 
 
 def _make_mock_context(**overrides):
@@ -585,19 +584,12 @@ class TestCompressionHandlersValidation:
             validate_token_count(10000, max_tokens=5000)
 
     @pytest.mark.asyncio
-    async def test_ingest_rate_limit(self):
-        """A text of more than 100 MiB is rejected."""
+    async def test_ingest_refuses_text_over_100_mib(self):
         from src.handlers.compression_handlers import handle_ingest
 
-        ctx = _make_mock_context()
-        with pytest.raises(ValueError, match="too large|Rate limit"):
-            await handle_ingest(
-                ctx,
-                {
-                    "text": "x" * (100 * 1024 * 1024 + 1),
-                    "file_id": "test",
-                },
-            )
+        text = "x" * (100 * 1024 * 1024 + 1)
+        with pytest.raises(ValueError, match="too large"):
+            await handle_ingest(_make_mock_context(), {"text": text, "file_id": "test"})
 
     @pytest.mark.asyncio
     async def test_ingest_path_validation_error(self):
@@ -675,42 +667,6 @@ class TestCompressionHandlersBatch:
                 },
             )
 
-    @pytest.mark.asyncio
-    async def test_directory_ingest_excluded_patterns(self, tmp_path):
-        from src.handlers.compression_handlers import handle_ingest_directory
-
-        ctx = _make_mock_context()
-        ctx["path_validator"].validate.side_effect = lambda p: str(p)
-
-        sub = tmp_path / "subdir"
-        sub.mkdir()
-        (sub / "good.py").write_text("print('hello world test')")
-        (sub / "bad.pyc").write_text("binary content")
-
-        ctx["compressor"].ingest_file_async = AsyncMock(
-            return_value=MagicMock(compression_ratio=2.0, total_nodes=3)
-        )
-
-        result = await handle_ingest_directory(
-            ctx,
-            {
-                "directory": str(sub),
-                "patterns": ["*.py"],
-                "exclude_patterns": ["*.pyc"],
-            },
-        )
-        parsed = json.loads(result)
-        assert parsed["status"] in ("complete", "no_files", "read_failed")
-
-    @pytest.mark.asyncio
-    async def test_directory_ingest_skipped_and_failed(self, tmp_path):
-        # Only the patterns of pathlib are tested here, not the handler.
-        path_obj = PurePath("src/file.pyc")
-        assert path_obj.match("*.pyc")
-
-        path_obj2 = PurePath("src/good.py")
-        assert not path_obj2.match("*.pyc")
-
 
 class TestCompressionHandlersModulate:
     @pytest.mark.asyncio
@@ -747,13 +703,11 @@ class TestCompressionHandlersModulate:
         ctx["retrieval_history"] = {}
 
         result = await handle_modulate_region(
-            ctx,
-            {
-                "node_ids": ["doc_n0"],
-                "fidelity_level": "RAW",
-            },
+            ctx, {"node_ids": ["doc_n0"], "fidelity_level": "RAW"}
         )
-        assert "WARNING" in result or "content" in result
+
+        assert "may be stale" in result
+        assert "content" in result
 
     @pytest.mark.asyncio
     async def test_read_skeleton_exception(self):

@@ -1,6 +1,7 @@
 """Tests for CodeCompressionAdapter: skeletons, fidelity levels, search and deletion."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
 
@@ -260,68 +261,28 @@ class TestModulateRegionForCodeFiles:
             from src.semantic_compressor import FidelityLevel
 
             adapter = CodeCompressionAdapter()
-
-            mock_code = Mock()
-            mock_code.chunks = {
-                "src/util.py::process": Mock(
-                    name="process",
-                    chunk_type="function",
-                    start_line=1,
-                    end_line=15,
-                    docstring="Process data transformation",
-                    code="def process(data):\n    return transformed",
-                ),
-            }
-            adapter._code_compressor = mock_code
+            # Mock uses the argument `name` for itself, so the chunk is a simple object.
+            chunk = SimpleNamespace(
+                name="process",
+                chunk_type="function",
+                start_line=1,
+                end_line=15,
+                docstring="Process data transformation",
+                code="def process(data):\n    return transformed",
+            )
+            adapter._code_compressor = Mock(chunks={"src/util.py::process": chunk})
 
             result = adapter._modulate_code_region(
                 node_ids=["src/util.py::process"], fidelity=FidelityLevel.STRUCTURE
             )
 
-            # The STRUCTURE level uses inline code.
-            assert "`" in result
-            assert "process" in result
+        assert "- `process` (function, L1-15)" in result
+        assert "Process data transformation" in result
+        assert "return transformed" not in result
 
 
 class TestValidateNodeIdsWithSlashesAndColons:
     """The file ID of a node is the text before ``::`` or before the last ``_n``."""
-
-    def test_extract_file_id_from_code_node(self):
-        node_id = "src/utils/helpers.py::format_data"
-
-        if "::" in node_id:
-            file_id = node_id.split("::")[0]
-        elif "_n" in node_id:
-            file_id = node_id.rsplit("_n", 1)[0]
-        else:
-            file_id = node_id
-
-        assert file_id == "src/utils/helpers.py"
-
-    def test_extract_file_id_from_text_node(self):
-        node_id = "src/readme.md_n5"
-
-        if "::" in node_id:
-            file_id = node_id.split("::")[0]
-        elif "_n" in node_id:
-            file_id = node_id.rsplit("_n", 1)[0]
-        else:
-            file_id = node_id
-
-        assert file_id == "src/readme.md"
-
-    def test_file_id_with_underscores_in_name(self):
-        node_id = "src/my_utils_helper_n3"
-
-        # rsplit splits only at the last "_n".
-        if "::" in node_id:
-            file_id = node_id.split("::")[0]
-        elif "_n" in node_id:
-            file_id = node_id.rsplit("_n", 1)[0]
-        else:
-            file_id = node_id
-
-        assert file_id == "src/my_utils_helper"
 
 
 class TestSkeletonTokensDocumentation:

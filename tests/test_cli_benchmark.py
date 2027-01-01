@@ -858,8 +858,7 @@ class TestRunBenchmarkDryRun:
         )
         assert len(report.results) >= 3
 
-    def test_dry_run_skips_unavailable_providers(self):
-        """In a dry run every provider counts as available."""
+    def test_dry_run_includes_providers_that_are_not_installed(self):
         from src.cli_benchmark.runner import run_benchmark
 
         report = run_benchmark(
@@ -869,6 +868,4 @@ class TestRunBenchmarkDryRun:
             corpus_dir=CORPUS_DIR,
             dry_run=True,
         )
-        provider_names = {r.provider for r in report.results}
-        assert "claude" in provider_names
-        assert "gemini" in provider_names
+        assert {r.provider for r in report.results} == {"claude", "gemini"}

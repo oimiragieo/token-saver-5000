@@ -375,24 +375,16 @@ class TestCodeCompressionAdapterProperties:
             assert status["available"] is True
             assert status["code_files_ingested"] == 2
 
-    def test_preload_code_model_env(self):
-        with patch("src.code_compression_adapter.SemanticCompressor"):
-            with patch.dict(os.environ, {"PRELOAD_CODE_MODEL": "true"}):
-                from src.code_compression_adapter import CodeCompressionAdapter
+    @pytest.mark.parametrize(("value", "loads"), [("true", 1), ("false", 0)])
+    def test_preload_code_model_env(self, value, loads):
+        from src.code_compression_adapter import CodeCompressionAdapter
 
-                adapter = CodeCompressionAdapter.__new__(CodeCompressionAdapter)
-                adapter._text_compressor = MagicMock()
-                adapter._code_compressor = None
-                adapter._code_model_available = None
-                adapter._code_model_name = "test"
-                adapter._code_similarity_threshold = 0.7
-                adapter._code_model_error = None
-                adapter._code_file_ids = set()
-                adapter._executor = MagicMock()
-                with patch.object(adapter, "_load_code_compressor", return_value=None):
-                    # Only the environment variable is read here. The adapter is not constructed.
-                    env_preload = os.environ.get("PRELOAD_CODE_MODEL", "").lower() == "true"
-                    assert env_preload is True
+        with patch("src.code_compression_adapter.SemanticCompressor"):
+            with patch.dict(os.environ, {"PRELOAD_CODE_MODEL": value}):
+                with patch.object(CodeCompressionAdapter, "_load_code_compressor") as load:
+                    CodeCompressionAdapter()
+
+        assert load.call_count == loads
 
 
 class TestCodeCompressionAdapterSkeleton:

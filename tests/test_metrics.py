@@ -212,14 +212,13 @@ class TestSingleton:
 
         assert metrics1 is metrics2
 
+    @pytest.mark.skipif(not PROMETHEUS_AVAILABLE, reason="prometheus_client is not installed")
     def test_reset_singleton(self):
         metrics1 = get_metrics()
 
         MetricsCollector.reset_singleton()
 
-        metrics2 = get_metrics()
-
-        assert metrics1 is not metrics2 or not PROMETHEUS_AVAILABLE
+        assert get_metrics() is not metrics1
 
 
 class TestPrometheusOutput:
@@ -330,21 +329,19 @@ class TestGracefulDegradation:
 
 
 class TestReset:
+    @pytest.mark.skipif(not PROMETHEUS_AVAILABLE, reason="prometheus_client is not installed")
     def test_reset_all_metrics(self, metrics):
-        """After a reset, the metrics are still described in the output."""
+        """A reset removes the values and keeps the descriptions."""
         metrics.record_compression_ratio(7.5, "BALANCED")
-        metrics.set_cache_hit_ratio(0.75)
         metrics.set_active_documents(42)
+        assert "42.0" in metrics.generate_metrics_text()
 
-        if PROMETHEUS_AVAILABLE:
-            text1 = metrics.generate_metrics_text()
-            assert "compression_ratio_count" in text1
+        metrics.reset_all_metrics()
 
-            metrics.reset_all_metrics()
-
-            text2 = metrics.generate_metrics_text()
-            assert "# HELP" in text2
-            assert "# TYPE" in text2
+        text = metrics.generate_metrics_text()
+        assert "# HELP" in text and "# TYPE" in text
+        assert "42.0" not in text
+        assert 'fidelity_level="BALANCED"' not in text
 
 
 class TestEdgeCases:

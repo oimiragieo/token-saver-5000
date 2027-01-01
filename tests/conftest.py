@@ -3,12 +3,10 @@
 Rate limiters and other shared state are reset between the tests.
 """
 
-import asyncio
 import json
 import tempfile
 import threading
 from pathlib import Path
-from typing import Dict, Any
 import pytest
 
 from src.semantic_compressor import SemanticCompressor
@@ -329,40 +327,6 @@ def large_document():
 
 
 @pytest.fixture
-def mock_disk_full(monkeypatch):
-    """Make ``open`` raise ENOSPC for writing and for calls without a positional mode."""
-    original_open = open
-
-    def failing_open(*args, **kwargs):
-        if "w" in args[1] if len(args) > 1 else kwargs.get("mode", "r"):
-            raise OSError(28, "No space left on device")  # ENOSPC
-        return original_open(*args, **kwargs)
-
-    monkeypatch.setattr("builtins.open", failing_open)
-    yield
-
-
-@pytest.fixture
-def mock_network_partition(monkeypatch):
-    """Return a coroutine function that raises a timeout."""
-
-    async def failing_sleep(*args, **kwargs):
-        raise asyncio.TimeoutError("Network partition simulated")
-
-    yield failing_sleep
-
-
-@pytest.fixture
-def mock_model_crash(monkeypatch):
-    """Return an ``encode`` function that raises an out-of-memory error."""
-
-    def failing_encode(*args, **kwargs):
-        raise RuntimeError("Model crashed: CUDA out of memory")
-
-    yield failing_encode
-
-
-@pytest.fixture
 def parity_corpus():
     """Load the corpus that the characterization and contract tests use."""
     fixture_path = Path(__file__).parent / "fixtures" / "parity" / "parity_corpus.json"
@@ -393,28 +357,3 @@ def characterization_context_factory(tmp_path):
         }
 
     return _make
-
-
-def assert_valid_skeleton(skeleton: Dict[str, Any]):
-    """Check the keys of a skeleton dictionary."""
-    assert "file_id" in skeleton
-    assert "original_size" in skeleton
-    assert "compressed_size" in skeleton
-    assert "compression_ratio" in skeleton
-    assert "nodes" in skeleton
-    assert isinstance(skeleton["nodes"], list)
-
-
-def assert_valid_embedding(embedding):
-    """Check that an embedding is a non-empty vector of finite numbers."""
-    import numpy as np
-
-    assert isinstance(embedding, np.ndarray)
-    assert len(embedding.shape) == 1
-    assert embedding.shape[0] > 0
-    assert not np.isnan(embedding).any()
-    assert not np.isinf(embedding).any()
-
-
-pytest.assert_valid_skeleton = assert_valid_skeleton
-pytest.assert_valid_embedding = assert_valid_embedding

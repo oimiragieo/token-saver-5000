@@ -3,6 +3,10 @@
 They cover progress, retries, limited concurrency and errors of single documents.
 """
 
+import asyncio
+from collections import Counter
+from unittest.mock import Mock
+
 import pytest
 from src.batch_manager import (
     BatchCompressionManager,
@@ -128,15 +132,25 @@ class TestConcurrentOperations:
         assert elapsed < 30.0
 
     @pytest.mark.asyncio
-    async def test_max_concurrent_respected(self, compressor):
-        manager_sequential = BatchCompressionManager(compressor, max_concurrent=1)
+    async def test_max_concurrent_respected(self):
+        """No more than max_concurrent documents are ingested at the same time."""
+        running, peak = 0, 0
 
-        documents = [BatchDocument(f"doc_{i}", f"Test document {i}.", {}) for i in range(3)]
+        async def ingest(*args, **kwargs):
+            nonlocal running, peak
+            running += 1
+            peak = max(peak, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+            return Mock(compression_ratio=2.0, total_nodes=1)
 
-        results = await manager_sequential.compress_batch(documents)
+        manager = BatchCompressionManager(Mock(ingest_file_async=ingest), max_concurrent=2)
+        documents = [BatchDocument(f"doc_{i}", f"Test document {i}.", {}) for i in range(6)]
 
-        assert len(results) == 3
-        assert all(r.success for r in results)
+        results = await manager.compress_batch(documents)
+
+        assert peak == 2
+        assert [r.success for r in results] == [True] * 6
 
     @pytest.mark.asyncio
     async def test_max_concurrent_8(self, compressor):
@@ -241,19 +255,29 @@ class TestProgressTracking:
 
 class TestRetryFunctionality:
     @pytest.mark.asyncio
-    async def test_retry_on_failure(self, compressor):
-        manager = BatchCompressionManager(compressor, max_concurrent=4)
+    async def test_retry_on_failure(self):
+        """A document that fails once succeeds on the retry, one that always fails is returned."""
+        attempts = Counter()
 
-        documents = [
-            BatchDocument("doc1", "Valid document 1", {}),
-            BatchDocument("doc2", "", {}),
-        ]
+        async def ingest(*args, **kwargs):
+            file_id = kwargs.get("file_id", args[1] if len(args) > 1 else None)
+            attempts[file_id] += 1
+            if file_id == "broken" or (file_id == "flaky" and attempts[file_id] == 1):
+                raise RuntimeError("temporary error")
+            return Mock(compression_ratio=2.0, total_nodes=1)
 
-        results, failed_docs = await manager.compress_batch_with_retry(documents, max_retries=2)
+        manager = BatchCompressionManager(Mock(ingest_file_async=ingest), max_concurrent=4)
+        documents = [BatchDocument(name, "Text", {}) for name in ("good", "flaky", "broken")]
 
-        assert len(results) == 2
-        assert len(failed_docs) == 1
-        assert failed_docs[0].file_id == "doc2"
+        results, failed = await manager.compress_batch_with_retry(documents, max_retries=2)
+
+        assert attempts == {"good": 1, "flaky": 2, "broken": 3}
+        assert {r.file_id: r.success for r in results} == {
+            "good": True,
+            "flaky": True,
+            "broken": False,
+        }
+        assert [doc.file_id for doc in failed] == ["broken"]
 
 
 class TestUtilityFunctions:

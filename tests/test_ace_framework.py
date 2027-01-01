@@ -330,20 +330,19 @@ def test_curator_creation(embedding_manager):
 
 
 def test_curator_integrate_new_insight(sample_context, embedding_manager):
-    curator = ACECurator(embedding_manager)
-    initial_count = len(sample_context.bullets)
-
+    """An insight unlike the existing bullets is added as a new bullet."""
+    before = {bullet.text for bullet in sample_context.bullets.values()}
     insight = {
-        "text": "Always validate user input",
+        "text": "Migrate the billing database to PostgreSQL 16 before March",
         "bullet_type": BulletType.STRATEGY.value,
         "confidence": 0.7,
         "source": "reflection_success",
         "metadata": {},
     }
 
-    curator.curate_insights(context=sample_context, insights=[insight])
+    ACECurator(embedding_manager).curate_insights(context=sample_context, insights=[insight])
 
-    assert len(sample_context.bullets) >= initial_count
+    assert {bullet.text for bullet in sample_context.bullets.values()} == before | {insight["text"]}
 
 
 def test_curator_skips_insight_missing_bullet_type(sample_context, embedding_manager):

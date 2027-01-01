@@ -74,9 +74,8 @@ class TestBasicFunctionality:
 
         graph = self.compressor.graphs["graph_test"]
 
-        assert graph is not None
-        assert graph.number_of_nodes() > 0
-        assert graph.number_of_edges() >= 0  # dissimilar chunks have no edge
+        nodes = {n for n in self.compressor.chunks if n.startswith("graph_test_n")}
+        assert nodes and set(graph.nodes()) == nodes
 
         print("\nSemantic Graph:")
         print(f"   Nodes: {graph.number_of_nodes()}")
@@ -213,7 +212,7 @@ class TestBlindSpotDetection:
         print(f"   Total blind spots: {blind_spots['total_blind_spots']}")
         print(f"   Critical blind spots: {blind_spots['critical_blind_spots']}")
 
-        assert blind_spots["total_blind_spots"] >= 0
+        assert blind_spots["total_blind_spots"] == 0
 
     def test_hallucination_detection(self):
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "hallucination_test")

@@ -6,6 +6,7 @@ missing.
 
 import json
 import pytest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from src.identity_scope import compose_scoped_file_id
 
@@ -163,28 +164,32 @@ class TestSCARCompress:
         result_str = await handle_scar_compress(mock_handler_context, {"doc_id": "test_doc"})
         result = json.loads(result_str)
 
-        assert result.get("experimental") is True
+        assert result["experimental"] is True
+        assert "No embeddings found" in result["error"]
 
     @pytest.mark.asyncio
-    async def test_compress_handles_object_chunks(self, mock_handler_context):
-        """A chunk is a dictionary or an object with an `embedding` attribute."""
+    @pytest.mark.parametrize("make_chunk", [dict, SimpleNamespace])
+    async def test_compress_reads_dictionary_and_object_chunks(
+        self, mock_handler_context, make_chunk
+    ):
         from src.handlers.experimental_handlers import handle_scar_compress
 
-        class MockChunk:
-            def __init__(self, embedding):
-                self.embedding = embedding
-                self.text = "test text"
-
-        mock_handler_context["compressor"].graphs = {"test_doc": MagicMock()}
-        mock_handler_context["compressor"].chunks = {
-            "test_doc_n0": MockChunk(embedding=[0.1] * 384),
-            "test_doc_n1": MockChunk(embedding=[0.2] * 384),
+        compressor = mock_handler_context["compressor"]
+        compressor.model.get_embedding_dimension.return_value = 384
+        compressor.model.get_sentence_embedding_dimension.return_value = 384
+        compressor.graphs = {"test_doc": MagicMock()}
+        compressor.chunks = {
+            "test_doc_n0": make_chunk(text="first", embedding=[0.1] * 384),
+            "test_doc_n1": make_chunk(text="second", embedding=[0.2] * 384),
         }
 
-        result_str = await handle_scar_compress(mock_handler_context, {"doc_id": "test_doc"})
-        result = json.loads(result_str)
+        result = json.loads(
+            await handle_scar_compress(mock_handler_context, {"doc_id": "test_doc"})
+        )
 
-        assert result.get("experimental") is True
+        assert "error" not in result
+        assert (result["num_vectors"], result["original_dim"]) == (2, 384)
+        assert result["compressed_dim"] < 384
 
     @pytest.mark.asyncio
     async def test_compress_scoped_doc_id(self, mock_handler_context):
@@ -405,11 +410,10 @@ class TestMCPCoreIntegration:
         for name in expected:
             assert name in tool_names, f"Tool schema missing: {name}"
 
-    def test_tool_count_is_48(self):
+    def test_full_profile_has_130_tools(self):
         from src.handlers.mcp_core import setup_mcp_tools
 
-        tools = setup_mcp_tools()
-        assert len(tools) == 130, f"Expected 130 tools, got {len(tools)}"
+        assert len(setup_mcp_tools()) == 130
 
     def test_experimental_tools_have_experimental_in_description(self):
         from src.handlers.mcp_core import setup_mcp_tools

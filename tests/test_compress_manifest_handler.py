@@ -104,35 +104,6 @@ class TestCompressManifestHandlerSavings:
         assert "output_tokens" in stats
         assert "savings_pct" in stats
 
-    def test_non_zero_savings_on_verbose_manifest(self):
-        """Compressed descriptions are not longer than the original ones."""
-        verbose_desc = (
-            "This tool performs semantic compression on a large document by first "
-            "chunking the text into semantically coherent segments, then embedding "
-            "each segment using a pre-trained language model, constructing a similarity "
-            "graph between segments, applying PageRank to score importance, and finally "
-            "selecting the top-ranked segments to form a compressed skeleton. "
-            "The output preserves the most important information while reducing token "
-            "count by 60-90% depending on the fidelity parameter."
-        )
-        manifest = {
-            "tools": [
-                {
-                    "name": f"tool_{i}",
-                    "description": verbose_desc,
-                    "inputSchema": {"type": "object", "properties": {}},
-                }
-                for i in range(5)
-            ]
-        }
-        result = _call(manifest)
-        stats = result["stats"]
-        assert stats["input_tokens"] > 0, "input_tokens must be > 0 for a verbose manifest"
-        assert stats["savings_pct"] >= 0.0, "savings_pct must be non-negative"
-        assert (
-            stats["output_tokens"] <= stats["input_tokens"]
-        ), "Output must not be longer than input for a verbose manifest"
-
     def test_savings_pct_is_float_in_valid_range(self):
         manifest = {
             "tools": [
@@ -150,6 +121,21 @@ class TestCompressManifestHandlerSavings:
 
 
 class TestCompressManifestHandlerEdgeCases:
+    def test_verbose_descriptions_become_shorter(self):
+        description = (
+            "This tool compresses a large document. It splits the text into segments and creates "
+            "an embedding for each segment. It connects similar segments in a graph. PageRank "
+            "scores the importance of each segment. The segments with the best scores form the "
+            "skeleton. The output keeps the most important information with fewer tokens."
+        )
+        manifest = {"tools": [{"name": "tool", "description": description, "inputSchema": {}}]}
+
+        result = _call(manifest)
+
+        assert 0 < len(result["manifest"]["tools"][0]["description"]) < len(description)
+        assert result["stats"]["output_tokens"] < result["stats"]["input_tokens"]
+        assert result["stats"]["savings_pct"] > 0
+
     def test_empty_description_left_alone(self):
         manifest = {
             "tools": [

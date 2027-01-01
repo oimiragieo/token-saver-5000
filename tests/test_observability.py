@@ -18,6 +18,10 @@ from src.observability import (
 )
 
 
+async def _read(variable):
+    return variable.get()
+
+
 @pytest.fixture(autouse=True)
 def reset_singleton():
     original_instance = ObservabilityManager._instance
@@ -196,60 +200,48 @@ class TestAsyncContextPropagation:
                     assert parent_ctx["span_id"] != child_ctx["span_id"]
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    async def test_asyncio_gather_propagation(self, observability_enabled):
-        obs = observability_enabled
+    async def test_asyncio_gather_propagation(self, recording_observability):
+        """Tasks that start in a span see that span."""
+        obs = recording_observability
 
-        results = []
-
-        async def compress_doc(doc_id):
-            trace_ctx = obs.get_current_trace_context()
-            results.append({"doc_id": doc_id, "trace_ctx": trace_ctx})
-            await asyncio.sleep(0.01)
+        async def compress_doc():
+            await asyncio.sleep(0)
+            return obs.get_current_trace_context()
 
         with obs.trace("batch_compress", batch_size=3):
-            await asyncio.gather(
-                compress_doc("doc1"),
-                compress_doc("doc2"),
-                compress_doc("doc3"),
-            )
+            parent = obs.get_current_trace_context()
+            results = await asyncio.gather(*(compress_doc() for _ in range(3)))
 
-        assert len(results) == 3
+        assert parent
+        assert results == [parent] * 3
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    async def test_context_var_propagation(self, observability_enabled):
-        obs = observability_enabled
-
+    async def test_context_var_propagation(self, recording_observability):
+        """The current span is set inside the context manager and restored after it."""
         from src.observability import _current_span
 
-        async def check_span():
-            span = _current_span.get()
-            return span is not None
-
-        with obs.trace("test"):
-            result = await check_span()
-            # The result depends on the configuration of OpenTelemetry.
-            assert isinstance(result, bool)
+        before = _current_span.get()
+        with recording_observability.trace("test") as span:
+            assert await asyncio.create_task(_read(_current_span)) is span
+        assert _current_span.get() is before
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    async def test_multiple_concurrent_traces(self, observability_enabled):
-        obs = observability_enabled
+    async def test_multiple_concurrent_traces(self, recording_observability):
+        """Concurrent operations have separate traces."""
+        obs = recording_observability
 
-        async def operation(op_name, delay):
-            with obs.trace(op_name, operation_id=op_name):
+        async def operation(name, delay):
+            with obs.trace(name):
+                before = obs.get_current_trace_context()
                 await asyncio.sleep(delay)
-                trace_ctx = obs.get_current_trace_context()
-                return trace_ctx
+                assert obs.get_current_trace_context() == before
+                return before["trace_id"]
 
-        results = await asyncio.gather(
-            operation("op1", 0.01),
-            operation("op2", 0.02),
-            operation("op3", 0.015),
+        trace_ids = await asyncio.gather(
+            operation("op1", 0.01), operation("op2", 0.02), operation("op3", 0.015)
         )
 
-        assert len(results) == 3
+        assert len(set(trace_ids)) == 3
 
 
 class TestExceptionHandling:
