@@ -17,6 +17,7 @@ from src.connectors.web_connector import WebConnector
 from src.constants import get_evidence_similarity_threshold
 from src.filter_rules import FilterRuleEngine
 from src.handlers import compression_handlers_ingest as ingest_handlers
+from src.handlers import compression_handlers_read as read_handlers
 from src.handlers import token_optimization_handlers as option_handlers
 from src.handlers.experimental_handlers import handle_multimodal_ingest
 
@@ -108,12 +109,12 @@ class TestCompressionProfile:
         )
         call = {"node_ids": [node], **scope}
 
-        raw = await ingest_handlers.handle_modulate_region(handler_context, call)
+        raw = await read_handlers.handle_modulate_region(handler_context, call)
         await option_handlers.handle_set_compression_profile(
             handler_context, {"profile_name": "minimal", **scope}
         )
-        short = await ingest_handlers.handle_modulate_region(handler_context, call)
-        explicit = await ingest_handlers.handle_modulate_region(
+        short = await read_handlers.handle_modulate_region(handler_context, call)
+        explicit = await read_handlers.handle_modulate_region(
             handler_context, {**call, "fidelity_level": "RAW"}
         )
 

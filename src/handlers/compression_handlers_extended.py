@@ -1,15 +1,30 @@
 """Handlers for batches, directories and code search, and for optional analysis tools."""
 
+import asyncio
+import hashlib
+import inspect
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Set, Tuple
+
+from ..batch_manager import BatchDocument, BatchResult
 from .compression_handlers_common import (
+    HandlerContext,
+    RATE_LIMITERS,
+    RateLimitExceededError,
+    SmartError,
     display_file_id,
+    extract_file_id_from_node,
+    logger,
     scope_matches,
     validate_file_id,
     _scope_file_filter,
+    _scope_filtered_duplicates,
     _scope_kwargs,
     _scoped_file_id,
-    _scope_filtered_duplicates,
 )
-from .compression_handlers_common import *  # noqa: F403, F401
 from ..path_patterns import DEFAULT_EXCLUDES, find_files
 from .ingest_state import (
     ingest_batch,
@@ -19,6 +34,8 @@ from .ingest_state import (
     save_refreshed_documents,
 )
 from .token_optimization_handlers import selected_profile
+
+DEFAULT_PATTERNS = ["*.py", "*.js", "*.ts"]
 
 
 def _profile_ratio(context: HandlerContext, args: Dict[str, Any]) -> float | None:
@@ -34,6 +51,26 @@ def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
             "Ingested in memory, but persistent storage save was not confirmed; "
             f"these may be lost on restart: {', '.join(unsaved)}"
         )
+
+
+def _record_batch_savings(results: List[BatchResult], tool_name: str, args: Dict[str, Any]) -> None:
+    """Record the savings of a batch. Batches do not pass through ``handle_ingest``."""
+    try:
+        from .token_optimization_handlers import _get_tracker
+
+        model = args.get("model") or None
+        tracker = _get_tracker(args.get("session_id") or "default", model)
+        for result in results:
+            if result.success and result.result is not None:
+                tracker.record(
+                    tool_name=tool_name,
+                    original_tokens=getattr(result.result, "total_tokens", 0),
+                    compressed_tokens=getattr(result.result, "skeleton_tokens", 0),
+                    model=model,
+                    file_id=display_file_id(result.file_id),
+                )
+    except Exception as exc:
+        logger.warning(f"SavingsTracker.record failed for {tool_name}: {exc}")
 
 
 async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
@@ -67,8 +104,6 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         await RATE_LIMITERS["batch_ingest"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError("Rate limit exceeded for batch ingestion. Please retry in a moment.")
-
-    from ..batch_manager import BatchDocument
 
     documents_list = args.get("documents", [])
     max_concurrent = args.get("max_concurrent", 4)
@@ -130,8 +165,6 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         f"max_concurrent={max_concurrent}"
     )
 
-    import time
-
     start_time = time.time()
     results, persisted_ids, sync_persisted = await ingest_batch(
         context,
@@ -186,28 +219,73 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
             f"{failed} documents failed. Check the error message of each failed document."
         )
 
-    # Batches do not pass through handle_ingest, so their savings are recorded here.
-    try:
-        from .token_optimization_handlers import _get_tracker
-
-        _sid = args.get("session_id") or "default"
-        _model = args.get("model") or None
-        _tracker = _get_tracker(_sid, _model)
-        for _r in results:
-            if _r.success and _r.result is not None:
-                _tracker.record(
-                    tool_name="batch_ingest_documents",
-                    original_tokens=getattr(_r.result, "total_tokens", 0),
-                    compressed_tokens=getattr(_r.result, "skeleton_tokens", 0),
-                    model=_model,
-                    file_id=getattr(_r, "file_id", None),
-                )
-    except Exception as exc:
-        logger.warning(f"SavingsTracker.record failed for batch_ingest: {exc}")
-
+    _record_batch_savings(results, "batch_ingest_documents", args)
     logger.info(response["summary"])
 
     return json.dumps(response, indent=2)
+
+
+def _read_matching_files(
+    directory: Path, path_validator: Any, args: Dict[str, Any]
+) -> Tuple[int, int, List[BatchDocument], List[Dict[str, str]]]:
+    """Read the files of ``ingest_directory``.
+
+    Returns:
+        (number of matching files, number of excluded files, documents, unreadable files)
+    """
+    included, excluded_count = find_files(
+        directory,
+        args.get("patterns", DEFAULT_PATTERNS),
+        args.get("exclude_patterns", DEFAULT_EXCLUDES),
+    )
+    documents: List[BatchDocument] = []
+    skipped: List[Dict[str, str]] = []
+    for path in included:
+        if len(documents) + len(skipped) >= args.get("max_files", 50):
+            break
+        try:
+            file_path = Path(path_validator.validate(str(path)))
+        except ValueError:
+            logger.warning(f"Skipping file outside allowed directories: {path}")
+            continue
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            try:
+                file_id = file_path.relative_to(directory).as_posix()
+            except ValueError:
+                file_id = file_path.name
+            documents.append(
+                BatchDocument(
+                    file_id=_scoped_file_id(file_id, args),
+                    text=text,
+                    metadata={
+                        "source_path": str(file_path),
+                        "file_path": str(file_path),
+                        "file_size": len(text),
+                    },
+                )
+            )
+        except Exception as e:
+            logger.warning(f"Failed to read {file_path}: {e}")
+            skipped.append({"path": str(file_path), "error": str(e)})
+    return len(included), excluded_count, documents, skipped
+
+
+def _directory_entry(result: BatchResult, persisted_ids: Set[str]) -> Dict[str, Any]:
+    entry: Dict[str, Any] = {
+        "file_id": display_file_id(result.file_id),
+        "success": result.success,
+        "processing_time": round(result.processing_time, 2),
+    }
+    if result.success:
+        entry["persisted"] = result.file_id in persisted_ids
+        if result.result:
+            entry["compression_ratio"] = result.result.compression_ratio
+            entry["node_count"] = result.result.total_nodes
+    else:
+        entry["error"] = result.error
+    return entry
 
 
 async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any]) -> str:
@@ -228,13 +306,8 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     Raises:
         ValueError: If the directory is invalid or outside the allowed directories
     """
-    import os
-    import time
-    from pathlib import Path
-    from ..batch_manager import BatchDocument
-
     directory = args.get("directory", "")
-    patterns = args.get("patterns", ["*.py", "*.js", "*.ts"])
+    patterns = args.get("patterns", DEFAULT_PATTERNS)
     exclude_patterns = args.get("exclude_patterns", DEFAULT_EXCLUDES)
     max_files = args.get("max_files", 50)
     max_concurrent = args.get("max_concurrent", 4)
@@ -271,45 +344,8 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     logger.info(f"Scanning directory: {validated_dir}")
     logger.info(f"Patterns: {patterns}, Excludes: {exclude_patterns}")
 
-    dir_path = Path(validated_dir)
-
-    def prepare_files():
-        included, excluded_count = find_files(dir_path, patterns, exclude_patterns)
-        documents = []
-        skipped = []
-        for path in included:
-            if len(documents) + len(skipped) >= max_files:
-                break
-            try:
-                file_path = Path(path_validator.validate(str(path)))
-            except ValueError:
-                logger.warning(f"Skipping file outside allowed directories: {path}")
-                continue
-            try:
-                with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                    text = f.read()
-                try:
-                    file_id = file_path.relative_to(dir_path).as_posix()
-                except ValueError:
-                    file_id = file_path.name
-                documents.append(
-                    BatchDocument(
-                        file_id=_scoped_file_id(file_id, args),
-                        text=text,
-                        metadata={
-                            "source_path": str(file_path),
-                            "file_path": str(file_path),
-                            "file_size": len(text),
-                        },
-                    )
-                )
-            except Exception as e:
-                logger.warning(f"Failed to read {file_path}: {e}")
-                skipped.append({"path": str(file_path), "error": str(e)})
-        return len(included), excluded_count, documents, skipped
-
     included_count, excluded_count, batch_documents, skipped_files = await asyncio.to_thread(
-        prepare_files
+        _read_matching_files, Path(validated_dir), path_validator, args
     )
     if not batch_documents and not skipped_files:
         return json.dumps(
@@ -352,25 +388,6 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     successful = sum(1 for r in results if r.success)
     failed = len(results) - successful
 
-    result_list = []
-    for result in results:
-        display_id = display_file_id(result.file_id)
-        entry = {
-            "file_id": display_id,
-            "success": result.success,
-            "processing_time": round(result.processing_time, 2),
-        }
-
-        if result.success:
-            entry["persisted"] = result.file_id in persisted_ids
-            if result.result:
-                entry["compression_ratio"] = result.result.compression_ratio
-                entry["node_count"] = result.result.total_nodes
-        else:
-            entry["error"] = result.error
-
-        result_list.append(entry)
-
     response = {
         "status": "complete",
         "directory": validated_dir,
@@ -384,7 +401,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         "total_time": round(total_time, 2),
         "avg_time_per_file": round(total_time / len(results), 2) if results else 0.0,
         "sync_persisted": sync_persisted,
-        "results": result_list,
+        "results": [_directory_entry(result, persisted_ids) for result in results],
         "summary": (
             f"Directory ingestion complete: {successful}/{len(batch_documents)} files "
             f"succeeded in {total_time:.1f}s"
@@ -400,25 +417,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         failed_ids = [display_file_id(r.file_id) for r in results if not r.success]
         response["failed_file_ids"] = failed_ids
 
-    # Batches do not pass through handle_ingest, so their savings are recorded here.
-    try:
-        from .token_optimization_handlers import _get_tracker
-
-        _sid = args.get("session_id") or "default"
-        _model = args.get("model") or None
-        _tracker = _get_tracker(_sid, _model)
-        for _r in results:
-            if _r.success and _r.result is not None:
-                _tracker.record(
-                    tool_name="ingest_directory",
-                    original_tokens=getattr(_r.result, "total_tokens", 0),
-                    compressed_tokens=getattr(_r.result, "skeleton_tokens", 0),
-                    model=_model,
-                    file_id=getattr(_r, "file_id", None),
-                )
-    except Exception as exc:
-        logger.warning(f"SavingsTracker.record failed for ingest_directory: {exc}")
-
+    _record_batch_savings(results, "ingest_directory", args)
     logger.info(response["summary"])
 
     return json.dumps(response, indent=2)

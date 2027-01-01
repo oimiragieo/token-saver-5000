@@ -26,7 +26,7 @@ The registry and the schemas are in `src/handlers/mcp_core/`:
 | [`tool_effects.py`](../../src/handlers/mcp_core/tool_effects.py) | Annotations that state whether a tool changes or deletes data |
 | `schemas_*.py` | Tool schemas, one module for each group of tools |
 
-The handlers for documents are divided into `compression_handlers_ingest.py` for ingestion, reading and search, and `compression_handlers_extended.py` for batches, directories and code. `compression_handlers.py` exports both groups under one name.
+The handlers for documents are divided into `compression_handlers_ingest.py` for storing and deleting, `compression_handlers_read.py` for reading and search, and `compression_handlers_extended.py` for batches, directories and code. `compression_handlers.py` exports all of them under one name.
 
 ## Profiles
 

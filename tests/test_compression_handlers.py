@@ -18,8 +18,8 @@ from src.semantic_compressor import FidelityLevel
 
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
-@patch("src.handlers.compression_handlers_ingest.validate_node_ids")
-@patch("src.handlers.compression_handlers_ingest.validate_token_count")
+@patch("src.handlers.compression_handlers_read.validate_node_ids")
+@patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngest:
     """Test handle_ingest handler (15 tests)"""
 
@@ -270,8 +270,8 @@ def _make_async_return(value):
 
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
-@patch("src.handlers.compression_handlers_ingest.validate_node_ids")
-@patch("src.handlers.compression_handlers_ingest.validate_token_count")
+@patch("src.handlers.compression_handlers_read.validate_node_ids")
+@patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngestF4ChunkingStrategy:
     """Structured markdown selects chunking_strategy="fixed" automatically."""
 
@@ -414,8 +414,8 @@ class TestHandleIngestF4ChunkingStrategy:
 
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
-@patch("src.handlers.compression_handlers_ingest.validate_node_ids")
-@patch("src.handlers.compression_handlers_ingest.validate_token_count")
+@patch("src.handlers.compression_handlers_read.validate_node_ids")
+@patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngestRecordsSavings:
     """handle_ingest records each compression, so get_savings_report includes it."""
 
@@ -537,8 +537,8 @@ class TestHandleIngestRecordsSavings:
 
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
-@patch("src.handlers.compression_handlers_ingest.validate_node_ids")
-@patch("src.handlers.compression_handlers_ingest.validate_token_count")
+@patch("src.handlers.compression_handlers_read.validate_node_ids")
+@patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngestF6InlineQuery:
     """Tests for the optional query parameter of handle_ingest."""
 
@@ -725,7 +725,7 @@ class TestHandleIngestF6InlineQuery:
         assert "query_skeleton" not in data
 
 
-@patch("src.handlers.compression_handlers_ingest.validate_file_id")
+@patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleReadSkeletonRecordsSavings:
     """handle_read_skeleton records its savings, so get_savings_report includes it."""
 
@@ -766,7 +766,7 @@ class TestHandleReadSkeletonRecordsSavings:
             }
 
         with patch(
-            "src.handlers.compression_handlers_ingest.run_read_skeleton_pipeline",
+            "src.handlers.compression_handlers_read.run_read_skeleton_pipeline",
             side_effect=fake_pipeline,
         ):
             await ch.handle_read_skeleton(
@@ -827,7 +827,7 @@ class TestHandleReadSkeletonRecordsSavings:
 
         with (
             patch(
-                "src.handlers.compression_handlers_ingest.run_read_skeleton_pipeline",
+                "src.handlers.compression_handlers_read.run_read_skeleton_pipeline",
                 side_effect=fake_pipeline,
             ),
             patch(
@@ -850,7 +850,7 @@ class TestHandleReadSkeletonRecordsSavings:
         )
 
 
-@patch("src.handlers.compression_handlers_ingest.validate_file_id")
+@patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleReadSkeleton:
     """Test handle_read_skeleton handler (6 tests)"""
 
@@ -986,7 +986,7 @@ class TestHandleReadSkeleton:
         assert "Mock skeleton text" in data["skeleton_text"]
 
 
-@patch("src.handlers.compression_handlers_ingest.validate_node_ids")
+@patch("src.handlers.compression_handlers_read.validate_node_ids")
 class TestHandleModulateRegionSingularNodeId:
     """handle_modulate_region accepts `node_ids` (a list) or `node_id` (a single string)."""
 
@@ -1044,7 +1044,7 @@ class TestHandleModulateRegionSingularNodeId:
         assert "[TIP]" in msg
 
 
-@patch("src.handlers.compression_handlers_ingest.validate_node_ids")
+@patch("src.handlers.compression_handlers_read.validate_node_ids")
 class TestHandleModulateRegion:
     """Test handle_modulate_region handler (12 tests)"""
 
@@ -1383,8 +1383,8 @@ class TestHandleDeleteDocument:
         assert "doc1" in result
 
 
-@patch("src.handlers.compression_handlers_ingest.validate_token_count")
-@patch("src.handlers.compression_handlers_ingest.validate_file_id")
+@patch("src.handlers.compression_handlers_read.validate_token_count")
+@patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleAdaptToContextWindow:
     """Test handle_adapt_to_context_window handler (6 tests)"""
 
@@ -1425,8 +1425,8 @@ class TestHandleAdaptToContextWindow:
         assert "between 0.0 and 1.0" in str(exc_info.value)
 
 
-@patch("src.handlers.compression_handlers_ingest.validate_token_count")
-@patch("src.handlers.compression_handlers_ingest.validate_file_id")
+@patch("src.handlers.compression_handlers_read.validate_token_count")
+@patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleMultilevelEncode:
     """Test handle_multilevel_encode handler (4 tests)"""
 

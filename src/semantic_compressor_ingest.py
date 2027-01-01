@@ -555,6 +555,158 @@ class SemanticCompressorIngestMixin(CompressorState):
         ratio = float(ratio)
         return ratio, max(1, int(len(file_nodes) * ratio))
 
+    def _relevant_half(
+        self,
+        file_id: str,
+        query: str,
+        file_nodes: List[Tuple[str, SemanticNode]],
+        anchor_node_ids: Optional[Set[str]],
+    ) -> List[Tuple[str, SemanticNode]]:
+        """Keep the half of the nodes that is most relevant to the query, and requested anchors.
+
+        The anchors are then selected among these nodes (coarse-to-fine selection, COMI,
+        arXiv 2602.01719). If the relevance cannot be calculated, all nodes are returned.
+        """
+        try:
+            self.refresh_vectors(file_id)
+            query_emb = self.model.encode([query])[0]
+            scored = []
+            for nid, node in file_nodes:
+                similarity = 0.0
+                if node.embedding is not None:
+                    similarity = float(
+                        np.dot(query_emb, node.embedding)
+                        / (np.linalg.norm(query_emb) * np.linalg.norm(node.embedding) + 1e-9)
+                    )
+                scored.append((nid, node, similarity))
+            scored.sort(key=lambda x: x[2], reverse=True)
+
+            keep = max(2, len(scored) // 2)
+            requested = anchor_node_ids or set()
+            kept = [(nid, node) for nid, node, _ in scored[:keep]]
+            kept.extend((nid, node) for nid, node, _ in scored[keep:] if nid in requested)
+            kept.sort(key=lambda x: x[1].importance, reverse=True)
+            logger.info(f"  Relevance filter kept {len(kept)} of {len(scored)} nodes")
+            return kept
+        except Exception as exc:
+            logger.warning(f"Relevance filter failed for '{file_id}': {exc}")
+            return file_nodes
+
+    def _mig_importance(
+        self, file_id: str, query: str, file_nodes: List[Tuple[str, SemanticNode]]
+    ) -> Optional[Dict[str, float]]:
+        """Return the MIG score of each node, or ``None`` if the scores cannot be calculated.
+
+        The scores apply to this query only. Writing them to ``node.importance`` would change the
+        results of later queries on the document.
+        """
+        try:
+            from .token_refiner import MIGConfig, MIGScorer
+
+            scorer = MIGScorer(config=MIGConfig())
+            scores: Dict[str, float] = {}
+            for nid, node in file_nodes:
+                tokens = node.text.split()
+                if tokens:
+                    scored = scorer.score_tokens_mig(tokens, query)
+                    scores[nid] = float(sum(score for _, score in scored) / len(scored))
+                else:
+                    scores[nid] = node.importance
+            return scores
+        except Exception as exc:
+            logger.warning(f"MIG re-ranking failed for '{file_id}': {exc}")
+            return None
+
+    def _query_priorities(
+        self,
+        file_id: str,
+        query: str,
+        file_nodes: List[Tuple[str, SemanticNode]],
+        ratio: float,
+        num_skeleton: int,
+    ) -> Tuple[Optional[Dict[str, float]], int]:
+        """Return a higher ratio for nodes that match the query better, and the anchor count.
+
+        The ratios can add anchors but never remove any. When only a few sections match the
+        query, most ratios are low, and the count would fall below the requested skeleton ratio.
+        """
+        try:
+            from .query_adaptive import compute_section_ratios
+
+            query_emb = self.model.encode([query])[0]
+            sections = [{"embedding": node.embedding} for _, node in file_nodes]
+            ratios = compute_section_ratios(sections, query_emb, base_ratio=ratio)
+            priorities = {node_id: r for (node_id, _), r in zip(file_nodes, ratios)}
+            return priorities, max(num_skeleton, sum(1 for r in ratios if r >= ratio))
+        except Exception as exc:
+            logger.warning(f"Query-adaptive ratio computation failed for '{file_id}': {exc}")
+            return None, num_skeleton
+
+    def _render_skeleton(
+        self,
+        file_id: str,
+        file_nodes: List[Tuple[str, SemanticNode]],
+        anchors: Set[str],
+        ratio: float,
+        query: Optional[str],
+    ) -> SkeletonResponse:
+        """Write the selected nodes as anchors and the others as hidden nodes."""
+        # Count the anchors that the skeleton shows. The relevance filter can remove nodes after
+        # the number of anchors was calculated.
+        shown = len(anchors & {node_id for node_id, _ in file_nodes})
+        lines = [
+            f"=== SEMANTIC SKELETON: {file_id} ===",
+            "Skeleton-Version: 2",
+            f"Total nodes: {len(file_nodes)} | Skeleton nodes: {shown}",
+            f"Compression: {ratio:.0%} of content shown",
+            # Stated once here, because repeating it for every hidden node would cost many tokens.
+            "Hidden regions expand via modulate_region(node_id).\n",
+        ]
+        node_map = {}
+        total_tokens = 0
+        skeleton_tokens = 0
+
+        # Show the nodes in document order, so that a section does not appear before the text that
+        # it builds on. The node id makes the order unique.
+        for node_id, node in sorted(
+            file_nodes, key=lambda item: (item[1].metadata.get("position") or 0, item[0])
+        ):
+            total_tokens += node.metadata["tokens"]
+
+            if node_id in anchors:
+                summary = self._generate_summary(node.text, max_length=150)
+                entities = ", ".join(node.metadata["entities"][:3])
+
+                line = f"[{node_id}] [rag:{node_id}] [ANCHOR] (importance: {node.importance:.3f})\n"
+                line += f"  Summary: {summary}\n"
+                if entities:
+                    line += f"  Key entities: {entities}\n"
+                node_map[node_id] = f"ANCHOR: {summary[:50]}..."
+            else:
+                summary = (self._generate_summary(node.text, max_length=50) or "").strip()
+                line = (
+                    f"[{node_id}] [HIDDEN] - {summary}\n" if summary else f"[{node_id}] [HIDDEN]\n"
+                )
+                node_map[node_id] = f"Hidden: {summary[:30]}..."
+
+            lines.append(line)
+            skeleton_tokens += self._count_tokens(line)
+
+        # The query comes last, so that the text before it can be reused from a prompt cache.
+        if query and query.strip():
+            lines.append("Selection mode: QUERY_GUIDED")
+            lines.append(f"Query: {query}")
+
+        return SkeletonResponse(
+            file_id=file_id,
+            total_nodes=len(file_nodes),
+            total_tokens=total_tokens,
+            skeleton_tokens=skeleton_tokens,
+            compression_ratio=total_tokens / max(skeleton_tokens, 1),
+            skeleton_text="\n".join(lines),
+            node_map=node_map,
+        )
+
     def _generate_skeleton(
         self,
         file_id: str,
@@ -625,191 +777,33 @@ class SemanticCompressorIngestMixin(CompressorState):
 
         effective_ratio, num_skeleton = self._skeleton_budget(file_id, file_nodes, skeleton_ratio)
 
-        # Keep the half of the nodes that is most relevant to the query, and select the anchors
-        # among them (coarse-to-fine selection, COMI, arXiv 2602.01719).
         if query and len(file_nodes) > 3 and selection_strategy != "pagerank":
-            try:
-                self.refresh_vectors(file_id)
-                query_emb = self.model.encode([query])[0]
-                node_scores = []
-                for nid, node in file_nodes:
-                    if node.embedding is not None:
-                        sim = float(
-                            np.dot(query_emb, node.embedding)
-                            / (np.linalg.norm(query_emb) * np.linalg.norm(node.embedding) + 1e-9)
-                        )
-                    else:
-                        sim = 0.0
-                    node_scores.append((nid, node, sim))
+            file_nodes = self._relevant_half(file_id, query, file_nodes, anchor_node_ids)
 
-                node_scores.sort(key=lambda x: x[2], reverse=True)
-                coarse_keep = max(2, len(node_scores) // 2)
-                coarse_nodes = node_scores[:coarse_keep]
+        has_query_text = bool(query and query.strip())
+        mig_importance: Optional[Dict[str, float]] = None
+        if selection_strategy == "mig" and has_query_text:
+            mig_importance = self._mig_importance(file_id, query, file_nodes)
+            if mig_importance is not None:
+                file_nodes.sort(key=lambda x: mig_importance[x[0]], reverse=True)
 
-                # Keep requested anchors. The skeleton shows only the nodes that remain here.
-                if anchor_node_ids:
-                    _anchor_set = set(anchor_node_ids)
-                    _kept_ids = {nid for nid, _, _ in coarse_nodes}
-                    for _scored in node_scores:
-                        if _scored[0] in _anchor_set and _scored[0] not in _kept_ids:
-                            coarse_nodes.append(_scored)
-                            _kept_ids.add(_scored[0])
-
-                file_nodes = [(nid, node) for nid, node, _ in coarse_nodes]
-                file_nodes.sort(key=lambda x: x[1].importance, reverse=True)
-
-                logger.info(
-                    f"  Relevance filter kept {len(file_nodes)} of {len(node_scores)} nodes"
-                )
-            except Exception as exc:
-                logger.warning(f"Relevance filter failed for '{file_id}': {exc}")
-
-        # The scores apply to this query only. Writing them to ``node.importance`` would change the
-        # results of later queries on the document.
-        mig_importance_override: Optional[Dict[str, float]] = None
-        if selection_strategy == "mig" and query and query.strip():
-            try:
-                from .token_refiner import MIGConfig, MIGScorer
-
-                mig_scorer = MIGScorer(config=MIGConfig())
-                mig_scores: Dict[str, float] = {}
-                for nid, node in file_nodes:
-                    tokens = node.text.split()
-                    if tokens:
-                        scored = mig_scorer.score_tokens_mig(tokens, query)
-                        mig_scores[nid] = float(sum(s for _, s in scored) / len(scored))
-                    else:
-                        mig_scores[nid] = node.importance
-
-                file_nodes.sort(key=lambda x: mig_scores[x[0]], reverse=True)
-                mig_importance_override = mig_scores
-                logger.info(
-                    f"  MIG re-ranking applied for '{file_id}' " f"({len(file_nodes)} nodes scored)"
-                )
-            except Exception as exc:
-                logger.warning(f"MIG re-ranking failed for '{file_id}': {exc}")
-                mig_importance_override = None
-
-        # Sections that match the query better get a higher ratio.
-        adaptive_priority_scores = None
+        priorities = None
         if query and len(file_nodes) > 1:
-            try:
-                from .query_adaptive import compute_section_ratios
+            priorities, num_skeleton = self._query_priorities(
+                file_id, query, file_nodes, effective_ratio, num_skeleton
+            )
 
-                query_emb = self.model.encode([query])[0]
-                sections = [{"embedding": node.embedding} for _, node in file_nodes]
-                per_node_ratios = compute_section_ratios(
-                    sections, query_emb, base_ratio=effective_ratio
-                )
-                adaptive_priority_scores = {
-                    node_id: ratio for (node_id, _), ratio in zip(file_nodes, per_node_ratios)
-                }
-                # The ratios can add anchors but never remove any. When only a few sections match
-                # the query, most ratios are low, and the count would fall below the requested
-                # skeleton ratio.
-                num_skeleton_query_adaptive = sum(
-                    1 for r in per_node_ratios if r >= effective_ratio
-                )
-                num_skeleton = max(num_skeleton, num_skeleton_query_adaptive)
-            except Exception as exc:
-                logger.warning(f"Query-adaptive ratio computation failed for '{file_id}': {exc}")
-
-        if query and query.strip():
-            from .token_refiner import MIGConfig, MIGScorer
-
-            _mig_scorer = MIGScorer(config=MIGConfig(lambda_redundancy=self.lambda_redundancy))
-            effective_redundancy_penalty = _mig_scorer.config.lambda_redundancy
-        else:
-            effective_redundancy_penalty = 0.2
-
-        if anchor_node_ids:
-            skeleton_nodes = set(anchor_node_ids)
-            if len(skeleton_nodes) < num_skeleton:
-                selected = self._select_skeleton_nodes(
+        anchors = set(anchor_node_ids or ())
+        if len(anchors) < num_skeleton:
+            anchors.update(
+                self._select_skeleton_nodes(
                     file_nodes,
                     num_skeleton,
                     query=query,
-                    redundancy_penalty=effective_redundancy_penalty,
-                    priority_scores=adaptive_priority_scores,
-                    importance_override=mig_importance_override,
+                    redundancy_penalty=self.lambda_redundancy if has_query_text else 0.2,
+                    priority_scores=priorities,
+                    importance_override=mig_importance,
                 )
-                skeleton_nodes.update(selected)
-        else:
-            skeleton_nodes = self._select_skeleton_nodes(
-                file_nodes,
-                num_skeleton,
-                query=query,
-                redundancy_penalty=effective_redundancy_penalty,
-                priority_scores=adaptive_priority_scores,
-                importance_override=mig_importance_override,
             )
 
-        # Count the anchors that the skeleton shows. The relevance filter can remove nodes after
-        # ``num_skeleton`` was calculated.
-        _file_node_ids = {item[0] for item in file_nodes}
-        _num_rendered_skeleton = len(set(skeleton_nodes) & _file_node_ids)
-        skeleton_lines = []
-        skeleton_lines.append(f"=== SEMANTIC SKELETON: {file_id} ===")
-        skeleton_lines.append("Skeleton-Version: 2")
-        skeleton_lines.append(
-            f"Total nodes: {len(file_nodes)} | Skeleton nodes: {_num_rendered_skeleton}"
-        )
-        skeleton_lines.append(f"Compression: {effective_ratio:.0%} of content shown")
-        # Stated once here, because repeating it for every hidden node would cost many tokens.
-        skeleton_lines.append("Hidden regions expand via modulate_region(node_id).\n")
-
-        node_map = {}
-        total_tokens = 0
-        skeleton_tokens = 0
-
-        # Show the nodes in document order, so that a section does not appear before the text that
-        # it builds on. The node id makes the order unique.
-        render_nodes = sorted(
-            file_nodes,
-            key=lambda item: (item[1].metadata.get("position") or 0, item[0]),
-        )
-
-        for node_id, node in render_nodes:
-            total_tokens += node.metadata["tokens"]
-
-            if node_id in skeleton_nodes:
-                summary = self._generate_summary(node.text, max_length=150)
-                entities = ", ".join(node.metadata["entities"][:3])
-
-                line = f"[{node_id}] [rag:{node_id}] [ANCHOR] (importance: {node.importance:.3f})\n"
-                line += f"  Summary: {summary}\n"
-                if entities:
-                    line += f"  Key entities: {entities}\n"
-
-                skeleton_lines.append(line)
-                node_map[node_id] = f"ANCHOR: {summary[:50]}..."
-                skeleton_tokens += self._count_tokens(line)
-            else:
-                summary = self._generate_summary(node.text, max_length=50)
-                summary = summary.strip() if summary else ""
-                if summary:
-                    line = f"[{node_id}] [HIDDEN] - {summary}\n"
-                else:
-                    line = f"[{node_id}] [HIDDEN]\n"
-
-                skeleton_lines.append(line)
-                node_map[node_id] = f"Hidden: {summary[:30]}..."
-                skeleton_tokens += self._count_tokens(line)
-
-        # The query comes last, so that the text before it can be reused from a prompt cache.
-        if query and query.strip():
-            skeleton_lines.append("Selection mode: QUERY_GUIDED")
-            skeleton_lines.append(f"Query: {query}")
-
-        skeleton_text = "\n".join(skeleton_lines)
-        compression_ratio = total_tokens / max(skeleton_tokens, 1)
-
-        return SkeletonResponse(
-            file_id=file_id,
-            total_nodes=len(file_nodes),
-            total_tokens=total_tokens,
-            skeleton_tokens=skeleton_tokens,
-            compression_ratio=compression_ratio,
-            skeleton_text=skeleton_text,
-            node_map=node_map,
-        )
+        return self._render_skeleton(file_id, file_nodes, anchors, effective_ratio, query)

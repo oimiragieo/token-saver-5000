@@ -25,10 +25,8 @@ from src.handlers.compression_handlers_extended import (
     handle_advise_context,
     handle_generate_rewrite_prompt,
 )
-from src.handlers.compression_handlers_ingest import (
-    handle_ingest,
-    handle_modulate_region,
-)
+from src.handlers.compression_handlers_ingest import handle_ingest
+from src.handlers.compression_handlers_read import handle_modulate_region
 from src.handlers.mcp_core import route_tool_call
 from src.handlers.resource_handlers import handle_check_environment
 from src.handlers.temporal_handlers import (
@@ -846,7 +844,7 @@ async def test_validate_file_id_and_detection_never_enumerate_foreign_tenants(
     characterization_context_factory,
 ):
     from src.handlers.compression_handlers_common import validate_file_id
-    from src.handlers.compression_handlers_ingest import handle_read_skeleton
+    from src.handlers.compression_handlers_read import handle_read_skeleton
     from src.handlers.detection_handlers import (
         _validate_file_id as detection_validate_file_id,
         handle_check_blind_spots,

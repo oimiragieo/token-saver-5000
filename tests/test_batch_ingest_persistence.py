@@ -85,11 +85,8 @@ def _by_id(response):
 
 @pytest.mark.asyncio
 async def test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_delete(start_server):
-    from src.handlers.compression_handlers_ingest import (
-        handle_delete_document,
-        handle_read_skeleton,
-        handle_search_semantic,
-    )
+    from src.handlers.compression_handlers_ingest import handle_delete_document
+    from src.handlers.compression_handlers_read import handle_read_skeleton, handle_search_semantic
 
     context = start_server()
     adapter = context["compressor"]

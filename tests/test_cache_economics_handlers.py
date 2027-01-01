@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.handlers.compression_handlers_extended import handle_advise_context
-from src.handlers.compression_handlers_ingest import handle_modulate_region
+from src.handlers.compression_handlers_read import handle_modulate_region
 from src.handlers.token_optimization_handlers import (
     _get_tracker,
     _savings_trackers,
@@ -31,9 +31,9 @@ async def test_modulate_region_records_expansion_debit():
     }
 
     with (
-        patch("src.handlers.compression_handlers_ingest.validate_node_ids"),
+        patch("src.handlers.compression_handlers_read.validate_node_ids"),
         patch(
-            "src.handlers.compression_handlers_ingest.extract_file_id_from_node",
+            "src.handlers.compression_handlers_read.extract_file_id_from_node",
             return_value="scope__s=w1-mod-session__f=doc1",
         ),
         patch("src.savings_tracker.SavingsTracker._init_journal"),

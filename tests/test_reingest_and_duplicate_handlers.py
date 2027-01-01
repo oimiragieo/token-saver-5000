@@ -228,7 +228,7 @@ class TestHandleIngestProtection:
             "file_id": "test",
         }
         with patch(
-            "src.handlers.compression_handlers_ingest.compute_cost_savings",
+            "src.handlers.ingest_tracking.compute_cost_savings",
             side_effect=Exception("boom"),
         ):
             result = await handle_ingest(context, args)
@@ -858,7 +858,7 @@ class TestMetricsWiring:
             "retrieval_history": {},
         }
 
-        with patch("src.handlers.compression_handlers_ingest.get_metrics") as mock_get_metrics:
+        with patch("src.handlers.ingest_tracking.get_metrics") as mock_get_metrics:
             mock_metrics = MagicMock()
             mock_get_metrics.return_value = mock_metrics
 

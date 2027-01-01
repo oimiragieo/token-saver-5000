@@ -567,6 +567,100 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     return json.dumps(response, indent=2)
 
 
+_BINARY_FILE_TYPES = {
+    "document": {
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".rtf",
+    },
+    "image": {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".webp", ".svg", ".ico"},
+    "media": {".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".flac", ".ogg", ".webm"},
+    "archive": {".zip", ".tar", ".gz", ".rar", ".7z", ".bz2", ".xz"},
+    "executable": {".exe", ".dll", ".so", ".dylib", ".bin"},
+}
+
+
+def _assessment_error(error: str, suggestion: str, details: Optional[str] = None) -> str:
+    response = {"error": error, "suggestion": suggestion}
+    if details is not None:
+        response["details"] = details
+    return json.dumps({**response, "recommendation": "UNKNOWN"})
+
+
+def _binary_file_assessment(file_path: str, size: int, ext: str, detected_by: str) -> str:
+    """Advise to convert a binary file to text before compressing it."""
+    file_type = next((name for name, exts in _BINARY_FILE_TYPES.items() if ext in exts), "binary")
+    return json.dumps(
+        {
+            "file_path": file_path,
+            "file_size_bytes": size,
+            "estimated_tokens": 0,  # The size of a binary file says nothing about its text.
+            "content_type_detected": file_type,
+            "recommendation": "CONVERT_THEN_COMPRESS",
+            "reason": (
+                f"Binary file ({file_type}) detected. "
+                "Use MarkItDown (or pandoc, pdftotext) to convert to text, "
+                "then call ingest_context with the converted output."
+            ),
+            "potential_token_savings": 0,
+            "estimated_compression_ratio": "N/A",
+            "needs_conversion": True,
+            "is_text_readable": False,
+            "conversion_tool": "MarkItDown",
+            "detected_by": detected_by,
+        },
+        indent=2,
+    )
+
+
+def _token_density(content_type: str, ext: str) -> Tuple[float, str]:
+    """Return the characters per token and the detected type of the content."""
+    if content_type == "code" or (content_type == "auto" and ext in CODE_LIKE_EXTENSIONS):
+        return CHARS_PER_TOKEN_CODE, "code"
+    if content_type == "prose":
+        return CHARS_PER_TOKEN_PROSE, "prose"
+    return CHARS_PER_TOKEN_DEFAULT, "prose/mixed" if content_type == "auto" else "unknown"
+
+
+def _recommendation_for_size(size: int, tokens: int) -> Tuple[str, str]:
+    """Return the recommendation for a text file and its reason."""
+    if size == 0:
+        return "SKIP", "File is empty. No content to process."
+    if tokens < SKIP_THRESHOLD_TOKENS:
+        return "SKIP", f"File is tiny (~{tokens} tokens). Compression would not save tokens."
+    if tokens < DIRECT_READ_THRESHOLD_TOKENS:
+        return (
+            "DIRECT_READ",
+            f"File is small (~{tokens} tokens). Read directly without compression.",
+        )
+    if tokens < STRONG_COMPRESS_THRESHOLD:
+        return "COMPRESS", f"File is medium (~{tokens} tokens). Compression recommended."
+    if tokens < MUST_COMPRESS_THRESHOLD:
+        return "COMPRESS", f"File is large (~{tokens} tokens). Compression strongly recommended."
+    return (
+        "COMPRESS",
+        f"File is very large (~{tokens} tokens). Compress it, because it can exceed the "
+        "context window.",
+    )
+
+
+def _assumed_compression_ratio(tokens: int) -> float:
+    """Return a typical ratio for a document of this size. The actual ratio depends on the text."""
+    if tokens < 500:
+        return 2.0
+    if tokens < 2000:
+        return 5.0
+    return 10.0 if tokens < 10000 else 15.0
+
+
 async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
     Handle the should_compress tool.
@@ -591,185 +685,56 @@ async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) 
     content_type = args.get("content_type", "auto")
 
     if not file_path:
-        return json.dumps(
-            {
-                "error": "file_path is required",
-                "suggestion": "Provide a valid file path to assess",
-                "recommendation": "UNKNOWN",
-            }
-        )
+        return _assessment_error("file_path is required", "Provide a valid file path to assess")
 
     # Validate the path before any file access, to prevent path traversal (CWE-22).
     path_validator = context.get("path_validator")
     if not path_validator:
-        return json.dumps(
-            {
-                "error": "Path validation unavailable",
-                "suggestion": "Configure PathValidator in server context",
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            "Path validation unavailable", "Configure PathValidator in server context"
         )
 
     try:
         file_path = path_validator.validate(file_path)
     except ValueError as e:
-        return json.dumps(
-            {
-                "error": f"Path validation failed: {args.get('file_path')}",
-                "suggestion": "File path must be within allowed directories",
-                "details": str(e),
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            f"Path validation failed: {args.get('file_path')}",
+            "File path must be within allowed directories",
+            str(e),
         )
 
     if not os.path.exists(file_path):
-        return json.dumps(
-            {
-                "error": f"File not found: {file_path}",
-                "suggestion": "Verify the file path exists and is accessible",
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            f"File not found: {file_path}", "Verify the file path exists and is accessible"
         )
 
     try:
         file_size_bytes = os.path.getsize(file_path)
     except OSError as e:
-        return json.dumps(
-            {
-                "error": f"Cannot read file size: {e}",
-                "suggestion": "Check file permissions and accessibility",
-                "recommendation": "UNKNOWN",
-            }
+        return _assessment_error(
+            f"Cannot read file size: {e}", "Check file permissions and accessibility"
         )
 
     ext = os.path.splitext(file_path)[1].lower()
 
     # Read the content only when the extension is unknown.
-    is_binary = False
-    detected_by = None
-
-    if ext in BINARY_EXTENSIONS:
-        is_binary = True
-        detected_by = "extension"
-    elif ext in TEXT_EXTENSIONS:
-        is_binary = False
-        detected_by = "extension"
-    elif file_size_bytes > 0:
-        is_binary, read_error = is_binary_content(file_path)
-        if read_error:
-            return json.dumps(
-                {
-                    "error": read_error,
-                    "suggestion": "Check file permissions and accessibility",
-                    "recommendation": "UNKNOWN",
-                }
-            )
+    is_binary = ext in BINARY_EXTENSIONS
+    detected_by = "extension"
+    if not is_binary and ext not in TEXT_EXTENSIONS:
         detected_by = "content"
-    else:
-        is_binary = False
-        detected_by = "empty_file"
+        if file_size_bytes > 0:
+            is_binary, read_error = is_binary_content(file_path)
+            if read_error:
+                return _assessment_error(read_error, "Check file permissions and accessibility")
 
     if is_binary:
-        if ext in {
-            ".pdf",
-            ".doc",
-            ".docx",
-            ".xls",
-            ".xlsx",
-            ".ppt",
-            ".pptx",
-            ".odt",
-            ".ods",
-            ".odp",
-            ".rtf",
-        }:
-            file_type = "document"
-        elif ext in {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".webp", ".svg", ".ico"}:
-            file_type = "image"
-        elif ext in {".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".flac", ".ogg", ".webm"}:
-            file_type = "media"
-        elif ext in {".zip", ".tar", ".gz", ".rar", ".7z", ".bz2", ".xz"}:
-            file_type = "archive"
-        elif ext in {".exe", ".dll", ".so", ".dylib", ".bin"}:
-            file_type = "executable"
-        else:
-            file_type = "binary"
-
-        reason = (
-            f"Binary file ({file_type}) detected. "
-            "Use MarkItDown (or pandoc, pdftotext) to convert to text, "
-            "then call ingest_context with the converted output."
-        )
-
-        return json.dumps(
-            {
-                "file_path": file_path,
-                "file_size_bytes": file_size_bytes,
-                "estimated_tokens": 0,  # The size of a binary file says nothing about its text.
-                "content_type_detected": file_type,
-                "recommendation": "CONVERT_THEN_COMPRESS",
-                "reason": reason,
-                "potential_token_savings": 0,
-                "estimated_compression_ratio": "N/A",
-                "needs_conversion": True,
-                "is_text_readable": False,
-                "conversion_tool": "MarkItDown",
-                "detected_by": detected_by,
-            },
-            indent=2,
-        )
+        return _binary_file_assessment(file_path, file_size_bytes, ext, detected_by)
 
     # One byte per character, which overestimates text with multi-byte characters.
-    estimated_chars = file_size_bytes
-
-    if content_type == "code":
-        chars_per_token = CHARS_PER_TOKEN_CODE
-        detected_type = "code"
-    elif content_type == "prose":
-        chars_per_token = CHARS_PER_TOKEN_PROSE
-        detected_type = "prose"
-    elif content_type == "auto":
-        if ext in CODE_LIKE_EXTENSIONS:
-            chars_per_token = CHARS_PER_TOKEN_CODE
-            detected_type = "code"
-        else:
-            chars_per_token = CHARS_PER_TOKEN_DEFAULT
-            detected_type = "prose/mixed"
-    else:
-        chars_per_token = CHARS_PER_TOKEN_DEFAULT
-        detected_type = "unknown"
-
-    estimated_tokens = int(estimated_chars / chars_per_token)
-
-    if file_size_bytes == 0:
-        recommendation = "SKIP"
-        reason = "File is empty. No content to process."
-    elif estimated_tokens < SKIP_THRESHOLD_TOKENS:
-        recommendation = "SKIP"
-        reason = f"File is tiny (~{estimated_tokens} tokens). Compression would not save tokens."
-    elif estimated_tokens < DIRECT_READ_THRESHOLD_TOKENS:
-        recommendation = "DIRECT_READ"
-        reason = f"File is small (~{estimated_tokens} tokens). Read directly without compression."
-    elif estimated_tokens < STRONG_COMPRESS_THRESHOLD:
-        recommendation = "COMPRESS"
-        reason = f"File is medium (~{estimated_tokens} tokens). Compression recommended."
-    elif estimated_tokens < MUST_COMPRESS_THRESHOLD:
-        recommendation = "COMPRESS"
-        reason = f"File is large (~{estimated_tokens} tokens). Compression strongly recommended."
-    else:
-        recommendation = "COMPRESS"
-        reason = f"File is very large (~{estimated_tokens} tokens). Compress it, because it can exceed the context window."
-
-    # Assumed ratios. The actual ratio depends on the content.
-    if estimated_tokens < 500:
-        compression_ratio = 2.0
-    elif estimated_tokens < 2000:
-        compression_ratio = 5.0
-    elif estimated_tokens < 10000:
-        compression_ratio = 10.0
-    else:
-        compression_ratio = 15.0
-
+    chars_per_token, detected_type = _token_density(content_type, ext)
+    estimated_tokens = int(file_size_bytes / chars_per_token)
+    recommendation, reason = _recommendation_for_size(file_size_bytes, estimated_tokens)
+    compression_ratio = _assumed_compression_ratio(estimated_tokens)
     potential_savings = int(estimated_tokens * (1 - 1 / compression_ratio))
 
     return json.dumps(
