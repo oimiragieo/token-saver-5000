@@ -91,7 +91,11 @@ def test_patterns_are_linear():
     assert not slow
 
 
-@pytest.mark.parametrize("text", [_blob(100_000), "added " * 16_000, "=" * 100_000, "1" * 100_000])
+@pytest.mark.parametrize(
+    "text",
+    [_blob(100_000), "added " * 16_000, "=" * 100_000, "1" * 100_000],
+    ids=["base64", "words", "equals", "digits"],
+)
 def test_large_unbroken_output_is_processed_quickly(text):
     start = time.perf_counter()
     CLIOutputOptimizer().filter(text)
