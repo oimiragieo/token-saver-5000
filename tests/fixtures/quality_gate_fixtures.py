@@ -1,27 +1,13 @@
-"""Sealed ground-truth fixtures for the compression quality gate.
+"""Documents with hand-written labels for the compression quality gate.
 
-These fixtures are an INDEPENDENT oracle (compression-quality-eval skill,
-codex MF1 constraint). The relevant sections, load-bearing literals, and
-expected order are FIXED LABELS authored by hand right here -- never
-computed by ``search_semantic_with_scores`` or any other ranker/embedder
-under test. Grading a ranker change against labels the ranker itself
-produced would be circular; these labels are independent of the engine.
+The relevant sections, the tokens that must survive and the expected order are written by hand.
+They are not computed with the ranker or the embedding model under test.
 
-Five sealed docs cover the task-sensitivity dimension the quality-eval skill
-calls out (P3) across the content classes MF1 requires (prose / code /
-JSON / QA): prose is robust, code and structured/mixed/JSON content are
-fragile, and the QA fixture proves a specific question's answer survives
-verbatim. A sixth, smaller fixture (``INTEGRATION_FIXTURE``) is used only by
-the real-compressor integration test -- see the module docstring in
-``tests/test_quality_gate.py`` for why it is deliberately single-paragraph.
-
-Every non-integration fixture is authored as exactly three ``\n\n``-separated
-sections with one ground-truth answer span / load-bearing token drawn from
-each section. This shape is deliberate: ``src/quality_gate.py``'s
-``first_paragraph_compressor`` reference compressor (used to prove the
-oracle discriminates PARTIAL quality loss, not just the pass/fail extremes)
-keeps only the first section, so it lands at roughly 1/3 recall on any
-fixture built this way.
+Five documents cover prose, code, mixed content, JSON and question answering. Each has three
+sections separated by blank lines with one answer per section, so that
+``first_paragraph_compressor`` of ``src/quality_gate.py``, which keeps only the first section,
+reaches a recall of about one third. ``INTEGRATION_FIXTURE`` is a single paragraph and is only
+used with the real compressor.
 """
 
 from __future__ import annotations
@@ -41,18 +27,12 @@ class QualityGateFixture:
     # the skeleton for the fixture's implied questions to remain answerable
     # (answerability / recall grader).
     answer_spans: List[str] = field(default_factory=list)
-    # Load-bearing tokens: numbers / identifiers / hashes / code tokens that
-    # must appear BYTE-IDENTICAL in the skeleton (extractive compression's
-    # weakest dimension per the compression-quality-eval skill).
+    # Numbers, identifiers, hashes and code that must appear unchanged in the skeleton.
     load_bearing_tokens: List[str] = field(default_factory=list)
     # Order markers: unique tokens whose first-occurrence order in the
     # skeleton must match this list's order (source-order preservation).
     order_markers: List[str] = field(default_factory=list)
-    # Optional: the natural-language question this fixture's answer_spans
-    # answer (QA-style fixtures). Documentation only -- graders never read
-    # this field, they only ever check `answer_spans`/`load_bearing_tokens`
-    # survive verbatim. Kept optional + default None so it stays additive
-    # and does not disturb the existing prose/code/mixed fixtures.
+    # The question that the answer spans answer. The graders do not use it.
     query: Optional[str] = None
 
 
@@ -193,12 +173,8 @@ QA_FIXTURE = QualityGateFixture(
 )
 
 
-# Small single-topic doc for the real-compressor integration test. Kept
-# separate from the richer fixtures above (which drive the model-free
-# bidirectional grader tests) because a single short paragraph is the only
-# shape guaranteed to survive the real engine's chunk-merge + first-sentence
-# summary behavior deterministically -- see the module docstring in
-# tests/test_quality_gate.py for the full explanation.
+# A single short paragraph for the test with the real compressor. The module docstring of
+# tests/test_quality_gate.py explains why it has only one paragraph.
 INTEGRATION_FIXTURE = QualityGateFixture(
     fixture_id="qg_integration",
     doc_type="prose",

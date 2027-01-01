@@ -1,15 +1,4 @@
-"""End-to-End Scenario Tests for Token Saver 5000 v0.7.0.
-
-This module contains comprehensive integration tests that simulate real user workflows
-from start to finish, validating that multiple features work together seamlessly.
-
-Test Coverage:
-- Research paper workflows (5 tests)
-- Codebase documentation workflows (5 tests)
-- Dialogue management workflows (5 tests)
-
-Each test represents a complete user journey with validation at every step.
-"""
+"""Workflows with research papers, code documentation and dialogue memory across several tools."""
 
 import asyncio
 import json

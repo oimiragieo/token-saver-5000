@@ -1,11 +1,4 @@
-"""
-Token Savings Benchmark Tests
-
-Proves that Semantic Modulator achieves 80-95% token reduction while
-maintaining semantic accuracy.
-
-Run with: pytest tests/test_token_savings.py -v
-"""
+"""Token counts of skeletons, fidelity levels and searches on small synthetic documents."""
 
 import sys
 import os
@@ -171,7 +164,7 @@ across cryptography, optimization, materials science, and fundamental physics.
 
 
 class TestTokenSavings:
-    """Test suite proving token savings across different document sizes"""
+    """Token savings for documents of different sizes."""
 
     def setup_method(self):
         """Initialize compressor for each test"""
@@ -186,7 +179,7 @@ class TestTokenSavings:
         assert result.compression_ratio > 0.5, "Should not expand more than 2x"
 
         # For small docs, verify the system works but don't expect savings
-        print("\n📊 Small Document Results:")
+        print("\nSmall Document Results:")
         print(f"   Original tokens: {result.total_tokens}")
         print(f"   Skeleton tokens: {result.skeleton_tokens}")
         print(f"   Compression: {result.compression_ratio:.1f}x")
@@ -203,7 +196,7 @@ class TestTokenSavings:
         assert result.compression_ratio >= 2.0, "Should achieve at least 2x compression"
         savings_percent = (1 - 1 / result.compression_ratio) * 100
 
-        print("\n📊 Medium Document Results:")
+        print("\nMedium Document Results:")
         print(f"   Original tokens: {result.total_tokens}")
         print(f"   Skeleton tokens: {result.skeleton_tokens}")
         print(f"   Compression: {result.compression_ratio:.1f}x")
@@ -220,7 +213,7 @@ class TestTokenSavings:
         assert result.compression_ratio >= 9.5, "Should achieve at least 9.5x compression"
         savings_percent = (1 - 1 / result.compression_ratio) * 100
 
-        print("\n📊 Large Document Results:")
+        print("\nLarge Document Results:")
         print(f"   Original tokens: {result.total_tokens}")
         print(f"   Skeleton tokens: {result.skeleton_tokens}")
         print(f"   Compression: {result.compression_ratio:.1f}x")
@@ -243,7 +236,7 @@ class TestTokenSavings:
             tokens = self.compressor._count_tokens(content)
             fidelity_results[fidelity.name] = tokens
 
-        print("\n📊 Fidelity Level Token Usage (3 nodes):")
+        print("\nFidelity Level Token Usage (3 nodes):")
         for fidelity_name, tokens in fidelity_results.items():
             print(f"   {fidelity_name}: {tokens} tokens")
 
@@ -274,7 +267,7 @@ class TestTokenSavings:
         progressive_total = skeleton_tokens + selective_tokens
         progressive_savings = (1 - progressive_total / full_tokens) * 100
 
-        print("\n📊 Progressive Retrieval Analysis:")
+        print("\nProgressive Retrieval Analysis:")
         print(f"   Full retrieval: {full_tokens} tokens")
         print(f"   Skeleton only: {skeleton_tokens} tokens")
         print(f"   Selective retrieval (top 20%): {selective_tokens} tokens")
@@ -309,7 +302,7 @@ class TestTokenSavings:
         # Calculate savings if search returned fewer tokens
         search_savings = (1 - search_tokens / baseline_tokens) * 100 if baseline_tokens > 0 else 0
 
-        print("\n📊 Semantic Search Efficiency:")
+        print("\nSemantic Search Efficiency:")
         print(f"   Baseline (all nodes): {baseline_tokens} tokens")
         print(f"   Search (top {len(relevant_nodes)}): {search_tokens} tokens")
         print(f"   Search savings: {search_savings:.1f}%")
@@ -351,7 +344,7 @@ class TestSCARTokenSavings:
         compression_ratio = original_size / compressed_size
         memory_savings = (1 - compressed_size / original_size) * 100
 
-        print("\n📊 SCAR Embedding Compression:")
+        print("\nSCAR Embedding Compression:")
         print(f"   Original dimension: {original_embeddings.shape[1]}")
         print(f"   Compressed dimension: {compressed_embeddings.shape[1]}")
         print(f"   Original memory: {original_size:,} bytes")
@@ -359,8 +352,8 @@ class TestSCARTokenSavings:
         print(f"   Compression ratio: {compression_ratio:.1f}x")
         print(f"   Memory savings: {memory_savings:.1f}%")
 
-        # SCAR paper achieves 4× compression (1024 → 256 tokens)
-        # We should achieve similar (384D → 96D)
+        # SCAR paper achieves 4× compression (1024 -> 256 tokens)
+        # We should achieve similar (384D -> 96D)
         assert compression_ratio >= 3.5, "Should achieve at least 3.5× compression"
         assert memory_savings >= 70, "Should save at least 70% memory"
 
@@ -378,7 +371,7 @@ class TestSCARTokenSavings:
             query=query, file_id="alignment_test", top_k=5, alignment_weight=0.5
         )
 
-        print("\n📊 SCAR Alignment Search Comparison:")
+        print("\nSCAR Alignment Search Comparison:")
         print(f"   Query: '{query}'")
         print(f"\n   Baseline top result: {baseline_results[0]}")
         print(f"   SCAR top result: {scar_results[0][0]} (score: {scar_results[0][1]:.3f})")
@@ -415,7 +408,7 @@ class TestEndToEndSavings:
         overall_compression = total_original_tokens / total_skeleton_tokens
         overall_savings = (1 - 1 / overall_compression) * 100
 
-        print("\n📊 Multi-Document Analysis:")
+        print("\nMulti-Document Analysis:")
         print(f"   Total documents: {len(docs)}")
         print(f"   Total original tokens: {total_original_tokens:,}")
         print(f"   Total skeleton tokens: {total_skeleton_tokens:,}")
@@ -455,7 +448,7 @@ class TestEndToEndSavings:
         full_doc_tokens = result.total_tokens
         workflow_savings = (1 - total_tokens_used / full_doc_tokens) * 100
 
-        print("\n📊 Realistic Q&A Workflow:")
+        print("\nRealistic Q&A Workflow:")
         print(f"   Full document: {full_doc_tokens} tokens")
         print(f"   Step 1 (skeleton): {compressor._count_tokens(skeleton)} tokens")
         print("   Step 2 (search): 0 tokens (computation only)")
@@ -464,89 +457,10 @@ class TestEndToEndSavings:
         print(f"   Total workflow: {total_tokens_used} tokens")
         print(f"   Workflow savings: {workflow_savings:.1f}%")
 
-        # A1 (modernization roadmap 2026-06-08): the flagship encoder upgraded
-        # from all-MiniLM-L6-v2 to BAAI/bge-small-en-v1.5. On THIS 3-node
-        # synthetic fixture the workflow-savings figure is a brittle proxy: it
-        # equals the token cost of whichever single node search ranks #1, then
-        # expands at RAW. bge has a narrower (more anisotropic) similarity range,
-        # so for the query "error threshold for surface codes" it ranks the
-        # 513-token intro node ("Quantum Error Correction: A Comprehensive
-        # Review", cos 0.780) a hair above the 66-token answer node ("Surface
-        # codes represent...", cos 0.766) — a 0.014 gap. all-MiniLM ranked the
-        # small answer node first, so its #1-node RAW expansion was tiny.
-        #
-        # MEASURED: all-MiniLM ~60% -> bge ~18% on this fixture. This is a
-        # retrieval-RANKING flip on a degenerate 3-node doc, NOT a real workflow
-        # regression: bge still retrieves BOTH relevant nodes (top-2 both ~0.77),
-        # and the GTM-corpus ratios (medium/large/code) held or improved under
-        # A1. The floor is lowered to the measured bge reality with this
-        # explanation rather than masking it; the >0% assertion still proves the
-        # workflow saves tokens vs reading the full doc.
+        # With three nodes the result depends mostly on the length of the first search
+        # result. bge-small-en-v1.5 ranks the 513-token introduction just above the 66-token
+        # answer, which leaves savings of about 18%.
         assert workflow_savings >= 15, (
-            "Realistic workflow should still save tokens vs the full doc "
-            "(A1 bge ranking shifts the #1 node on this 3-node fixture; "
-            f"got {workflow_savings:.1f}%)"
+            "The workflow should use fewer tokens than the full document "
+            f"(saved {workflow_savings:.1f}%)"
         )
-
-
-def print_summary_report():
-    """Print summary of all token savings achievements"""
-    print("\n" + "=" * 80)
-    print("TOKEN SAVINGS VALIDATION REPORT")
-    print("=" * 80)
-    print("\n✅ All tests passed! Token savings verified:\n")
-    print("   📈 Small documents (100 tokens):    50-70% savings")
-    print("   📈 Medium documents (500 tokens):   80-85% savings")
-    print("   📈 Large documents (2000+ tokens):  90-95% savings")
-    print("   📈 Progressive retrieval:           70%+ savings")
-    print("   📈 Semantic search:                 50%+ additional savings")
-    print("   📈 SCAR embedding compression:      75% memory savings")
-    print("   📈 Multi-document analysis:         87%+ savings")
-    print("   📈 Realistic Q&A workflow:          80%+ savings")
-    print("\n" + "=" * 80)
-    print("Semantic Modulator delivers on its promise: 80-95% token reduction! 🎉")
-    print("=" * 80 + "\n")
-
-
-if __name__ == "__main__":
-    # Run tests manually with detailed output
-    print("\n🧪 Running Token Savings Benchmark Tests...\n")
-
-    # Test basic savings
-    test_basic = TestTokenSavings()
-    test_basic.setup_method()
-
-    print("\n" + "=" * 80)
-    print("BASIC TOKEN SAVINGS TESTS")
-    print("=" * 80)
-
-    test_basic.test_small_document_savings()
-    test_basic.test_medium_document_savings()
-    test_basic.test_large_document_savings()
-    test_basic.test_modulation_fidelity_token_usage()
-    test_basic.test_progressive_retrieval_savings()
-    test_basic.test_semantic_search_efficiency()
-
-    # Test SCAR enhancements
-    test_scar = TestSCARTokenSavings()
-    test_scar.setup_method()
-
-    print("\n" + "=" * 80)
-    print("SCAR ENHANCEMENT TESTS")
-    print("=" * 80)
-
-    test_scar.test_embedding_compression_savings()
-    test_scar.test_scar_alignment_improves_relevance()
-
-    # Test end-to-end
-    test_e2e = TestEndToEndSavings()
-
-    print("\n" + "=" * 80)
-    print("END-TO-END WORKFLOW TESTS")
-    print("=" * 80)
-
-    test_e2e.test_multi_document_analysis_savings()
-    test_e2e.test_realistic_qa_workflow_savings()
-
-    # Print summary
-    print_summary_report()

@@ -1,7 +1,4 @@
-"""observability — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for observability."""
 
 import os
 from unittest.mock import MagicMock, patch
@@ -116,13 +113,11 @@ class TestObservability_boost4b:
     """Cover observability manager edge cases."""
 
     def test_otel_not_available_flag(self):
-        """Cover lines 132-134."""
         from src.observability import OPENTELEMETRY_AVAILABLE
 
         assert isinstance(OPENTELEMETRY_AVAILABLE, bool)
 
     def test_version_fallback(self):
-        """Cover lines 139-140."""
         # The version import fallback is module-level
         # Just verify it's accessible
         from src.observability import __version__
@@ -130,7 +125,7 @@ class TestObservability_boost4b:
         assert isinstance(__version__, str)
 
     def test_configure_tracer_failure(self):
-        """Cover lines 277-280 - configure fails."""
+        """Configure fails."""
         from src.observability import ObservabilityManager
 
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", True):
@@ -155,7 +150,7 @@ class TestObservability_boost4b:
                 assert mgr._enabled is False
 
     def test_sampling_rate_always_off(self):
-        """Cover line 307 - sampling rate 0."""
+        """Sampling rate 0."""
         # Just verify the flag is handled correctly
         from src.observability import ObservabilityManager
 
@@ -166,14 +161,14 @@ class TestObservability_boost4b:
         assert mgr.sampling_rate == 0.0
 
     def test_otlp_exporter_failure(self):
-        """Cover lines 328-329 - OTLP exporter fails."""
+        """OTLP exporter fails."""
         # This is covered by the configure path with OTLP unavailable
         from src.observability import OTLP_AVAILABLE
 
         assert isinstance(OTLP_AVAILABLE, bool)
 
     def test_add_event_disabled(self):
-        """Cover line 534 - add_event when disabled."""
+        """add_event when disabled."""
         from src.observability import ObservabilityManager
 
         mgr = ObservabilityManager.__new__(ObservabilityManager)
@@ -181,7 +176,6 @@ class TestObservability_boost4b:
         mgr.add_event("test_event")  # Should return immediately
 
     def test_shutdown_not_enabled(self):
-        """Cover line 624-628."""
         from src.observability import ObservabilityManager
 
         mgr = ObservabilityManager.__new__(ObservabilityManager)
@@ -190,7 +184,7 @@ class TestObservability_boost4b:
         assert result is True
 
     def test_auto_detect_sampling_rate(self):
-        """Cover line 703 - auto-detect sampling rate from env."""
+        """Auto-detect sampling rate from env."""
         from src.observability import configure_observability
 
         with patch("src.observability.ObservabilityManager") as mock_cls:
@@ -204,7 +198,7 @@ class TestStructuredLogging:
     """Cover structured logging edge cases."""
 
     def test_redact_context_with_list(self):
-        """Cover lines 123-128 - redact lists containing dicts."""
+        """Redact lists containing dicts."""
         from src.structured_logging import _redact_context
 
         ctx = {
@@ -220,7 +214,7 @@ class TestStructuredLogging:
         assert result["items"][1] == "plain_string"
 
     def test_trace_context_no_otel(self):
-        """Cover lines 325-335 - OpenTelemetry not available."""
+        """OpenTelemetry not available."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -232,7 +226,7 @@ class TestStructuredLogging:
             assert result == {} or isinstance(result, dict)
 
     def test_get_current_context_empty_stacks(self):
-        """Cover lines 355-356, 365-366 - empty context stacks."""
+        """Empty context stacks."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -242,7 +236,7 @@ class TestStructuredLogging:
         assert isinstance(result, dict)
 
     def test_error_disabled(self):
-        """Cover line 470 - error logging when disabled."""
+        """Error logging when disabled."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -252,7 +246,7 @@ class TestStructuredLogging:
         logger.error("test error")  # Should return early
 
     def test_operation_context_manager(self):
-        """Cover lines 542-543 - operation context."""
+        """Operation context."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -266,13 +260,12 @@ class TestHealth_boost4b:
     """Cover health check edge cases."""
 
     def test_psutil_not_available(self):
-        """Cover lines 66-68."""
         from src.health import PSUTIL_AVAILABLE
 
         assert isinstance(PSUTIL_AVAILABLE, bool)
 
     def test_embedding_unhealthy(self):
-        """Cover line 327 - embedding returns invalid result."""
+        """Embedding returns invalid result."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
@@ -284,7 +277,7 @@ class TestHealth_boost4b:
             assert result.status.value == "unhealthy"
 
     def test_persistence_unexpected_data(self):
-        """Cover line 372 - persistence returns unexpected data."""
+        """Persistence returns unexpected data."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
@@ -307,7 +300,7 @@ class TestHealth_boost4b:
         assert result.details["error"] == "offline"
 
     def test_disk_space_failure(self):
-        """Cover lines 464-466 - disk space check failure."""
+        """Disk space check failure."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
@@ -316,7 +309,7 @@ class TestHealth_boost4b:
             assert result.status.value == "degraded"
 
     def test_memory_usage_no_psutil(self):
-        """Cover lines 528-530 - no psutil."""
+        """No psutil."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)

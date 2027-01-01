@@ -1,62 +1,27 @@
-"""Deterministic, INDEPENDENT-oracle compression quality gate (Phase 0).
+"""Tests for the graders in ``src/quality_gate.py``.
 
-Load-bearing constraint (codex MF1, compression-quality-eval skill): the
-EXISTING ``benchmark_harness.py::_quality_overlap_metrics`` defines relevance
-USING the live ``search_semantic_with_scores`` ranker. A gate built on that
-grades a ranker change AGAINST ITSELF (circular). Every grader in this module
-instead reads FIXED LABELS hand-authored in
-``tests/fixtures/quality_gate_fixtures.py`` -- never anything computed by a
-ranker/embedder under test.
+``benchmark_harness.py::_quality_overlap_metrics`` defines relevance with
+``search_semantic_with_scores``, so it cannot grade a change to that ranker. The graders
+here compare with fixed labels from ``tests/fixtures/quality_gate_fixtures.py`` instead and
+use nothing that a ranker or embedder computes.
 
-Four graders, each proven BIDIRECTIONALLY (a correct skeleton PASSES, a
-deliberately-lobotomized skeleton FAILS -- a grader that can't fail a wrong
-answer is broken, per the skill's "broken-oracle trap"):
+Each grader is tested with a correct skeleton, which must pass, and with a damaged one, which
+must fail:
 
-1. ``grade_answerability``       -- answer spans survive verbatim somewhere
-   in the skeleton.
-2. ``grade_byte_identity``       -- load-bearing numbers/identifiers/code
-   tokens survive byte-identical.
-3. ``grade_source_order``        -- surviving anchored sections appear in
-   the same relative order as the source.
-4. ``grade_modulate_region_roundtrip`` -- a ``[HIDDEN]``/node_id marker
-   resolves back to real source content via ``modulate_region``.
+1. ``grade_answerability``: the answer spans survive verbatim in the skeleton.
+2. ``grade_byte_identity``: numbers, identifiers and code tokens survive byte for byte.
+3. ``grade_source_order``: anchored sections keep the order of the source.
+4. ``grade_modulate_region_roundtrip``: a ``[HIDDEN]`` or node id marker resolves to the
+   source content through ``modulate_region``.
 
-Graders 1-3 are pure functions over a ``skeleton_text`` string -- 100%
-model-free (the bidirectional RED/GREEN pairs manipulate hand-crafted
-skeleton strings; no compressor, no embeddings). Grader 4 needs a
-``SemanticCompressor`` instance but not a model -- ``modulate_region`` reads
-only ``self.chunks``, so the bidirectional pair uses the
-``object.__new__(SemanticCompressor)`` model-free pattern from
-``test_audit_compression_correctness.py``.
+Graders 1 to 3 are pure functions of the skeleton text. Grader 4 needs a
+``SemanticCompressor`` but no model, because ``modulate_region`` reads only ``self.chunks``.
 
-One integration test (``TestRealCompressorIntegration``) runs the ACTUAL
-compressor + a real embedding model against ``INTEGRATION_FIXTURE`` and
-re-runs the answerability/byte-identity/round-trip graders against the real
-output. It is deliberately single-paragraph (not one of the 3 richer sealed
-fixtures) because ``_generate_skeleton``'s default chunker merges short
-paragraphs into ONE chunk (max_chunk_size=512 tokens), and an ANCHOR node's
-``Summary`` line is only the chunk's FIRST substantive sentence -- so a
-multi-paragraph small doc would silently drop paragraphs 2+ from the
-rendered skeleton, which is a real (if orthogonal) engine property, not a
-grader bug. See the "blockers for the orchestrator" note at the bottom of
-this docstring.
-
-FIXED (world-class compression audit #2, 2026-07-07): ``_generate_skeleton``
-used to sort ``file_nodes`` by PageRank ``importance`` descending
-(semantic_compressor.py:1434/1492) AND render in that same order
-(semantic_compressor.py:1639), so ``grade_source_order`` was NOT guaranteed
-end-to-end for a multi-node document -- it only passed incidentally when
-nodes were otherwise-equal-importance ties (Python's stable sort then
-preserves insertion order). The fix is a pure RENDER reorder: node
-SELECTION (skeleton_nodes / anchors / COMI / MMR) is untouched; immediately
-before the render loop, nodes-to-render are re-sorted by
-``metadata["position"]`` (original document order) with a ``node_id``
-tiebreak for determinism. ``TestRealCompressorIntegration`` still uses a
-single-node fixture (order is vacuous there -- see that class's docstring
-for why), but ``TestRealCompressorSourceOrderEndToEnd`` below exercises the
-real chunker + real PageRank + the fix end-to-end on a 5-node document where
-the ACTUAL importance ranking (not just a contrived one) diverges from
-document order.
+``TestRealCompressorIntegration`` grades the output of the real compressor with a real
+embedding model. Its fixture is a single paragraph: the chunker merges short paragraphs into
+one chunk, and the ``Summary`` line of an anchor node holds only the first sentence of the
+chunk. ``TestRealCompressorSourceOrderEndToEnd`` checks that a document with several nodes is
+rendered in document order, although nodes are selected by importance.
 """
 
 from __future__ import annotations
@@ -88,24 +53,9 @@ from tests.fixtures.quality_gate_fixtures import (
     QualityGateFixture,
 )
 
-# NOTE (2026-07-07): ``GradeResult`` + the 4 graders (``grade_answerability``,
-# ``grade_byte_identity``, ``grade_source_order``,
-# ``grade_modulate_region_roundtrip``) used to be defined INLINE in this test
-# file. They are now promoted, byte-for-byte unchanged, to
-# ``src/quality_gate.py`` so a real ratio-flip / reranker-flip / TOON-routing
-# change (design doc §8 Wave 3) can call the SAME oracle a CI gate would use
-# instead of re-deriving the grading logic inline in a test. This file keeps
-# every existing test unchanged (just imports the logic instead of defining
-# it) and adds ``TestBidirectionalCompressorEvaluation`` below, which proves
-# the corpus-level entry point (``evaluate_compressor``) discriminates a
-# known-good, a known-bad, and a partial reference compressor.
-
-
-# ===========================================================================
-# Hand-authored skeleton builder (mirrors the real Skeleton-Version: 2
-# render format -- see semantic_compressor.py:1567-1624 -- WITHOUT calling
-# the real compressor). Used only by the bidirectional grader tests below.
-# ===========================================================================
+# ---------------------------------------------------------------------------
+# Builder for skeletons in the format of Skeleton-Version 2, without the compressor
+# ---------------------------------------------------------------------------
 
 
 def _sections(fixture: QualityGateFixture) -> List[str]:
@@ -138,18 +88,18 @@ def _build_correct_skeleton(fixture: QualityGateFixture) -> str:
 
 class TestAnswerabilityGrader:
     @pytest.mark.parametrize("fixture", ALL_FIXTURES, ids=lambda f: f.fixture_id)
-    def test_green_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
+    def test_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
         skeleton = _build_correct_skeleton(fixture)
         result = grade_answerability(skeleton, fixture.answer_spans)
-        assert result.passed, f"answerability should PASS on a correct skeleton: {result.missing}"
+        assert result.passed, f"a correct skeleton must pass: {result.missing}"
         assert result.score == 1.0
 
-    def test_red_redacted_answer_span_fails(self) -> None:
-        """LOAD-BEARING: a skeleton with the answer span stripped MUST fail."""
+    def test_redacted_answer_span_fails(self) -> None:
+        """A skeleton without the answer span must fail."""
         skeleton = _build_correct_skeleton(PROSE_FIXTURE)
         lobotomized = skeleton.replace("$49 per month", "[REDACTED]")
         result = grade_answerability(lobotomized, PROSE_FIXTURE.answer_spans)
-        assert not result.passed, "answerability must FAIL when the answer span is redacted"
+        assert not result.passed, "a missing answer must fail"
         assert "Pro plan costs $49 per month" in result.missing
         assert result.score < 1.0
 
@@ -161,29 +111,27 @@ class TestAnswerabilityGrader:
 
 class TestByteIdentityGrader:
     @pytest.mark.parametrize("fixture", ALL_FIXTURES, ids=lambda f: f.fixture_id)
-    def test_green_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
+    def test_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
         skeleton = _build_correct_skeleton(fixture)
         result = grade_byte_identity(skeleton, fixture.load_bearing_tokens)
-        assert result.passed, f"byte-identity should PASS on a correct skeleton: {result.missing}"
+        assert result.passed, f"a correct skeleton must pass: {result.missing}"
         assert result.score == 1.0
 
-    def test_red_rounded_number_fails(self) -> None:
-        """LOAD-BEARING: a rounded/altered number MUST fail byte-identity."""
+    def test_rounded_number_fails(self) -> None:
+        """A changed number must fail the byte identity check."""
         skeleton = _build_correct_skeleton(PROSE_FIXTURE)
-        # "$49" -> "$50" is exactly the extractive-compression failure mode
-        # P2 in compression-quality-eval warns about: a refiner rounding a
-        # currency figure inside an anchor node.
+        # A text refiner could round a currency amount like this.
         lobotomized = skeleton.replace("$49", "$50")
         result = grade_byte_identity(lobotomized, PROSE_FIXTURE.load_bearing_tokens)
-        assert not result.passed, "byte-identity must FAIL when a number is altered"
+        assert not result.passed, "a changed number must fail"
         assert "$49" in result.missing
 
-    def test_red_misspelled_identifier_fails(self) -> None:
-        """LOAD-BEARING: a mangled code identifier MUST fail byte-identity."""
+    def test_misspelled_identifier_fails(self) -> None:
+        """A misspelled code identifier must fail the byte identity check."""
         skeleton = _build_correct_skeleton(CODE_FIXTURE)
         lobotomized = skeleton.replace("verify_api_key", "verify_apikey")
         result = grade_byte_identity(lobotomized, CODE_FIXTURE.load_bearing_tokens)
-        assert not result.passed, "byte-identity must FAIL when an identifier is mangled"
+        assert not result.passed, "a changed identifier must fail"
         assert "verify_api_key" in result.missing
 
 
@@ -194,14 +142,14 @@ class TestByteIdentityGrader:
 
 class TestSourceOrderGrader:
     @pytest.mark.parametrize("fixture", ALL_FIXTURES, ids=lambda f: f.fixture_id)
-    def test_green_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
+    def test_correct_skeleton_passes(self, fixture: QualityGateFixture) -> None:
         skeleton = _build_correct_skeleton(fixture)
         result = grade_source_order(skeleton, fixture.order_markers)
-        assert result.passed, "source-order should PASS when sections are in original order"
+        assert result.passed, "sections in their original order must pass"
         assert result.score == 1.0
 
-    def test_red_shuffled_sections_fails(self) -> None:
-        """LOAD-BEARING: reordering the anchored sections MUST fail order check."""
+    def test_shuffled_sections_fails(self) -> None:
+        """Reordered sections must fail the order check."""
         sections = list(reversed(_sections(MIXED_FIXTURE)))
         lines = [
             f"=== SEMANTIC SKELETON: {MIXED_FIXTURE.fixture_id} ===",
@@ -214,12 +162,11 @@ class TestSourceOrderGrader:
         shuffled_skeleton = "\n".join(lines)
 
         result = grade_source_order(shuffled_skeleton, MIXED_FIXTURE.order_markers)
-        assert not result.passed, "source-order must FAIL when sections are reordered"
+        assert not result.passed, "sections in another order must fail"
         assert result.score == 0.0
 
-    def test_red_missing_marker_fails(self) -> None:
-        """A marker dropped entirely (e.g. its whole section got pruned) must fail,
-        not vacuously pass because 'the remaining markers are in order'."""
+    def test_missing_marker_fails(self) -> None:
+        """A missing marker fails, although the other markers are in order."""
         skeleton = _build_correct_skeleton(PROSE_FIXTURE)
         lobotomized = skeleton.replace("BETA_GATEWAY_SECTION: ", "")
         result = grade_source_order(lobotomized, PROSE_FIXTURE.order_markers)
@@ -229,7 +176,7 @@ class TestSourceOrderGrader:
 
 # ===========================================================================
 # Bidirectional tests -- grade_modulate_region_roundtrip (model-free: only
-# self.chunks is touched, per test_audit_compression_correctness.py's
+# self.chunks is touched, per test_compression_correctness.py's
 # object.__new__(SemanticCompressor) pattern)
 # ===========================================================================
 
@@ -241,7 +188,7 @@ def _make_compressor_with_raw_chunks(chunks: Dict[str, str]) -> SemanticCompress
     ``.metadata['tokens']`` / ``.importance`` -- it never touches
     ``self.model`` or ``.embedding``, so this helper is simpler than the
     ``_make_compressor_with_chunks`` fake-embedder variant in
-    ``test_audit_compression_correctness.py``.
+    ``test_compression_correctness.py``.
     """
     compressor = object.__new__(SemanticCompressor)
     CompressorState.__init__(compressor)
@@ -256,37 +203,33 @@ def _make_compressor_with_raw_chunks(chunks: Dict[str, str]) -> SemanticCompress
 
 
 class TestModulateRegionRoundtripGrader:
-    def test_green_real_node_roundtrips_to_raw_content(self) -> None:
+    def test_real_node_roundtrips_to_raw_content(self) -> None:
         compressor = _make_compressor_with_raw_chunks(
             {
                 "qg_rt_n0": "The refund policy allows 30 days for a full refund of $49.",
             }
         )
         result = grade_modulate_region_roundtrip(compressor, "qg_rt_n0", "30 days")
-        assert result.passed, f"round-trip should PASS for a real node: {result.missing}"
+        assert result.passed, f"an existing node must pass: {result.missing}"
         # Byte-identity check on the recovered content too.
         raw = compressor.modulate_region(["qg_rt_n0"], fidelity_level=FidelityLevel.RAW)
         assert "$49" in raw
 
-    def test_red_dangling_node_id_fails(self) -> None:
-        """LOAD-BEARING: a node_id referenced in the skeleton but absent from
-        ``self.chunks`` (a broken node-map / dangling reference) MUST fail
-        the round-trip, not silently pass."""
+    def test_dangling_node_id_fails(self) -> None:
+        """A node id that is in the skeleton but not in ``self.chunks`` must fail."""
         compressor = _make_compressor_with_raw_chunks(
             {
                 "qg_rt_n0": "The refund policy allows 30 days for a full refund of $49.",
             }
         )
         result = grade_modulate_region_roundtrip(compressor, "qg_rt_missing", "30 days")
-        assert not result.passed, "round-trip must FAIL for a dangling/missing node_id"
+        assert not result.passed, "an unknown node_id must fail"
         assert "30 days" in result.missing
 
 
-# ===========================================================================
-# Bidirectional self-check -- a known-empty/garbage skeleton must fail every
-# grader (P6 in compression-quality-eval: bidirectionally validate the gate
-# before trusting a batch).
-# ===========================================================================
+# ---------------------------------------------------------------------------
+# An empty skeleton fails every grader
+# ---------------------------------------------------------------------------
 
 
 class TestGateItselfIsNotBroken:
@@ -298,15 +241,16 @@ class TestGateItselfIsNotBroken:
             assert not grade_source_order(empty, fixture.order_markers).passed
 
 
-# ===========================================================================
-# Integration test -- runs the ACTUAL compressor + a real embedding model.
-# ===========================================================================
+# ---------------------------------------------------------------------------
+# Integration test with the real compressor and the real embedding model
+# ---------------------------------------------------------------------------
 
 
 def _probe_model_load() -> tuple[bool, str]:
-    """Best-effort model load + one HF-cache repair attempt (per
-    compression-engine-sota skill: a JSONDecodeError / exit-5 on load means
-    the local HF_HOME cache has 0-byte JSON configs, NOT "offline")."""
+    """Load the model and repair the Hugging Face cache once if that fails.
+
+    Empty JSON files in the cache cause a JSONDecodeError, which does not mean offline.
+    """
     try:
         SemanticCompressor()
         return True, ""
@@ -330,9 +274,10 @@ _MODEL_AVAILABLE, _MODEL_SKIP_REASON = _probe_model_load()
 
 @pytest.mark.skipif(not _MODEL_AVAILABLE, reason=_MODEL_SKIP_REASON)
 class TestRealCompressorIntegration:
-    """Runs the REAL compressor on INTEGRATION_FIXTURE and re-grades its
-    actual output. See the module docstring for why this fixture is a single
-    short paragraph and why grade_source_order is not exercised here."""
+    """Grade the output of the real compressor on INTEGRATION_FIXTURE.
+
+    The fixture has one paragraph, so the source order is not checked here.
+    """
 
     def test_real_skeleton_passes_answerability_and_byte_identity(self) -> None:
         compressor = SemanticCompressor(skeleton_ratio=1.0)
@@ -376,18 +321,10 @@ class TestRealCompressorIntegration:
         )
 
 
-# ===========================================================================
-# End-to-end source-order proof (world-class compression audit #2,
-# 2026-07-07) -- runs the REAL compressor (real chunker, real embedding
-# model, real PageRank) on a 5-section document deliberately shaped so a
-# LATER section (a "recap" paragraph that echoes vocabulary from three
-# earlier sections) becomes a similarity-graph hub and out-ranks earlier,
-# topically-isolated sections on PageRank importance. Pre-fix this is
-# RENDERED first (importance-descending render order); post-fix it renders
-# in its true document position. skeleton_ratio=1.0 keeps every node an
-# ANCHOR so every order_marker survives verbatim (no [HIDDEN] truncation
-# noise in the order check).
-# ===========================================================================
+# The last section repeats words of three earlier sections, which makes it a hub of the
+# similarity graph and gives it a higher PageRank importance than the sections before it. It
+# must still be rendered last. With skeleton_ratio=1.0 every node is an anchor, so all order
+# markers survive.
 
 _SOURCE_ORDER_DOC = (
     "## ALPHA_AUTH_SECTION\n\n"
@@ -434,11 +371,7 @@ _SOURCE_ORDER_MARKERS = [
 
 @pytest.mark.skipif(not _MODEL_AVAILABLE, reason=_MODEL_SKIP_REASON)
 class TestRealCompressorSourceOrderEndToEnd:
-    """LOAD-BEARING: proves the render-reorder fix on the REAL engine, not
-    just on hand-authored skeleton strings. The recap section's real
-    PageRank importance genuinely out-ranks the earlier, topically-isolated
-    sections (verified empirically, not assumed) -- this is not a contrived
-    ``importance=`` override on a fake node."""
+    """The real engine renders nodes in document order, whatever their importance."""
 
     def test_real_multi_node_skeleton_preserves_document_order(self) -> None:
         compressor = SemanticCompressor(skeleton_ratio=1.0)
@@ -455,18 +388,12 @@ class TestRealCompressorSourceOrderEndToEnd:
         assert result.score == 1.0
 
     def test_real_render_order_ignores_reversed_importance(self) -> None:
-        """NON-VACUOUS by construction, on every environment. The engine's real
-        PageRank produces UNIFORM importance for topically-isolated sections (all
-        1.0 on the CI bge model), which would make an unforced order test vacuous
-        -- with equal importance the pre-fix importance-desc *stable* sort already
-        happens to preserve insertion order. So instead we FORCE each node's
-        importance to DECREASE with document position: importance-descending order
-        becomes the exact REVERSE of document order. The pre-fix render loop
-        (iterating the importance-sorted ``file_nodes``) would emit
-        EPSILON..ALPHA and FAIL ``grade_source_order``; the fix renders by
-        document ``position`` and PASSES. ``_generate_skeleton`` reads the cached
-        ``node.importance`` (PageRank runs at ingest, not here), so the mutation
-        is respected."""
+        """Nodes are rendered in document order if importance has the reverse order.
+
+        PageRank gives unrelated sections equal importance, and a stable sort would then keep
+        the document order by accident. The test therefore assigns importances that decrease
+        along the document. PageRank runs at ingest, so they are not overwritten.
+        """
         compressor = SemanticCompressor(skeleton_ratio=1.0)
         file_id = "qg_source_order_forced_divergence"
         compressor.ingest_file(_SOURCE_ORDER_DOC, file_id)
@@ -476,9 +403,7 @@ class TestRealCompressorSourceOrderEndToEnd:
         )
         assert len(nodes) >= 4, "fixture must yield multiple real nodes, not merge to one"
 
-        # Reverse-rank: earliest section LOWEST importance, last HIGHEST -> the
-        # importance-desc order (last..first) is the exact reverse of document
-        # order. (idx+1 keeps every importance strictly positive.)
+        # The later the section, the higher its importance: the reverse of the document order.
         for idx, node in enumerate(nodes):
             node.importance = float(idx + 1)
 
@@ -499,24 +424,13 @@ class TestRealCompressorSourceOrderEndToEnd:
         assert result.score == 1.0
 
 
-# ===========================================================================
-# Bidirectional CORPUS-level evaluation (MF1 hard prerequisite) -- proves
-# `evaluate_compressor`, the entry point any future ratio/reranker/routing
-# flip (design doc §8 Wave 3) must call, actually discriminates: a known-good
-# compressor passes the whole sealed corpus, a known-bad compressor fails the
-# whole corpus, and a deterministic PARTIAL compressor lands strictly between
-# the two extremes -- proving the oracle grades degrees of quality loss, not
-# just a binary pass/fail (compression-quality-eval skill, P6: "bidirectionally
-# validate the gate before trusting a batch").
-# ===========================================================================
+# evaluate_compressor must rank compressors: a correct one passes the whole corpus, an empty
+# one fails it, and a partial one scores strictly in between.
 
 
 class TestBidirectionalCompressorEvaluation:
     def test_identity_compressor_passes_entire_corpus(self) -> None:
-        """KNOWN-GOOD direction: a passthrough compressor must pass every
-        sealed fixture (prose/code/mixed/json/qa) -- it returns the fixture's
-        own source text, which by construction contains every one of its
-        own hand-labelled answer_spans/load_bearing_tokens."""
+        """A compressor that returns the source text passes for every fixture."""
         report = evaluate_compressor(identity_compressor, ALL_FIXTURES)
         assert isinstance(report, CorpusReport)
         assert report.all_passed, (
@@ -528,10 +442,7 @@ class TestBidirectionalCompressorEvaluation:
             assert fixture_report.byte_identity.score == 1.0
 
     def test_empty_compressor_fails_entire_corpus(self) -> None:
-        """KNOWN-BAD direction: a compressor that emits nothing must fail
-        every sealed fixture -- if it didn't, the oracle would be the exact
-        broken-oracle trap the skill warns about (a stub passing as if it
-        were a capability)."""
+        """A compressor that returns nothing fails for every fixture."""
         report = evaluate_compressor(empty_compressor, ALL_FIXTURES)
         assert not report.all_passed
         assert set(report.failed_fixture_ids) == {f.fixture_id for f in ALL_FIXTURES}
@@ -540,11 +451,7 @@ class TestBidirectionalCompressorEvaluation:
             assert fixture_report.byte_identity.score == 0.0
 
     def test_partial_compressor_scores_strictly_between_pass_and_fail(self) -> None:
-        """A deterministic PARTIAL compressor (keeps only the fixture's first
-        of three sections) must land STRICTLY BETWEEN the identity-compressor
-        ceiling (1.0) and the empty-compressor floor (0.0) -- proving the
-        oracle can discriminate a mid-fidelity regression, not just detect
-        the two extremes above."""
+        """A compressor that keeps one of three sections scores between 0 and 1."""
         report = evaluate_compressor(first_paragraph_compressor, [PROSE_FIXTURE])
         (fixture_report,) = report.fixture_reports
         assert 0.0 < fixture_report.answerability.score < 1.0, fixture_report.answerability

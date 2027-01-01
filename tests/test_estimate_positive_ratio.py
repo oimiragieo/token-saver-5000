@@ -1,12 +1,6 @@
-"""#142 regression: the ingest estimate ratio must stay POSITIVE for high skeleton
-ratios.
+"""The estimated compression ratio is positive for every skeleton ratio.
 
-``compute_adaptive_ratio`` returns ~0.8 for small docs, but the old
-``ratio_adjustment = 1.0 + (0.2 - skeleton_ratio) * 5`` went NEGATIVE for
-skeleton_ratio > 0.4 (and exactly zero at 0.4 -> ZeroDivisionError in
-``int(original / adjusted_ratio)``), producing a nonsensical negative
-``estimated_ratio`` (a live dogfood on a 213-token doc returned -2.45). A
-compression ratio is always positive; a value below 1.0 is honest expansion.
+A value below 1.0 means that the result is longer than the document.
 """
 
 from __future__ import annotations
@@ -27,22 +21,14 @@ def test_estimate_ratio_stays_positive_for_high_skeleton_ratio(skeleton_ratio):
 
 def test_estimate_designed_band_boost_preserved():
     a = CompressionAdvisor()
-    # The clamp must not perturb the designed [0.05, 0.2] band: a lower skeleton
-    # ratio still boosts the estimated ratio more than the 0.2 design center.
+    # Between 0.05 and 0.2, a lower skeleton ratio gives a higher estimate.
     r_low = a.estimate_compression(_TXT, skeleton_ratio=0.05).compression_ratio
     r_center = a.estimate_compression(_TXT, skeleton_ratio=0.2).compression_ratio
     assert r_low > r_center > 0
 
 
 def test_medium_doc_never_predicts_expansion():
-    """#277: a doc that actually compresses must NEVER estimate a ratio below 1.0.
-
-    The old ratio_adjustment drag (clamp floor 0.5) made a 6182-token doc that the
-    engine compresses 4.15x estimate 0.65x -- predicting EXPANSION, so a connected
-    agent read "not worth it" (activation harm). The clamp floor is now 1.0: the
-    estimate stays conservative (below the #92 sub-8K ceiling) but never predicts a
-    doc will get bigger when it compresses.
-    """
+    """A document that compresses is never estimated to grow."""
     a = CompressionAdvisor()
 
     def _sized_prose(sentences: int) -> str:

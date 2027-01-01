@@ -1,4 +1,4 @@
-"""Tests for ROI calculator, budget monitor, and team export (Phase 3B-3D)."""
+"""Tests for the ROI calculator, the budget monitor and the team export."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 from src.budget_monitor import BudgetLimit, TokenBudgetMonitor, create_budget_monitor
 from src.team_export import TeamExporter, TeamMemberStats
 
-# ─── ROI Calculator handler tests ────────────────────────────────────────────
+# --- ROI Calculator handler tests --------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -132,7 +132,7 @@ async def test_calculate_roi_comparison_format():
         assert label in comp
 
 
-# ─── Budget Monitor unit tests ───────────────────────────────────────────────
+# --- Budget Monitor unit tests -----------------------------------------------
 
 
 class TestBudgetLimit:
@@ -229,7 +229,7 @@ class TestCreateBudgetMonitor:
         assert "daily" in monitor.active_limits
 
 
-# ─── Budget handler tests ────────────────────────────────────────────────────
+# --- Budget handler tests ----------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -260,7 +260,7 @@ async def test_check_budget_handler_with_recording():
     assert any(lim["current_tokens"] == 5000 for lim in result["limits"])
 
 
-# ─── Team Member Stats tests ────────────────────────────────────────────────
+# --- Team Member Stats tests ------------------------------------------------
 
 
 class TestTeamMemberStats:
@@ -284,7 +284,7 @@ class TestTeamMemberStats:
         assert d["savings_pct"] == 85.0
 
 
-# ─── Team Exporter tests ────────────────────────────────────────────────────
+# --- Team Exporter tests ----------------------------------------------------
 
 
 class TestTeamExporter:
@@ -348,7 +348,7 @@ class TestTeamExporter:
         assert report.members[0].user_id == "high_saver"
 
 
-# ─── Team Export handler tests ───────────────────────────────────────────────
+# --- Team Export handler tests -----------------------------------------------
 
 
 @pytest.mark.asyncio

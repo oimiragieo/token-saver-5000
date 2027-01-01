@@ -1,4 +1,4 @@
-"""Regression lock: ConnectorRegistry._feeds is bounded via BoundedDict (A1)."""
+"""The number of feeds in ConnectorRegistry is limited."""
 
 import pytest
 

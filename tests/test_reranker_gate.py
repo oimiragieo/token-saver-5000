@@ -1,8 +1,6 @@
-"""Model-free unit tests for the recall-gated rerank stage (#187).
+"""Tests for the rerank stage and the condition under which it runs.
 
-No model load / no HF cache: the cross-encoder scorer is a mock callable, so the
-pure gate + reorder logic is tested in isolation (the ONNX model plugs in at
-wiring time). See ``compression-engine-sota`` skill (model-free-test the pure fn).
+The cross-encoder is a mock, so no model is loaded.
 """
 
 from __future__ import annotations

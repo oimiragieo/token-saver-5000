@@ -1,9 +1,6 @@
-"""
-Regression tests for src/embeddings.py import hygiene.
+"""src/embeddings.py imports enable_progress_bars from huggingface_hub.utils.tqdm.
 
-Bug: huggingface_hub.utils.enable_progress_bars was imported from the top-level
-utils package which deprecated the re-export. The fix moves to the canonical
-huggingface_hub.utils.tqdm submodule.
+The same name in huggingface_hub.utils is deprecated.
 """
 
 import runpy
@@ -24,12 +21,7 @@ def _make_fake_hf_tqdm(enable_fn=None):
 
 
 def test_enable_progress_bars_imported_from_tqdm_submodule():
-    """
-    Regression: embeddings.py must import enable_progress_bars from
-    huggingface_hub.utils.tqdm (not from huggingface_hub.utils).
-    A successful module reload with the tqdm submodule present proves
-    the import path is correct.
-    """
+    """Reloading the module calls the function of the tqdm submodule."""
     # Build a fake huggingface_hub hierarchy
     hf_mod = types.ModuleType("huggingface_hub")
     hf_utils = types.ModuleType("huggingface_hub.utils")
@@ -46,11 +38,9 @@ def test_enable_progress_bars_imported_from_tqdm_submodule():
         # Run a fresh module body without replacing the application's model singleton.
         runpy.run_path(embeddings.__file__, run_name="src._embeddings_probe")
 
-        # The fake enable_progress_bars on the tqdm submodule should have been called
-        assert hf_tqdm.enable_progress_bars.called, (
-            "enable_progress_bars() was NOT called — the import is pointing "
-            "at the wrong module (likely huggingface_hub.utils, not .utils.tqdm)"
-        )
+        assert (
+            hf_tqdm.enable_progress_bars.called
+        ), "enable_progress_bars() was not imported from huggingface_hub.utils.tqdm"
 
 
 def test_enable_progress_bars_import_failure_is_swallowed():

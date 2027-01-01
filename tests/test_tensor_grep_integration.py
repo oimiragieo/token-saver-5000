@@ -116,7 +116,7 @@ class TestGetRepoMap:
 
 
 # ---------------------------------------------------------------------------
-# code_search  (B2 fix: now uses subprocess.Popen + --ndjson)
+# code_search
 # ---------------------------------------------------------------------------
 
 
@@ -131,7 +131,7 @@ class TestCodeSearch:
         assert result.matches == []
 
     def test_code_search_uses_ndjson_flag(self) -> None:
-        """B2 fix: code_search must use --ndjson (not --json)."""
+        """code_search requests newline-delimited JSON."""
         proc = _make_popen([json.dumps({"file": "src/main.py", "line": 10, "text": "def main():"})])
 
         with (
@@ -191,7 +191,7 @@ class TestCodeSearch:
         assert "--index" in cmd
 
     def test_code_search_without_index_flag(self) -> None:
-        """use_index=False should NOT add --index to the subprocess command."""
+        """use_index=False does not add --index to the command."""
         proc = _make_popen([])
 
         with (
@@ -211,7 +211,7 @@ class TestCodeSearch:
         assert result.pattern == "my_pattern"
 
     def test_code_search_skips_invalid_json_lines(self) -> None:
-        """Malformed NDJSON lines are silently skipped."""
+        """Lines that are not valid JSON are skipped."""
         lines = [
             "not-json-at-all",
             json.dumps({"file": "ok.py", "line": 5}),
@@ -563,7 +563,7 @@ class TestScanRuleset:
         assert result.total_findings == 0
 
     def test_scan_rc1_findings_present(self) -> None:
-        """rc=1 means findings exist — NOT a subprocess error."""
+        """Exit code 1 means that there are findings, not that the command failed."""
         finding = {
             "rule_id": "no-hardcoded-secrets",
             "severity": "high",
@@ -594,7 +594,7 @@ class TestScanRuleset:
         assert f.message == "Hardcoded API key detected"
 
     def test_scan_rc2_is_error(self) -> None:
-        """rc>1 is a real subprocess error; available=True but findings empty."""
+        """Other exit codes are errors: available=True and no findings."""
         cp = _make_completed_process("tg: ruleset not found", returncode=2)
 
         with (

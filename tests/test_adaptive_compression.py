@@ -1,11 +1,4 @@
-"""
-Tests for adaptive compression ratio and cost telemetry features.
-
-TDD: Written BEFORE implementation (Red phase).
-
-Feature A: Adaptive skeleton ratio that scales with corpus size
-Feature B: Cost savings telemetry with model-aware pricing
-"""
+"""Tests for the adaptive skeleton ratio and for cost savings by model price."""
 
 import json
 from unittest.mock import AsyncMock, Mock, patch
@@ -70,7 +63,6 @@ class TestComputeAdaptiveRatio:
         """Exact boundary values should fall into the higher tier."""
         from src.semantic_compressor import compute_adaptive_ratio
 
-        # At exactly the boundary, use the new tier
         assert compute_adaptive_ratio(8000) == 0.5  # crosses into medium
         assert compute_adaptive_ratio(32000) == 0.2  # crosses into large
         assert compute_adaptive_ratio(100000) == 0.1  # crosses into huge
@@ -117,11 +109,8 @@ class TestAdaptiveRatioIntegration:
         skeleton = compressor._generate_skeleton("large_doc")
         # Should have generated a skeleton (verify it ran without error)
         assert skeleton.total_nodes > 0
-        # Note: highly repetitive text deduplicates to very few nodes whose original token
-        # count may be smaller than the skeleton header overhead — that is expected per
-        # CLAUDE.md ("Small documents <100 tokens may expand due to skeleton overhead").
-        # The test verifies that auto mode runs end-to-end without error, not that it
-        # always compresses (compression only wins on diverse, large content).
+        # Repetitive text leaves few nodes, which can be shorter than the header of the
+        # skeleton, so the test does not require a saving.
         assert skeleton.compression_ratio >= 0
 
 

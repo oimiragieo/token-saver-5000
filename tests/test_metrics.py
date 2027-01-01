@@ -1,26 +1,6 @@
-"""
-Comprehensive Metrics Tests (v1.0.0 - v0.6.1)
+"""Tests for the Prometheus metrics: recording, label limits, output format and reset.
 
-Tests for the Prometheus metrics collector to achieve comprehensive coverage.
-
-This module tests critical production scenarios for the MetricsCollector:
-- Basic metrics recording (7 metrics)
-- Cardinality control and validation
-- Singleton pattern
-- Prometheus text format output
-- Graceful degradation (NoOp when prometheus_client unavailable)
-- Metrics reset for testing
-
-Test Categories:
-- Basic Metrics Tests (7 tests - one per metric)
-- Cardinality Control Tests (6 tests)
-- Singleton Tests (2 tests)
-- Prometheus Output Tests (4 tests)
-- Graceful Degradation Tests (3 tests)
-- Reset Tests (1 test)
-- Edge Cases Tests (2 tests)
-
-Total: 25 comprehensive tests
+They also cover the replacement that is used if prometheus_client is not installed.
 """
 
 import logging

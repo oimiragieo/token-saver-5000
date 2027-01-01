@@ -1,22 +1,4 @@
-"""
-Comprehensive Cache Tests (v1.0.0 - Phase 1)
-
-Tests for the embedding cache to increase coverage from 86% → 95%+.
-
-This module tests critical production scenarios for the LRU embedding cache:
-- TTL expiration and eviction
-- Disk persistence error handling
-- Edge cases in cache operations
-- Singleton pattern and memory safety
-
-Test Categories:
-- TTL Expiration Tests (6 tests)
-- Persistence Error Handling (6 tests)
-- Edge Cases & Boundaries (5 tests)
-- Singleton & Memory Tests (3 tests)
-
-Total: 20 comprehensive tests
-"""
+"""Tests for the embedding cache: expiry, eviction, errors on disk, edge cases and the singleton."""
 
 import tempfile
 import time
@@ -63,7 +45,7 @@ class TestTTLExpiration:
     """Test TTL (Time-To-Live) expiration functionality."""
 
     def test_get_with_expired_entry(self, sample_embeddings):
-        """Test that expired entries are removed and return None (lines 126-131)."""
+        """Test that expired entries are removed and return None."""
         # Create cache with 1-second TTL
         cache = LRUEmbeddingCache(max_entries=10, ttl_seconds=1)
 
@@ -85,7 +67,7 @@ class TestTTLExpiration:
         assert stats["misses"] == 1
 
     def test_get_with_non_expired_entry(self, sample_embeddings):
-        """Test that non-expired entries are returned (lines 126-131)."""
+        """Test that non-expired entries are returned."""
         # Create cache with 10-second TTL
         cache = LRUEmbeddingCache(max_entries=10, ttl_seconds=10)
 
@@ -180,7 +162,7 @@ class TestPersistenceErrorHandling:
     """Test error handling in disk persistence operations."""
 
     def test_save_to_disk_with_no_persist_path(self, sample_embeddings):
-        """Test that _save_to_disk returns early when persist_path is None (line 289)."""
+        """Test that _save_to_disk returns early when persist_path is None."""
         cache = LRUEmbeddingCache(max_entries=10, persist_path=None)
 
         cache.put("test_text", sample_embeddings["text1"])
@@ -189,7 +171,7 @@ class TestPersistenceErrorHandling:
         cache._save_to_disk()
 
     def test_save_to_disk_with_write_error(self, temp_cache_file, sample_embeddings):
-        """Test handling of write errors during persistence (lines 314-315)."""
+        """Test handling of write errors during persistence."""
         cache = LRUEmbeddingCache(max_entries=10, persist_path=temp_cache_file)
 
         cache.put("test_text", sample_embeddings["text1"])
@@ -200,7 +182,7 @@ class TestPersistenceErrorHandling:
             cache._save_to_disk()
 
     def test_save_to_disk_with_msgpack_error(self, temp_cache_file, sample_embeddings):
-        """Test handling of msgpack serialization errors (lines 314-315)."""
+        """Test handling of msgpack serialization errors."""
         cache = LRUEmbeddingCache(max_entries=10, persist_path=temp_cache_file)
 
         cache.put("test_text", sample_embeddings["text1"])
@@ -211,7 +193,7 @@ class TestPersistenceErrorHandling:
             cache._save_to_disk()
 
     def test_load_from_disk_with_no_file(self, temp_cache_file):
-        """Test that _load_from_disk returns early when file doesn't exist (line 320)."""
+        """Test that _load_from_disk returns early when file doesn't exist."""
         # Remove file if it exists
         if Path(temp_cache_file).exists():
             Path(temp_cache_file).unlink()
@@ -258,7 +240,7 @@ class TestEdgeCasesAndBoundaries:
     """Test edge cases and boundary conditions."""
 
     def test_put_updates_existing_key(self, sample_embeddings):
-        """Test that put() deletes existing key before updating (line 169)."""
+        """Test that put() deletes existing key before updating."""
         cache = LRUEmbeddingCache(max_entries=10)
 
         # Add initial entry
@@ -280,7 +262,7 @@ class TestEdgeCasesAndBoundaries:
         assert stats["entries"] == 1
 
     def test_clear_method_with_logging(self, sample_embeddings, caplog):
-        """Test clear() method logs properly (lines 247-249)."""
+        """Test clear() method logs properly."""
         import logging
 
         caplog.set_level(logging.INFO)
@@ -319,9 +301,7 @@ class TestEdgeCasesAndBoundaries:
         # Add entry
         cache.put("test_text", sample_embeddings["text1"])
 
-        # Should immediately evict (cache size > 0)
-        # Note: get_stats() will raise ZeroDivisionError due to bug in utilization calculation
-        # This test documents the bug - max_entries=0 is an edge case that should be handled
+        # With max_entries=0, get_stats() divides by zero when it computes the utilization.
         with pytest.raises(ZeroDivisionError):
             cache.get_stats()
 
@@ -365,7 +345,7 @@ class TestSingletonAndMemory:
     """Test singleton pattern and memory management."""
 
     def test_get_embedding_cache_singleton(self):
-        """Test that get_embedding_cache returns singleton (lines 372-379)."""
+        """Test that get_embedding_cache returns singleton."""
         # Reset singleton
         import src.embedding_cache
 
@@ -384,7 +364,7 @@ class TestSingletonAndMemory:
         assert cache1.max_entries == 100
 
     def test_get_embedding_cache_with_persist_path(self, temp_cache_file):
-        """Test singleton creation with persist_path (lines 372-379)."""
+        """Test singleton creation with persist_path."""
         # Reset singleton
         import src.embedding_cache
 
@@ -419,7 +399,7 @@ class TestSingletonAndMemory:
 
 
 class TestAdditionalCoverage:
-    """Additional tests to ensure comprehensive coverage."""
+    """Further cases."""
 
     def test_get_with_default_value(self, sample_embeddings):
         """Test get() with default value parameter."""

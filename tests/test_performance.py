@@ -1,15 +1,4 @@
-"""Performance tests for Token Saver 5000 v0.7.0.
-
-Tests throughput, latency, memory usage, cache effectiveness, and burst capacity.
-Uses psutil for memory profiling and time.perf_counter() for precise timing.
-
-Test categories:
-- Throughput: docs/second, tokens/second processing rates
-- Latency: p50, p95, p99 latency percentiles
-- Memory: RSS growth, leak detection, large document handling
-- Cache: hit rates, overhead, eviction performance
-- Burst: concurrent load handling with rate limiting
-"""
+"""Throughput, latency, memory use, cache effectiveness and bursts of requests."""
 
 import asyncio
 import time
@@ -212,14 +201,7 @@ class TestMemoryUsagePerformance:
 
     @pytest.mark.asyncio
     async def test_memory_usage_batch_processing(self, compressor, performance_documents):
-        """Test memory leak detection during batch processing (RSS should stabilize).
-
-        Performance threshold rationale:
-        - Batch 1: Initial memory allocation (embeddings, graphs)
-        - Batch 2: Should reuse memory (LRU eviction, cache limits)
-        - Memory leak indicator: Growth in batch 2 > 20% of batch 1
-        - Threshold: < 20% additional growth indicates no major leak
-        """
+        """A second batch needs less than half of the additional memory of the first batch."""
         process = psutil.Process()
         baseline_rss = process.memory_info().rss / 1024 / 1024  # MB
 
@@ -252,7 +234,7 @@ class TestMemoryUsagePerformance:
         after_batch2_rss = process.memory_info().rss / 1024 / 1024  # MB
         batch2_growth = after_batch2_rss - after_batch1_rss
 
-        # Batch 2 growth should be < 50% of Batch 1 (indicates memory reuse)
+        # More growth would mean that memory is not reused.
         leak_ratio = batch2_growth / batch1_growth if batch1_growth > 0 else 0
 
         assert leak_ratio < 0.5, (

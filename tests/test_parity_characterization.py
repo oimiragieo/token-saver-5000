@@ -1,4 +1,4 @@
-"""Phase 0 characterization tests for core MCP compression flows."""
+"""Results of the main MCP tools for a small document."""
 
 import json
 
@@ -39,7 +39,7 @@ async def test_core_compression_flow_characterization(
     )
 
     assert skeleton_payload["file_id"] == document["file_id"]
-    # F3: default is now "auto" (was "baseline"); for plain-prose docs auto resolves to baseline
+    # "auto" selects the baseline mode for plain prose.
     assert skeleton_payload["selection_mode"] == "auto"
     assert skeleton_payload["selection_mode_resolved"] in (
         "auto-detected: baseline",

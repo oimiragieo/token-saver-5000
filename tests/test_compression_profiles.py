@@ -1,24 +1,8 @@
-"""
-Tests for src/compression_profiles.py module.
+"""Tests for src/compression_profiles.py.
 
-TDD test suite for v0.11.0 named compression profiles.
-
-CompressionProfile (dataclass):
-- name, skeleton_ratio, fidelity, chunk_size, description
-
-Module-level functions:
-- get_profile(name) -> CompressionProfile
-- get_default_profile() -> CompressionProfile  (returns "balanced")
-- list_profiles() -> list[str]
-
-ProfileManager:
-- set_profile(session_id, name)
-- get_profile(session_id) -> CompressionProfile
-- apply_profile(params, profile) -> dict  (fills missing params from profile)
-
-Explicit params always override profile defaults.
-
-Uses COMPRESSION_PROFILES and DEFAULT_COMPRESSION_PROFILE from src.constants.
+- get_profile(name), get_default_profile() ("balanced") and list_profiles()
+- ProfileManager: set_profile(session_id, name), get_profile(session_id) and
+  apply_profile(params, profile), which only fills parameters that are not set
 """
 
 import pytest
@@ -55,13 +39,7 @@ def test_summary_profile_values():
 
 
 def test_balanced_profile_values():
-    """balanced profile has skeleton_ratio=0.20, fidelity=STRUCTURE, chunk_size=512.
-
-    2026-07-06 (knob-honesty fix, architecture plan Move 5): was 0.25, which
-    disagreed with every other "balanced" definition (REST FIDELITY_PRESETS,
-    compression_presets.py, the SemanticCompressor constructor default) — all
-    of which are 0.20. Converged so "balanced" means one thing everywhere.
-    """
+    """The "balanced" profile has the same ratio as the other presets with this name."""
     p = get_profile("balanced")
     assert p.skeleton_ratio == pytest.approx(0.20)
     assert p.fidelity == "STRUCTURE"
@@ -274,8 +252,7 @@ def test_apply_profile_partial_override():
 
     # chunk_size is overridden
     assert result["chunk_size"] == 2048
-    # Others come from balanced profile (0.20 as of the 2026-07-06 knob-honesty
-    # unification — see test_balanced_profile_values)
+    # The other values come from the balanced profile.
     assert result["skeleton_ratio"] == pytest.approx(0.20)
     assert result["fidelity"] == "STRUCTURE"
 

@@ -32,17 +32,13 @@ def test_document_limit_checks_and_register_unregister():
 
 
 def test_check_then_register_race_over_admits_past_the_storage_limit():
-    """#236 rank11: two concurrent ingests using check-then-register (the old,
-    non-atomic pattern) can BOTH pass admission before either registers,
-    because neither has written to document_sizes yet when the other checks.
+    """Two requests that check first and register later can together exceed the limit.
 
-    This is the regression the atomic `reserve_document`
-    closes below — the same race demonstrated here as a control.
+    `reserve_document` does both in one step; the next tests cover it.
     """
     manager = ResourceManager(ResourceLimits(max_total_storage_mb=10.0, max_documents=1000))
 
-    # Both ingests of a 6MB document check admission (under the 10MB cap
-    # individually) before either has registered — the classic TOCTOU window.
+    # Both requests for 6 MB are checked against the limit of 10 MB before one is registered.
     ok_a, err_a = manager.check_document_size("doc_a", int(6 * 1024 * 1024))
     ok_b, err_b = manager.check_document_size("doc_b", int(6 * 1024 * 1024))
     assert ok_a is True and err_a is None

@@ -1,15 +1,6 @@
-"""
-Comprehensive tests for compression_handlers.py (v0.4.3).
+"""Tests for the MCP handlers of the compression tools.
 
-Tests all 10 compression-related MCP tool handlers with focus on behavior, not implementation.
-
-Testing philosophy (2025 best practices):
-- In-memory testing with mocks (no file I/O)
-- Deterministic assertions (no LLM-based testing)
-- Test behavior, not implementation details
-- Patch validation helpers to focus on handler logic
-
-Coverage target: 85%+ of compression_handlers.py
+The managers are mocks and no files are read, so the tests cover only the handlers.
 """
 
 import json
@@ -34,7 +25,6 @@ class TestHandleIngest:
 
     def setup_method(self):
         """Set up mocks for each test"""
-        # Create comprehensive mock context
         self.mock_compressor = Mock()
         self.mock_persistence = Mock()
         self.mock_resource_manager = Mock()
@@ -42,11 +32,10 @@ class TestHandleIngest:
         self.mock_version_manager = Mock()
 
         # Configure resource manager to allow ingestion by default
-        # v0.8.0: Handler now calls async wrappers
         self.mock_resource_manager.check_document_size_async = AsyncMock(return_value=(True, ""))
         self.mock_resource_manager.register_document_async = AsyncMock()
 
-        # Configure version manager async wrappers (v0.8.0 audit fix)
+        # Configure version manager async wrappers
         self.mock_version_manager.add_version_async = AsyncMock()
         self.mock_version_manager.delete_versions_async = AsyncMock()
 
@@ -208,10 +197,6 @@ class TestHandleIngest:
         assert payload["status"] == "success"
         self.mock_persistence.save_file_sync_metadata.assert_awaited_once()
 
-    # ------------------------------------------------------------------
-    # F1: file_url parameter tests
-    # ------------------------------------------------------------------
-
     @pytest.mark.asyncio
     async def test_file_url_happy_path_stamps_source_url(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
@@ -288,7 +273,7 @@ def _make_async_return(value):
 @patch("src.handlers.compression_handlers_ingest.validate_node_ids")
 @patch("src.handlers.compression_handlers_ingest.validate_token_count")
 class TestHandleIngestF4ChunkingStrategy:
-    """Tests for F4 — auto-detect structured markdown and default to chunking_strategy=fixed."""
+    """Structured markdown selects chunking_strategy="fixed" automatically."""
 
     def setup_method(self):
         self.mock_compressor = Mock()
@@ -344,7 +329,7 @@ class TestHandleIngestF4ChunkingStrategy:
     async def test_structured_markdown_uses_fixed_strategy(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F4: structured markdown (3+ headings + 3+ list items) → chunking_strategy='fixed'."""
+        """Markdown with at least 3 headings and 3 list items uses chunking_strategy='fixed'."""
         structured_text = (
             "## Introduction\n\n"
             "This document explains important concepts.\n\n"
@@ -377,7 +362,7 @@ class TestHandleIngestF4ChunkingStrategy:
     async def test_plain_prose_uses_auto_strategy(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F4: plain prose (no headings, no list items) stays 'auto'."""
+        """Plain prose without headings or list items stays 'auto'."""
         prose_text = (
             "The quick brown fox jumps over the lazy dog. "
             "This is a plain prose paragraph without any structure. "
@@ -400,7 +385,7 @@ class TestHandleIngestF4ChunkingStrategy:
     async def test_explicit_semantic_strategy_not_overridden(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F4: explicit chunking_strategy='semantic' is never overridden by auto-detect."""
+        """An explicit chunking_strategy='semantic' is not overridden."""
         structured_text = (
             "## Section 1\n\n"
             "1. Item one\n"
@@ -431,22 +416,8 @@ class TestHandleIngestF4ChunkingStrategy:
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
 @patch("src.handlers.compression_handlers_ingest.validate_node_ids")
 @patch("src.handlers.compression_handlers_ingest.validate_token_count")
-class TestHandleIngestF12SavingsTrackerWired:
-    """F12 regression-lock (2026-05-23 evening dogfood discovery):
-
-    Pre-fix the SavingsTracker was DEAD INFRASTRUCTURE — _get_tracker existed
-    in token_optimization_handlers.py but was only ever called by
-    .get_report() paths, NEVER by .record(). Result: every customer's
-    `get_savings_report` MCP call returned $0 / 0 tokens saved even after
-    real compression activity. CEO question "are we actually saving money?"
-    surfaced the mismatch between /v1/global-savings (1.38M tokens across
-    all users) and per-session report ($0).
-
-    Fix: handle_ingest now calls _get_tracker(session_id, model).record(
-    tool_name="ingest_context", original_tokens, compressed_tokens, model)
-    after successful compression. Customers querying the savings report
-    immediately after ingest now see real activity.
-    """
+class TestHandleIngestRecordsSavings:
+    """handle_ingest records each compression, so get_savings_report includes it."""
 
     def setup_method(self):
         self.mock_compressor = Mock()
@@ -467,7 +438,7 @@ class TestHandleIngestF12SavingsTrackerWired:
         self.mock_skeleton.compression_ratio = 8.0
         self.mock_skeleton.skeleton_text = "Mock skeleton text..."
         self.mock_compressor.ingest_file_async = AsyncMock(return_value=self.mock_skeleton)
-        self.mock_compressor.graphs = {"f12_doc": Mock()}
+        self.mock_compressor.graphs = {"savings_doc": Mock()}
         self.mock_compressor.file_metadata = {}
         self.mock_compressor.chunks = {}
 
@@ -502,24 +473,18 @@ class TestHandleIngestF12SavingsTrackerWired:
     async def test_ingest_records_to_savings_tracker(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F12: handle_ingest must call _get_tracker(...).record(...) after
-        successful compression so get_savings_report reflects real activity.
-
-        Pre-fix the tracker registry stayed empty forever; this test would
-        find zero events. Post-fix the recorded event has the ingest scalars.
-        """
+        """A successful ingest adds one event with its token counts."""
         import uuid
         from src.handlers import token_optimization_handlers as toh
 
-        # Snapshot the tracker registry BEFORE ingest. Use a unique session
-        # so we don't pollute or get polluted by other tests' "default" session.
-        unique_session = f"f12-regression-{uuid.uuid4().hex[:8]}"
-        # Drop any prior state for this session (test isolation):
+        # A separate session, because other tests use "default".
+        unique_session = f"savings-{uuid.uuid4().hex[:8]}"
+        # Drop any prior state for this session.
         toh._savings_trackers.pop(unique_session, None)
 
         args = {
-            "text": "F12 verification: savings tracker must record this ingest event.",
-            "file_id": "f12_doc",
+            "text": "The savings tracker must record this ingest event.",
+            "file_id": "savings_doc",
             "session_id": unique_session,
             "model": "claude-sonnet-4-6",
         }
@@ -527,40 +492,33 @@ class TestHandleIngestF12SavingsTrackerWired:
         with self._make_advisor_patch():
             await ch.handle_ingest(self.context, args)
 
-        # Post-fix: tracker for this session exists + has one event.
-        assert unique_session in toh._savings_trackers, (
-            "F12: handle_ingest must lazily create a SavingsTracker for the "
-            "passed session_id. Pre-fix the registry stayed empty."
-        )
+        assert (
+            unique_session in toh._savings_trackers
+        ), "handle_ingest must create a SavingsTracker for the session_id it receives."
         tracker = toh._savings_trackers[unique_session]
         events = tracker._events  # No public accessor; _events list is the source of truth.
-        assert len(events) == 1, (
-            f"F12: expected 1 recorded event after one ingest call, got {len(events)}. "
-            f"Pre-fix the tracker received zero events from handle_ingest."
-        )
+        assert (
+            len(events) == 1
+        ), f"expected 1 recorded event after one ingest call, got {len(events)}"
         event = events[0]
         assert event.tool_name == "ingest_context"
         assert event.original_tokens == 2000
         assert event.compressed_tokens == 250
         assert event.tokens_saved == 1750
         assert event.model == "claude-sonnet-4-6"
-        assert event.dollars_saved > 0, (
-            "F12: dollars_saved must be > 0 for a real compression. " f"Got {event.dollars_saved}."
-        )
+        assert (
+            event.dollars_saved > 0
+        ), f"dollars_saved must be > 0 for a real compression, got {event.dollars_saved}"
 
     @pytest.mark.asyncio
     async def test_ingest_failure_in_tracker_record_does_not_fail_the_ingest(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F12 defensive: if _get_tracker.record() throws (e.g. import-time
-        circular, disk-full on journal), handle_ingest still returns success.
-        Pre-fix this couldn't happen because record was never called; post-fix
-        we want to guarantee the wiring is non-load-bearing for ingest success.
-        """
+        """handle_ingest still succeeds if the savings record cannot be written."""
         args = {
-            "text": "F12 defensive: tracker failure must not break ingest.",
-            "file_id": "f12_defensive_doc",
-            "session_id": "f12-defensive",
+            "text": "A failure of the savings tracker must not break ingest.",
+            "file_id": "savings_failure_doc",
+            "session_id": "savings-failure",
         }
 
         with self._make_advisor_patch():
@@ -573,7 +531,7 @@ class TestHandleIngestF12SavingsTrackerWired:
 
         data = json.loads(result)
         assert data["status"] == "success", (
-            "F12: ingest must still succeed even when SavingsTracker.record() "
+            "ingest must still succeed even when SavingsTracker.record() "
             f"raises. Got status={data.get('status')}."
         )
 
@@ -582,7 +540,7 @@ class TestHandleIngestF12SavingsTrackerWired:
 @patch("src.handlers.compression_handlers_ingest.validate_node_ids")
 @patch("src.handlers.compression_handlers_ingest.validate_token_count")
 class TestHandleIngestF6InlineQuery:
-    """Tests for F6 — optional query param for ingest+query in one call."""
+    """Tests for the optional query parameter of handle_ingest."""
 
     def setup_method(self):
         self.mock_compressor = Mock()
@@ -638,7 +596,7 @@ class TestHandleIngestF6InlineQuery:
     async def test_without_query_no_query_skeleton_field(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F6: when no query is provided, response has no query_skeleton key."""
+        """Without a query the response has no query_skeleton key."""
         args = {
             "text": "This is a plain document with enough content to be indexed.",
             "file_id": "no_query_doc",
@@ -651,41 +609,15 @@ class TestHandleIngestF6InlineQuery:
         assert data["status"] == "success"
         assert "query_skeleton" not in data
 
-    # NOTE: prior `test_with_query_returns_both_stats_and_query_skeleton` test
-    # was deleted in v1.34.27 (2026-05-24). It mocked `final_skeleton` as a
-    # STRING, which was the very bug shape F7 (Sentry GOTCONTEXT-API-H) caught
-    # in prod — the test was passing only because the pre-F7 handler embedded
-    # the raw pipeline dict (string and all) into the response. Post-F7 fix
-    # (da74691) the handler projects scalar fields from the real
-    # SkeletonResponse dataclass, so the string-mock breaks at
-    # `.total_nodes` access. Replaced by
-    # `test_with_query_pipeline_returns_skeleton_response_object_serializes_cleanly`
-    # below, which uses a real SkeletonResponse + asserts the correct
-    # scalar-projection contract.
-
     @pytest.mark.asyncio
     async def test_with_query_pipeline_returns_skeleton_response_object_serializes_cleanly(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F7 REGRESSION LOCK (Sentry GOTCONTEXT-API-H, 2026-05-23 dogfood):
+        """query_skeleton is a flat dict of scalars.
 
-        The real ``run_read_skeleton_pipeline()`` returns a dict where
-        ``["final_skeleton"]`` is a ``SkeletonResponse`` DATACLASS — not a
-        string. Pre-fix, ``handle_ingest`` embedded the raw pipeline dict
-        in ``response["query_skeleton"]`` and the subsequent
-        ``json.dumps(response, indent=2)`` raised
-        ``TypeError: Object of type SkeletonResponse is not JSON serializable``.
-
-        The prior F6 test (``test_with_query_returns_both_stats_and_query_skeleton``)
-        used a STRING for ``final_skeleton`` so the JSON-serialization path
-        was never exercised — that's why F7 shipped to prod.
-
-        This test uses a real ``SkeletonResponse`` (built via dataclass) so
-        ``json.dumps`` of the full response gets exercised at unit-test time.
-        Asserts:
-        - The handler returns a string (json.dumps succeeded — no TypeError)
-        - The returned JSON has ``query_skeleton`` as a flat dict of scalars
-        - The raw SkeletonResponse object did NOT leak into the response.
+        run_read_skeleton_pipeline() returns a SkeletonResponse dataclass in
+        ``["final_skeleton"]``, which json.dumps cannot serialize. The handler must project its
+        fields instead of passing the pipeline result through.
         """
         from src.semantic_compressor import SkeletonResponse
 
@@ -738,7 +670,6 @@ class TestHandleIngestF6InlineQuery:
                 "src.handlers.compression_handlers_ingest.run_read_skeleton_pipeline",
                 return_value=mock_pipeline_result,
             ):
-                # Pre-fix this raised TypeError. Post-fix it returns a JSON string.
                 result = await ch.handle_ingest(self.context, args)
 
         # Round-trip through json.loads so a non-serializable embedded object
@@ -749,8 +680,6 @@ class TestHandleIngestF6InlineQuery:
         assert "query_skeleton" in data
 
         qs = data["query_skeleton"]
-        # Must be a flat dict of scalars — NOT a serialization of the raw
-        # pipeline dict that contains the SkeletonResponse object.
         assert isinstance(qs, dict)
         for required in (
             "total_nodes",
@@ -773,15 +702,14 @@ class TestHandleIngestF6InlineQuery:
         assert qs["pipeline"]["stage_count"] == 2
         assert len(qs["pipeline"]["stages"]) == 2
 
-        # Negative assertion: the raw key "final_skeleton" must NOT appear
-        # in query_skeleton — that's the pre-fix bug shape.
+        # The raw pipeline key must not appear.
         assert "final_skeleton" not in qs
 
     @pytest.mark.asyncio
     async def test_with_query_skipped_for_small_doc(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """F6: query_skeleton is skipped (not in response) when doc is too small (< 3 nodes)."""
+        """query_skeleton is left out if the document has fewer than 3 nodes."""
         self.mock_skeleton.total_nodes = 2  # too small
         args = {
             "text": "This is a document with enough content to be indexed for the query.",
@@ -798,13 +726,8 @@ class TestHandleIngestF6InlineQuery:
 
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
-class TestHandleReadSkeletonF12ClassCompletion:
-    """v1.34.28 regression: read_skeleton must hit SavingsTracker.record().
-
-    Same root cause as F12 (v1.34.27): an aggregator helper (`get_savings_report`)
-    that exists but has no write-side caller produces silently-wrong zeros.
-    v1.34.27 fixed the ingest path; this test locks read_skeleton.
-    """
+class TestHandleReadSkeletonRecordsSavings:
+    """handle_read_skeleton records its savings, so get_savings_report includes it."""
 
     @pytest.mark.asyncio
     async def test_read_skeleton_records_to_savings_tracker(self, mock_validate_file):
@@ -818,7 +741,7 @@ class TestHandleReadSkeletonF12ClassCompletion:
         compressor.chunks = {}
         compressor._access_tracker = None
         compressor._baseline_skeleton_cache = {}
-        compressor.graphs = {"f12_doc": Mock()}
+        compressor.graphs = {"savings_doc": Mock()}
 
         sync_manager = Mock()
         sync_manager.file_metadata = {}
@@ -853,7 +776,7 @@ class TestHandleReadSkeletonF12ClassCompletion:
                     "retrieval_history": {},
                 },
                 {
-                    "file_id": "f12_doc",
+                    "file_id": "savings_doc",
                     "selection_mode": "baseline",
                     "session_id": sid,
                     "model": "claude-sonnet-4-6",
@@ -861,8 +784,7 @@ class TestHandleReadSkeletonF12ClassCompletion:
             )
 
         assert sid in toh._savings_trackers, (
-            "v1.34.28: read_skeleton must lazily create the SavingsTracker for "
-            "the passed session_id (same shape as F12 ingest fix)."
+            "read_skeleton must create a SavingsTracker for " "the passed session_id."
         )
         events = toh._savings_trackers[sid]._events
         assert len(events) == 1
@@ -874,12 +796,12 @@ class TestHandleReadSkeletonF12ClassCompletion:
 
     @pytest.mark.asyncio
     async def test_read_skeleton_succeeds_when_tracker_record_fails(self, mock_validate_file):
-        """Defensive: a tracker.record() exception must NOT fail read_skeleton."""
+        """An exception from the savings tracker does not fail read_skeleton."""
         compressor = Mock()
         compressor.chunks = {}
         compressor._access_tracker = None
         compressor._baseline_skeleton_cache = {}
-        compressor.graphs = {"f12_doc": Mock()}
+        compressor.graphs = {"savings_doc": Mock()}
 
         sync_manager = Mock()
         sync_manager.file_metadata = {}
@@ -919,13 +841,12 @@ class TestHandleReadSkeletonF12ClassCompletion:
                     "sync_manager": sync_manager,
                     "retrieval_history": {},
                 },
-                {"file_id": "f12_doc", "selection_mode": "baseline"},
+                {"file_id": "savings_doc", "selection_mode": "baseline"},
             )
 
         data = json.loads(out)
-        assert data["file_id"] == "f12_doc", (
-            "v1.34.28 defensive: read_skeleton must still return success when "
-            "SavingsTracker.record() raises."
+        assert data["file_id"] == "savings_doc", (
+            "read_skeleton must still return success when " "SavingsTracker.record() raises."
         )
 
 
@@ -968,7 +889,7 @@ class TestHandleReadSkeleton:
         assert data["file_id"] == "doc1"
         assert data["skeleton_text"] == "Mock skeleton text"
         assert data["compression_ratio"] == 10.0
-        # F3: default is now "auto"; with no chunks available (Mock), auto resolves to baseline
+        # The default is "auto". Without chunks (Mock) it resolves to the baseline.
         assert data["selection_mode"] == "auto"
         assert data["pipeline"]["final_stage"] == "baseline"
         assert data["pipeline"]["stages"][0]["name"] == "baseline"
@@ -1066,19 +987,8 @@ class TestHandleReadSkeleton:
 
 
 @patch("src.handlers.compression_handlers_ingest.validate_node_ids")
-class TestHandleModulateRegionF10SingularNodeId:
-    """v1.34.30 (F10): handle_modulate_region must accept singular `node_id`.
-
-    Pre-fix: customers calling modulate_region(node_id="x") got
-    "Input validation error: 'node_ids' is a required property".
-    The plural-only API surface broke the singular intuitive call,
-    which agents naturally try first. Discovered in 2026-05-23 dogfood
-    cycle (F10 in docs/audits/2026-05-23-dogfood-findings.md).
-
-    Fix: handler accepts either `node_ids` (canonical, list) or
-    `node_id` (convenience, string → wrapped to [node_id]). Schema
-    `anyOf` enforces one is present.
-    """
+class TestHandleModulateRegionSingularNodeId:
+    """handle_modulate_region accepts `node_ids` (a list) or `node_id` (a single string)."""
 
     def setup_method(self):
         self.mock_compressor = Mock()
@@ -1098,14 +1008,13 @@ class TestHandleModulateRegionF10SingularNodeId:
             self.context,
             {"node_id": "doc_a_n0", "fidelity_level": "RAW"},
         )
-        # The mock returns "expanded content"; we just need the handler not to raise
-        # and to have called validate_node_ids with the wrapped list.
+        # The single id is passed on as a list.
         mock_validate_nodes.assert_called_once_with(["doc_a_n0"], self.context)
         assert "expanded content" in result or "doc_a_n0" in result
 
     @pytest.mark.asyncio
     async def test_plural_node_ids_unchanged_canonical_path(self, mock_validate_nodes):
-        """node_ids=[...] (canonical) must continue to work — no regression."""
+        """node_ids=[...] is accepted."""
         await ch.handle_modulate_region(
             self.context,
             {"node_ids": ["doc_a_n0", "doc_a_n1"], "fidelity_level": "RAW"},
@@ -1114,10 +1023,7 @@ class TestHandleModulateRegionF10SingularNodeId:
 
     @pytest.mark.asyncio
     async def test_both_singular_and_plural_prefers_plural_canonical(self, mock_validate_nodes):
-        """If both `node_ids` and `node_id` are passed, canonical `node_ids` wins.
-
-        Defensive: documented preference avoids agent-side ambiguity.
-        """
+        """If both `node_ids` and `node_id` are passed, `node_ids` is used."""
         await ch.handle_modulate_region(
             self.context,
             {
@@ -1224,7 +1130,7 @@ class TestHandleSearchSemantic:
         mock_node_0.metadata = {"tokens": 50}
 
         self.mock_compressor.chunks = {"doc1_n0": mock_node_0}
-        # v0.9.0: search_semantic_with_scores returns (node_id, similarity_score) tuples
+        # search_semantic_with_scores returns (node_id, similarity_score) tuples
         self.mock_compressor.search_semantic_with_scores.return_value = [("doc1_n0", 0.87)]
         self.mock_compressor._generate_summary.side_effect = lambda text, max_length: text[
             :max_length
@@ -1249,7 +1155,7 @@ class TestHandleSearchSemantic:
         assert data["total_results"] == 1
         assert len(data["results"]) == 1
         assert data["results"][0]["node_id"] == "doc1_n0"
-        # v0.9.0: Now includes similarity score
+        # Now includes similarity score
         assert data["results"][0]["similarity"] == 0.87
 
     @pytest.mark.asyncio
@@ -1440,7 +1346,7 @@ class TestHandleDeleteDocument:
         self.mock_sync_manager = Mock()
         self.mock_sync_manager.export_metadata.return_value = []
 
-        # v0.8.0 audit fix: add async mocks for resource and version managers
+        # Async mocks for the resource and version managers
         self.mock_resource_manager = Mock()
         self.mock_resource_manager.unregister_document_async = AsyncMock()
 
@@ -1561,10 +1467,7 @@ class TestHandleRecommendFidelity:
 
     @pytest.mark.asyncio
     async def test_recommended_level_is_modulate_region_label(self):
-        """#92 (2026-06-12): recommended_level must be the FidelityLevel NAME —
-        the label modulate_region's `FidelityLevel[fidelity_str]` accepts.
-        Pre-fix it was the enum int, and usage_tip told agents to pass
-        fidelity_level='5', which raises KeyError (codex production dogfood)."""
+        """recommended_level is the FidelityLevel name that modulate_region accepts."""
         from src.semantic_compressor import FidelityLevel
 
         args = {"use_case": "question_answering", "num_nodes": 3}
@@ -1674,7 +1577,7 @@ Coverage: Targeting 85%+ of compression_handlers.py (842 lines)
 """
 
 
-# --- CWE-22 path confinement (2026-08-26 audit HIGH) ---
+# --- Path confinement (CWE-22) ---
 
 
 @pytest.mark.asyncio
@@ -1707,29 +1610,14 @@ async def test_search_code_rejects_out_of_tree_directory():
         await ch.handle_search_code(context, {"pattern": "x", "directory": target})
     )
     assert result["status"] == "error"
-    # ASSERT THE REASON, not just that something failed (codex review 2026-08-29).
-    # `status == "error"` alone could not discriminate: when tg is unavailable the
-    # handler ALSO returns an error status, so deleting the validation entirely
-    # left this test green on any machine without tg. Naming the path pins the
-    # guard as the cause -- and the sibling compress_codebase arm above already
-    # did this, so the two were inconsistent as well as weak.
+    # The handler also returns an error status if tg is not installed, so check that the
+    # error names the path.
     assert "directory" in result["error"].lower() or "path" in result["error"].lower()
 
 
 @pytest.mark.asyncio
-async def test_compress_codebase_FAILS_CLOSED_without_a_path_validator():
-    """An absent `path_validator` must REFUSE, not run unconfined.
-
-    This branch used to warn and continue, reasoning that the hosted server
-    always injects the validator so a None means a hand-rolled context. That is
-    an invariant held by one set of callers, not a property of the handler --
-    and both existing tests for this guard supplied a real PathValidator, so the
-    fail-open branch had no coverage at all.
-
-    Measured before changing it: only `context_service.py` and
-    `server_factory_service.py` construct this context, and both inject the
-    validator, so failing closed cannot break a real server path.
-    """
+async def test_compress_codebase_requires_a_path_validator():
+    """Without a PathValidator in the context, the handler returns an error."""
     import json as _json
 
     from src.handlers import compression_handlers as ch
@@ -1740,8 +1628,8 @@ async def test_compress_codebase_FAILS_CLOSED_without_a_path_validator():
 
 
 @pytest.mark.asyncio
-async def test_search_code_FAILS_CLOSED_without_a_path_validator():
-    """Sibling of the arm above; the same fail-open lived in both handlers."""
+async def test_search_code_requires_a_path_validator():
+    """search_code has the same requirement."""
     import json as _json
 
     from src.handlers import compression_handlers as ch
@@ -1752,11 +1640,10 @@ async def test_search_code_FAILS_CLOSED_without_a_path_validator():
 
 
 @pytest.mark.asyncio
-async def test_a_PRESENT_validator_still_admits_an_in_tree_directory():
-    """THE CONTROL for the two fail-closed arms.
+async def test_a_present_validator_still_admits_an_in_tree_directory():
+    """A directory inside the allowed tree is accepted.
 
-    Without it, a handler that refused EVERY directory would satisfy them both.
-    Uses cwd, which PathValidator's default whitelist allows.
+    The working directory is allowed by the default configuration of PathValidator.
     """
     import json as _json
     import os as _os
@@ -1768,9 +1655,7 @@ async def test_a_PRESENT_validator_still_admits_an_in_tree_directory():
     result = _json.loads(
         await ch.handle_search_code(context, {"pattern": "def", "directory": _os.getcwd()})
     )
-    # It may still fail for unrelated reasons (tg absent), but it must NOT be
-    # refused for a path/validator reason -- that is what distinguishes
-    # "confinement admitted this" from "confinement refused everything".
+    # It may still fail because tg is missing, but not because of the path.
     err = (result.get("error") or "").lower()
     assert "path_validator missing" not in err
     assert "must be within" not in err

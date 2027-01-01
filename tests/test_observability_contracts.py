@@ -1,4 +1,4 @@
-"""Phase 0 observability validation for handler-side metrics and warnings."""
+"""Metrics and warnings that the handlers record."""
 
 import json
 import logging

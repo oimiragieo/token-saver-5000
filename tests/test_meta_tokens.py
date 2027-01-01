@@ -1,7 +1,4 @@
-"""Tests for src/meta_tokens.py — lossless meta-token compression (arXiv 2506.00307).
-
-TDD test suite written before implementation.
-"""
+"""Tests for src/meta_tokens.py: lossless compression with meta tokens (arXiv 2506.00307)."""
 
 from __future__ import annotations
 

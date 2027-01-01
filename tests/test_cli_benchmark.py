@@ -1,7 +1,4 @@
-"""Comprehensive tests for the cli_benchmark package.
-
-All tests are dry-run / unit level — no real API calls are made.
-"""
+"""Tests for the cli_benchmark package. They make no API calls."""
 
 from __future__ import annotations
 

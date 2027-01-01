@@ -1,15 +1,10 @@
-"""
-Tests for src/token_estimation.py (TokenEstimator class).
+"""Tests for the TokenEstimator class of src/token_estimation.py.
 
-TDD test suite for v0.11.0 token optimization.
-
-TokenEstimator:
-- estimate_all(text) -> dict with {accurate, estimated, json_estimated, bytes}
-- count_tokens(text)  -> int  (tiktoken cl100k_base, falls back to len/4)
-- estimate_fast(text) -> int  (len(text) // 4)
-- estimate_json(text) -> int  (len(text) // 2)
-- count_bytes(text)   -> int  (exact UTF-8 byte count)
-- Gracefully handles tiktoken import failure via fallback
+- estimate_all(text): dict with accurate, estimated, json_estimated and bytes
+- count_tokens(text): tiktoken cl100k_base, or len/4 if tiktoken is not available
+- estimate_fast(text): len(text) // 4
+- estimate_json(text): len(text) // 2
+- count_bytes(text): number of UTF-8 bytes
 """
 
 import pytest

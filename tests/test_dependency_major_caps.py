@@ -1,20 +1,7 @@
-"""Dependencies whose API we CALL must carry a major-version cap.
+"""Dependencies whose API this package calls directly have an upper version limit.
 
-THREE INSTANCES OF THIS CLASS IN THE GOTCONTEXT REPOS IN ONE DAY (2026-08-19):
-
-    svix>=1.40.0   -> 2.0.0   every Clerk webhook broken in production
-    ruff>=0.1.0    -> newer   Quality Gate red for months, hiding Full Validation
-    mcp>=0.9.0     -> 2.0.0   Server.list_tools removed; 74 tests failed
-
-Each was an unbounded floor on a package whose API the code calls directly.
-A `>=` with no ceiling is a promise that the maintainers will never rename
-anything -- and CI, which resolves fresh every run, is where that promise gets
-tested. Local venvs pin whatever they installed months ago and stay quiet: on
-the mcp break, local had 1.28.0 and CI had 2.0.0.
-
-This guard is a RATCHET, not a blanket rule. Capping every dependency would be
-noise; the registry below names the ones whose SYMBOLS this codebase touches,
-where a major bump is an API migration rather than a bugfix.
+A new major version can remove functions, and an installation without a lock file would select
+it. The list below names the packages to which this applies.
 """
 
 from __future__ import annotations
@@ -28,16 +15,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = REPO_ROOT / "requirements.txt"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-# package -> (expected cap, why this one matters)
-#
-# Add a package here when the code calls its API directly and a major bump
-# would be a migration. The REASON is required: a bare entry is a rule nobody
-# can evaluate later.
+# package -> (limit, reason). Add packages whose API the code calls directly.
 MUST_BE_CAPPED: dict[str, tuple[str, str]] = {
     "mcp": (
         "<2",
-        "router_binding.py binds Server.list_tools / call_tool; mcp 2.0.0 "
-        "removed list_tools and failed 74 tests",
+        "router_binding.py uses Server.list_tools and call_tool; mcp 2.0.0 " "removed list_tools",
     ),
 }
 
@@ -64,27 +46,17 @@ def test_the_pin_carries_a_major_cap(package: str) -> None:
 
     assert found, (
         f"{package} is not declared in requirements.txt or pyproject.toml. "
-        f"If it was removed, drop it from MUST_BE_CAPPED too - a registry entry "
-        f"for a package nobody depends on is a guard that can never fire."
+        f"If it was removed, remove it from MUST_BE_CAPPED as well."
     )
 
     for filename, line in found:
-        assert cap in line, (
-            f"{filename}: `{line}` has no `{cap}` cap.\n"
-            f"WHY THIS ONE: {why}.\n"
-            f"An unbounded floor means CI resolves whatever PyPI published this "
-            f"morning, while your venv keeps the version you installed months "
-            f"ago - so the break appears only in CI and only for whoever pushes "
-            f"next."
-        )
+        assert cap in line, f"{filename}: `{line}` needs the limit `{cap}`: {why}"
 
 
 def test_both_manifests_agree_on_every_capped_package() -> None:
-    """A cap in one manifest and not the other is a cap that does not hold.
+    """requirements.txt and pyproject.toml both contain the limit.
 
-    requirements.txt drives CI; pyproject.toml drives `pip install -e .` and
-    anything consuming this as a package. Capping only one leaves a real
-    install path unbounded.
+    CI installs from requirements.txt, users install the package from pyproject.toml.
     """
     for package, (cap, _why) in MUST_BE_CAPPED.items():
         in_req = [ln for ln in _requirement_lines(REQUIREMENTS) if ln.startswith(package)]
@@ -97,23 +69,15 @@ def test_both_manifests_agree_on_every_capped_package() -> None:
             )
 
 
-def test_the_guard_can_actually_fail() -> None:
-    """NON-VACUITY: a parser that matches nothing would pass every arm above.
-
-    Pinned against a synthetic unbounded line, so a change to `_requirement_lines`
-    that silently stops matching real declarations is caught here rather than by
-    the next major bump.
-    """
+def test_the_parser_finds_requirements() -> None:
+    """The check above would pass if the parser found no requirements."""
     lines = _requirement_lines(REQUIREMENTS)
-    assert lines, "requirement parsing returned nothing - the guard is inert"
+    assert lines, "no requirements found"
 
-    assert any(
-        re.match(r"^mcp\s*[><=~!]", ln) for ln in lines
-    ), "the parser no longer finds the mcp declaration it is meant to police"
+    assert any(re.match(r"^mcp\s*[><=~!]", ln) for ln in lines), "the mcp requirement was not found"
 
-    # A comment-only line must not be read as a requirement, or a note ABOUT a
-    # package would satisfy the cap check for it.
-    fake = "# mcp>=0.9.0 was unbounded and broke 74 tests"
+    # A comment about a package is not a requirement.
+    fake = "# mcp>=0.9.0 has no upper limit"
     assert not [x for x in _requirement_lines_from_text(fake) if x.startswith("mcp")]
 
 

@@ -1,12 +1,4 @@
-"""
-Tests for Evidence Bundle System
-
-Comprehensive tests for:
-- EvidenceBundle creation and integrity
-- ContractResult and ContractCheck
-- EvidenceStore with chain verification
-- Serialization/deserialization
-"""
+"""Tests for evidence bundles, contract checks and the hash chain of EvidenceStore."""
 
 import json
 import tempfile

@@ -1,15 +1,7 @@
-"""
-Unit tests for ACE Framework
+"""Unit tests for the ACE framework.
 
-Tests the Generator/Reflector/Curator architecture for evolving contexts.
-
-Test Coverage:
-- ACEBullet: Performance tracking, serialization
-- ACEContext: Bullet management, versioning, delta history
-- ACEGenerator: Trajectory generation, bullet relevance
-- ACEReflector: Insight extraction from successes/failures
-- ACECurator: Delta updates, semantic deduplication, pruning
-- ACEFramework: Full ACE cycle execution
+They cover the bullets and versions of a context, the generator, the reflector, the curator and
+a complete cycle.
 """
 
 import pytest
@@ -422,11 +414,7 @@ def test_curator_integrate_new_insight(sample_context, embedding_manager):
 
 
 def test_curator_skips_insight_missing_bullet_type(sample_context, embedding_manager):
-    """Malformed LLM insight (no bullet_type key) is skipped, not raised.
-
-    Regression: Sentry ``KeyError: 'bullet_type'`` from _integrate_insight on
-    untrusted LLM reflection output (first seen 2026-05-26).
-    """
+    """An insight of the model without the key bullet_type is skipped."""
     curator = ACECurator(embedding_manager)
     initial_count = len(sample_context.bullets)
 

@@ -1,11 +1,4 @@
-"""Tests for Critical User Journey (CUJ) baselines.
-
-Verifies that each of the 6 CUJs produces expected results and that
-the benchmark script produces a JSON-serializable baseline.
-
-Run with:
-    pytest tests/test_cujs.py -v --no-cov
-"""
+"""The user journeys of scripts/benchmark_cujs.py run and return serializable results."""
 
 from __future__ import annotations
 

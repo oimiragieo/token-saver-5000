@@ -1,25 +1,8 @@
-"""B1 (modernization roadmap 2026-06-08): COMI/MIG lambda_redundancy routing.
+"""The selection of skeleton nodes uses the redundancy weight of MIGScorer (COMI).
 
-The production query-guided skeleton selector (``_select_skeleton_nodes`` →
-``_select_skeleton_nodes_ordered``) historically applied a FIXED
-``redundancy_penalty=0.2`` MMR diversity term, even though ``MIGConfig`` /
-``MIGScorer`` (COMI, arXiv 2602.01719) already encode the canonical
-``lambda_redundancy=0.5`` value. B1 unifies on COMI/MIG as the production
-redundancy-aware selector:
-
-- When a query is present, ``_generate_skeleton`` sources the redundancy weight
-  from ``MIGScorer``'s config (COMI ``lambda_redundancy``, default 0.5) and
-  threads it into the VECTORIZED ``_select_skeleton_nodes`` term — it does NOT
-  reintroduce a per-pair sklearn loop (A2 is preserved).
-- ``lambda_redundancy`` is exposed on ``CompressionPreset`` so callers can tune
-  diversity per workflow.
-- The no-query PageRank-only path is unaffected (it ignores the redundancy term).
-
-These tests pin the routing + the A2-preservation invariant.
-
-Run with:
-    cd token-saver-5000
-    PYTHONPATH=. pytest tests/test_mig_lambda_routing.py -v
+With a query, ``_generate_skeleton`` passes ``lambda_redundancy`` (0.5 by default, arXiv
+2602.01719) to the vectorized ``_select_skeleton_nodes``. ``CompressionPreset`` can change it.
+Without a query, nodes are selected by PageRank and the weight is not used.
 """
 
 import os
@@ -78,22 +61,20 @@ class TestPresetExposesLambdaRedundancy:
             assert 0.0 <= preset.lambda_redundancy <= 1.0
 
     def test_aggressive_penalises_redundancy_more_than_code_review(self):
-        # Aggressive keeps very few nodes → diversity matters most.
+        # Aggressive keeps very few nodes -> diversity matters most.
         assert (
             get_preset("aggressive").lambda_redundancy > get_preset("code-review").lambda_redundancy
         )
 
 
 # ---------------------------------------------------------------------------
-# 2. Query-guided skeleton sources the COMI lambda via MIGScorer, NOT 0.2
+# 2. Skeletons for a query use the weight of MIGScorer
 # ---------------------------------------------------------------------------
 
 
 class TestGenerateSkeletonUsesMigLambdaOnQuery:
-    def test_query_guided_passes_comi_lambda_not_legacy_022(self):
-        """When a query is present, _generate_skeleton must pass the COMI
-        redundancy weight (MIGConfig.lambda_redundancy == 0.5) into
-        _select_skeleton_nodes, not the legacy fixed 0.2."""
+    def test_query_guided_passes_weight_of_mig_scorer(self):
+        """With a query, MIGConfig.lambda_redundancy is passed to _select_skeleton_nodes."""
         compressor = _build_compressor_with_doc()
         captured = {}
 
@@ -108,13 +89,11 @@ class TestGenerateSkeletonUsesMigLambdaOnQuery:
 
         assert captured.get("redundancy_penalty") == MIGConfig().lambda_redundancy
         assert captured["redundancy_penalty"] == 0.5
-        # explicitly NOT the legacy default
+        # 0.2 is the default of the selector itself.
         assert captured["redundancy_penalty"] != 0.2
 
     def test_no_query_does_not_force_mig_lambda(self):
-        """Without a query the PageRank-only path is used; the COMI lambda must
-        NOT be forced (the selector ignores the redundancy term anyway, but the
-        routing must not inject 0.5 on the no-query path)."""
+        """Without a query the weight of MIGScorer is not passed on."""
         compressor = _build_compressor_with_doc()
         captured = {}
 
@@ -133,15 +112,13 @@ class TestGenerateSkeletonUsesMigLambdaOnQuery:
 
 
 # ---------------------------------------------------------------------------
-# 3. A2 preservation: vectorized path is reused, no per-pair sklearn loop
+# 3. The selection is vectorized
 # ---------------------------------------------------------------------------
 
 
 class TestA2VectorizedPathPreserved:
     def test_select_skeleton_nodes_ordered_does_not_call_sklearn_cosine(self):
-        """The vectorized selector must NOT fall back to per-pair
-        sklearn.cosine_similarity (the pre-A2 O(N^2) loop). MIGScorer routing
-        only changes the lambda weight, not the matrix math."""
+        """The selection does not call sklearn.cosine_similarity for each pair."""
         compressor = _build_compressor_with_doc()
 
         import src.semantic_compressor as sc

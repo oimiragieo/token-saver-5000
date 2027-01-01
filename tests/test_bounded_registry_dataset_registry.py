@@ -1,4 +1,4 @@
-"""Bounded-registry eviction proof for DatasetRegistry (A1)."""
+"""The number of datasets in DatasetRegistry is limited."""
 
 from __future__ import annotations
 

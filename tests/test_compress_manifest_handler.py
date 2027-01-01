@@ -1,9 +1,8 @@
-"""Tests for the gc_compress_manifest handler (v1.8.0 A2b).
+"""Tests for the gc_compress_manifest handler.
 
-Regression locks:
-- input schema must round-trip byte-for-byte (JSON equivalent)
-- non-zero savings on a manifest with verbose descriptions
-- schema-only fields untouched when description is empty
+- the input schemas do not change
+- verbose descriptions become shorter
+- a tool without a description does not change
 """
 
 from __future__ import annotations

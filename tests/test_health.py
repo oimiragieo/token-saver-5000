@@ -243,7 +243,7 @@ class TestHealthStatus:
     """Test overall health status determination."""
 
     def test_overall_status_healthy(self):
-        """Test all components healthy → overall healthy."""
+        """Test all components healthy -> overall healthy."""
         health = get_health()
         health.reset_metrics()
 
@@ -268,7 +268,7 @@ class TestHealthStatus:
             assert result["status"] == HealthStatus.HEALTHY.value
 
     def test_overall_status_degraded(self):
-        """Test some degraded → overall degraded."""
+        """Test some degraded -> overall degraded."""
         health = get_health()
         health.reset_metrics()
 
@@ -313,7 +313,7 @@ class TestHealthStatus:
             assert result["status"] == HealthStatus.DEGRADED.value
 
     def test_overall_status_unhealthy(self):
-        """Test any unhealthy → overall unhealthy."""
+        """Test any unhealthy -> overall unhealthy."""
         health = get_health()
         health.reset_metrics()
 
@@ -358,7 +358,7 @@ class TestHealthStatus:
             assert result["status"] == HealthStatus.UNHEALTHY.value
 
     def test_overall_status_mixed_degraded(self):
-        """Test multiple degraded → overall degraded (no unhealthy)."""
+        """Test multiple degraded -> overall degraded (no unhealthy)."""
         health = get_health()
         health.reset_metrics()
 

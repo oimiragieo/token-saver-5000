@@ -1,9 +1,7 @@
-"""Tests for engine identifier-preservation + the proxy ResponseInterceptor wiring.
+"""Tests for the preservation of identifiers in compressed text.
 
-#137(b): the `gotcontext wrap` proxy compresses tool-output but historically did
-NOT force-keep execution-critical identifiers (the "amnesia tax"). This suite
-locks the ported engine guard (`src/identifier_preservation.py`) AND its opt-in
-wiring into `ResponseInterceptor.intercept_text`.
+Covers ``src/identifier_preservation.py`` and its optional use in
+``ResponseInterceptor.intercept_text`` of the proxy.
 """
 
 from __future__ import annotations
@@ -36,11 +34,10 @@ class TestExtractCriticalIdentifiers:
         assert "ab" not in toks  # below _MIN_PRESERVE_TOKEN_LEN
 
     def test_preserves_notable_numeric_literals_not_bare_ints(self):
-        """#284 (2026-07-11): the amnesia-tax guard must preserve NOTABLE numeric
-        literals an agent's tool output hinges on (currency, scientific,
-        percentage, decimal, dotted version) while NOT force-keeping bare
-        integers — choice (c): avoids footer bloat on number-dense docs;
-        http_status already covers 3-digit codes."""
+        """Currency, scientific, percentage, decimal and version numbers are preserved.
+
+        Bare integers are not, because documents with many numbers would get a long footer.
+        """
         text = (
             "Charge was $1,234.50 at rate -0.001% with tolerance 1e-07; "
             "engine v1.58.7 processed 42 rows in 3.14s, plain $1234.50, id 12."
@@ -53,7 +50,7 @@ class TestExtractCriticalIdentifiers:
         assert "1.58.7" in toks
         assert "3.14" in toks
         assert "$1234.50" in toks  # non-comma currency (the \d{1,3}-cap bug guard)
-        # Bare integers NOT force-preserved (choice c):
+        # Bare integers are not preserved.
         assert "42" not in toks
         assert "12" not in toks
 
@@ -89,7 +86,7 @@ class TestInterceptorIdentifierPreservation:
     def test_preserve_true_keeps_critical_identifier(self):
         interceptor = ResponseInterceptor(preserve_identifiers=True)
         compressed, _stats = interceptor.intercept_text(self._blob())
-        # Whether it survived compression or was reinjected, it MUST be present.
+        # It is either in the compressed text or in the footer.
         assert _UUID in compressed
         assert "ECONNREFUSED" in compressed
 
@@ -106,8 +103,8 @@ class TestInterceptorIdentifierPreservation:
         assert "[preserved identifiers:" not in compressed
 
 
-class TestHardeningBounds:
-    """codex 2026-07-10: ReDoS + footer byte-bloat defenses."""
+class TestBounds:
+    """Limits on matching time and on the size of the footer."""
 
     def test_extract_bounded_on_pathological_slashy_input(self):
         # A ~2 MB slash-heavy blob must return quickly (bounded scan window +
@@ -117,9 +114,7 @@ class TestHardeningBounds:
         assert isinstance(toks, list)
 
     def test_numeric_pattern_bounded_on_pathological_digit_comma_blob(self):
-        """#284: the numeric_literal alt uses BOUNDED quantifiers so a long
-        digit/comma blob (no decimal to satisfy the pattern) cannot cause
-        O(n^2)/catastrophic backtracking. Must return in well under a second."""
+        """A long run of digits and commas is matched in linear time."""
         import time as _time
 
         blob = ("1," * 50_000) + "x"  # ~100k chars, no decimal anywhere
@@ -142,16 +137,12 @@ class TestHardeningBounds:
         assert len(reinjected) < 200
 
 
-class TestNumericLiteralOrderingFix:
-    """#137 (2026-07-21): `numeric_literal` was ordered AFTER `symbol` in
-    `_IDENTIFIER_PATTERNS`. Since pattern-list order determines the order
-    tokens are appended to the extracted list — which in turn determines
-    reinjection priority under `_MAX_REINJECT`(200)/`_MAX_FOOTER_CHARS`(4000)
-    — a prose-heavy blob with 200+ generic words crowded a real version/
-    currency literal out of the reinjection footer entirely (the `symbol`
-    pattern matches ~any word, so it dominated the token list on
-    word-dense docs). Reordering `numeric_literal` ABOVE `symbol` guarantees
-    it survives regardless of how many generic-word matches follow."""
+class TestIdentifierClassesShareTheFooter:
+    """No class of identifiers can use up the limited footer on its own.
+
+    The footer holds at most ``_MAX_REINJECT`` (200) items and ``_MAX_FOOTER_CHARS`` (4000)
+    characters.
+    """
 
     def test_numeric_literal_appears_before_symbol_matches_in_extraction_order(self):
         text = "engine v1.58.7 processed wordAlpha and wordBeta successfully"
@@ -173,19 +164,12 @@ class TestNumericLiteralOrderingFix:
 
         compressed, reinjected = apply_identifier_guard("compressed body", tokens)
         assert "1.58.7" in compressed, (
-            "numeric_literal was crowded out of the reinjection footer by "
-            "symbol matches — _IDENTIFIER_PATTERNS ordering regression"
+            "numeric_literal was crowded out of the reinjection footer by " "symbol matches"
         )
         assert "1.58.7" in reinjected
 
     def test_symbol_survives_reinject_cap_despite_many_numeric_literals(self):
-        """codex adversarial-gate finding 5 (2026-07-21): the MIRROR-IMAGE
-        regression the numeric_literal-above-symbol reorder itself risked
-        introducing — a document dense in numeric literals must not crowd
-        a real, removed SYMBOL out of the reinjection footer either.
-        Fixed via round-robin interleaving across pattern classes in
-        `extract_critical_identifiers` (order-of-discovery-independent),
-        not by depending on which pattern happens to run first."""
+        """A symbol is kept although the document contains many numeric literals."""
         # 205 distinct currency-shaped numeric literals + one meaningful
         # symbol that appears exactly once, at the front of the text.
         amounts = " ".join(f"${1000 + i}.50" for i in range(205))
@@ -196,15 +180,12 @@ class TestNumericLiteralOrderingFix:
 
         compressed, reinjected = apply_identifier_guard("compressed body", tokens)
         assert "processedTransactionBatch" in compressed, (
-            "symbol was crowded out of the reinjection footer by "
-            "numeric_literal matches — round-robin fairness regression"
+            "symbol was crowded out of the reinjection footer by " "numeric_literal matches"
         )
         assert "processedTransactionBatch" in reinjected
 
     def test_round_robin_interleaves_across_pattern_classes(self):
-        """Direct check that a class with FEWER matches still lands EARLY
-        in the extraction order, regardless of how many matches a
-        different class has — the mechanism behind both crowding fixes."""
+        """A class with few matches comes early in the order of extraction."""
         # 1 uuid + 300 generic words -- the uuid must appear near the
         # front of the returned list, not after all 300 words.
         words = " ".join(f"word{i}" for i in range(300))
@@ -215,7 +196,6 @@ class TestNumericLiteralOrderingFix:
         assert uuid in tokens
         # Round-robin places the single uuid within the first ~10 tokens
         # (one per pattern class per round), never buried after 300 words.
-        assert tokens.index(uuid) < 10, (
-            f"uuid landed at index {tokens.index(uuid)} -- round-robin "
-            "fairness broken, extraction order regressed to flat pattern order"
-        )
+        assert (
+            tokens.index(uuid) < 10
+        ), f"the uuid is at index {tokens.index(uuid)} and should come earlier"

@@ -1,18 +1,6 @@
-"""
-Tests for batch processing functionality (v0.6.0)
+"""Tests for BatchCompressionManager and the batch_ingest_documents tool.
 
-This module tests the BatchCompressionManager, batch_ingest_documents MCP tool,
-and related batch processing features added in v0.6.0.
-
-Test Categories:
-- Basic batch ingestion
-- Concurrent operations
-- Error isolation
-- Progress tracking
-- Retry functionality
-- Bounded concurrency
-- Performance characteristics
-- MCP tool integration
+They cover progress, retries, limited concurrency and errors of single documents.
 """
 
 import pytest

@@ -1,17 +1,7 @@
-"""
-Tests for Graph Visualization (v0.6.0)
+"""Tests for GraphVisualizer and the visualization tools.
 
-This module tests the GraphVisualizer, visualization MCP tools,
-and related graph export/analysis features added in v0.6.0.
-
-Test Categories:
-- ASCII rendering
-- JSON export
-- GraphML export
-- HTML visualization
-- Compression decision explanations
-- MCP tool integration
-- Edge cases and error handling
+They cover ASCII output, the export to JSON, GraphML and HTML, the explanation of compression
+decisions and errors.
 """
 
 import asyncio

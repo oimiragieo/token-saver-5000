@@ -416,7 +416,7 @@ class TestGraphVisualizer_boost4:
         return GraphVisualizer(compressor), graph
 
     def test_ascii_edge_limit(self):
-        """Cover lines 131, 135-136 - edge count >= 20."""
+        """Edge count >= 20."""
         viz, _ = self._make_visualizer()
         from src.graph_visualizer import VisualizationConfig
 
@@ -425,7 +425,7 @@ class TestGraphVisualizer_boost4:
         assert "more edges" in result
 
     def test_export_json_with_edges(self):
-        """Cover lines 215-216 - JSON export with edges."""
+        """JSON export with edges."""
         viz, _ = self._make_visualizer()
         result = viz.export_json("doc")
         parsed = json.loads(result)
@@ -433,20 +433,20 @@ class TestGraphVisualizer_boost4:
         assert len(parsed["edges"]) > 0
 
     def test_export_json_not_found(self):
-        """Cover line 179 - file not found."""
+        """File not found."""
         viz, _ = self._make_visualizer()
         with pytest.raises(ValueError, match="No graph found"):
             viz.export_json("nonexistent")
 
     def test_visualize_html_pyvis_not_installed(self):
-        """Cover lines 312-317 - pyvis not available."""
+        """Pyvis not available."""
         viz, _ = self._make_visualizer()
         with patch.dict(sys.modules, {"pyvis": None, "pyvis.network": None}):
             with pytest.raises(ImportError, match="pyvis"):
                 viz.visualize_html("doc", "/tmp/out.html")
 
     def test_visualize_html_success(self, tmp_path):
-        """Cover lines 319-374 - full HTML visualization path."""
+        """Full HTML visualization path."""
         viz, _ = self._make_visualizer()
         mock_network = MagicMock()
         mock_net_cls = MagicMock(return_value=mock_network)

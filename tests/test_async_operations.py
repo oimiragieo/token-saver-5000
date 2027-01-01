@@ -1,9 +1,4 @@
-"""
-Tests for async operations in semantic compressor and handlers.
-
-This module validates the async encoding wrapper, concurrent operations,
-and timeout prevention added in v0.5.0 Phase 1.
-"""
+"""Tests for asynchronous encoding, concurrent operations and timeouts."""
 
 import asyncio
 import numpy as np
@@ -207,20 +202,10 @@ class TestAsyncErrorHandling:
 
     @pytest.mark.asyncio
     async def test_encode_async_error_handling(self, compressor):
-        """An encoder error must PROPAGATE through the async wrapper.
+        """An error of the encoder is raised by the async wrapper.
 
-        DO NOT depend on the ambient model to reject None. `SemanticCompressor`
-        draws `model` from a process-wide singleton `EmbeddingManager`, so a
-        test that ran earlier and replaced it with a Mock makes `None` perfectly
-        acceptable -- and this assertion then fails in the full suite while
-        passing alone and in its own file. That is exactly how it behaved: green
-        in isolation, red only in CI's complete run.
-
-        The property worth pinning is the WRAPPER's: `_encode_async` offloads to
-        a ThreadPoolExecutor, and an exception raised inside that thread must
-        surface to the awaiting caller rather than being swallowed. Driving it
-        with an encoder that raises deterministically tests that, and cannot be
-        neutralised by whatever the singleton currently holds.
+        ``_encode_async`` runs the encoder in a thread. The encoder of this test always raises,
+        so the result does not depend on the shared model.
         """
         sentinel = TypeError("encoder rejected the input")
 
@@ -240,8 +225,7 @@ class TestAsyncErrorHandling:
         finally:
             compressor.model = original
 
-        # NON-VACUITY: the same call SUCCEEDS with a working encoder, so the
-        # arm above cannot be passing because _encode_async is simply broken.
+        # The same call succeeds with an encoder that does not raise.
         class _WorkingModel:
             def encode(self, texts, *_args, **_kwargs):
                 return np.zeros((len(texts), 8), dtype=np.float32)

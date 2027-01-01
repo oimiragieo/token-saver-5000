@@ -52,7 +52,7 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
     assert pm.use_chromadb is use_chromadb
 
     long_ws = "ws-" + ("a" * 120)
-    long_file = "docs/audits/" + ("nested-" * 20) + "report.md"
+    long_file = "docs/guides/" + ("nested-" * 20) + "report.md"
     scope = {
         "workspace_id": long_ws,
         "user_id": "alice_1",
@@ -74,8 +74,8 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
     )
     # (b) Also save an unscoped nested document to verify isolation + recursive listing
     assert pm.save_document(
-        "docs/audits/public.md",
-        _make_chunks("docs/audits/public.md", "public content"),
+        "docs/guides/public.md",
+        _make_chunks("docs/guides/public.md", "public content"),
         {"nodes": [], "edges": []},
         {"tenant": "public"},
     )
@@ -92,17 +92,17 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
     assert loaded_kwargs["metadata"]["tenant"] == "alice"
     assert loaded_pre["metadata"]["tenant"] == "alice"
 
-    # Unscoped list_documents does NOT leak scoped docs and has no public bypass
-    assert pm.list_documents() == ["docs/audits/public.md"]
+    # Without a scope, only documents without a scope are listed.
+    assert pm.list_documents() == ["docs/guides/public.md"]
     with pytest.raises(TypeError):
         pm.list_documents(include_all_scoped=True)  # type: ignore[call-arg]
-    assert set(pm._list_all_internal_document_ids()) == {canonical, "docs/audits/public.md"}
+    assert set(pm._list_all_internal_document_ids()) == {canonical, "docs/guides/public.md"}
     assert pm.list_documents(workspace_id=long_ws, user_id="alice_1") == [long_file]
 
     # Delete via pre-composed canonical ID
     assert pm.delete_document(canonical) is True
     assert pm.load_document(canonical) is None
-    assert pm.load_document("docs/audits/public.md") is not None
+    assert pm.load_document("docs/guides/public.md") is not None
 
 
 @pytest.mark.parametrize(
@@ -252,7 +252,7 @@ def test_chromadb_sidecar_preflight_confinement_and_legacy_fallback(tmp_path: Pa
     assert pm.delete_document("sym_ids") is False
     assert sentinel.read_text(encoding="utf-8") == '{"secret": "untouched"}'
 
-    # Legacy unscoped collection compatibility + mismatch guard
+    # A collection without a scope, as written by earlier versions, and a mismatch
     legacy_coll = pm.chroma_client.create_collection(
         name="doc_legacy_doc", metadata={"file_id": "legacy_doc"}
     )

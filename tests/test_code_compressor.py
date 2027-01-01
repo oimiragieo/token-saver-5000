@@ -1,14 +1,4 @@
-"""
-Comprehensive tests for code_compressor.py (AST-based code compression)
-
-Tests follow 2025 best practices for AST-driven testing:
-1. Deterministic assertions (no LLM-based "vibe testing")
-2. Mock external dependencies (embeddings)
-3. Test behavior, not implementation
-4. Comprehensive coverage (happy paths + error cases + edge cases)
-
-Coverage target: 80%+ for code_compressor.py (669 lines, currently 0%)
-"""
+"""Tests for the AST-based compression of code. The embedding model is a mock."""
 
 import pytest
 import numpy as np
@@ -201,39 +191,13 @@ class TestPythonCodeChunking:
         assert all(c.chunk_type == "block" for c in chunks)
 
     def test_chunk_python_code_deeply_nested_source_falls_back_not_crashes(self):
-        """Task #237 FIX 1 (HIGH, DoS): a crafted deeply-nested Python payload
-        (e.g. posted to /v1/compress-code) must degrade to the line-based
-        fallback instead of crashing the worker process.
+        """Source that ast.parse cannot process is chunked by line instead of raising.
 
-        ``ast.parse`` on a sufficiently deep expression tree raises
-        ``RecursionError`` ("maximum recursion depth exceeded during ast
-        construction") -- a RuntimeError subclass that pre-fix was NOT caught
-        by the bare ``except SyntaxError`` in ``chunk_python_code``, so it
-        propagated out and would crash the worker serving every tenant sharing
-        that Fly machine (soft_limit=64 shared, reachable by any free-tier gc_
-        key). A deeply-bracketed payload like ``"[" * N + "]" * N`` is already
-        safely rejected as a ``SyntaxError`` ("too many nested parentheses") by
-        modern CPython's PEG parser, so this uses a bracket-free chained-unary-
-        operator payload, which reliably reproduces the uncaught RecursionError
-        at this depth without risking the C-stack segfault that deeper payloads
-        (~6000+) can trigger.
-
-        THE PAYLOAD EXPIRED, THE HARDENING DID NOT (2026-08-20). This asserted
-        against `"-" * 4000 + "1"`, which raised RecursionError on the CPython
-        of the day. On 3.14 `ast.parse` accepts it, so no exception is raised,
-        no fallback runs, and a module with no defs or classes correctly yields
-        ZERO chunks -- `assert len(chunks) > 0` then fails while the guard it
-        protects is perfectly intact.
-
-        A test whose fixture depends on an interpreter's recursion ceiling is
-        measuring CPython, not us. The handler is now driven directly: force
-        each exception the `except` clause names and assert the fallback runs.
-        The real payload is kept as a control for the property that actually
-        matters -- it must never CRASH, whatever it returns.
+        Deep expression trees raise RecursionError on some Python versions and parse on
+        others, so each exception is raised by a patch. The deep source itself must return
+        without an error on every version.
         """
-        # 1. THE HANDLER, deterministically. Force each exception the guard
-        #    names; every one must degrade to line-based chunks rather than
-        #    propagate and take down a worker shared by every tenant.
+        # 1. Each of these exceptions leads to chunks by line.
         real_source = "def a():\n    return 1\n\n\ndef b():\n    return 2\n"
         for exc_type in (RecursionError, MemoryError, ValueError, SyntaxError):
             with patch(
@@ -252,20 +216,16 @@ class TestPythonCodeChunking:
                 f"block chunking: {[c.chunk_type for c in chunks]}"
             )
 
-        # 2. NON-VACUITY: without the patch the same source parses normally and
-        #    does NOT produce "block" chunks. If this stopped holding, the loop
-        #    above would pass for the wrong reason.
+        # Without the patch the same source is parsed and has no "block" chunks.
         normal = self.compressor.chunk_python_code(real_source, "normal_file")
         assert normal, "the control source produced no chunks at all"
         assert not all(
             c.chunk_type == "block" for c in normal
         ), "unpatched parsing also yields only 'block' chunks - the arms above cannot discriminate"
 
-        # 3. THE REAL PAYLOAD, as a crash control. Whether this interpreter
-        #    raises RecursionError or parses it is CPython's business; ours is
-        #    that the call returns instead of killing the process.
-        adversarial = "-" * 4000 + "1"
-        result = self.compressor.chunk_python_code(adversarial, "malicious_file")
+        # Deep source must return, whether this interpreter parses it or not.
+        deeply_nested = "-" * 4000 + "1"
+        result = self.compressor.chunk_python_code(deeply_nested, "malicious_file")
         assert isinstance(result, list), (
             "a crafted deeply-nested payload must return a list, not propagate "
             "an exception to the worker"
@@ -281,9 +241,7 @@ class TestPythonCodeChunking:
             # Import chunks should have specific format
             if chunk.chunk_type == "import":
                 assert chunk.chunk_id == "test_file::imports"
-            # Function chunks include the (possibly class-qualified) name after ::
-            # (#195: a method is qualified as Class.method so A.foo and B.foo
-            # don't collide; a top-level function stays test_file::name).
+            # Methods are qualified with their class, top-level functions are not.
             elif chunk.chunk_type == "function":
                 assert chunk.chunk_id == f"test_file::{chunk.name}" or chunk.chunk_id.endswith(
                     f".{chunk.name}"
@@ -293,12 +251,7 @@ class TestPythonCodeChunking:
                 assert chunk.chunk_id == f"test_file::{chunk.name}"
 
     def test_same_named_methods_across_classes_do_not_collide(self):
-        """#195: A.foo and B.foo must get DISTINCT chunk_ids.
-
-        self.chunks is a dict keyed by chunk_id, so an unqualified
-        test_file::foo silently overwrites the earlier method. RED before the
-        fix: both methods produce test_file::foo (1 distinct id).
-        """
+        """A.foo and B.foo have different chunk ids, so neither replaces the other."""
         code = (
             "class A:\n"
             "    def foo(self):\n"
@@ -316,13 +269,10 @@ class TestPythonCodeChunking:
         assert "test_file::B.foo" in method_ids
 
     def test_same_named_nested_functions_do_not_collide(self):
-        """BUG-3 (droid review 2026-07-11): two decorator wrappers both named
-        `wrapper` (def deco(): def wrapper(): ...) must get DISTINCT chunk_ids.
-        #195 qualified ONLY ClassDef-parented nodes, so a FUNCTION-nested
-        function fell through to the bare name and the second `wrapper`
-        silently OVERWROTE the first in the chunk_id-keyed dict — dropping it
-        from the code skeleton. Extremely common in decorator / functools.wraps
-        code. RED before the fix: both produce test_file::wrapper (1 distinct)."""
+        """Inner functions with the same name have different chunk ids.
+
+        Decorators often contain a function called `wrapper`.
+        """
         code = (
             "def my_decorator(func):\n"
             "    def wrapper(*args, **kwargs):\n"
@@ -347,13 +297,7 @@ class TestPythonCodeChunking:
         assert "test_file::another_decorator.wrapper" in wrapper_ids
 
     def test_same_named_nested_classes_do_not_collide(self):
-        """#220 rank 5: A.Meta and B.Meta must get DISTINCT chunk_ids.
-
-        ast.walk recurses into classes, so a nested `class Meta` inside two
-        different outer classes (e.g. Django models) both produced
-        test_file::Meta and the second silently OVERWROTE the first
-        (chunk_id-keyed dict). RED before the fix: both produce test_file::Meta.
-        """
+        """Nested classes with the same name, such as Meta, have different chunk ids."""
         code = (
             "class A:\n"
             "    class Meta:\n"
@@ -789,7 +733,7 @@ class TestCodeSearch:
         # Search only in file1
         results = compressor.search_code("data preprocessing", file_id="file1", top_k=5)
 
-        # All results should be from file1 (v0.9.0: uses :: separator)
+        # All results should be from file1
         for chunk_id, score in results:
             assert chunk_id.startswith("file1::")
 

@@ -1,4 +1,4 @@
-"""Golden regression tests for experiment report shapes."""
+"""Experiment reports compared with stored results."""
 
 from src.dataset_registry import DatasetRegistry
 from src.experiment_tracker import ExperimentTracker

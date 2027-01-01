@@ -1,14 +1,10 @@
-"""
-TDD tests for H1 of v1.11.0: selection_strategy parameter on read_skeleton/_generate_skeleton.
+"""Tests for the selection_strategy parameter of read_skeleton.
 
-Strategy behaviour:
-- "auto"     : current default — COMI coarse filter (when query) + PageRank selection.
-- "mig"      : MIG (Marginal Information Gain) re-ranking of node importance.
-- "pagerank" : skip COMI coarse filter, use PageRank-only selection.
+- "auto": relevance filter if there is a query, then selection by PageRank
+- "mig": ranking by marginal information gain
+- "pagerank": selection by PageRank without the relevance filter
 
-All three must produce a non-empty skeleton from the same ingested document.
-MIG and PageRank skeletons are allowed to differ from each other (they operate
-on different selection scores), but are not required to outperform each other.
+Each strategy must return a skeleton with content. The results may differ.
 """
 
 import sys
@@ -135,15 +131,9 @@ class TestSelectionStrategyToggle:
         assert "SEMANTIC SKELETON" in skeleton
 
     def test_mig_and_pagerank_produce_distinguishable_skeletons(self):
-        """MIG and PageRank skeletons differ when enough nodes exist, or at minimum
-        both return valid skeletons from different code paths.
+        """Both strategies return a valid skeleton.
 
-        When the document compresses to a single chunk (TF-IDF tier, large chunk
-        budget), both strategies must select that same node — and skeletons will
-        be identical in that degenerate case.  We assert a weaker, always-valid
-        property: both are valid skeletons returned without error.  The code-path
-        divergence is verified by checking that each strategy's log tag appears
-        in a multi-node document via a separate test.
+        The skeletons are equal if the document has a single node, so they are not compared.
         """
         compressor = _build_compressor_with_doc()
         mig_skeleton = compressor.read_skeleton(
@@ -160,18 +150,9 @@ class TestSelectionStrategyToggle:
         assert "ml_overview" in pagerank_skeleton
 
     def test_mig_and_pagerank_use_different_importance_scores(self):
-        """MIG re-ranks node importance; PageRank preserves graph centrality scores.
-
-        We verify by ingesting a 3-sentence document with a fixed chunk size
-        that forces at least 2 nodes, then confirm that MIG-scored nodes
-        have importance values between 0 and 1 (MIG output range), while
-        PageRank nodes retain their original scores.  We do this by inspecting
-        the internal compressor state after each strategy call.
-        """
+        """The importance of the nodes stays between 0 and 1 with both strategies."""
         # Use a very small chunk size to guarantee multiple nodes
         compressor = SemanticCompressor()
-        # Ingest a document — we will call _generate_skeleton twice
-        # with strategy overrides and inspect node.importance side effects.
         doc = (
             "Gradient descent optimizes the loss function by following negative gradient. "
             "Neural networks learn hierarchical representations from raw data inputs. "
@@ -197,11 +178,10 @@ class TestSelectionStrategyToggle:
         assert pagerank_skel.skeleton_tokens > 0
 
     def test_auto_and_pagerank_both_produce_valid_skeletons(self):
-        """'auto' and 'pagerank' both produce valid skeleton structures.
+        """'auto' and 'pagerank' both return a valid skeleton.
 
-        The COMI coarse filter in 'auto' mode changes the candidate pool only
-        when there are >3 nodes; with 1-3 nodes both strategies produce the
-        same (or similarly valid) output.  We assert validity, not divergence.
+        The relevance filter of 'auto' applies only if there are more than three nodes, so the
+        skeletons can be equal and are not compared.
         """
         compressor = _build_compressor_with_doc()
         auto_skeleton = compressor.read_skeleton(

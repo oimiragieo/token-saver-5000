@@ -1,4 +1,4 @@
-"""Coverage tests for handler-level observability spans."""
+"""The handlers create spans."""
 
 import json
 from types import SimpleNamespace

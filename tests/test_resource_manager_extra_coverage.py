@@ -1,7 +1,4 @@
-"""resource manager — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the resource manager."""
 
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -160,7 +157,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_env_semantic_compressor_model_loaded(self):
-        """Cover lines 498-505 - SemanticCompressor with model loaded."""
+        """SemanticCompressor with model loaded."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -181,7 +178,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_env_stale_documents(self, tmp_path):
-        """Cover lines 536-545, 548-549 - stale document detection."""
+        """Stale document detection."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -205,7 +202,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_env_disk_space_check(self):
-        """Cover lines 559-563 - low disk space."""
+        """Low disk space."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -227,7 +224,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_env_no_warnings(self):
-        """Cover lines 608, 611 - no warnings/recommendations."""
+        """No warnings/recommendations."""
         from src.handlers.resource_handlers import handle_check_environment
 
         ctx = _make_mock_context()
@@ -249,7 +246,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_should_compress_binary_by_content(self):
-        """Cover lines 696-697, 726 - binary detection by content sniffing."""
+        """Binary detection by content sniffing."""
         from src.handlers.resource_handlers import handle_should_compress
 
         ctx = _make_mock_context()
@@ -266,7 +263,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_should_compress_binary_read_error(self):
-        """Cover line 726 - read error during binary detection."""
+        """Read error during binary detection."""
         from src.handlers.resource_handlers import handle_should_compress
 
         ctx = _make_mock_context()
@@ -284,7 +281,7 @@ class TestResourceHandlersDiagnostics:
 
     @pytest.mark.asyncio
     async def test_should_compress_unknown_ext_empty(self):
-        """Cover lines 813-814 - empty file with unknown extension."""
+        """Empty file with unknown extension."""
         from src.handlers.resource_handlers import handle_should_compress
 
         ctx = _make_mock_context()

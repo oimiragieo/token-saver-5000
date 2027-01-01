@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""
-UX Improvements Test Suite (v0.4.1)
-
-Tests for Week 2 UX improvements:
-- Fidelity recommendations (Day 7)
-- Smart error messages with fuzzy matching (Day 8)
-- Compression size estimation (Day 9)
-"""
+"""Tests for fidelity recommendations, suggestions in error messages and size estimates."""
 
 import pytest
 from src.fidelity_advisor import FidelityAdvisor, UseCase, FidelityLevel
@@ -191,7 +184,7 @@ class TestCompressionAdvisor:
     """Test compression size estimation"""
 
     def test_small_document_warning(self):
-        """Tiny documents should advise sending as-is (#92 recalibration)"""
+        """Tiny documents should advise sending as-is."""
         advisor = CompressionAdvisor()
         text = "Short document." * 5  # ~50 tokens
         estimate = advisor.estimate_compression(text)
@@ -209,9 +202,7 @@ class TestCompressionAdvisor:
         estimate = advisor.estimate_compression(text)
 
         assert 400 < estimate.original_tokens < 600
-        # #92 recalibration: the engine keeps ~80% of nodes below 8K tokens, so
-        # the estimate must be conservative (~1.2-2x), never the legacy 5-10x
-        # that produced the 7.08x-estimated vs 1.17x-actual dogfood overclaim.
+        # About 80% of the nodes are kept below 8k tokens, so the estimate must be low.
         assert estimate.confidence == "low"
         assert 1.0 <= estimate.compression_ratio < 2.5
 
@@ -224,7 +215,7 @@ class TestCompressionAdvisor:
         estimate = advisor.estimate_compression(text)
 
         assert estimate.original_tokens > 1000
-        # #92: ~2K tokens is still the keep-80% regime — conservative estimate.
+        # About 2k tokens: 80% of the nodes are kept as well.
         assert 1.0 <= estimate.compression_ratio < 2.5
 
     def test_redundancy_detection(self):

@@ -56,9 +56,7 @@ def test_list_provider_profiles_includes_multiple_providers():
 
 
 # ---------------------------------------------------------------------------
-# v1.7.2 follow-up — mini and flash variants added for per-model benchmarking.
-# Pricing tiers let the dashboard show that compression saves more dollars on
-# expensive models even when the token count saved is identical.
+# Smaller models of each provider
 # ---------------------------------------------------------------------------
 
 
@@ -78,11 +76,10 @@ def test_gemini_auto_priced_between_pro_and_flash():
 
 
 def test_gemini_flash_alias_resolves():
-    # Current flash flagship is Gemini 3.5 Flash (2026-05-19).
+    # Generation at the time of the last price update.
     assert get_provider_profile("gemini-flash").model == "gemini-3.5-flash"
     assert get_provider_profile("gemini-3.5").model == "gemini-3.5-flash"
-    # gemini-2.5-flash is its own profile; the old "gemini-3.1-flash" id was
-    # really 2.5-Flash-priced and is kept resolvable for back-compat.
+    # The id "gemini-3.1-flash" still works and has the price of 2.5 Flash.
     assert get_provider_profile("gemini-2.5-flash").model == "gemini-2.5-flash"
     assert get_provider_profile("gemini-3.1-flash").model == "gemini-2.5-flash"
 
@@ -116,15 +113,13 @@ def test_opus_4_7_is_registered():
     profile = get_provider_profile("claude-opus-4.7")
     assert profile.provider == "anthropic"
     assert profile.model == "claude-opus-4.7"
-    # Opus dropped to $5/$25 at the 4.5 release; the 4.7 profile carries the
-    # current rate, not the legacy $15/$75.
     assert profile.input_cost_per_million == 5.0
     assert profile.output_cost_per_million == 25.0
     assert profile.context_window == 1_000_000
 
 
 def test_opus_4_7_aliases_resolve():
-    # Unversioned + unversioned-major resolve to the CURRENT Opus (4.8).
+    # Names without a minor version select the newest Opus profile.
     assert get_provider_profile("claude-opus").model == "claude-opus-4.8"
     assert get_provider_profile("claude-opus-4").model == "claude-opus-4.8"
     # Hyphenated 4.7 (MCP _meta.model convention in some clients) stays pinned.
@@ -138,7 +133,7 @@ def test_opus_4_6_still_resolves_with_hyphen_alias():
 
 
 # ---------------------------------------------------------------------------
-# GPT-5.6 family (Sol/Terra/Luna) — OpenAI GA 2026-07-09 (#278).
+# GPT-5.6 models: Sol, Terra and Luna
 # ---------------------------------------------------------------------------
 
 
@@ -151,7 +146,7 @@ def test_gpt_5_6_family_registered():
         assert p.cache_read_field == "cached_tokens"
         assert p.context_window == 1_050_000
         assert p.supports_prompt_cache_key is True
-    # Corrected rates synced with OpenRouter (2026-12-10; sol $5.50/$33.00, cached $0.55).
+    # Prices per million tokens in US dollars.
     assert (sol.input_cost_per_million, sol.output_cost_per_million) == (5.5, 33.0)
     assert sol.cached_input_cost_per_million == 0.55
     assert (terra.input_cost_per_million, terra.output_cost_per_million) == (2.0, 12.0)
@@ -166,7 +161,7 @@ def test_gpt_5_6_family_registered():
 
 
 def test_gpt_5_6_alias_resolves_to_sol():
-    # OpenAI's own alias: unversioned gpt-5.6 routes to Sol.
+    # The name without a variant selects Sol.
     assert get_provider_profile("gpt-5.6").model == "gpt-5.6-sol"
     assert get_provider_profile("gpt-5-6").model == "gpt-5.6-sol"
     assert get_provider_profile("gpt-5-6-terra").model == "gpt-5.6-terra"
@@ -174,12 +169,7 @@ def test_gpt_5_6_alias_resolves_to_sol():
 
 
 # ---------------------------------------------------------------------------
-# minimum_cacheable_tokens correctness (2026-07-24). Both this table and the
-# sibling api/app/services/cache_policy.py `_MIN_TOKENS` dict were found
-# stale/inconsistent (most entries carried a flat 1024 regardless of the
-# real per-model minimum) and corrected against each provider's live docs:
-# Anthropic platform.claude.com/docs, OpenAI developers.openai.com/api/docs/
-# guides/prompt-caching, Google ai.google.dev/gemini-api/docs/caching.
+# Minimum number of tokens that a provider caches
 # ---------------------------------------------------------------------------
 
 
@@ -194,7 +184,7 @@ def test_gpt_5_6_alias_resolves_to_sol():
         ("claude-sonnet-5", 1024),
         ("claude-sonnet-4.6", 1024),
         ("claude-haiku-4.5", 4096),
-        # OpenAI — flat 1024 across every tier, unchanged by this fix.
+        # OpenAI: 1024 for every model.
         ("gpt-5.4", 1024),
         ("gpt-4.1", 1024),
         ("gpt-5.4-mini", 1024),
@@ -203,7 +193,7 @@ def test_gpt_5_6_alias_resolves_to_sol():
         ("gpt-5.6-sol", 1024),
         ("gpt-5.6-terra", 1024),
         ("gpt-5.6-luna", 1024),
-        # Gemini — NOT the flat 1024 previously coded.
+        # Gemini: depends on the model.
         ("gemini-3.1-pro-preview", 4096),
         ("gemini-3.5-flash", 4096),
         ("gemini-2.5-flash", 2048),
@@ -216,10 +206,7 @@ def test_minimum_cacheable_tokens_matches_verified_provider_docs(model, expected
 
 
 def test_claude_mythos_5_minimum_cacheable_tokens_is_unverified_placeholder():
-    # No independently-published Mythos-5 cache doc exists; this locks the
-    # current placeholder so a future silent change is caught, without
-    # asserting it is the CORRECT value (it may not be — see the model's
-    # `notes` field).
+    # The provider does not publish this value; the profile contains an assumption.
     profile = get_provider_profile("claude-mythos-5")
     assert profile.minimum_cacheable_tokens == 1024
 

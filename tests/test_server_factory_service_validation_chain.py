@@ -1,14 +1,4 @@
-"""Contract tests for app-layer server factory service, part 3/3.
-
-Split 2026-08-24 out of test_server_factory_service.py (backlog N10, pure
-file-size hygiene -- no test logic changed). See test_server_factory_service.py
-(part 1) for the docstring covering the original scope.
-
-This part covers: the default-build-inputs validation chain (request merge,
-nested-payload validation, class-dispatch for nested validators), the
-contract-key-mismatch message format, the full happy-path validated chain,
-and class-dispatch coverage for every contract-key validator.
-"""
+"""Server factory service: validation of the default build inputs and of contract keys."""
 
 from __future__ import annotations
 

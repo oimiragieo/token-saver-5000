@@ -120,7 +120,7 @@ def test_detect_single_file_is_live():
         p = Path(tmpdir) / "app.py"
         p.write_text("x = 1\n", encoding="utf-8")
         report = detect_dead_files(tmpdir)
-    # app.py matches "app.py" in DEFAULT_ENTRY_PATTERNS → live
+    # app.py matches "app.py" in DEFAULT_ENTRY_PATTERNS -> live
     assert report.total_files == 1
     assert report.dead_file_count == 0
 
@@ -168,18 +168,10 @@ def test_detect_all_entry_patterns_live():
 
 
 def test_tokens_saved_matches_a_real_tokenizer():
-    """`tokens_saved` is customer-facing via the detect_dead_code MCP tool.
+    """`tokens_saved` is counted with tiktoken.
 
-    It used to be `len(content) // 4`. Measured over 25 real modules in this
-    package, that heuristic reports 103,936 tokens where tiktoken cl100k_base
-    counts 89,718 — it OVERSTATES by 15.8%, on a product that sells token
-    savings. It was the fifth site in this package found inflating a saving, and
-    like the other four it erred in the flattering direction.
-
-    Note the direction is counter-intuitive: code is punctuation-dense, so the
-    obvious reasoning predicts len//4 UNDERCOUNTS. It does not, because tiktoken
-    merges the long indentation runs and common keywords that dominate Python.
-    Reason about it and you get the sign wrong; measure it and you do not.
+    ``len(content) // 4`` gives about 16% more for Python code, because tiktoken merges
+    indentation and common keywords.
     """
     tiktoken = pytest.importorskip("tiktoken")
     enc = tiktoken.get_encoding("cl100k_base")
@@ -197,15 +189,12 @@ def test_tokens_saved_matches_a_real_tokenizer():
         (Path(tmpdir) / "orphan_module.py").write_text(body, encoding="utf-8")
         report = detect_dead_files(tmpdir)
 
-    # Controls: the file must actually be classified dead, and the two methods
-    # must actually differ — otherwise this test cannot detect the heuristic
-    # coming back.
+    # The file must be reported as unused, and the two ways to count must give different numbers.
     assert report.dead_file_count == 1, f"fixture was not classified dead: {report.dead_files}"
     real = len(enc.encode(body))
     heuristic = len(body) // 4
     assert heuristic != real, "fixture is too small for the two methods to diverge"
 
-    assert report.tokens_saved == real, (
-        f"tokens_saved reported {report.tokens_saved} where a real tokenizer counts {real} "
-        f"(the old len//4 heuristic would say {heuristic}). This number is customer-facing."
-    )
+    assert (
+        report.tokens_saved == real
+    ), f"tokens_saved is {report.tokens_saved}, tiktoken counts {real}, len // 4 gives {heuristic}"

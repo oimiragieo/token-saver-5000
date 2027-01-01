@@ -1,7 +1,4 @@
-"""persistence — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for persistence."""
 
 import json
 from pathlib import Path
@@ -111,7 +108,7 @@ class TestLoadGraphDataSafe:
 
     def test_legacy_pickle_raises_valueerror(self, tmp_path):
         pm = self._make_manager(tmp_path)
-        # Create a fake legacy pickle file
+        # A pickle file of a version before 0.8
         pickle_file = pm.documents_dir / "legacy_graph.pkl"
         pickle_file.write_bytes(b"fake pickle data")
         with pytest.raises(ValueError, match="SECURITY"):
@@ -602,13 +599,13 @@ class TestPersistence:
     """Cover persistence edge cases."""
 
     def test_chromadb_not_available(self):
-        """Cover lines 34-36 - ChromaDB import fallback."""
+        """ChromaDB import fallback."""
         from src.persistence import CHROMADB_AVAILABLE
 
         assert isinstance(CHROMADB_AVAILABLE, bool)
 
     def test_chromadb_init_failure(self, tmp_path):
-        """Cover line 74 - ChromaDB init failure falls back."""
+        """ChromaDB init failure falls back."""
         from src.persistence import PersistenceManager
 
         mock_chroma = MagicMock()
@@ -621,7 +618,7 @@ class TestPersistence:
                     assert mgr.use_chromadb is False
 
     def test_serialize_non_ndarray_embedding(self):
-        """Cover line 266 - embedding that's not ndarray."""
+        """Embedding that's not ndarray."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -644,7 +641,7 @@ class TestPersistence:
         assert result is None
 
     def test_load_document_json_legacy_ids(self, tmp_path):
-        """Cover lines 539-543 - legacy numpy IDs trigger warning."""
+        """Ids stored as a numpy array of strings are read."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))
@@ -658,13 +655,10 @@ class TestPersistence:
         emb_file = mgr.documents_dir / "doc1_chunks.npz"
         np.savez(emb_file, embeddings=np.random.rand(1, 384), ids=np.array(["n0"]))
 
-        # This triggers the legacy IDs warning path (line 539-543)
-        # It may fail on deserialization but the target lines are executed
         mgr._load_document_json("doc1")
-        # The legacy IDs path is hit even if full deserialization fails
 
     def test_delete_document_error(self, tmp_path):
-        """Cover line 654 - delete error."""
+        """Delete error."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -674,7 +668,6 @@ class TestPersistence:
             assert result is False
 
     def test_deserialize_message_safe(self):
-        """Cover lines 749, 758."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager.__new__(PersistenceManager)
@@ -694,7 +687,7 @@ class TestPersistence:
         assert result is not None
 
     def test_load_afm_state_with_embeddings(self, tmp_path):
-        """Cover lines 874-881 - AFM state with embeddings."""
+        """AFM state with embeddings."""
         from src.persistence import PersistenceManager
 
         mgr = PersistenceManager(storage_dir=str(tmp_path))

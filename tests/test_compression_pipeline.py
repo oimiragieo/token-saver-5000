@@ -56,7 +56,7 @@ def test_read_skeleton_pipeline_runs_baseline_then_evidence_stages():
 
 
 # ---------------------------------------------------------------------------
-# F3: auto selection_mode tests
+# selection_mode "auto"
 # ---------------------------------------------------------------------------
 
 _STRUCTURED_DOC = """\
@@ -106,7 +106,7 @@ def _make_compressor_for_auto(skeleton_results):
 
 
 def test_auto_mode_resolves_to_evidence_aware_for_structured_doc():
-    """auto mode detects 3+ H2 + 3+ findings + verdict → evidence_aware."""
+    """A document with several H2 headings, findings and a verdict selects evidence_aware."""
     compressor = _make_compressor_for_auto(
         [_skeleton("baseline"), _skeleton("query_guided"), _skeleton("evidence_aware")]
     )
@@ -169,7 +169,7 @@ def test_auto_mode_resolves_to_baseline_when_raw_text_is_none():
 
 
 def test_auto_mode_synthesises_h1_as_query_when_no_query_supplied():
-    """auto mode in evidence_aware path uses the H1 heading as synthetic query."""
+    """With "auto", the H1 heading is the query for the evidence_aware mode."""
     compressor = _make_compressor_for_auto(
         [_skeleton("baseline"), _skeleton("query_guided"), _skeleton("evidence_aware")]
     )
@@ -184,8 +184,7 @@ def test_auto_mode_synthesises_h1_as_query_when_no_query_supplied():
         raw_text=_STRUCTURED_DOC,
     )
 
-    # The second and third _generate_skeleton calls (query_guided + evidence_aware)
-    # must carry the synthetic H1 query.
+    # The calls for query_guided and evidence_aware contain the heading as the query.
     calls = compressor._generate_skeleton.call_args_list
     # calls[1] is query_guided; calls[2] is evidence_aware
     for call in calls[1:]:
@@ -195,7 +194,7 @@ def test_auto_mode_synthesises_h1_as_query_when_no_query_supplied():
 
 
 def test_auto_mode_uses_explicit_query_when_supplied():
-    """If caller passes an explicit query, auto mode must honour it over H1 synthesis."""
+    """A query from the caller is used instead of the H1 heading."""
     compressor = _make_compressor_for_auto(
         [_skeleton("baseline"), _skeleton("query_guided"), _skeleton("evidence_aware")]
     )
@@ -297,10 +296,7 @@ def test_extract_h1_query_returns_none_when_no_h1():
 
 
 def test_auto_mode_with_caller_query_on_prose_resolves_to_query_guided():
-    """#92 (2026-06-12): auto + a CALLER-SUPPLIED query on plain prose must
-    honor the query (query_guided). Pre-fix, auto resolved to baseline and
-    silently ignored the query, returning all nodes (dogfood + codex
-    production find)."""
+    """With a query, plain prose is compressed in the query_guided mode."""
     compressor = _make_compressor_for_auto([_skeleton("baseline"), _skeleton("query_guided")])
 
     result = run_read_skeleton_pipeline(
@@ -318,8 +314,7 @@ def test_auto_mode_with_caller_query_on_prose_resolves_to_query_guided():
 
 
 def test_auto_mode_with_caller_query_on_structured_doc_stays_evidence_aware():
-    """Guard: the prose fix must not change structured-doc behavior — a
-    caller query there already flows into the evidence_aware stage."""
+    """For a structured document the query of the caller goes to the evidence_aware stage."""
     compressor = _make_compressor_for_auto(
         [_skeleton("baseline"), _skeleton("query_guided"), _skeleton("evidence_aware")]
     )

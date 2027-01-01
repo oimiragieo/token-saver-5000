@@ -1,15 +1,6 @@
-"""
-Comprehensive tests for PathValidator (path traversal prevention).
+"""Tests for PathValidator, which prevents path traversal (CWE-22).
 
-Tests cover:
-- Path traversal attack prevention (../../etc/passwd)
-- Absolute path validation
-- Symlink resolution
-- Relative path handling
-- Edge cases and error conditions
-- Dynamic directory management
-
-Security test coverage ensures CWE-22 vulnerability is fully mitigated.
+They cover relative and absolute paths, symbolic links and changes of the allowed directories.
 """
 
 import os
@@ -386,7 +377,7 @@ class TestHelperMethods:
         # Remove the temp directory from allowed list
         validator_with_temp_dir.remove_allowed_directory(temp_project_dir)
 
-        # Should no longer allow paths in that directory
+        # Paths in that directory are now rejected.
         test_file = os.path.join(temp_project_dir, "docs", "test.txt")
         assert validator_with_temp_dir.is_allowed(test_file) is False
 
@@ -497,13 +488,7 @@ class TestIntegration:
 
 
 class TestValidateS3Bucket:
-    """Regression lock: consecutive dots are invalid per real S3 bucket naming rules.
-
-    Found by the 2026-08-23 deep-dive audit (docs/audits/2026-08-23-deep-dive-audit.md,
-    item A5). Cosmetic-only in this codebase (not reachable via disk I/O) but a real
-    S3 bucket named this way would be rejected by AWS, so accepting it here is a
-    silent validation gap.
-    """
+    """AWS does not allow consecutive dots in bucket names."""
 
     def test_rejects_consecutive_dots(self, validator_with_temp_dir):
         with pytest.raises(ValueError):

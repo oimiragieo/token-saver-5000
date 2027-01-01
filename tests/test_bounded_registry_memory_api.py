@@ -1,4 +1,4 @@
-"""BoundedDict cap regression test for MemoryAPI (A1 bounded registries)."""
+"""The number of entries in MemoryAPI is limited."""
 
 from __future__ import annotations
 

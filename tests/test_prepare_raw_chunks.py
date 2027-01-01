@@ -1,9 +1,6 @@
-"""#190 unit 2: SemanticCompressor._prepare_raw_chunks routes a structured JSON
-array to record-level chunking (records survive as nodes) and falls through to
-the normal text chunker for everything else.
+"""JSON arrays are split into records, and other text goes to the normal chunker.
 
-Model-free: ``object.__new__(SemanticCompressor)`` skips __init__/model load; we
-stub the two collaborators the method touches (_count_tokens, _chunk_text).
+The method runs without a model. _count_tokens and _chunk_text are replaced.
 """
 
 from __future__ import annotations
@@ -33,7 +30,7 @@ def test_json_array_uses_record_chunking_not_text_chunker():
     assert chunks != ["<TEXT_CHUNKER>"]  # the record path was taken
     joined = "\n".join(chunks)
     for i in range(10):
-        # records keep their ORIGINAL (json.dumps-spaced) form — every one survives
+        # Every record keeps its original text.
         assert f'"id": {i}' in joined  # no data loss
 
 
@@ -73,7 +70,7 @@ def test_csv_uses_record_chunking_header_as_own_node():
     chunks = c._prepare_raw_chunks(text, "csv")
     assert chunks != ["<TEXT_CHUNKER>"]  # the record path was taken
     assert chunks[0] == "id,name,score"  # header is its own first node
-    assert chunks.count("id,name,score") == 1  # NOT duplicated per group (MED-4)
+    assert chunks.count("id,name,score") == 1  # not repeated for every group
     joined = "\n".join(chunks)
     for row in rows:
         assert row in joined  # no data loss

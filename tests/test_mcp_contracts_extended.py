@@ -1,4 +1,4 @@
-"""Phase 0 MCP contract tests for core stable runtime surfaces."""
+"""Contracts of the MCP tools of the core profile."""
 
 import json
 from types import SimpleNamespace

@@ -1,4 +1,4 @@
-"""Golden regression tests for explicit memory profile synthesis."""
+"""Memory profiles compared with stored results."""
 
 from src.personalization import build_user_profile
 

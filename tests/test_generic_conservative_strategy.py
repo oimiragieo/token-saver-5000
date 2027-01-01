@@ -1,61 +1,18 @@
-"""Tests for the #137 generic conservative fallback strategy in
-CLIOutputOptimizer (TDD — written before implementation).
+"""Tests for the generic fallback strategy of CLIOutputOptimizer.
 
 Covers:
-- The 7 ordered sub-rules (a)-(g) of `_generic_conservative` in isolation
-- `filter(..., fallback_strategy=...)` wiring: only fires on "unknown",
-  `command_detected` stays truthful, `strategy_applied` reflects the
-  fallback, STRATEGY_MAP registration, default-None leaves other callers
-  (MCP tool / /v1/filter-cli / the wrap proxy) unaffected
-- A ~400-line synthetic "retry storm" fixture: >=30% savings with every
-  high-value identifier surviving
-- A genuinely unique-prose fixture: near-zero (<5%) savings — the honest
-  floor this strategy must respect, not manufacture fake compression on
-- The MUST-NOT guardrails: no global dedup, JSON/YAML structural lines
-  protected, frame elision never fires on <=8-frame blocks, blank runs
-  never collapse to zero, a distinct URL/UUID/error-code in a run exempts it
-
-codex adversarial-gate round 2 (2026-07-21) findings, all covered below:
-  1. `_mask_line` masks ONLY provable volatility (timestamps/UUIDs) —
-     NEVER plain integers/decimals — so a run of DISTINCT numeric data
-     (`processed batch 1..50`) never collapses (`TestDistinctNumericData`).
-  2. Structured JSON/YAML lines bypass generic dedup/collapse entirely,
-     regardless of length (`TestStructuredContentBypass`).
-  3. CR-resolution only fires on genuine progress/overwrite shape; a
-     `\\r`-separated DATA line survives whole (`TestCrResolve`).
-  4. Progress-noise drop never eats a spinner/percentage line that carries
-     real content — only the leading glyph is stripped (`TestProgressNoiseDrop`).
-  5. `extract_critical_identifiers` round-robins across pattern classes so
-     neither `numeric_literal` nor `symbol` can crowd the other out of the
-     reinjection footer (`test_identifier_preservation.py`).
-
-codex adversarial-gate round 3 (2026-07-22) findings, narrowing round 2:
-  1. Hex-masking DROPPED entirely from `_mask_line` (digits are valid hex
-     chars, so an 8+ digit id/counter collided with the hex-blob pattern
-     just like round 2's bare-number bug) — only timestamp/UUID shapes
-     (non-pure-digit) survive masking (`TestDistinctNumericData`).
-  2. `_is_structured_line` now detects JSON object/array/string SHAPE
-     (first/last char, O(1)) regardless of length, closing the >2000-char
-     gap that let long JSONL records lose protection (`TestStructuredContentBypass`).
-  3. CR-resolution narrowed further: a single `\\r` needs its ONE
-     pre-final segment to be entirely progress noise on its own; a
-     substantive segment that merely CONTAINS "%" (`discount 95%\\rprice=10`)
-     is no longer enough. Multiple `\\r`'s (>=3 segments) remains
-     sufficient signal on its own (`TestCrResolve`).
-
-codex adversarial-gate round 4 (2026-07-22, FINAL — convergence guardrail:
-simplify rather than keep special-casing two narrow-edge heuristics):
-  A. CR-resolution REMOVED ENTIRELY from the pipeline (not narrowed
-     further) — it contributed ~0 measured savings and was a signal-loss
-     source in every round (r1/r2/r3). A line containing `\\r` now passes
-     through completely unmodified except universal `\\r\\n` -> `\\n`
-     normalization (a deterministic encoding fix, never a heuristic
-     guess) (`TestCrResolve`, rewritten).
-  B. A blanket `_MAX_COLLAPSE_LINE_CHARS = 2000` length ceiling: no line
-     longer than this is EVER collapsed or masked, by exact-dup OR
-     masked-near-dup, superseding the need to keep perfecting a
-     JSON-primitive shape detector for arbitrarily large values
-     (`TestLengthCeiling`).
+- the rules of `_generic_conservative` in isolation
+- `filter(..., fallback_strategy=...)`: it applies only to "unknown" commands and to log output
+  that `_log_dedup` barely compresses, `command_detected` keeps the detected type and
+  `strategy_applied` names the fallback; without the parameter nothing changes
+- a log of repeated retries, which must shrink by at least 30% and keep every identifier
+- unique prose, which must stay almost unchanged (less than 5% savings)
+- the limits of the strategy: no deduplication across the whole text, JSON and YAML lines are
+  protected, blocks of up to 8 stack frames stay complete, blank runs never disappear, and a
+  run with distinct URLs, UUIDs or error codes stays complete
+- only timestamps and UUIDs are masked when lines are compared, never numbers or hex values
+- a line with ``\\r`` passes unchanged, apart from ``\\r\\n`` to ``\\n``
+- lines longer than `_MAX_COLLAPSE_LINE_CHARS` are never collapsed or masked
 """
 
 from __future__ import annotations
@@ -69,18 +26,7 @@ from src.identifier_preservation import apply_identifier_guard, extract_critical
 
 
 def _retry_storm_lines(n: int = 300) -> list[str]:
-    """`n` timestamped retry-log lines that mask to the IDENTICAL shape.
-
-    codex adversarial-gate finding 1 (2026-07-21): the ONLY thing that
-    varies line-to-line is the TIMESTAMP — a provably-volatile field that
-    is safe to mask. Earlier drafts embedded a plain incrementing "attempt
-    {i}" counter in the message text; since #137's fix deliberately never
-    masks plain integers (a counter might be MEANINGFUL, distinct data),
-    that shape no longer collapses — which is the correct, signal-safe
-    behavior, not a bug. This fixture represents the (very common)
-    real-world case of a service logging the IDENTICAL message repeatedly
-    with nothing but a new timestamp each time.
-    """
+    """`n` retry log lines that differ only in their timestamp, so they mask to one shape."""
     lines = []
     for i in range(n):
         minute, second = divmod(i, 60)
@@ -90,9 +36,7 @@ def _retry_storm_lines(n: int = 300) -> list[str]:
 
 
 def _distinct_batch_lines(n: int = 20) -> list[str]:
-    """`n` lines that are STRUCTURALLY similar but carry genuinely DISTINCT
-    numeric/text data per line (codex finding 1's canonical example) — must
-    NEVER collapse, since the varying content is meaningful, not noise."""
+    """`n` lines of the same form with different data, which must never collapse."""
     return [f"processed batch {i}: {i * 137} records, ${i * 42}.50 total" for i in range(n)]
 
 
@@ -107,21 +51,15 @@ def _python_traceback_lines(n_frames: int = 38) -> list[str]:
 
 
 def build_retry_storm_fixture() -> tuple[str, list[str]]:
-    """A ~400-line synthetic verbose tool-output blob: progress spam, a
-    300-line timestamped retry storm, 10 exact-duplicate npm warnings, a
-    38-frame Python traceback, and a handful of genuinely unique data rows
-    carrying execution-critical identifiers.
+    """About 400 lines of tool output and the identifiers that must remain in it.
 
-    Returns ``(blob_text, critical_identifier_substrings_that_must_survive)``.
+    The output consists of progress lines, 300 retry messages with timestamps, 10 equal npm
+    warnings, a Python traceback with 38 frames and a few unique lines with identifiers.
     """
     lines: list[str] = []
 
-    # Progress-bar spam — dropped entirely. Uses dots-only noise (not bare
-    # "N%" lines): a literal "%" anywhere in the blob trips
-    # CLIOutputOptimizer.detect_command's coarse `\d+%|\r|spinner` heuristic
-    # and misclassifies the WHOLE document as "progress_output" rather than
-    # "unknown" — which would route through `_progress_strip` instead of
-    # exercising the generic fallback this fixture is meant to prove out.
+    # Progress lines, which are dropped. They contain only dots, because a "%" anywhere makes
+    # detect_command classify the whole text as "progress_output" instead of "unknown".
     lines.append("Connecting to upstream service...")
     lines.append("..")
     lines.append("...")
@@ -213,12 +151,8 @@ class TestStrategyMapAndFilterWiring:
 
 
 # ---------------------------------------------------------------------------
-# #137c — log_output falls back to the generic pipeline when _log_dedup
-# (consecutive-EXACT-only) barely compresses. The classifier routes nearly
-# all structured multi-line output to `log_output`, so stack traces and
-# timestamp-cycling logs (the two highest-value shapes) get ~0% from
-# _log_dedup; the generic pipeline's frame-elision + timestamp-mask fixes
-# them. Scoped to log_output + fallback_strategy="generic" opt-in ONLY.
+# log_output uses the generic strategy if _log_dedup, which removes only consecutive exact
+# duplicates, barely compresses. This needs fallback_strategy="generic".
 # ---------------------------------------------------------------------------
 
 
@@ -283,9 +217,7 @@ class TestLogOutputGenericFallback137c:
         assert self._char_savings_pct(_TS_CYCLE, result.filtered_text) > 20.0
 
     def test_log_output_exact_dup_storm_keeps_log_dedup(self):
-        # 80 consecutive identical lines: _log_dedup nails it (~98%). The
-        # fallback MUST NOT fire (generic is not a superset for short/oversized
-        # /structured lines — only trigger it when _log_dedup under-compresses).
+        # _log_dedup compresses 80 identical lines well, so the fallback must not run.
         blob = "\n".join(["checkpoint saved for shard, continuing"] * 80)
         assert self.opt.detect_command(blob) == "log_output"
         result = self.opt.filter(blob, fallback_strategy="generic")
@@ -294,8 +226,7 @@ class TestLogOutputGenericFallback137c:
         assert self._char_savings_pct(blob, result.filtered_text) >= 95.0
 
     def test_fallback_only_applies_to_log_output_not_other_known_types(self):
-        # git_diff and test_output keep their dedicated strategy even with the
-        # opt-in — #137c makes log_output the SINGLE exception.
+        # git_diff and test_output keep their own strategy even with the fallback enabled.
         git_diff = (
             "diff --git a/src/main.py b/src/main.py\n"
             "index abc1234..def5678 100644\n"
@@ -332,9 +263,7 @@ class TestLogOutputGenericFallback137c:
         assert result.filtered_text == self.opt._log_dedup(_REPEATED_TRACEBACK)
 
     def test_log_output_distinct_lines_not_corrupted_after_fallback(self):
-        # A collapsible cycling block + 3 DISTINCT error lines. The fallback
-        # runs (cycling collapses), but every distinct error line survives
-        # verbatim (distinct masks + the error-code exemption).
+        # The repeated lines are shortened, the three different error lines are kept.
         blob = (
             _TS_CYCLE
             + "\n"
@@ -353,27 +282,15 @@ class TestLogOutputGenericFallback137c:
             assert token in result.filtered_text, f"distinct token {token!r} was lost"
 
     def test_log_output_masked_collapse_preserves_temporal_envelope(self):
-        # #137c codex adversarial-gate (2026-07-22, gpt-5.6-sol): flagged that
-        # masking timestamps + collapsing a cycling run erases mid-run reset
-        # boundaries that _log_dedup preserved. Resolution: OVERRIDE the
-        # suggested reset-boundary DETECTION (fragile timestamp-parsing
-        # special-casing the #137-round-4 convergence guardrail forbids) and
-        # instead LOCK the actual safety property the concern rests on -- the
-        # masked-run collapse preserves the FIRST and LAST line of the run
-        # VERBATIM plus a "similar" (not "repeated") count annotation, so the
-        # temporal ENVELOPE (start ts .. end ts, N events, near-dup not exact)
-        # is never silently erased. Scope note: this is LLM-context
-        # compression, not log forensics; the same masked-collapse ships on the
-        # #137 `unknown` path (4 codex rounds). If a future change drops the
-        # first/last-line preservation, this test fails.
+        # Collapsing a run must keep its first and last line verbatim and count the lines in
+        # between, so the start, the end and the number of events remain visible.
         first = "2026-01-01T00:00:01.000Z [WARN] connection retry to primary"
         last = "2026-01-01T00:00:04.000Z [WARN] connection retry to primary"
         result = self.opt.filter(_TS_CYCLE, fallback_strategy="generic")
         out_lines = result.filtered_text.splitlines()
         assert out_lines[0] == first, "start of the temporal envelope must survive verbatim"
         assert out_lines[-1] == last, "end of the temporal envelope must survive verbatim"
-        # near-dup marker ("similar"), NOT the exact-dup marker ("repeated"):
-        # signals the elided lines were not byte-identical.
+        # "similar" instead of "repeated": the removed lines were not identical.
         assert "similar lines elided" in result.filtered_text
 
 
@@ -383,12 +300,10 @@ class TestLogOutputGenericFallback137c:
 
 
 class TestCrResolve:
-    """codex adversarial-gate round 4 (2026-07-22): CR-resolution was
-    REMOVED entirely from the pipeline (not just narrowed further). It
-    contributed ~0 measured savings and was a signal-loss source in every
-    prior round. A line containing `\\r` now passes through completely
-    unmodified -- only universal `\\r\\n` -> `\\n` normalization still
-    applies (a deterministic encoding fix, never a heuristic guess)."""
+    """Carriage returns are not interpreted.
+
+    A line with ``\\r`` passes unchanged. Only ``\\r\\n`` is normalized to ``\\n``.
+    """
 
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -402,10 +317,7 @@ class TestCrResolve:
         assert "\r" not in result  # CRLF normalized away, not a lone \r
 
     def test_lone_cr_data_line_passes_through_verbatim(self):
-        """The exact regression this round closes: a `\\r`-separated DATA
-        line must NEVER lose a field, regardless of segment count or
-        content shape -- CR is no longer interpreted as an overwrite
-        signal AT ALL."""
+        """A data line that contains ``\\r`` keeps every field."""
         text = "field1\rfield2\rfield3"
         result = self.opt._generic_conservative(text)
         assert result == text
@@ -413,20 +325,14 @@ class TestCrResolve:
         assert "field2" in result
         assert "field3" in result
 
-    def test_cr_percentage_sequence_no_longer_resolved(self):
-        """A genuine multi-frame progress sequence is NO LONGER collapsed
-        to its final frame -- the whole heuristic class was removed, so
-        this now passes through unmodified too (an intentional, documented
-        trade-off: CR-resolution added negligible savings but was a
-        repeated signal-loss source)."""
+    def test_cr_percentage_sequence_is_kept(self):
+        """Percentages that are overwritten with carriage returns are not shortened."""
         text = "Downloading 10%\rDownloading 50%\rDownloading 100%\nNext line"
         result = self.opt._generic_conservative(text)
         assert result == text
 
     def test_cr_single_overwrite_with_real_pre_segment_survives_whole(self):
-        """The exact codex-reported bug from round 3, now trivially true
-        under blanket removal: a single `\\r` whose pre-segment is real
-        data ("discount 95%") survives fully intact."""
+        """Text before a single `\\r`, such as "discount 95%", is kept."""
         text = "discount 95%\rprice=10"
         result = self.opt._generic_conservative(text)
         assert result == text
@@ -439,11 +345,7 @@ class TestCrResolve:
         assert result == text
 
     def test_spinner_sequence_with_lone_cr_passes_through(self):
-        """The embedded `\\r`s survive intact (finding 3 removed) -- the
-        LEADING spinner glyph on the whole "line" is separately stripped
-        by the unrelated, already-confirmed-fixed finding-4 rule, which
-        keeps everything after the glyph (including the internal `\\r`s)
-        verbatim."""
+        """Only the leading spinner character is removed. The rest keeps its ``\\r``."""
         text = "⠋ loading\r⠙ loading\r⠹ loading\nDone"
         result = self.opt._generic_conservative(text)
         assert "\r" in result
@@ -482,17 +384,14 @@ class TestProgressNoiseDrop:
         assert result == "Working\nDone"
 
     def test_spinner_with_real_content_keeps_message(self):
-        """codex finding 4: a spinner-LED line with real content must NOT
-        be dropped wholesale — only the leading glyph is stripped, the
-        message survives."""
+        """A spinner line with a message loses the spinner character, not the message."""
         text = "⠋ candidate accepted\nDone"
         result = self.opt._generic_conservative(text)
         assert "candidate accepted" in result
         assert "⠋" not in result
 
     def test_spinner_with_bare_percentage_still_drops(self):
-        """A spinner immediately followed by JUST a percentage (no other
-        substantive tokens) is still ENTIRELY progress -- drops."""
+        """A spinner followed only by a percentage is progress output and is removed."""
         text = "Downloading\n⠋ 45%\nDone"
         result = self.opt._generic_conservative(text)
         assert "45%" not in result
@@ -509,7 +408,7 @@ class TestProgressNoiseDrop:
 
 
 # ---------------------------------------------------------------------------
-# (c) exact-dup collapse + the JSON/YAML structural-line MUST-NOT
+# (c) exact duplicates and the protection of JSON and YAML lines
 # ---------------------------------------------------------------------------
 
 
@@ -552,10 +451,7 @@ class TestMaskedNearDupCollapse:
         self.opt = CLIOutputOptimizer()
 
     def test_masked_near_dup_run_collapses_to_first_and_last(self):
-        # Varies ONLY by timestamp (a provably-volatile field) -- the
-        # message is byte-identical across all 8 lines, so they group and
-        # collapse. (Varying by a plain counter is covered separately by
-        # TestDistinctNumericData -- that must NEVER collapse.)
+        # The lines differ only in their timestamp, so they collapse.
         lines = [f"2026-07-21T10:00:{i:02d}.000Z [WARN] retry connecting to db" for i in range(8)]
         result = self.opt._generic_conservative("\n".join(lines))
         assert lines[0] in result
@@ -572,9 +468,7 @@ class TestMaskedNearDupCollapse:
         assert "elided" not in result
 
     def test_masked_run_containing_url_is_not_collapsed(self):
-        # The SAME URL on every line (only the timestamp varies -- masked,
-        # so this run WOULD group) -- the embedded URL must still exempt
-        # it from collapse.
+        # Only the timestamp varies, but a line with a URL must not be collapsed.
         lines = [
             f"2026-07-21T10:00:{i:02d}.000Z [WARN] health check failed for "
             f"https://svc.internal/api/v2/health"
@@ -618,8 +512,7 @@ class TestMaskedNearDupCollapse:
         assert "similar lines elided" not in result
 
     def test_common_log_level_word_alone_does_not_exempt_the_run(self):
-        # WARN/ERROR/INFO are common log-level tags, not distinct error
-        # codes — a run of otherwise-identical lines must still collapse.
+        # Log levels are not error codes, so lines that differ only in time are combined.
         lines = [f"2026-07-21T10:00:{i:02d}.000Z [WARN] retry to db" for i in range(8)]
         result = self.opt._generic_conservative("\n".join(lines))
         assert "similar lines elided" in result
@@ -635,8 +528,7 @@ class TestMaskedNearDupCollapse:
         assert "TS\x00" not in result
 
     def test_uuid_masked_as_one_unit_by_mask_line(self):
-        """Direct unit check on `_mask_line`: a full UUID masks to ONE
-        placeholder (not partially, via the 8-char hex rule alone)."""
+        """A UUID is replaced by one placeholder."""
         from src.cli_output_optimizer import _mask_line
 
         a = _mask_line("request 550e8400-e29b-41d4-a716-446655440000 done")
@@ -655,7 +547,7 @@ class TestMaskedNearDupCollapse:
 
 
 # ---------------------------------------------------------------------------
-# codex adversarial-gate finding 1: distinct numeric data must NEVER collapse
+# Distinct numeric data never collapses
 # ---------------------------------------------------------------------------
 
 
@@ -664,10 +556,7 @@ class TestDistinctNumericData:
         self.opt = CLIOutputOptimizer()
 
     def test_distinct_batch_lines_survive_uncollapsed(self):
-        """The canonical codex example: 20 `processed batch N: <distinct>`
-        lines, each carrying genuinely different record counts and dollar
-        amounts, must survive byte-identical -- a plain incrementing
-        number is never provable noise."""
+        """20 lines `processed batch N: ...` with different counts and amounts are not changed."""
         lines = _distinct_batch_lines(20)
         text = "\n".join(lines)
         result = self.opt._generic_conservative(text)
@@ -690,8 +579,7 @@ class TestDistinctNumericData:
         assert result == text
 
     def test_timestamp_only_varying_run_collapses_but_counter_varying_does_not(self):
-        """The codex-mandated pairing test: 20 lines varying ONLY by
-        timestamp collapse; 20 lines varying by a distinct counter do not."""
+        """Lines that differ in the timestamp collapse, lines that differ in a counter do not."""
         ts_only = [f"2026-07-21T10:00:{i:02d}.000Z [INFO] heartbeat ok" for i in range(20)]
         ts_result = self.opt._generic_conservative("\n".join(ts_only))
         assert "similar lines elided" in ts_result
@@ -702,22 +590,15 @@ class TestDistinctNumericData:
         assert "similar lines elided" not in counter_result
 
     def test_distinct_8_digit_ids_survive_uncollapsed(self):
-        """codex round 3 finding 1: digits are valid hex characters, so the
-        round-2 hex-blob mask (`\\b[0-9a-fA-F]{8,}\\b`) matched an 8+ digit
-        plain id/counter just as readily as a real hash -- "batch
-        12345678" and "batch 12345679" masked IDENTICALLY and could
-        collapse as if they were the same noisy line. Hex-masking is now
-        dropped entirely; a run of distinct 8-digit ids must survive."""
+        """Eight-digit ids look like hex values and must not be masked as such."""
         lines = [f"batch {12345678 + i}: processing" for i in range(10)]
         text = "\n".join(lines)
         result = self.opt._generic_conservative(text)
         assert result == text
         assert "similar lines elided" not in result
 
-    def test_mask_line_no_longer_collapses_distinct_hex_looking_digit_runs(self):
-        """Direct unit check on `_mask_line`: two DIFFERENT 8-digit runs
-        (each individually valid hex) must mask DIFFERENTLY now -- the old
-        hex-blob rule made them mask identically."""
+    def test_mask_line_keeps_distinct_hex_looking_digit_runs(self):
+        """Different numbers of eight digits stay different, although they are valid hex."""
         from src.cli_output_optimizer import _mask_line
 
         a = _mask_line("batch 12345678: processing")
@@ -726,7 +607,7 @@ class TestDistinctNumericData:
 
 
 # ---------------------------------------------------------------------------
-# codex adversarial-gate finding 2: JSON/YAML structured content bypass
+# JSON and YAML lines bypass deduplication
 # ---------------------------------------------------------------------------
 
 
@@ -741,9 +622,7 @@ class TestStructuredContentBypass:
         assert result == text  # every JSONL record survives byte-identical
 
     def test_jsonl_exact_duplicate_records_not_collapsed(self):
-        """Repeated IDENTICAL JSON records (e.g. heartbeat events) must not
-        be collapsed to "(repeated N times)" -- that is no longer valid
-        JSONL and silently deletes the array's true record count."""
+        """Identical JSON records are kept, so that the output is valid JSONL."""
         lines = ['{"event": "heartbeat", "status": "ok"}'] * 10
         text = "\n".join(lines)
         result = self.opt._generic_conservative(text)
@@ -781,11 +660,7 @@ class TestStructuredContentBypass:
         assert not _is_structured_line("2026-07-21T10:00:00.000Z [WARN] retry failed")
 
     def test_oversized_json_object_line_not_collapsed_when_repeated(self):
-        """codex round 3 finding 2: the old length cap made a JSON record
-        line LOSE structured-content protection past 2000 chars, so
-        repeated (or near-dup) oversized JSONL records could collapse,
-        corrupting syntax and deleting cardinality. A >2000-char IDENTICAL
-        JSON object line must still be protected from exact-dup collapse."""
+        """Identical JSON lines of more than 2000 characters are not collapsed."""
         long_line = '{"event": "heartbeat", "payload": "' + ("x" * 2100) + '"}'
         assert len(long_line) > 2000
         lines = [long_line] * 8
@@ -825,24 +700,18 @@ class TestStructuredContentBypass:
 
 
 # ---------------------------------------------------------------------------
-# codex adversarial-gate round 4, item B: blanket length ceiling
+# Length limit
 # ---------------------------------------------------------------------------
 
 
 class TestLengthCeiling:
-    """A line longer than `_MAX_COLLAPSE_LINE_CHARS` (2000) is NEVER
-    collapsed or masked, by exact-dup OR masked-near-dup -- a blanket
-    conservative guard that supersedes the need to perfect a JSON-
-    primitive shape detector for arbitrarily large, non-JSON-shaped
-    values too (e.g. a long plain-text line, not just JSON)."""
+    """Lines longer than `_MAX_COLLAPSE_LINE_CHARS` are never collapsed or masked."""
 
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
 
     def test_oversized_plain_text_line_repeated_not_collapsed(self):
-        """A >2000-char line that is NOT JSON/YAML-shaped (so it would
-        have relied purely on the length ceiling, not the structured-
-        content bypass) must still never be exact-dup collapsed."""
+        """Identical plain text lines of more than 2000 characters are not collapsed."""
         long_line = "processing record with payload=" + ("z" * 2000)
         assert len(long_line) > 2000
         lines = [long_line] * 6
@@ -921,8 +790,7 @@ class TestStackFrameElision:
         second = [ln.replace("function_", "cause_function_") for ln in second]
         text = "\n".join(first + ["Caused by: ValueError: root cause"] + second)
         result = self.opt._generic_conservative(text)
-        # Each 9-frame block elides INDEPENDENTLY (2 elided each), not
-        # merged into one 18-frame block (which would elide 11).
+        # Each block of 9 frames is shortened separately, 2 frames each.
         assert result.count("(2 frames elided)") == 2
         assert "Caused by: ValueError: root cause" in result
 
@@ -988,11 +856,12 @@ class TestTimestampOnlyLineDrop:
     def test_message_bearing_line_keeps_its_timestamp_prefix(self):
         text = "2026-07-21T10:00:00.000Z [ERROR] disk full on /data"
         result = self.opt._generic_conservative(text)
-        assert result == text  # never strip a timestamp PREFIX off a message
+        # A time before a message is kept.
+        assert result == text
 
 
 # ---------------------------------------------------------------------------
-# Comprehensive fixture: retry storm >=30% savings, identifiers survive
+# Retries: at least 30% shorter, and identifiers are kept
 # ---------------------------------------------------------------------------
 
 
@@ -1003,8 +872,7 @@ class TestRetryStormFixture:
     def test_retry_storm_compresses_at_least_30_pct_with_identifiers_surviving(self):
         blob, critical_ids = build_retry_storm_fixture()
 
-        # Mirror the production compress_tool_output pipeline: extract
-        # BEFORE compression, run the generic fallback strategy, guard AFTER.
+        # Like compress_tool_output: extract the tokens, apply the strategy, restore them.
         critical_tokens = extract_critical_identifiers(blob)
         result = self.opt.filter(blob, fallback_strategy="generic")
         assert result.command_detected == "unknown"
@@ -1026,7 +894,7 @@ class TestRetryStormFixture:
         assert "frames elided" in result.filtered_text
 
 
-class TestUniqueProseHonestFloor:
+class TestUniqueProse:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
 

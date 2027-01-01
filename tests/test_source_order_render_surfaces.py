@@ -1,14 +1,7 @@
-"""Source-order render locks for the code skeleton + multi-level skeleton surfaces.
+"""Code skeletons and multi-level skeletons keep the order of the document.
 
-World-class compression audit #2 (2026-07-07) fixed the TEXT skeleton to render in
-document order (semantic_compressor.py). Fable's follow-up audit found two OTHER
-render surfaces still emitting importance order:
-  - code_compressor.generate_code_skeleton (code files read via read_skeleton)
-  - multi_level_skeleton.generate_multi_level_skeleton (the multilevel MCP tool)
-
-These locks force importance order to DIVERGE from document order and assert each
-surface renders in document order regardless. Model-free (no embedding model): the
-code test hand-builds chunks + graph; the multi-level test calls a pure function.
+Nodes are selected by importance and rendered in source order. The tests use importance values
+that do not follow the source order, and no embedding model.
 """
 
 import networkx as nx
@@ -32,14 +25,12 @@ def _chunk(cid: str, name: str, start_line: int, importance: float) -> CodeChunk
 
 
 class TestCodeSkeletonRendersInSourceOrder:
-    """generate_code_skeleton must render selected functions in source-line order,
-    not importance order (audit #2, code surface)."""
+    """generate_code_skeleton renders functions in the order of their source lines."""
 
     def test_functions_render_in_start_line_order_not_importance(self) -> None:
         file_id = "srcorder_test.py"
-        # Source order: fn_a(10) -> fn_b(20) -> fn_c(30).
-        # Importance order (desc): fn_b(0.9) -> fn_c(0.5) -> fn_a(0.1) -- REVERSED-ish
-        # vs source, so the pre-fix render loop would emit b, c, a.
+        # Source order: fn_a (10), fn_b (20), fn_c (30).
+        # Order of importance: fn_b (0.9), fn_c (0.5), fn_a (0.1).
         chunks = [
             _chunk(f"{file_id}::fn_a", "fn_a", start_line=10, importance=0.1),
             _chunk(f"{file_id}::fn_b", "fn_b", start_line=20, importance=0.9),
@@ -65,13 +56,10 @@ class TestCodeSkeletonRendersInSourceOrder:
 
 
 class TestMultiLevelSkeletonRendersInInputOrder:
-    """generate_multi_level_skeleton must render each tier in the caller's input
-    (document) order, selecting membership by importance (audit #2, multilevel
-    surface)."""
+    """generate_multi_level_skeleton renders each level in the order of the document."""
 
     def _nodes(self):
-        # Input/document order n0..n4; importance deliberately NOT monotonic with
-        # position so importance-order != document-order.
+        # Document order is n0 to n4. The importance does not follow it.
         return [
             {"node_id": "d_n0", "text": "ALPHA", "importance": 0.20},
             {"node_id": "d_n1", "text": "BETA", "importance": 0.95},

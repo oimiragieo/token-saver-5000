@@ -112,21 +112,19 @@ class TestImportanceClassifier:
 
         # Typos that should still be detected (80%+ similar to real keywords)
         typo_phrases = [
-            "I have a severe peanut alergy",  # "alergy" → "allergy" (92.3% similar)
-            "I am alergic to shellfish",  # "alergic" → "allergic" (93.3% similar)
-            "This is a sevear reaction",  # "sevear" → "severe" (83.3% similar)
-            "Life threatning condition",  # "threatning" → "threatening" (95.2% similar)
-            "Deadley poison",  # "deadley" → "deadly" (92.3% similar)
+            "I have a severe peanut alergy",  # "alergy" -> "allergy" (92.3% similar)
+            "I am alergic to shellfish",  # "alergic" -> "allergic" (93.3% similar)
+            "This is a sevear reaction",  # "sevear" -> "severe" (83.3% similar)
+            "Life threatning condition",  # "threatning" -> "threatening" (95.2% similar)
+            "Deadley poison",  # "deadley" -> "deadly" (92.3% similar)
         ]
 
         for phrase in typo_phrases:
             msg = Message(role="user", content=phrase, turn_index=0)
             importance = classifier.classify(msg)
-            assert importance == ImportanceLevel.CRITICAL, (
-                f"SAFETY FAILURE: Typo not detected as CRITICAL: '{phrase}'\n"
-                f"Got: {importance.value}, Expected: CRITICAL\n"
-                f"This could lead to medical information being lost!"
-            )
+            assert (
+                importance == ImportanceLevel.CRITICAL
+            ), f"the misspelled phrase '{phrase}' must be critical, got {importance.value}"
 
 
 class TestHeuristicCompressor:

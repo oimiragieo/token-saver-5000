@@ -1,12 +1,7 @@
-"""
-Tests for should_compress assessment handler (v0.9.2+).
+"""Tests for the should_compress handler.
 
-Covers:
-- Extension-based binary detection
-- Content sniffing for unknown extensions
-- Token estimation heuristics
-- Path security validation (CWE-22)
-- All recommendation paths: SKIP, DIRECT_READ, COMPRESS, CONVERT_THEN_COMPRESS
+They cover the detection of binary files, the token estimate, the path validation (CWE-22) and
+the recommendations SKIP, DIRECT_READ, COMPRESS and CONVERT_THEN_COMPRESS.
 """
 
 import json

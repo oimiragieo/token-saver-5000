@@ -1,7 +1,4 @@
-"""blind spot detector — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the blind spot detector."""
 
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -28,7 +25,7 @@ class TestBlindSpotDetector:
         return detector, compressor
 
     def test_urgency_levels(self):
-        """Cover lines 90-95 - all urgency levels."""
+        """All urgency levels."""
         detector, _ = self._make_detector()
         # critical: score >= 0.6
         level, score = detector._calculate_urgency(0.8, 0.8)
@@ -44,7 +41,7 @@ class TestBlindSpotDetector:
         assert level == "low"
 
     def test_analyze_response_with_retrieved_relevant(self):
-        """Cover lines 145, 149 - relevant content was retrieved."""
+        """Relevant content was retrieved."""
         import networkx as nx
 
         detector, compressor = self._make_detector()
@@ -63,7 +60,7 @@ class TestBlindSpotDetector:
             assert report.total_blind_spots == 0
 
     def test_analyze_response_high_spots(self):
-        """Cover lines 187-193 - high urgency blind spots."""
+        """High urgency blind spots."""
         import networkx as nx
 
         detector, compressor = self._make_detector()
@@ -84,7 +81,7 @@ class TestBlindSpotDetector:
             assert report.total_blind_spots > 0
 
     def test_validate_response_critical(self):
-        """Cover line 316 - validate finds critical blind spots."""
+        """Validate finds critical blind spots."""
         detector, compressor = self._make_detector()
         mock_report = MagicMock()
         mock_report.critical_blind_spots = 2
@@ -95,7 +92,7 @@ class TestBlindSpotDetector:
             assert "incomplete" in msg
 
     def test_hallucination_detector_no_graph(self):
-        """Cover line 356 - hallucination detector with no graph."""
+        """Hallucination detector with no graph."""
         from src.blind_spot_detector import HaloEffectDetector
 
         compressor = MagicMock()

@@ -1,14 +1,7 @@
-"""
-Tests for OpenTelemetry distributed tracing.
+"""Tests for tracing with OpenTelemetry.
 
-This module validates the observability framework added in v0.7.0, including:
-- OpenTelemetry tracer configuration
-- Span creation and context management
-- Async context propagation via contextvars
-- Exception handling and recording
-- Trace context extraction for logging
-- OTLP export with console fallback
-- Graceful degradation when OTEL unavailable
+They cover the configuration, spans, async context, exceptions, trace ids in logs, the export
+and the behavior without OpenTelemetry.
 """
 
 import asyncio

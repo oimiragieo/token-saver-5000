@@ -1,4 +1,4 @@
-"""Golden-ish regression tests for prompt version comparison output."""
+"""Comparison of prompt versions, compared with stored results."""
 
 from src.prompt_registry import PromptRegistry
 

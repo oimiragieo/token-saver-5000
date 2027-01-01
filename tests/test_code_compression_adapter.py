@@ -1,14 +1,6 @@
 """
-Tests for CodeCompressionAdapter v0.9.0 fixes.
-
-These tests verify the bug fixes for v0.9.0:
-- P0-1: SkeletonResponse constructor
-- P0-2: FidelityLevel.BALANCED (fixed to DETAILED)
-- P1-1: node_map population for code skeletons
-- P1-2: Search semantic with appropriate embedding models
-- P2-2: file_id with slashes support
-
-v0.9.0 - Semantic Fidelity Encoding & Programmer UX
+Tests for CodeCompressionAdapter: skeletons and their node map, fidelity levels, search, file
+ids with slashes, and deletion.
 """
 
 import asyncio
@@ -17,7 +9,7 @@ import numpy as np
 
 
 class TestCodeSkeletonWithNodeMap:
-    """Test that read_skeleton on code files returns populated node_map (P1-1 fix)"""
+    """read_skeleton returns a populated node_map for code files."""
 
     def test_code_skeleton_has_populated_node_map(self):
         """Test that code file skeleton returns non-empty node_map"""
@@ -78,7 +70,6 @@ class TestCodeSkeletonWithNodeMap:
             # Verify it's a SkeletonResponse
             assert isinstance(skeleton, SkeletonResponse)
 
-            # P1-1 fix: node_map should be populated
             assert skeleton.node_map is not None
             assert len(skeleton.node_map) > 0
 
@@ -164,7 +155,7 @@ def test_search_ranks_across_batches_and_uses_one_query_per_model():
 
 
 class TestFileIdWithSlashes:
-    """Test that file_id with slashes (like src/main.py) works correctly (P2-2 fix)"""
+    """A file_id may contain slashes, such as src/main.py."""
 
     def test_search_filters_text_nodes_correctly(self):
         """A file ID that is a prefix of another one only matches its own nodes."""
@@ -213,7 +204,7 @@ class TestFileIdWithSlashes:
             # Get returned node IDs
             node_ids = [r[0] for r in results]
 
-            # With P2-2 fix, only nodes starting with "src/main.py::" should match
+            # Only nodes that start with "src/main.py::" match.
             for node_id in node_ids:
                 assert node_id.startswith("src/main.py::") or node_id.startswith(
                     "src/main.py_"
@@ -260,7 +251,7 @@ class TestModulateRegionForCodeFiles:
             assert "process" in result
 
     def test_modulate_code_detailed_fidelity(self):
-        """Test DETAILED fidelity (was BALANCED - P0-2 fix)"""
+        """Test the DETAILED fidelity level."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
             from src.semantic_compressor import FidelityLevel
@@ -281,7 +272,6 @@ class TestModulateRegionForCodeFiles:
             }
             adapter._code_compressor = mock_code
 
-            # Test DETAILED fidelity (BALANCED doesn't exist - P0-2)
             result = adapter._modulate_code_region(
                 node_ids=["src/util.py::process"], fidelity=FidelityLevel.DETAILED
             )
@@ -325,7 +315,6 @@ class TestValidateNodeIdsWithSlashesAndColons:
 
     def test_extract_file_id_from_code_node(self):
         """Test file_id extraction from code node with :: separator"""
-        # This tests the fix in compression_handlers.py line 84-91
         node_id = "src/utils/helpers.py::format_data"
 
         # Extract file_id (should handle :: separator)
@@ -409,13 +398,12 @@ class TestSkeletonTokensDocumentation:
 
 
 class TestFidelityLevelBalancedDoesNotExist:
-    """Test that BALANCED was correctly replaced with DETAILED (P0-2 fix)"""
+    """The adapter uses only members of FidelityLevel."""
 
     def test_balanced_fidelity_not_in_enum(self):
-        """Verify BALANCED is not a valid FidelityLevel value"""
+        """BALANCED is not a fidelity level."""
         from src.semantic_compressor import FidelityLevel
 
-        # BALANCED should not exist
         assert not hasattr(FidelityLevel, "BALANCED")
 
         # Valid levels should exist
@@ -430,7 +418,7 @@ class TestDeletionDoesNotOverreach:
     """Test that delete_document doesn't affect files with shared prefixes"""
 
     def test_text_deletion_does_not_affect_similar_prefix(self):
-        """Deleting 'src/mod' should NOT delete 'src/module.py' text chunks"""
+        """Deleting 'src/mod' does not delete text chunks of 'src/module.py'."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             # Two files sharing prefix
@@ -452,7 +440,7 @@ class TestDeletionDoesNotOverreach:
             # Delete the shorter prefix file
             result = adapter.delete_document("src/mod")
 
-            # Should have deleted src/mod but NOT src/module.py
+            # src/mod is deleted, src/module.py is not.
             assert result is True
             assert "src/mod" not in mock_text.graphs
             assert "src/module.py" in mock_text.graphs
@@ -467,7 +455,7 @@ class TestDeletionDoesNotOverreach:
             assert "src/module.py_n1" in mock_text.chunks
 
     def test_code_deletion_does_not_affect_similar_prefix(self):
-        """Deleting 'src/mod.py' should NOT delete 'src/module.py' code chunks"""
+        """Deleting 'src/mod.py' does not delete code chunks of 'src/module.py'."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -494,7 +482,7 @@ class TestDeletionDoesNotOverreach:
             # Delete the shorter prefix file
             result = adapter.delete_document("src/mod.py")
 
-            # Should have deleted src/mod.py but NOT src/module.py
+            # src/mod.py is deleted, src/module.py is not.
             assert result is True
             assert "src/mod.py" not in mock_code.graphs
             assert "src/module.py" in mock_code.graphs
@@ -512,32 +500,15 @@ class TestDeletionDoesNotOverreach:
             assert "src/mod.py" not in adapter._code_file_ids
 
 
-class TestDeleteDocumentFromMemoryPropertyCopy:
-    """Regression lock for the CodeCompressionAdapter.chunks/@property copy bug.
+class TestDeleteDocumentFromMemory:
+    """delete_document_from_memory removes chunks from the underlying compressors.
 
-    Root cause (caught by Bucket B E2E sweep, 2026-05-17):
-    CodeCompressionAdapter.chunks, .graphs, and .file_metadata are @property
-    descriptors that return dict(self._text_compressor.chunks) -- a NEW COPY
-    each access.  The original delete_document handler did:
-
-        chunks_to_delete = [k for k in compressor.chunks.keys() ...]
-        for chunk_id in chunks_to_delete:
-            del compressor.chunks[chunk_id]   # <-- deletes from the COPY
-
-    The del operated on the throw-away copy, leaving the real underlying
-    dict untouched.  Calling list_documents immediately after would still
-    show the file because self._text_compressor.chunks still held all keys.
-
-    Fix: added delete_document_from_memory() to CodeCompressionAdapter that
-    directly accesses self._text_compressor.chunks (the real dict).
+    ``chunks``, ``graphs`` and ``file_metadata`` of the adapter return copies, so deleting
+    from them would have no effect.
     """
 
     def test_property_chunks_returns_copy_not_reference(self):
-        """Verify that compressor.chunks IS a copy -- del on it is a no-op.
-
-        This test exists to DOCUMENT the footgun, not to fix it.  It must
-        continue to pass (the property is intentionally a copy for safety).
-        """
+        """compressor.chunks returns a copy, so deleting from it changes nothing."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             real_chunks = {"doc1_n0": Mock(), "doc1_n1": Mock()}
@@ -553,18 +524,14 @@ class TestDeleteDocumentFromMemoryPropertyCopy:
             copy_a = adapter.chunks
             del copy_a["doc1_n0"]
 
-            # The real underlying dict is UNCHANGED -- del was a no-op
-            assert (
-                "doc1_n0" in mock_text.chunks
-            ), "Property returned a reference, not a copy -- the contract changed!"
+            # The dict of the compressor still contains the node.
+            assert "doc1_n0" in mock_text.chunks, "chunks returned a reference, not a copy"
 
     def test_delete_document_from_memory_spares_prefix_sibling_documents(self):
-        """codex#1 data-loss regression (2026-07-13): bare k.startswith(file_id)
-        also deleted PREFIX-SIBLING documents. Deleting 'foo' must NOT remove
-        'foobar_n0', and deleting 'foo_bar' must NOT remove 'foo_bar_baz_n0'
-        (file_ids legally contain underscores). extract_file_id_from_node
-        inverts the '{file_id}_n{i}' + '{file_id}::{sym}' formats so only the
-        exact document's chunks are removed."""
+        """Only the chunks of the exact document are removed.
+
+        Deleting 'foo' keeps 'foobar_n0', and deleting 'foo_bar' keeps 'foo_bar_baz_n0'.
+        """
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             # 'foo' owns foo_n0/foo_n1; 'foobar' + 'foo_bar_baz' are prefix siblings.
@@ -597,17 +564,17 @@ class TestDeleteDocumentFromMemoryPropertyCopy:
             assert "foo_n0" not in mock_text.chunks
             assert "foo_n1" not in mock_text.chunks
             assert "foo::a" not in mock_code.chunks
-            # Prefix siblings MUST survive (the data-loss bug).
-            assert "foobar_n0" in mock_text.chunks, "PREFIX SIBLING foobar_n0 wrongly deleted"
+            # Documents that share the prefix remain.
+            assert "foobar_n0" in mock_text.chunks, "foobar_n0 belongs to another document"
             assert (
                 "foo_bar_baz_n0" in mock_text.chunks
-            ), "PREFIX SIBLING foo_bar_baz_n0 wrongly deleted"
-            assert "foobar::b" in mock_code.chunks, "PREFIX SIBLING foobar::b wrongly deleted"
+            ), "foo_bar_baz_n0 belongs to another document"
+            assert "foobar::b" in mock_code.chunks, "foobar::b belongs to another document"
             assert "foobar" in mock_text.graphs
             assert "foobar" in mock_text.file_metadata
 
     def test_delete_document_from_memory_mutates_real_underlying_dict(self):
-        """Regression lock: delete_document_from_memory must remove from real dict."""
+        """Chunks are removed from the dictionary of the text compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             real_chunks = {
@@ -647,7 +614,7 @@ class TestDeleteDocumentFromMemoryPropertyCopy:
             assert "other_doc" in mock_text.file_metadata
 
     def test_delete_document_from_memory_with_code_compressor(self):
-        """Regression lock: delete also removes keys from code compressor internals."""
+        """Chunks are removed from the code compressor as well."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.chunks = {"code_file.py_n0": Mock()}
@@ -683,7 +650,7 @@ class TestDeleteDocumentFromMemoryPropertyCopy:
             assert "code_file.py" not in adapter._code_file_ids
 
     def test_list_documents_excludes_deleted_after_delete_from_memory(self):
-        """Integration regression lock: list_documents must not show deleted doc."""
+        """list_documents does not show a deleted document."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             real_chunks = {
@@ -714,8 +681,7 @@ class TestDeleteDocumentFromMemoryPropertyCopy:
 
             file_ids_after = set(adapter.file_metadata.keys())
 
-            assert "delete_me" not in file_ids_after, (
-                "delete_me still in file_metadata after delete_document_from_memory -- "
-                "the property-copy bug is NOT fixed!"
-            )
+            assert (
+                "delete_me" not in file_ids_after
+            ), "delete_me is still in file_metadata after delete_document_from_memory"
             assert "keep_me" in file_ids_after, "keep_me was incorrectly deleted"

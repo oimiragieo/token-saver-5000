@@ -1,6 +1,6 @@
-"""Tests for CrossEncoderScorer (#187 rerank model-wire).
+"""Tests for CrossEncoderScorer.
 
-The real model test runs offline when the ONNX model and tokenizer are cached.
+The test with the real model runs offline if the ONNX model and its tokenizer are cached.
 """
 
 from __future__ import annotations

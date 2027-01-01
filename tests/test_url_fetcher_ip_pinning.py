@@ -1,17 +1,8 @@
-"""#282 — DNS-rebind TOCTOU close: pin the validated IP to the connection.
+"""``fetch_url`` connects to the IP address that it has validated.
 
-The pre-existing SSRF fence resolves + checks the host twice (``_resolve_and_check_host``
-then ``_check_dns_rebinding``) but then hands the ORIGINAL URL to httpx, which performs
-its OWN third DNS resolution at connect time — an attacker who flips the record in the
-window between the second check and httpx's connect can still land on a private IP.
-
-The fix pins the exact validated IP into the outgoing request (URL host rewritten to the
-IP) while preserving the original hostname for the ``Host`` header AND the TLS SNI /
-certificate check via httpx's ``sni_hostname`` request extension. There is no third
-resolution: the IP that was validated is the IP connected to.
-
-Reference pattern: langchain-core ``SSRFSafeTransport`` + httpx docs ``sni_hostname``
-extension (both converge on URL-host→IP rewrite + sni_hostname + preserved Host).
+If httpx resolved the name again, a DNS record could change to a private address after the
+check. The URL therefore contains the validated address, while the ``Host`` header and the
+TLS name check (``sni_hostname``) use the original name.
 """
 
 import socket
@@ -63,8 +54,7 @@ class TestPinRequest:
         assert url.host == "2606:4700::1111"
 
     def test_ipv6_source_host_header_bracketed_with_port(self):
-        # droid #282 LOW: an IPv6-literal source URL with a non-default port must
-        # produce a well-formed bracketed Host authority ([ipv6]:port), not ipv6:port.
+        # An IPv6 address with a port needs brackets in the Host header.
         _, headers, _ = _pin_request(
             "https://[2606:4700::1111]:8443/p", "2606:4700::1111", {"1.2.3.4"}
         )

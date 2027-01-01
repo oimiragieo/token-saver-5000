@@ -1,7 +1,4 @@
-"""Tests for MIG (Marginal Information Gain) scoring in src/token_refiner.py.
-
-Based on COMI arXiv 2602.01719 — tests written TDD-first.
-"""
+"""Tests for the scores by marginal information gain (COMI, arXiv 2602.01719)."""
 
 from __future__ import annotations
 

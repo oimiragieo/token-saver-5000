@@ -1,23 +1,8 @@
-"""Regression lock: query-adaptive skeleton budget must never collapse below
-the proportional floor (2026-07-06, architecture plan Move 5 / plan item MF6).
+"""A query does not reduce the skeleton below the requested ratio.
 
-``_generate_skeleton``'s query-adaptive branch (``semantic_compressor.py``,
-inside the ``if query and len(file_nodes) > 1:`` block) used to compute::
-
-    num_skeleton = sum(1 for r in per_node_ratios if r >= effective_ratio)
-    num_skeleton = max(1, num_skeleton)
-
-``compute_section_ratios`` keeps the *average* ratio at ``effective_ratio``,
-but when query relevance concentrates heavily on one or two sections, most
-per-node ratios sink toward the 0.05 floor — so the count-based budget can
-collapse to as few as 1 node regardless of document size, silently discarding
-the caller's requested ``skeleton_ratio``. This is the SAME bug class as the
-2026-07-06 dead ``skeleton_ratio`` knob: a caller who asked for more
-compression (or less) gets ignored.
-
-The fix clamps the query-adaptive count to never undercut the proportional
-floor already computed earlier in the same function
-(``max(1, int(len(file_nodes) * effective_ratio))``).
+For a query, the number of nodes depends on the relevance of the sections. If one section has
+most of the relevance, only a few nodes reach the ratio. The result must still contain
+``max(1, int(len(file_nodes) * effective_ratio))`` nodes.
 """
 
 from __future__ import annotations
@@ -42,14 +27,10 @@ _TOPICS = (
 
 
 def _build_ten_topic_doc() -> str:
-    """A ~10-section doc with H2 boundaries — deterministic node count across
-    embedding tiers (mirrors ``_build_multi_node_doc`` in
-    ``test_read_skeleton_auto_fidelity.py``). Uses genuinely distinct topic
-    WORDS (not just an index number) so intra-doc dedup / SemToken don't
-    collapse the sections into one near-duplicate node — a purely
-    index-templated doc ("Sentence {k} about topic {i}...") embeds as
-    near-identical across sections and collapses to 1 node, which would make
-    this test indistinguishable from the bug it's proving a fix for."""
+    """A document with ten sections under H2 headings.
+
+    The sections use different words. Similar sections would be combined into one node.
+    """
     sections = []
     for topic in _TOPICS:
         body = " ".join(
@@ -83,14 +64,10 @@ class TestQueryAdaptiveBudgetNeverCollapsesBelowFloor:
             "collapsed-to-1 bug is indistinguishable from correct behavior"
         )
 
-        # Force the bug's trigger condition: relevance concentrated almost
-        # entirely on ONE section, driving every other per-node ratio toward
-        # the 0.05 floor so only 1 node clears effective_ratio (0.2).
+        # Almost all relevance is in one section, so only one node reaches the ratio of 0.2.
         concentrated_ratios = [0.9] + [0.01] * (n - 1)
 
-        # selection_strategy="pagerank" skips the separate COMI coarse filter
-        # (which would itself shrink file_nodes) so this test isolates ONLY
-        # the query-adaptive budget-collapse code path.
+        # "pagerank" skips the relevance filter, which would remove nodes as well.
         with patch.object(
             query_adaptive_module,
             "compute_section_ratios",
@@ -102,17 +79,12 @@ class TestQueryAdaptiveBudgetNeverCollapsesBelowFloor:
 
         anchors = _anchor_count(skeleton.skeleton_text)
         assert anchors >= floor, (
-            f"query-adaptive budget collapsed to {anchors} anchor(s) despite a "
-            f"proportional floor of {floor} for {n} nodes at skeleton_ratio="
-            f"{compressor.skeleton_ratio} — a concentrated-relevance query must "
-            "not silently shrink the requested skeleton size below its floor."
+            f"{anchors} of {n} nodes are anchors, expected at least {floor} for "
+            f"skeleton_ratio={compressor.skeleton_ratio}"
         )
 
     def test_uniform_relevance_is_unaffected_by_the_clamp(self):
-        """Sanity check: when relevance IS roughly uniform (the common case),
-        the clamp is a no-op — the query-adaptive count already meets the
-        floor on its own, so this must not artificially inflate normal
-        results."""
+        """If all topics are about equally relevant, the minimum does not change the result."""
         compressor = SemanticCompressor(skeleton_ratio=0.2)
         file_id = "budget_floor_uniform_doc"
         compressor.ingest_file(_build_ten_topic_doc(), file_id=file_id)
@@ -129,7 +101,5 @@ class TestQueryAdaptiveBudgetNeverCollapsesBelowFloor:
             )
 
         anchors = _anchor_count(skeleton.skeleton_text)
-        # sum(1 for r in uniform_ratios if r >= 0.2) == n, and the floor is
-        # max(1, int(n*0.2)) <= n, so the clamp (max of the two) must equal n
-        # here — not silently truncated or inflated further.
+        # All ratios reach 0.2, so the number of nodes stays n.
         assert anchors == n

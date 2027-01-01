@@ -1,4 +1,4 @@
-"""Differential and regression tests for Round 1 runtime optimizations."""
+"""Optimized runtime functions give the same results as simple reference implementations."""
 
 from __future__ import annotations
 

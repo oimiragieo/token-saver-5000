@@ -1,10 +1,6 @@
-"""Tests for the MCP proxy core components.
+"""Tests for ResponseInterceptor, SchemaCompressor, ToolIndex, ProxyServer and ProxyConfig.
 
-All tests are fully offline — no real MCP server connections are made.
-Coverage targets:
-- ResponseInterceptor (all public methods)
-- SchemaCompressor + ToolIndex
-- ProxyServer + ProxyConfig
+They do not connect to MCP servers.
 """
 
 from __future__ import annotations
@@ -416,7 +412,7 @@ class TestProxyServer:
         """If setup_schema_compression() was not called, fall back to description compression."""
         config = ProxyConfig(upstream_command="python", enable_schema_compression=True)
         proxy = ProxyServer(config)
-        # Do NOT call setup_schema_compression — _schema_compressor remains None
+        # Without setup_schema_compression, _schema_compressor is None.
         result = proxy.get_tools(SAMPLE_TOOLS)
         # Should fall back to description-compressed upstream tools
         assert len(result) == len(SAMPLE_TOOLS)

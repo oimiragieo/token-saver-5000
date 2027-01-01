@@ -1,15 +1,4 @@
-"""
-Compression Validation Tests (formerly "Semantic Fidelity Benchmark Tests").
-
-NOTE (2026-07-17 cleanup, B4): the SSIM half of this suite (TestSSIMQuality +
-the SemanticSSIM fixtures) was removed together with the dead
-``src/semantic_ssim.py`` module — no production caller imported it. The
-compressor-validation tests below exercise the LIVE SemanticCompressor and
-stay.
-
-Test Categories:
-- Compression Validation Tests (3 tests)
-"""
+"""Token counts and format of the skeletons of short documents."""
 
 import pytest
 import tiktoken
@@ -99,7 +88,7 @@ class TestCompressionValidation:
         compression_ratio = 1 - (skeleton_tokens / original_tokens)
         compression_percent = compression_ratio * 100
 
-        print("\n✅ Compression Test:")
+        print("\nCompression Test:")
         print(f"   Original: {original_tokens} tokens")
         print(f"   Skeleton: {skeleton_tokens} tokens")
         print(f"   Ratio:    {compression_ratio:.1%} ({compression_percent:.0f}% reduction)")
@@ -123,7 +112,7 @@ class TestCompressionValidation:
         assert result.total_nodes > 0, "No nodes created"
         assert result.skeleton_tokens > 0, "No skeleton tokens"
 
-        print("\n✅ Skeleton Format Test:")
+        print("\nSkeleton Format Test:")
         print(f"   Total nodes: {result.total_nodes}")
         print(f"   Skeleton length: {len(skeleton)} chars")
         print(f"   First 200 chars: {skeleton[:200]}")
@@ -146,12 +135,11 @@ maintaining quantum coherence and implementing error correction schemes.
         skeleton_tokens = count_tokens(result.skeleton_text)
         compression_ratio = 1 - (skeleton_tokens / original_tokens)
 
-        print("\n✅ Demo Proof Reproduction:")
+        print("\nShort document:")
         print(f"   Original: {original_tokens} tokens")
         print(f"   Skeleton: {skeleton_tokens} tokens")
         print(f"   Compression: {compression_ratio:.1%}")
 
-        # Small documents may expand due to skeleton overhead (documented in CLAUDE.md)
-        # Just verify system works without crashing
+        # The skeleton of a small document can be longer than the document.
         assert result.total_nodes > 0, "No nodes created"
         assert len(result.skeleton_text) > 0, "Empty skeleton"

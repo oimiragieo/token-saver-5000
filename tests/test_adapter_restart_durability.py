@@ -148,7 +148,7 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
     pm = PersistenceManager(storage_dir=str(tmp_path / "pers"))
     pm.use_chromadb = False
 
-    # Preserve directed semantics and edge attributes for both "links" and legacy "edges"
+    # Directions and edge attributes are kept with the key "links" and with the older "edges".
     for edges_mode in ("links", "edges"):
         doc_id = f"doc_{edges_mode}"
         dg = nx.DiGraph()
@@ -221,7 +221,7 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
     vkey = storage_key_for_canonical_id(long_scoped)
     assert (vm.storage_dir / f"{vkey}.json").exists()
 
-    # Drop malformed, mixed-tenant, and spoofed-legacy version JSONs — must isolate atomically
+    # Files of versions that are malformed, belong to another tenant or claim another scope
     (vm.storage_dir / "mixed_bad.json").write_text(
         json.dumps(
             [
@@ -398,7 +398,7 @@ async def test_truthful_handler_persistence_reporting_on_failure(tmp_path: Path)
     assert "-File sync metadata" in del_msg
     assert "Persistent storage deletion was not confirmed" in del_msg
 
-    # Independent deletion outcomes: version deletion exception must NOT skip sync save
+    # An error while deleting the versions does not prevent saving the sync state.
     ctx_ver_fail = _make_adapter_context(tmp_path / "ver_fail")
     await handle_ingest(
         ctx_ver_fail, {"text": "Independent delete isolation check text.", "file_id": "d_ver"}

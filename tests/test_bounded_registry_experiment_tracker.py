@@ -1,4 +1,4 @@
-"""BoundedDict cap enforcement for ExperimentTracker._runs (A1)."""
+"""The number of runs in ExperimentTracker is limited."""
 
 from __future__ import annotations
 

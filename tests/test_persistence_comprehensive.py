@@ -1,25 +1,9 @@
 """
-Comprehensive Persistence Tests (v1.0.0 - Phase 1)
+Tests for the persistence layer.
 
-Tests for the persistence layer to increase coverage from 32% → 90%+.
-
-This module tests critical production scenarios:
-- ChromaDB connection failure fallback
-- Concurrent write safety with file locks
-- Disk full graceful degradation
-- Data corruption detection and recovery
-- Backup/restore workflow
-- Version migration backwards compatibility
-
-Test Categories:
-- Document Persistence (15 tests)
-- AFM History Persistence (8 tests)
-- File Sync Metadata Persistence (6 tests)
-- Error Handling & Recovery (12 tests)
-- Concurrent Access (8 tests)
-- Storage Stats & Utilities (6 tests)
-
-Total: 55 comprehensive tests
+They cover documents, AFM history and file synchronization metadata, handling of a full disk
+and of damaged files, recovery, concurrent access, storage statistics, backups and the
+migration of older formats.
 """
 
 import json
@@ -211,7 +195,7 @@ class TestDocumentPersistence:
 
         assert success is True
 
-        # Verify file exists (v0.8.0: now uses .json instead of .pkl)
+        # Verify file exists
         doc_file = persistence_manager.documents_dir / "test_doc.json"
         assert doc_file.exists()
 
@@ -262,7 +246,7 @@ class TestDocumentPersistence:
         assert "doc3" in doc_list
 
     def test_list_documents_excludes_graph_files(self, persistence_manager, sample_document_data):
-        """Test that list_documents excludes _graph.json files (v0.8.0 format)."""
+        """Test that list_documents excludes _graph.json files."""
         persistence_manager.use_chromadb = False
 
         # Save document
@@ -273,7 +257,7 @@ class TestDocumentPersistence:
             sample_document_data["metadata"],
         )
 
-        # Manually create a graph file to test exclusion (v0.8.0: uses json format)
+        # Manually create a graph file to test exclusion
         graph_file = persistence_manager.documents_dir / "test_doc_graph.json"
         with open(graph_file, "w") as f:
             json.dump({"test": "data"}, f)
@@ -300,7 +284,7 @@ class TestDocumentPersistence:
 
         assert success is True
 
-        # Verify file deleted (v0.8.0: now uses .json instead of .pkl)
+        # Verify file deleted
         doc_file = persistence_manager.documents_dir / "test_doc.json"
         assert not doc_file.exists()
 
@@ -329,7 +313,7 @@ class TestDocumentPersistence:
         assert success is False
 
     def test_load_document_with_corrupted_file(self, persistence_manager, sample_document_data):
-        """Test loading document with corrupted JSON file (v0.8.0 format)."""
+        """Test loading document with corrupted JSON file."""
         persistence_manager.use_chromadb = False
 
         # Save document first
@@ -340,7 +324,7 @@ class TestDocumentPersistence:
             sample_document_data["metadata"],
         )
 
-        # Corrupt the file (v0.8.0: now uses .json instead of .pkl)
+        # Corrupt the file
         doc_file = persistence_manager.documents_dir / "test_doc.json"
         with open(doc_file, "w") as f:
             f.write("CORRUPTED DATA {{{invalid json")
@@ -419,7 +403,7 @@ class TestDocumentPersistence:
         loaded_data = persistence_manager.load_document("test_doc")
 
         assert loaded_data["graph_data"]["nodes"] == ["test_doc_n1", "test_doc_n2"]
-        # Note: JSON converts tuples to lists, so edges are now lists (v0.8.0 format)
+        # Note: JSON converts tuples to lists, so edges are now lists
         assert loaded_data["graph_data"]["edges"] == [["test_doc_n1", "test_doc_n2", 0.7]]
 
     def test_overwrite_existing_document(self, persistence_manager, sample_document_data):
@@ -468,7 +452,7 @@ class TestAFMHistoryPersistence:
     """Test AFM dialogue history persistence."""
 
     def test_save_afm_history(self, persistence_manager):
-        """Test saving AFM dialogue history (v0.8.0: JSON format)."""
+        """Test saving AFM dialogue history."""
         from src.afm import Message
 
         messages = [
@@ -485,7 +469,7 @@ class TestAFMHistoryPersistence:
 
         assert success is True
 
-        # Verify file exists (v0.8.0: now uses .json instead of .pkl)
+        # Verify file exists
         history_file = persistence_manager.afm_dir / "session1.json"
         assert history_file.exists()
 
@@ -536,7 +520,7 @@ class TestAFMHistoryPersistence:
         assert "session3" in session_list
 
     def test_delete_afm_history(self, persistence_manager):
-        """Test deleting AFM dialogue history (v0.8.0: JSON format)."""
+        """Test deleting AFM dialogue history."""
         from src.afm import Message
 
         messages = [Message(role="user", content="Test", turn_index=0)]
@@ -549,7 +533,7 @@ class TestAFMHistoryPersistence:
 
         assert success is True
 
-        # Verify file deleted (v0.8.0: now uses .json instead of .pkl)
+        # Verify file deleted
         history_file = persistence_manager.afm_dir / "session1.json"
         assert not history_file.exists()
 
@@ -754,7 +738,7 @@ class TestErrorHandlingAndRecovery:
             sample_document_data["metadata"],
         )
 
-        # Make file read-only (v0.8.0: now uses .json instead of .pkl)
+        # Make file read-only
         doc_file = persistence_manager.documents_dir / "test_doc.json"
         if not doc_file.exists():
             pytest.skip("save_document did not create file on this platform")
@@ -773,7 +757,7 @@ class TestErrorHandlingAndRecovery:
                 os.chmod(doc_file, 0o644)
 
     def test_save_afm_history_with_permission_error(self, persistence_manager):
-        """Test save_afm_history with permission error (v0.8.0: JSON format)."""
+        """Test save_afm_history with permission error."""
         from src.afm import Message
 
         messages = [Message(role="user", content="Test", turn_index=0)]
@@ -861,8 +845,8 @@ class TestErrorHandlingAndRecovery:
             assert success is False
 
     def test_load_afm_history_corrupted_file(self, persistence_manager):
-        """Test loading AFM history with corrupted file (v0.8.0: JSON format)."""
-        # Create corrupted file (v0.8.0: now uses .json instead of .pkl)
+        """Test loading AFM history with corrupted file."""
+        # Create corrupted file
         history_file = persistence_manager.afm_dir / "corrupted.json"
         with open(history_file, "w") as f:
             f.write("CORRUPTED DATA {{{invalid json")
@@ -1286,7 +1270,7 @@ class TestStorageStatsAndUtilities:
             sample_document_data["metadata"],
         )
 
-        # Make document read-only (v0.8.0: now uses .json instead of .pkl)
+        # Make document read-only
         doc_file = persistence_manager.documents_dir / "doc1.json"
         if not doc_file.exists():
             pytest.skip("save_document did not create file on this platform")
@@ -1316,31 +1300,19 @@ class TestStorageStatsAndUtilities:
 
 
 # ===========================
-# F8 regression-lock (Sentry GOTCONTEXT-API-G — 2026-05-23 dogfood)
+# Parent directories of document files
 # ===========================
 
 
-class TestF8AtomicWriteParentDirAutoCreate:
-    """Regression-lock for F8 (multi-segment file_id ENOENT on first write).
+class TestAtomicWriteCreatesParentDirectories:
+    """Atomic writes create missing parent directories.
 
-    Pre-fix, ``_atomic_write_json`` and ``_atomic_write_npz`` called
-    ``tempfile.mkstemp(dir=filepath.parent)`` without ensuring
-    ``filepath.parent`` existed. Customers passing a ``file_id`` with
-    forward slashes (the CLAUDE.md-canonical relative-path pattern, e.g.
-    ``docs/audits/foo/bar.md``) hit ``[Errno 2] No such file or directory``
-    on first write because the segment subdirs under
-    ``.semantic_modulator_data/documents/`` weren't pre-created.
-
-    Fix: each atomic-write helper now calls
-    ``Path.parent.mkdir(parents=True, exist_ok=True)`` before mkstemp.
-    Idempotent + concurrent-safe.
-
-    Both tests intentionally pass a path whose parent dirs DO NOT exist.
-    Pre-fix this raised FileNotFoundError; post-fix it succeeds.
+    A file_id may contain slashes (``docs/guides/setup.md``), and then maps to a nested path
+    that does not exist before the first write.
     """
 
     def test_atomic_write_json_creates_parent_dirs(self, temp_storage_dir):
-        """F8: _atomic_write_json with multi-segment path succeeds on first write."""
+        """_atomic_write_json creates the directories of a nested path."""
         from pathlib import Path
 
         nested_path = (
@@ -1353,18 +1325,17 @@ class TestF8AtomicWriteParentDirAutoCreate:
         )
         assert (
             not nested_path.parent.exists()
-        ), "test precondition: parent dirs must NOT pre-exist (this is the bug shape)"
+        ), "the parent directories must not exist before the test"
 
-        # Pre-fix raised FileNotFoundError here.
-        PersistenceManager._atomic_write_json(nested_path, {"verified": True, "f8": "fixed"})
+        PersistenceManager._atomic_write_json(nested_path, {"verified": True, "depth": "nested"})
 
         assert nested_path.exists()
         assert nested_path.parent.exists()
         with nested_path.open(encoding="utf-8") as f:
-            assert json.load(f) == {"verified": True, "f8": "fixed"}
+            assert json.load(f) == {"verified": True, "depth": "nested"}
 
     def test_atomic_write_npz_creates_parent_dirs(self, temp_storage_dir):
-        """F8 (companion): _atomic_write_npz with multi-segment path succeeds on first write."""
+        """_atomic_write_npz creates the directories of a nested path."""
         from pathlib import Path
 
         nested_path = (
@@ -1378,7 +1349,6 @@ class TestF8AtomicWriteParentDirAutoCreate:
         assert not nested_path.parent.exists()
 
         embeddings = np.random.rand(3, 8).astype(np.float32)
-        # Pre-fix raised FileNotFoundError here.
         PersistenceManager._atomic_write_npz(nested_path, embeddings=embeddings)
 
         # _atomic_write_npz uses np.savez which may append `.npz` if missing.
@@ -1387,7 +1357,7 @@ class TestF8AtomicWriteParentDirAutoCreate:
         assert nested_path.parent.exists()
 
     def test_atomic_write_json_idempotent_on_existing_parent(self, temp_storage_dir):
-        """F8: pre-creating parent dirs is idempotent (exist_ok=True)."""
+        """Existing parent directories are not an error."""
         from pathlib import Path
 
         nested_path = Path(temp_storage_dir) / "documents" / "a" / "b" / "c.json"
@@ -1399,7 +1369,7 @@ class TestF8AtomicWriteParentDirAutoCreate:
         assert nested_path.exists()
 
     def test_atomic_write_json_overwrites_existing_file(self, temp_storage_dir):
-        """F8: confirm pre-fix atomic-rename semantics still apply (overwrites existing)."""
+        """An existing file is replaced."""
         from pathlib import Path
 
         nested_path = Path(temp_storage_dir) / "documents" / "x" / "y.json"

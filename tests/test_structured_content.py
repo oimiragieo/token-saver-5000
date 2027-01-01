@@ -1,9 +1,7 @@
-"""#190 structured-content detection + record splitting (model-free).
+"""Detection of structured content and splitting into records.
 
-The foundation of the JSON/table compression fix: a raw JSON array currently
-collapses to 1 mega-node and the skeletonizer hides ~99% of it (dogfood
-2026-07-11). These pure functions let the chunker split on record boundaries so
-records survive as individually rankable nodes.
+Each record of a JSON array becomes a chunk of its own, so that it can be ranked and expanded
+separately.
 """
 
 from __future__ import annotations
@@ -86,14 +84,12 @@ class TestSplitJsonRecords:
         assert split_json_records("[1, 2, 3]") == ["1", "2", "3"]
 
     def test_records_preserve_original_source(self):
-        # span-preserving: keep each element's ORIGINAL substring (fidelity), not a
-        # reserialized form.
+        # Each element keeps its original text.
         out = split_json_records('[{"a": 1, "b": 2}, {"a": 3, "b": 4}]')
         assert out == ['{"a": 1, "b": 2}', '{"a": 3, "b": 4}']
 
     def test_split_preserves_duplicate_keys_and_exact_numbers(self):
-        # codex #190 P1: reserializing would drop the duplicate key and turn 1e400
-        # into non-standard "Infinity". Span-slicing keeps the source bytes.
+        # Parsing and serializing would drop the duplicate key and turn 1e400 into "Infinity".
         out = split_json_records('[{"id":1,"id":2}, 1e400]')
         assert out == ['{"id":1,"id":2}', "1e400"]
 
@@ -160,9 +156,8 @@ class TestSplitCsvRecords:
         assert split_csv_records("a,b\n1,2\n\n3,4\n") == ("a,b", ["1,2", "3,4"])
 
     def test_multiline_quoted_field_bails(self):
-        # A quoted field with an embedded newline makes one logical row span two
-        # physical lines: csv.reader sees 3 logical rows, splitlines sees 4 -> bail
-        # rather than corrupt the record (codex #280 HIGH-1).
+        # A quoted field contains a line break: three rows, but four lines. The text is not
+        # split in this case.
         text = 'a,b\n1,"line1\nline2"\n3,4'
         assert split_csv_records(text) is None
 

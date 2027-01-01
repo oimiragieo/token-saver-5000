@@ -1,18 +1,10 @@
-"""Tests for the 4 new SSRF hardening mitigations added in Phase 2 Chunk 6A.
+"""Further tests for the protection of src/url_fetcher.py against SSRF.
 
-Scope: NEW protections only — do NOT re-test the 6 mitigations already covered in
-test_url_fetcher.py (HTTPS-only, public-IP DNS check, no redirects, size cap, timeout,
-content-type allowlist).
+- IPv4 addresses mapped to IPv6 are normalized (::ffff:127.0.0.1)
+- a DNS answer that changes between check and connection is detected
+- metadata host names and names below .internal are blocked
 
-The 4 gaps this file covers:
-  Gap 1 — IPv4-mapped IPv6 normalisation  (::ffff:127.0.0.1 collapses to 127.0.0.1)
-  Gap 2 — DNS rebinding detection         (IP set changes between check and connect)
-  Gap 3 — Blocked-hostname pre-check      (169.254.169.254, metadata.google.internal, …)
-  Gap 4 — *.internal TLD block            (Fly.io / GCP internal networking)
-
-All tests that exercise DNS-level behaviour use unittest.mock.patch to avoid real socket
-calls.  Tests for _normalize_ip_address and _is_blocked_hostname are synchronous unit
-tests on the helper functions directly.
+DNS answers are mocked, so no connection is made.
 """
 
 import socket
@@ -132,7 +124,7 @@ class TestDNSRebindingDetection:
 
     @pytest.mark.asyncio
     async def test_fetch_url_raises_on_ip_set_change_even_if_both_public(self):
-        """IP set change (even public→public) must raise dns_rebinding."""
+        """IP set change (even public->public) must raise dns_rebinding."""
         call_count = 0
 
         def _changing_gai(host, port, *args, **kwargs):

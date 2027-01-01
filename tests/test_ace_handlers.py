@@ -1,9 +1,4 @@
-"""
-Comprehensive tests for ace_handlers.py
-
-Coverage target: 80%+ (currently 37%)
-Tests ACE (Agentic Context Engineering) MCP tool handlers.
-"""
+"""Tests for the MCP handlers of ACE (agentic context engineering)."""
 
 import json
 import pytest
@@ -205,7 +200,7 @@ class TestHelperFunctions:
         assert bullet.confidence == 0.5  # Default
 
     def test_add_bullet_missing_bullet_type_raises_value_error(self, mock_ace_context):
-        """Regression: missing bullet_type must raise ValueError, not KeyError (Sentry 4 events)"""
+        """A missing bullet_type raises ValueError, not KeyError."""
         bullet_data = {"text": "No type provided"}
         text_model = Mock()
         text_model.encode = Mock(return_value=np.array([0.1]))

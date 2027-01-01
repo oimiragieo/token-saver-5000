@@ -1,21 +1,9 @@
-"""Regression locks for the read_skeleton production-default fidelity fix.
+"""read_skeleton uses the adaptive skeleton ratio unless the caller sets one.
 
-Context: the live MCP ``read_skeleton`` path built the compressor with a fixed
-``skeleton_ratio=0.2``.  The node-budget floor ``max(1, int(N * ratio))`` floors
-to **1 node** for any document with <= 5 semantic nodes at 0.2 — so a ~2k-token /
-5-node prose doc surfaced 1 ANCHOR + 4 content-free ``[HIDDEN]`` lines (dropping
-~80%).  The fix flips the *production* MCP build default to ``"auto"`` (the
-engine's existing adaptive curve, which returns 0.8 for <8k-token docs → ~4/5
-nodes), renders the already-computed hidden-node summary on ``[HIDDEN]`` lines,
-and keeps ``0.2`` reachable as an explicit aggressive mode.
-
-These tests are written BEFORE the implementation (TDD Red phase).
-
-CRITICAL: the GTM benchmark (tests/test_gtm_benchmarks.py) constructs
-``SemanticCompressor()`` with the *constructor default* and MUST stay unchanged.
-The constructor default therefore stays at 0.2 (locked by
-tests/test_adaptive_compression.py::test_default_uses_0_2).  Only the production
-MCP build path (server_factory_service.code_adapter_config) flips to "auto".
+With a fixed ratio of 0.2 a document with up to five nodes shows a single node. The server
+therefore builds the compressor with ``"auto"``, which keeps 80% of the nodes of documents
+below 8k tokens. ``SemanticCompressor()`` itself still defaults to 0.2, which the public
+benchmark uses.
 """
 
 from __future__ import annotations
@@ -24,13 +12,9 @@ from src.semantic_compressor import SemanticCompressor, compute_adaptive_ratio
 
 
 def _build_multi_node_doc() -> str:
-    """A ~1.4k-token doc that deterministically yields ~6 semantic nodes.
+    """A document of about 1,400 tokens with six sections, one node each.
 
-    Uses H2 section boundaries so the chunker splits one node per section
-    regardless of the embedding tier (TF-IDF in CI merges plain paragraphs
-    aggressively, which would make node count tier-dependent and the test
-    flaky).  No verdict/finding markers, so it stays plain (baseline) content.
-    The total stays well under the 8k-token adaptive boundary → auto ratio 0.8.
+    The headings define the nodes, so the number does not depend on the embedding model.
     """
     sections = []
     for topic in (
@@ -62,10 +46,10 @@ def _count_hidden_nodes(skeleton_text: str) -> int:
 
 
 class TestProductionReadSkeletonIsFaithful:
-    """The production MCP read_skeleton path surfaces most of a small doc."""
+    """read_skeleton shows most nodes of a small document."""
 
     def test_production_factory_default_is_auto(self):
-        """code_adapter_config (the production MCP build) uses skeleton_ratio='auto'."""
+        """code_adapter_config sets skeleton_ratio to "auto"."""
         from src.semantic_modulator.app.server_factory_service import (
             ServerFactoryService,
         )
@@ -77,12 +61,7 @@ class TestProductionReadSkeletonIsFaithful:
         )
 
     def test_small_prose_doc_surfaces_majority_of_nodes(self):
-        """A multi-node small doc through the production ('auto') path shows >= 80% nodes.
-
-        This is the exact bug the fix closes: at the old fixed 0.2 the same doc
-        floored to 1 ANCHOR + N-1 HIDDEN.  At 'auto' (0.8 for <8k tokens) the
-        engine surfaces the majority of nodes (faithful-but-denser).
-        """
+        """At least 80% of the nodes of a small document are shown."""
         compressor = SemanticCompressor(skeleton_ratio="auto")
         result = compressor.ingest_file(_FIVE_NODE_PROSE, "faithful_prose")
         assert result is not None
@@ -93,21 +72,15 @@ class TestProductionReadSkeletonIsFaithful:
 
         # The doc must produce several nodes for this test to be meaningful.
         assert total >= 5, f"expected >= 5 nodes for the fixture, got {total}"
-        # Faithful: the adaptive 0.8 curve surfaces >= 80% of nodes (int floor),
-        # i.e. at least 4 nodes — NOT the single-node floor of the old default.
+        # 80% of the nodes, rounded down, and at least 4.
         expected_min = max(4, int(total * 0.8))
         assert anchors >= expected_min, (
             f"auto ratio should surface >= 80% of nodes (>= {expected_min}); "
             f"got {anchors}/{total} anchors. skeleton:\n{skeleton.skeleton_text}"
         )
 
-    def test_old_fixed_ratio_would_have_floored_aggressively(self):
-        """Characterization: the OLD fixed 0.2 floors the same doc to ~1 anchor.
-
-        Documents the regression the fix closes (NOT the new production default)
-        and proves 'auto' surfaces strictly more than the old 0.2 default on the
-        identical document.
-        """
+    def test_fixed_ratio_shows_fewer_nodes(self):
+        """A ratio of 0.2 shows fewer nodes of the same document than "auto"."""
         aggressive = SemanticCompressor(skeleton_ratio=0.2)
         aggressive.ingest_file(_FIVE_NODE_PROSE, "aggressive_prose")
         aggr_skeleton = aggressive._generate_skeleton("aggressive_prose")
@@ -123,7 +96,6 @@ class TestProductionReadSkeletonIsFaithful:
         assert aggr_anchors == max(
             1, int(aggr_total * 0.2)
         ), f"0.2 should floor to int(N*0.2) anchors; got {aggr_anchors}/{aggr_total}"
-        # auto must surface strictly more than the old aggressive default.
         assert (
             auto_anchors > aggr_anchors
         ), f"auto ({auto_anchors}) must surface more than 0.2 ({aggr_anchors})"
@@ -168,10 +140,7 @@ class TestHiddenLineCarriesSummary:
         hidden_lines = [ln for ln in lines if "[HIDDEN]" in ln]
         assert hidden_lines, f"expected at least one [HIDDEN] line:\n{skeleton.skeleton_text}"
 
-        # Skeleton-Version 2 (2026-07-01): the verbose "Detail hidden (use
-        # modulate_region to expand)" phrase was hoisted to the header ONCE (ratio
-        # ceiling fix); each hidden node line is now "[node_id] [HIDDEN] - {summary}".
-        # The line must still carry a content summary after the [HIDDEN] marker.
+        # A hidden node is rendered as "[node_id] [HIDDEN] - {summary}".
         def _carries_summary(line: str) -> bool:
             idx = line.find("[HIDDEN]")
             if idx < 0:
@@ -179,11 +148,9 @@ class TestHiddenLineCarriesSummary:
             tail = line[idx + len("[HIDDEN]") :].lstrip(" -").strip()
             return len(tail) > 0
 
-        assert any(_carries_summary(ln) for ln in hidden_lines), (
-            "Every hidden line is the old content-free placeholder; the "
-            "already-computed summary was discarded.\n"
-            f"{skeleton.skeleton_text}"
-        )
+        assert any(
+            _carries_summary(ln) for ln in hidden_lines
+        ), f"no hidden line contains a summary:\n{skeleton.skeleton_text}"
 
     def test_hidden_line_preserves_drilldown_pointer(self):
         """The hidden line still references modulate_region for drill-down."""
@@ -199,24 +166,19 @@ class TestHiddenLineCarriesSummary:
 
 
 class TestAdaptiveCurveHasNoCliff:
-    """Audit (feature 3): the adaptive curve transitions gradually, no cliff."""
+    """The adaptive ratio decreases gradually with the size of the document."""
 
     def test_curve_is_monotonically_non_increasing(self):
-        """Larger corpora never keep MORE nodes than smaller ones."""
+        """A larger document never keeps a higher share of its nodes."""
         sizes = [0, 1000, 7999, 8000, 20000, 31999, 32000, 60000, 99999, 100000, 500000]
         ratios = [compute_adaptive_ratio(s) for s in sizes]
         for prev, cur in zip(ratios, ratios[1:]):
             assert cur <= prev, f"curve not monotone: {prev} -> {cur}"
 
     def test_no_single_step_exceeds_first_step(self):
-        """No tier transition drops more than the first (0.8 -> 0.5) step.
-
-        Confirms there is NO '0.8 -> 0.1 with nothing between' cliff: the
-        intermediate 0.5 and 0.2 tiers keep every step <= 0.3.
-        """
+        """No transition between tiers is larger than the first one, from 0.8 to 0.5."""
         boundaries = [7999, 8000, 31999, 32000, 99999, 100000]
         ratios = [compute_adaptive_ratio(b) for b in boundaries]
-        # Steps occur at index pairs (1,0)?? compute deltas across the boundary jumps.
         deltas = [
             compute_adaptive_ratio(7999) - compute_adaptive_ratio(8000),  # 0.8 -> 0.5
             compute_adaptive_ratio(31999) - compute_adaptive_ratio(32000),  # 0.5 -> 0.2

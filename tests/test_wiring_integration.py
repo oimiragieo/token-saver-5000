@@ -1,7 +1,4 @@
-"""
-Integration tests for Phase 5 wiring — verifies that modules are actually
-connected to the main pipeline, not just importable.
-"""
+"""The compression pipeline and the MCP tools use the optional modules."""
 
 import json
 import time
@@ -130,7 +127,7 @@ class TestIngestWiring:
 
     @pytest.mark.asyncio
     async def test_ingest_includes_fidelity_score(self, handler_context, sample_text):
-        """Ingest response should include fidelity_score from Phase 5."""
+        """The ingest response includes fidelity_score."""
         from src.handlers.compression_handlers import handle_ingest
 
         args = {"text": sample_text, "file_id": "fidelity_doc"}
@@ -230,7 +227,7 @@ class TestSearchWiring:
 # ---------------------------------------------------------------------------
 
 
-class TestPhase5ToolsWork:
+class TestToolsReturnResults:
     @pytest.mark.asyncio
     async def test_evict_stale_returns_data(self, handler_context, sample_text):
         """evict_stale should return stale docs when tracker is wired."""
