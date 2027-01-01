@@ -554,19 +554,10 @@ class VersionManager:
             if version_file.exists():
                 version_file.unlink()
                 removed_any = True
-            if (
-                doc_id.startswith(SCOPE_PREFIX)
-                and "\\" not in doc_id
-                and ":" not in doc_id
-                and ".." not in doc_id
-            ):
-                try:
-                    legacy_file = self._confine_version_relpath(Path(f"{doc_id}.json"))
-                    if legacy_file != version_file and legacy_file.exists():
-                        legacy_file.unlink()
-                        removed_any = True
-                except ValueError:
-                    pass
+            unhashed_file = self._unhashed_version_file(doc_id)
+            if unhashed_file is not None and unhashed_file.exists():
+                unhashed_file.unlink()
+                removed_any = True
 
             if doc_id in self.versions:
                 del self.versions[doc_id]
@@ -720,6 +711,12 @@ class VersionManager:
             storage_key = doc_id
         return self._confine_version_relpath(Path(f"{storage_key}.json"))
 
+    def _unhashed_version_file(self, doc_id: str) -> Optional[Path]:
+        """History file of a scoped document as 0.11.0 named it, after the full canonical ID."""
+        if not doc_id.startswith(SCOPE_PREFIX) or len(doc_id) > 255 - len(".json"):
+            return None
+        return self._confine_version_relpath(Path(f"{doc_id}.json"))
+
     def _save_all_versions(self, doc_id: str):
         """
         Save all versions for a document to disk (v0.4.2 - supports pruning).
@@ -736,6 +733,9 @@ class VersionManager:
 
         doc_file = self._version_file_path(doc_id)
         write_json(doc_file, [asdict(v) for v in self.versions[doc_id]], indent=2)
+        unhashed_file = self._unhashed_version_file(doc_id)
+        if unhashed_file is not None:
+            unhashed_file.unlink(missing_ok=True)
 
     def _load_index(self):
         """Load version index from disk (v0.4.2: restore version counters)"""
@@ -782,7 +782,9 @@ class VersionManager:
                     continue
 
                 expected_file = self._version_file_path(doc_id)
-                if resolved_file != expected_file:
+                if resolved_file != expected_file and (
+                    resolved_file != self._unhashed_version_file(doc_id) or expected_file.exists()
+                ):
                     continue
 
                 seen_version_ids: set[int] = set()

@@ -44,7 +44,7 @@ from .identity_scope import (
     storage_key_for_canonical_id,
 )
 from .persistence_messages import deserialize_message, serialize_message
-from .safe_identifier import validate_safe_storage_id
+from .safe_identifier import validate_safe_storage_id, validate_scope_value
 
 # File format version for migration tracking
 PERSISTENCE_FORMAT_VERSION = 2  # v1 = pickle, v2 = JSON + numpy
@@ -227,9 +227,7 @@ class PersistenceManager:
                 ("session_id", session_id),
             ):
                 if val is not None:
-                    scope_err = validate_safe_storage_id(
-                        val, field_name, allow_subdirs=False, allow_empty=False
-                    )
+                    scope_err = validate_scope_value(val, field_name)
                     if scope_err:
                         return None, scope_err
             canonical_id = compose_scoped_file_id(
@@ -632,6 +630,24 @@ class PersistenceManager:
                         f"Could not remove inactive ChromaDB revision for {storage_key}: {exc}"
                     )
 
+    def _unhashed_scoped_files(self, file_id: str) -> list[Path]:
+        """Files of a scoped document as 0.11.0 named them, after the full canonical ID."""
+        if not file_id.startswith(SCOPE_PREFIX) or len(file_id) > 255 - len("_chunks.ids.json"):
+            return []
+        return [
+            self._confine_path(self.documents_dir, Path(f"{file_id}{suffix}"))
+            for suffix in (".json", "_chunks.npz", "_chunks.ids.json")
+        ]
+
+    def _json_read_key(self, file_id: str) -> str:
+        """Return the name a stored JSON document has on disk."""
+        storage_key = storage_key_for_canonical_id(file_id)
+        old_files = self._unhashed_scoped_files(file_id)
+        if old_files and old_files[0].exists():
+            if not self._json_document_path(storage_key).exists():
+                return file_id
+        return storage_key
+
     def _json_document_path(self, storage_key: str) -> Path:
         path = self._confine_path(self.documents_dir, Path(f"{storage_key}.json"))
         if storage_key.lower().endswith(_SIDECAR_SUFFIXES) and path.exists():
@@ -663,6 +679,8 @@ class PersistenceManager:
                 "metadata": metadata,
             }
             self._atomic_write_json(doc_file, data, base_dir=self.documents_dir)
+            for old_file in self._unhashed_scoped_files(file_id):
+                old_file.unlink(missing_ok=True)
             logger.info(f"[OK] Saved document {storage_key} to JSON ({len(chunks)} nodes)")
             return True
 
@@ -764,6 +782,7 @@ class PersistenceManager:
         """
         storage_key = storage_key_for_canonical_id(file_id)
         try:
+            storage_key = self._json_read_key(file_id)
             json_file = self._json_document_path(storage_key)
             embeddings_file = self._confine_path(
                 self.documents_dir, Path(f"{storage_key}_chunks.npz")
@@ -956,6 +975,13 @@ class PersistenceManager:
                     if f.stem.lower().endswith(_SIDECAR_SUFFIXES):
                         if payload.get("file_id") != key or "chunks" not in payload:
                             continue
+                    if key.startswith(SCOPE_PREFIX):
+                        try:
+                            parse_scoped_file_id_strict(key)
+                        except ValueError:
+                            continue
+                        if payload.get("file_id") != key:
+                            continue
                     file_ids.add(key)
 
             # Find legacy pickle files (for backward compatibility)
@@ -981,7 +1007,7 @@ class PersistenceManager:
                 return self._active_revision(canonical_id) is not None or any(
                     owner == canonical_id for _, owner in self._chroma_documents()
                 )
-        for path in self._json_document_files(key):
+        for path in self._json_document_files(key) + self._unhashed_scoped_files(canonical_id):
             try:
                 path.stat()
                 return True
@@ -1062,6 +1088,7 @@ class PersistenceManager:
 
         try:
             files_to_delete = self._json_document_files(storage_key)
+            files_to_delete += self._unhashed_scoped_files(file_id)
             json_file = files_to_delete[0]
             if storage_key.startswith("sc_") and not file_id.startswith(SCOPE_PREFIX):
                 if json_file.exists():

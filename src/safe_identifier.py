@@ -28,6 +28,28 @@ _SAFE_ID_WITH_SUBDIRS_RE = re.compile(r"\A[a-zA-Z0-9_\-./]+\Z")
 _SAFE_ID_NO_SUBDIRS_RE = re.compile(r"\A[a-zA-Z0-9_\-.]+\Z")
 
 
+# Identity providers issue values such as "auth0|5f7c" or "alice@example.com".
+MAX_SCOPE_VALUE_LENGTH = 512
+
+
+def validate_scope_value(value: str, field_name: str) -> str | None:
+    """Return an error message if *value* cannot identify a workspace, user, agent or session.
+
+    Scope values never become part of a path: they are percent-encoded into the
+    canonical document ID, and storage uses a hash of that ID. They therefore
+    need no character allowlist.
+    """
+    if not isinstance(value, str):
+        return f"{field_name} must be a string"
+    if not value:
+        return f"{field_name} must not be empty"
+    if len(value) > MAX_SCOPE_VALUE_LENGTH:
+        return f"{field_name} must not be longer than {MAX_SCOPE_VALUE_LENGTH} characters"
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return f"{field_name} must not contain control characters"
+    return None
+
+
 def validate_safe_storage_id(
     value: str,
     field_name: str = "id",
