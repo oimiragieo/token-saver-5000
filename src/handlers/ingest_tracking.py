@@ -1,6 +1,6 @@
-"""Records that an ingestion leaves behind: savings, metrics, access times and facts.
+"""Record the savings, metrics, access time and facts of an ingestion.
 
-A failure to record never fails the ingestion. It is reported in the log.
+If recording fails, the ingestion still succeeds and the log contains a warning.
 """
 
 import asyncio
@@ -61,10 +61,11 @@ async def record_ingest_history(
     skeleton: Any,
     args: Mapping[str, Any],
 ) -> float | None:
-    """Record the access, the settings and the facts of a document.
+    """Record the access, the compression and the facts of a document.
 
     Returns:
-        The fidelity score, or ``None`` if the compressor does not record compressions
+        The fidelity score, or ``None`` if the compressor does not record compressions or the
+        recording failed
     """
     compressor = context["compressor"]
     content_type = args.get("content_type", "general")

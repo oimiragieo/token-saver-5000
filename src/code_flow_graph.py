@@ -1,4 +1,8 @@
-"""FlowPlan per-function CFG/DFG summary and delta verifier."""
+"""Summarize the control flow and data flow of Python functions, and compare two versions of code.
+
+The summaries contain counts, names and expressions. Changes that do not appear in them, such as
+another constant in an assignment, and changes outside functions are not reported.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +22,11 @@ _TERMINAL_TYPES: Tuple[type, ...] = (ast.Return, ast.Raise, ast.Break, ast.Conti
 
 @dataclass(frozen=True)
 class FunctionFlowSummary:
-    """Compact CFG/DFG summary for a single Python function or method."""
+    """Control flow and data flow of one Python function or method.
+
+    An entry ``a->b`` in ``def_use_edges`` means that ``a`` is used in an assignment to ``b``, and
+    ``a-><return>`` that it is used in a return value.
+    """
 
     name: str
     branches: int
@@ -41,7 +49,12 @@ class FunctionFlowSummary:
 
 @dataclass(frozen=True)
 class FlowDeltaReport:
-    """Delta verification report comparing before/after code flow summaries."""
+    """Differences between two versions of the code.
+
+    ``missing_expected_changes`` lists unmet expectations. It also lists removed branches, returns
+    and calls of a function, which can indicate an unintended change. ``unreached_edits`` lists new
+    statements that cannot run.
+    """
 
     added_functions: List[str]
     removed_functions: List[str]
@@ -74,7 +87,7 @@ _NESTED_SCOPE_TYPES: Tuple[type, ...] = (ast.FunctionDef, ast.AsyncFunctionDef, 
 
 
 def _iter_enclosing_nodes(root: ast.AST) -> Iterable[ast.AST]:
-    """Iterate AST nodes within ``root`` without descending into nested scopes."""
+    """Yield the nodes below ``root``, except for nested functions and classes."""
     stack: List[ast.AST] = [root]
     while stack:
         node = stack.pop()
@@ -96,7 +109,7 @@ def _collect_expr_names(expr: Optional[ast.AST], ctx_type: type) -> List[str]:
 
 
 def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: Dict[int, str]) -> bool:
-    """Record unreachable statement ASTs by line and return True if ``stmts`` always terminates."""
+    """Collect unreachable statements by line. Return whether the end of ``stmts`` is unreachable."""
     terminated = False
     for stmt in stmts:
         if terminated:
@@ -232,7 +245,11 @@ def _walk_functions(
 
 
 def extract_code_flow(source_code: str) -> Dict[str, FunctionFlowSummary]:
-    """Extract per-function CFG/DFG summaries from Python source code."""
+    """Return the summary of every function in Python code by its qualified name.
+
+    Raises:
+        ValueError: If the code cannot be parsed
+    """
     if not source_code or not source_code.strip():
         return {}
     try:
@@ -255,9 +272,7 @@ def _validate_non_negative_int(value: Any, field_name: str, fn_name: str) -> int
 
 def _validate_str_collection(value: Any, field_name: str, fn_name: str) -> List[str]:
     if not isinstance(value, (list, tuple, set)):
-        raise ValueError(
-            f"{field_name} for '{fn_name}' must be a list, tuple, or set of non-empty strings"
-        )
+        raise ValueError(f"{field_name} for '{fn_name}' must be a list of non-empty strings")
     validated: List[str] = []
     for item in value:
         if not isinstance(item, str) or not item.strip():
@@ -297,13 +312,16 @@ def _validate_expected_changes(
                         _validate_str_collection(spec[key], key, fn_name)
             elif not isinstance(spec, bool):
                 raise ValueError(
-                    f"expected_changes['{fn_name}'] must be a constraint dict or bool, got {type(spec).__name__}"
+                    f"expected_changes['{fn_name}'] must be an object with constraints or a "
+                    f"boolean, got {type(spec).__name__}"
                 )
         return
     if isinstance(expected_changes, (str, bytes)) or not isinstance(
         expected_changes, (list, tuple, set)
     ):
-        raise ValueError("expected_changes must be a dict or sequence of non-empty function names")
+        raise ValueError(
+            "expected_changes must be a list of function names or an object with function names as keys"
+        )
     for item in expected_changes:
         if not isinstance(item, str) or not item.strip():
             raise ValueError(f"expected_changes entries must be non-empty strings, got {item!r}")
@@ -314,7 +332,18 @@ def verify_code_flow_delta(
     after_code: str,
     expected_changes: Optional[Union[Sequence[str], Dict[str, Any]]] = None,
 ) -> FlowDeltaReport:
-    """Verify CFG/DFG delta between before_code and after_code."""
+    """Compare the functions of two versions of Python code.
+
+    Args:
+        before_code: Code before the change
+        after_code: Code after the change
+        expected_changes: Names of functions that must be new or changed, or a dictionary with
+            constraints by function name. The constraints are ``min_branches``, ``min_returns``,
+            ``required_calls``, ``required_returns`` and ``required_defs``.
+
+    Raises:
+        ValueError: If the code cannot be parsed or ``expected_changes`` is invalid
+    """
     _validate_expected_changes(expected_changes)
     before_flow = extract_code_flow(before_code)
     after_flow = extract_code_flow(after_code)

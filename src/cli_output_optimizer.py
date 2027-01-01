@@ -859,7 +859,7 @@ class CLIOutputOptimizer:
         return "\n".join(output_lines)
 
     def _progress_strip(self, text: str) -> str:
-        """Remove lines with carriage returns, percentages, spinners or only dots."""
+        """Remove lines that show a percentage, a spinner or only dots."""
         result_lines: list[str] = []
         for line in text.splitlines():
             if "\r" in line:

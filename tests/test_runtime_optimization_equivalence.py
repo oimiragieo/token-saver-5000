@@ -552,7 +552,7 @@ class TestCodeBudgetKnapsackPerfAndParity:
 
         # A table with more than _MAX_DP_CELLS cells is rejected.
         monkeypatch.setattr(knapsack_mod, "_MAX_DP_CELLS", 10)
-        with pytest.raises(ValueError, match="exceeds safety cap"):
+        with pytest.raises(ValueError, match="exceed the limit"):
             solve_knapsack_exact(items, 14)
 
     def test_partition_ast_blocks_honors_estimate_code_tokens_monkeypatch(

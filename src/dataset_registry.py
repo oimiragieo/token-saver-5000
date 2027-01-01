@@ -1,4 +1,4 @@
-"""Named dataset registry for experiment runs."""
+"""Registry of the named datasets for experiment runs."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _case_from_mapping(raw: dict[str, Any]) -> BenchmarkCase:
 
 @dataclass
 class DatasetRecord:
-    """Stored experiment dataset."""
+    """A dataset and its benchmark cases."""
 
     name: str
     description: str
@@ -62,13 +62,13 @@ class DatasetRecord:
 
 
 class DatasetRegistry:
-    """Thread-safe in-memory registry of named benchmark/eval datasets."""
+    """Stores named datasets in memory, separately for each account. The registry is thread-safe."""
 
     _instance: Optional["DatasetRegistry"] = None
 
     def __init__(self, seed_defaults: bool = True, max_datasets: int = MAX_DATASETS):
         if max_datasets < 1:
-            raise ValueError("max_items must be >= 1")
+            raise ValueError("max_datasets must be at least 1")
         self._lock = RLock()
         self._datasets: AccountMapping = AccountMapping(lambda: BoundedDict(max_items=max_datasets))
         self._defaults: dict[str, DatasetRecord] = {}
@@ -97,7 +97,7 @@ class DatasetRegistry:
         cases = load_benchmark_cases(default_corpus_path())
         self._datasets[name] = DatasetRecord(
             name=name,
-            description="Default benchmark corpus seeded from test fixtures.",
+            description="Benchmark corpus of the repository.",
             created_at=_utc_now(),
             source=str(default_corpus_path()),
             cases=cases,
@@ -124,7 +124,7 @@ class DatasetRegistry:
                 source = source_path
             else:
                 if not cases:
-                    raise ValueError("create_dataset requires either 'cases' or 'source_path'")
+                    raise ValueError("create_dataset requires a non-empty 'cases' or 'source_path'")
                 normalized_cases = [_case_from_mapping(case) for case in cases]
                 source = "inline"
 

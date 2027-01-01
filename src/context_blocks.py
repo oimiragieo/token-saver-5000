@@ -1,4 +1,4 @@
-"""Context block synthesis from temporal facts and recent access history."""
+"""Combine the facts, the history and the skeleton of a document in one block."""
 
 from __future__ import annotations
 
@@ -17,7 +17,11 @@ def build_context_block(
     skeleton_text: str,
     max_facts: int = 5,
 ) -> dict[str, Any]:
-    """Build a compact, lifecycle-aware context block."""
+    """Return the facts, events, accesses, compressions and the skeleton of a document.
+
+    ``active_facts`` of the result contains the first ``max_facts`` facts. The summary counts all of
+    them. ``compression_history`` must be sorted from the oldest to the newest record.
+    """
     visible_facts = active_facts[:max_facts]
     latest_ratio = compression_history[-1]["ratio"] if compression_history else None
     last_accessed = access_info.get("last_accessed") if access_info else None

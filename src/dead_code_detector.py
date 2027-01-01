@@ -1,6 +1,8 @@
 """Find Python files that no other file in a directory imports.
 
-Imports are found with regular expressions, without parsing the code.
+Imports are found with regular expressions, without parsing the code. Three kinds of imports are
+missed: modules in ``from package import module``, all modules after the first one in
+``import a, b``, and relative imports in subdirectories. Check a reported file before you delete it.
 """
 
 from __future__ import annotations
@@ -87,7 +89,7 @@ def _module_name_to_possible_files(module_name: str, directory: str) -> list[str
 
 
 def _is_entry_point(file_path: str, entry_patterns: list[str]) -> bool:
-    """Check whether a file matches one of the entry point patterns."""
+    """Return whether the path of a file contains one of the entry point patterns."""
     name = os.path.basename(file_path)
     for pattern in entry_patterns:
         if name == pattern or pattern in file_path:
@@ -96,7 +98,7 @@ def _is_entry_point(file_path: str, entry_patterns: list[str]) -> bool:
 
 
 def _is_never_dead(file_path: str) -> bool:
-    """Check whether a file is used by tools instead of imports, such as a test."""
+    """Return whether tools use a file without importing it, such as a test."""
     name = os.path.basename(file_path)
     path_lower = file_path.replace("\\", "/").lower()
     for pattern in DEFAULT_NEVER_DEAD_PATTERNS:
@@ -112,13 +114,13 @@ def detect_dead_files(
 ) -> DeadCodeReport:
     """Find files that no other file imports.
 
-    Entry points, tests and package files always count as live. A file counts
-    as live even if only dead files import it.
+    Entry points, tests and ``__init__.py`` files always count as live. A file also counts as live
+    if only dead files import it.
 
     Args:
         directory: Root directory that module names are resolved against
         files: Files to examine (default: all ``.py`` files in the directory)
-        entry_patterns: File names of entry points (default: DEFAULT_ENTRY_PATTERNS)
+        entry_patterns: Parts of the paths of entry points (default: DEFAULT_ENTRY_PATTERNS)
 
     Returns:
         Report with the live and dead files and the number of tokens in the dead files

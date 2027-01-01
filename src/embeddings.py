@@ -27,7 +27,7 @@ from .constants import (
     DEFAULT_IMAGE_MODEL,
 )
 
-# Each tier needs optional packages.
+# The ONNX and TF-IDF tiers and the cache need optional packages.
 try:
     from .embeddings_onnx import ONNXEmbeddingManager
 
@@ -113,9 +113,8 @@ class _EmbeddingManagerAdapter:
         # change between the two tiers when ONNX is not installed either.
         if not ONNX_AVAILABLE:
             raise RuntimeError(
-                "No usable embedding backend: neither sentence-transformers nor ONNX Runtime is "
-                "installed. Install sentence-transformers or gotcontext-server[onnx], or select "
-                "the TF-IDF tier with EMBEDDING_TIER=tfidf."
+                "No usable embedding backend. Neither sentence-transformers nor ONNX Runtime is "
+                "installed. Install sentence-transformers or gotcontext-server[onnx]."
             )
         return self._manager.encode(texts, tier=EmbeddingTier.ONNX, normalize=normalize)
 
@@ -133,16 +132,18 @@ class EmbeddingTier(Enum):
 
 
 def _tier_from_env(default: EmbeddingTier = EmbeddingTier.STANDARD) -> EmbeddingTier:
-    """Read ``EMBEDDING_TIER`` (standard|onnx). Anything else selects ``default``.
+    """Return the tier that ``EMBEDDING_TIER`` selects (standard or onnx), or ``default``.
 
-    ``tfidf`` is refused: its vectors depend on the texts seen so far, so they cannot be
-    compared between documents. Python code can still request the tier explicitly.
+    The value ``tfidf`` is not accepted, because TF-IDF vectors depend on the encoded texts and
+    cannot be compared between documents. Python code can request the tier explicitly.
     """
     raw = os.environ.get("EMBEDDING_TIER", "").strip().lower()
     if raw in ("", EmbeddingTier.STANDARD.value, EmbeddingTier.ONNX.value):
         return EmbeddingTier(raw) if raw else default
     logger.warning(
-        "Invalid EMBEDDING_TIER=%r (expected standard or onnx); using %s", raw, default.value
+        "EMBEDDING_TIER=%r is not supported. Use standard or onnx. The tier is %s.",
+        raw,
+        default.value,
     )
     return default
 
@@ -173,17 +174,12 @@ class EmbeddingManager:
         """Return the shared instance and create it on the first call.
 
         Args:
-            tier: Embedding tier to use. When omitted, reads ``EMBEDDING_TIER``
-                (standard|onnx) then defaults to STANDARD.
-            enable_cache: Enable LRU caching (default: True)
+            tier: Embedding tier (default: the value of ``EMBEDDING_TIER``, or STANDARD)
+            enable_cache: If True, cache the embeddings of up to 10,000 texts
 
-        Returns:
-            The single EmbeddingManager instance
-
-        Note:
-            The first call fixes the tier for the whole process. A later call with a different
-            tier logs an error and returns the existing instance. Set ``EMBEDDING_TIER`` before
-            the server starts to select the tier.
+        The arguments apply only to the first call. A later call with another tier logs a critical
+        message and returns the shared instance without a change. Set ``EMBEDDING_TIER`` before the
+        server starts to select the tier.
         """
         if tier is None:
             tier = _tier_from_env(EmbeddingTier.STANDARD)
@@ -207,9 +203,11 @@ class EmbeddingManager:
 
                     if enable_cache and CACHE_AVAILABLE:
                         instance._lru_cache = LRUEmbeddingCache(max_entries=10000)
-                        logger.info("LRU embedding cache enabled (10k entries)")
+                        logger.info("The embedding cache is enabled with up to 10,000 entries")
                     elif enable_cache and not CACHE_AVAILABLE:
-                        logger.warning("LRU cache requested but embedding_cache module unavailable")
+                        logger.warning(
+                            "The embedding cache is disabled, because its module cannot be imported"
+                        )
 
                     cls._instance = instance
                     return cls._instance
@@ -241,30 +239,30 @@ class EmbeddingManager:
         tier: Optional[EmbeddingTier] = None,
         normalize: bool = True,
     ) -> np.ndarray:
-        """Encode one or more texts.
+        """Return the embeddings of one or more texts.
+
+        If the tier fails, another tier encodes all texts of the call. TF-IDF is used only when it
+        is requested.
 
         Args:
             texts: Single text or list of texts to encode
-            tier: Override tier for this call (default: use manager's tier)
-            normalize: L2 normalize embeddings (default: True)
+            tier: Tier for this call (default: the tier of the manager)
+            normalize: Scale each embedding to unit length
 
         Returns:
-            NumPy array of embeddings (shape: [num_texts, embedding_dim])
+            Array with the shape [num_texts, embedding_dim]
 
         Example:
             >>> manager = EmbeddingManager(tier=EmbeddingTier.ONNX)
             >>> embeddings = manager.encode(["hello world", "foo bar"])
             >>> embeddings.shape  # (2, 384)
-
-        A fallback encodes the entire batch on one backend. TF-IDF must be
-        requested explicitly because its vectors depend on a fitted vocabulary.
         """
         return self._encode_batch(
             [texts] if isinstance(texts, str) else texts, tier or self._tier, normalize
         )
 
     def encode_for_ingest(self, texts: List[str], model_name: str, model) -> np.ndarray:
-        """Use the compressor's exact model, preserving its output and error semantics."""
+        """Encode texts with the given model. Its errors are raised, and no other tier is used."""
         return self._encode_batch(texts, EmbeddingTier.STANDARD, False, model_name, model)
 
     def _encode_batch(
@@ -275,10 +273,11 @@ class EmbeddingManager:
         model_name: str = "",
         model=None,
     ) -> np.ndarray:
-        # A TF-IDF refit can change the meaning of every column.
+        # TF-IDF vectors are not cached, because new texts can change the meaning of every column.
         cache = None if tier == EmbeddingTier.TFIDF else self._lru_cache
         if model is not None:
-            # Custom encoders and the ONNX adapter manage their own caching.
+            # Only models that this manager has loaded use the cache here. The ONNX adapter calls
+            # encode(), which caches the embeddings.
             if self._model_cache.get(model_name) is not model:
                 return model.encode(texts, show_progress_bar=False)
             namespace = f"ingest:{len(model_name)}:{model_name}"
@@ -308,17 +307,17 @@ class EmbeddingManager:
         except Exception as e:
             if model is not None:
                 raise
-            # Mixing backends within a batch can make even same-size vectors incomparable.
-            logger.warning(f"Tier {tier.value} failed: {e}. Attempting fallback...")
+            # Vectors of two tiers cannot be compared, so another tier encodes the whole batch.
+            logger.warning(f"Tier {tier.value} failed: {e}. Trying another tier.")
             return self._encode_with_fallback(texts, tier, normalize)
 
         if cache is None:
             return np.asarray(missing_embeddings)
 
         if len(missing_embeddings) != len(misses):
-            raise ValueError("Embedding count does not match the number of uncached inputs")
+            raise ValueError("Embedding count does not match the number of texts")
         if np.isfinite(missing_embeddings).all():
-            # Each entry must be evictable without retaining its whole inference batch.
+            # The rows are copied, because a view would keep the whole batch in memory.
             cache.put_batch([keys[i] for i in misses], [row.copy() for row in missing_embeddings])
         for i, vector in zip(misses, missing_embeddings):
             cached[i] = vector
@@ -332,7 +331,7 @@ class EmbeddingManager:
     def _encode_onnx(self, texts: List[str], normalize: bool) -> np.ndarray:
         """Encode with the ONNX model."""
         if not ONNX_AVAILABLE:
-            raise ImportError("ONNX tier unavailable. Install gotcontext-server[onnx]")
+            raise ImportError("The ONNX tier is not available. Install gotcontext-server[onnx].")
 
         if not self._onnx_manager:
             self._onnx_manager = ONNXEmbeddingManager()
@@ -342,7 +341,7 @@ class EmbeddingManager:
     def _encode_tfidf(self, texts: List[str], normalize: bool) -> np.ndarray:
         """Encode with TF-IDF."""
         if not TFIDF_AVAILABLE:
-            raise ImportError("TF-IDF tier unavailable (missing sklearn)")
+            raise ImportError("The TF-IDF tier is not available. Install scikit-learn.")
 
         if not self._tfidf_manager:
             try:
@@ -350,7 +349,8 @@ class EmbeddingManager:
             except (ImportError, OSError) as exc:
                 self._tfidf_manager = None
                 raise ImportError(
-                    f"TF-IDF tier unavailable (failed to load sklearn): {exc}"
+                    f"The TF-IDF tier is not available, because scikit-learn cannot be "
+                    f"loaded: {exc}"
                 ) from exc
 
         return self._tfidf_manager.encode(texts, normalize=normalize)
@@ -372,27 +372,27 @@ class EmbeddingManager:
         # _EmbeddingManagerAdapter and never end.
         if tier != EmbeddingTier.STANDARD and _sentence_transformer_cls() is not None:
             try:
-                logger.info("Falling back to STANDARD tier...")
+                logger.info("Trying the STANDARD tier instead")
                 return self._encode_standard(texts, normalize)
             except Exception as e:
                 last_exc = e
-                logger.warning(f"STANDARD tier fallback failed: {e}")
+                logger.warning(f"The STANDARD tier failed as well: {e}")
 
         if tier != EmbeddingTier.ONNX and ONNX_AVAILABLE:
             try:
-                logger.info("Falling back to ONNX tier...")
+                logger.info("Trying the ONNX tier instead")
                 return self._encode_onnx(texts, normalize)
             except Exception as e:
                 last_exc = e
-                logger.warning(f"ONNX tier fallback failed: {e}")
+                logger.warning(f"The ONNX tier failed as well: {e}")
 
         if tier == EmbeddingTier.TFIDF and TFIDF_AVAILABLE:
             try:
-                logger.info("Using TF-IDF tier (explicitly requested)...")
+                logger.info("Trying the TF-IDF tier again")
                 return self._encode_tfidf(texts, normalize)
             except (ImportError, OSError) as e:
                 last_exc = e
-                logger.warning(f"TF-IDF tier fallback failed: {e}")
+                logger.warning(f"The TF-IDF tier failed again: {e}")
 
         if last_exc is not None:
             logger.error(
@@ -407,20 +407,18 @@ class EmbeddingManager:
                 f"a valid substitute for neural embeddings. Original error: {last_exc}"
             ) from last_exc
 
-        raise RuntimeError("All embedding tiers failed. Cannot encode texts.")
+        raise RuntimeError(
+            "All embedding tiers failed. Install sentence-transformers or gotcontext-server[onnx]."
+        )
 
     def get_text_embedder(self, model_name: str = DEFAULT_TEXT_MODEL):
         """Return the text embedding model and load it if necessary.
 
-        With the ONNX tier, or without sentence-transformers, returns an adapter that
-        encodes with ONNX Runtime and the default model.
+        With the ONNX tier, or without sentence-transformers, the result is an adapter that encodes
+        with ONNX Runtime and the default model. It does not use ``model_name``.
 
         Args:
             model_name: Name of the SentenceTransformer model
-
-        Returns:
-            SentenceTransformer model, or _EmbeddingManagerAdapter if sentence-transformers is
-            not installed
         """
         if self._tier == EmbeddingTier.ONNX and ONNX_AVAILABLE:
             return _EmbeddingManagerAdapter(self)
@@ -443,32 +441,17 @@ class EmbeddingManager:
             return self._get_or_create_model(model_name, "code")
         except Exception as e:
             logger.warning(
-                f"Failed to load code model {model_name}: {e}\n"
-                f"Falling back to text model: {DEFAULT_TEXT_MODEL}"
+                f"Cannot load the code model {model_name}: {e}\n"
+                f"The text model {DEFAULT_TEXT_MODEL} is used instead."
             )
             return self.get_text_embedder(DEFAULT_TEXT_MODEL)
 
     def get_image_embedder(self, model_name: str = DEFAULT_IMAGE_MODEL) -> SentenceTransformer:
-        """Return the CLIP model, which embeds texts and images, and load it if necessary.
-
-        Args:
-            model_name: Name of the CLIP model
-
-        Returns:
-            The loaded model
-        """
+        """Return the CLIP model, which embeds texts and images, and load it if necessary."""
         return self._get_or_create_model(model_name, "image")
 
     def _get_or_create_model(self, model_name: str, model_type: str) -> SentenceTransformer:
-        """Return a cached model or load it.
-
-        Args:
-            model_name: Name of the SentenceTransformer model
-            model_type: Type hint for logging ("text", "code", "image")
-
-        Returns:
-            Cached or newly loaded SentenceTransformer model
-        """
+        """Return a model and load it if necessary. ``model_type`` appears only in log messages."""
         if model_name in self._model_cache:
             logger.debug(f"Using cached {model_type} embedder: {model_name}")
             return self._model_cache[model_name]
@@ -484,7 +467,7 @@ class EmbeddingManager:
                 raise ImportError(
                     "sentence-transformers is not installed, so the model "
                     f"'{model_name}' cannot be loaded. "
-                    "Set EMBEDDING_TIER to onnx or tfidf."
+                    "Install it, or set EMBEDDING_TIER to onnx."
                 )
             logger.info(
                 f"Loading {model_type} embedding model: {model_name} "
@@ -510,39 +493,33 @@ class EmbeddingManager:
             num_models = len(self._model_cache)
             self._model_cache.clear()
             if self._lru_cache is not None:
-                # In-flight encodes can finish writing to the old cache after a reload.
+                # A new cache is created, because running calls can still write to the previous one.
                 self._lru_cache = LRUEmbeddingCache(max_entries=self._lru_cache.max_entries)
             logger.info(f"Cleared embedding cache ({num_models} models released)")
 
     def set_tier(self, tier: EmbeddingTier):
-        """Switch embedding tier.
+        """Select the tier for later calls.
 
-        Args:
-            tier: New tier to use
-
-        Example:
-            >>> manager = EmbeddingManager()
-            >>> manager.set_tier(EmbeddingTier.ONNX)  # Switch to ONNX tier
+        Embeddings of another tier cannot be compared with those that are already stored.
         """
         logger.info(f"Switching embedding tier: {self._tier.value} → {tier.value}")
         self._tier = tier
 
     def get_tier(self) -> EmbeddingTier:
-        """Get current embedding tier."""
+        """Return the current embedding tier."""
         return self._tier
 
     def get_cache_stats(self) -> Dict[str, Any]:
         """Return statistics about the loaded models and the caches.
 
         Returns:
-            Dictionary with cache statistics:
-            - tier: Current embedding tier
-            - num_models: Number of cached models (STANDARD tier only)
-            - model_names: List of cached model names (STANDARD tier only)
-            - estimated_memory_mb: Rough estimate of memory usage
-            - lru_cache: LRU cache statistics (if enabled)
-            - onnx_manager: ONNX manager stats (if initialized)
-            - tfidf_manager: TF-IDF manager stats (if initialized)
+            Dictionary with these keys:
+            - tier: Current tier
+            - cache_enabled: Whether the cache was requested
+            - num_models, model_names: Loaded SentenceTransformer models
+            - estimated_memory_mb: Estimate of the memory that these models use
+            - lru_cache: Statistics of the cache, if it exists
+            - onnx_manager, tfidf_manager: Memory use, if the tier has been used
         """
         stats: Dict[str, Any] = {
             "tier": self._tier.value,
@@ -591,16 +568,15 @@ class EmbeddingManager:
 
 
 def get_embedding_manager() -> EmbeddingManager:
-    """Get the singleton EmbeddingManager instance.
-
-    Returns:
-        The singleton EmbeddingManager instance
-    """
+    """Return the shared EmbeddingManager."""
     return EmbeddingManager()
 
 
 def embedding_dimension(model: Any) -> int:
-    """Read the encoder width from current or legacy SentenceTransformer APIs."""
+    """Return the number of dimensions of the vectors of a model.
+
+    The name of the method depends on the version of sentence-transformers.
+    """
     get_dimension = getattr(model, "get_embedding_dimension", None)
     if get_dimension is None:
         get_dimension = model.get_sentence_embedding_dimension

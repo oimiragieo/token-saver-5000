@@ -1,4 +1,4 @@
-"""Session-scoped diff-on-reread tracker for avoiding redundant full-file reloads."""
+"""Return only the changes when a session reads a file again."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ _NO_NEWLINE_MARKER = "\\ No newline at end of file"
 
 
 def reconstruct_from_diff(base_content: str, diff_text: str) -> str:
-    """Reconstruct target content from ``base_content`` and a unified ``diff_text``."""
+    """Apply a unified diff to ``base_content`` and return the result."""
     if not diff_text:
         return base_content
 
@@ -35,7 +35,7 @@ def reconstruct_from_diff(base_content: str, diff_text: str) -> str:
             continue
 
         old_start = int(match.group(1))
-        # Unified diff uses 1-based line numbers (0 when old file is empty).
+        # Line numbers start at 1. The number is 0 when the old file is empty.
         target_base_idx = max(0, old_start - 1) if old_start > 0 else 0
         while base_idx < target_base_idx and base_idx < len(base_lines):
             out.append(base_lines[base_idx])
@@ -76,7 +76,7 @@ def reconstruct_from_diff(base_content: str, diff_text: str) -> str:
 
 
 def _format_unified_diff(diff_raw: list[str]) -> str:
-    """Format unified diff lines while preserving exact line endings and no-newline markers."""
+    """Join the lines of a diff and mark the lines that do not end with a line break."""
     formatted: list[str] = []
     for entry in diff_raw:
         if entry.startswith(("--- ", "+++ ", "@@ ")):
@@ -89,11 +89,14 @@ def _format_unified_diff(diff_raw: list[str]) -> str:
 
 
 class SessionDiffTracker:
-    """Tracks ``(session_id, file_path) -> (sha256, lines)`` with bounded LRU eviction."""
+    """Keeps the last content of each file by session.
+
+    The least recently used entry is removed when there are more than ``max_entries``.
+    """
 
     def __init__(self, max_entries: int = 256) -> None:
         if max_entries <= 0:
-            raise ValueError("'max_entries' must be > 0")
+            raise ValueError("'max_entries' must be at least 1")
         self._max_entries = max_entries
         self._entries: OrderedDict[tuple[str, str], tuple[str, list[str]]] = OrderedDict()
 
@@ -111,7 +114,16 @@ class SessionDiffTracker:
         content: str,
         force_full: bool = False,
     ) -> dict[str, Any]:
-        """Return compact marker, unified diff, or full content for ``(session_id, file_path)``."""
+        """Return what a session needs to know the current content of a file.
+
+        ``mode`` of the result is one of these values:
+
+        - "unchanged": The content is the same as in the last call. Only its hash is returned.
+        - "diff": The result is a unified diff. It is used only if it is smaller than 60% of the
+          content and reproduces the content exactly.
+        - "full": The result is the complete content, for a first call, for ``force_full`` and for
+          extensive changes.
+        """
         key = (session_id, file_path)
         content_bytes = content.encode("utf-8")
         sha256 = hashlib.sha256(content_bytes).hexdigest()

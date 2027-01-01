@@ -1,4 +1,4 @@
-"""MCP-mode project folder generator."""
+"""Create temporary project directories for the MCP mode of the CLI benchmark."""
 
 from __future__ import annotations
 
@@ -12,40 +12,40 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_MD_TOKENSAVER = """\
 # Token Saver Benchmark Project
 
-You have the Token Saver 5000 MCP server available.
+The Token Saver 5000 MCP server is available in this project.
 
-## MANDATORY Workflow
+## Required workflow
 
-Before answering any questions about the document:
+Follow these steps before you answer a question about the document:
 
 1. Read corpus.txt
 2. Call `ingest_context` with the file content and file_id="corpus"
-3. Call `read_skeleton` with file_id="corpus" to get compressed overview
-4. Use the compressed skeleton to answer the questions
+3. Call `read_skeleton` with file_id="corpus" to get the compressed document
+4. Answer the questions from the compressed document
 
-Do NOT read the raw file and answer directly. You MUST compress first.
+Do not answer from the original file.
 """
 
 GEMINI_MD_TOKENSAVER = """\
 # Token Saver Benchmark Project
 
-You have the Token Saver 5000 MCP server available.
+The Token Saver 5000 MCP server is available in this project.
 
-## MANDATORY Workflow
+## Required workflow
 
-Before answering any questions about the document:
+Follow these steps before you answer a question about the document:
 
 1. Read corpus.txt
 2. Call `ingest_context` with the file content and file_id="corpus"
-3. Call `read_skeleton` with file_id="corpus" to get compressed overview
-4. Use the compressed skeleton to answer the questions
+3. Call `read_skeleton` with file_id="corpus" to get the compressed document
+4. Answer the questions from the compressed document
 
-Do NOT read the raw file and answer directly. You MUST compress first.
+Do not answer from the original file.
 """
 
 
 def _mcp_settings_claude() -> dict:
-    """Generate .claude/settings.json with Token Saver MCP."""
+    """Return the content of .claude/settings.json with the MCP server."""
     return {
         "mcpServers": {
             "token-saver": {
@@ -59,7 +59,7 @@ def _mcp_settings_claude() -> dict:
 
 
 def _mcp_settings_gemini() -> dict:
-    """Generate .gemini/settings.json with Token Saver MCP."""
+    """Return the content of .gemini/settings.json with the MCP server."""
     return {
         "mcpServers": {
             "token-saver": {
@@ -73,14 +73,17 @@ def _mcp_settings_gemini() -> dict:
 
 
 def create_vanilla(corpus_path: Path, provider: str) -> Path:
-    """Create a vanilla project folder with just the corpus file."""
+    """Create a project directory that contains only the document."""
     tmp = Path(tempfile.mkdtemp(prefix=f"bench_vanilla_{provider}_"))
     shutil.copy2(corpus_path, tmp / "corpus.txt")
     return tmp
 
 
 def create_with_mcp(corpus_path: Path, provider: str) -> Path:
-    """Create a project folder with Token Saver MCP configured."""
+    """Create a project directory with the document and the MCP server.
+
+    The server is configured for Claude and Gemini. Other providers get only the document.
+    """
     tmp = Path(tempfile.mkdtemp(prefix=f"bench_mcp_{provider}_"))
     shutil.copy2(corpus_path, tmp / "corpus.txt")
 
@@ -101,6 +104,6 @@ def create_with_mcp(corpus_path: Path, provider: str) -> Path:
 
 
 def cleanup(path: Path) -> None:
-    """Remove a scaffold directory."""
+    """Delete a project directory."""
     if path.exists() and path.is_dir():
         shutil.rmtree(path, ignore_errors=True)

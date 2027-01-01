@@ -347,7 +347,7 @@ class TestHandleAfmGetStats:
         assert "RELEVANT:  10 messages" in result
         assert "TRIVIAL:   3 messages" in result
         assert "CRITICAL messages" in result
-        assert "always preserved" in result
+        assert "always packed" in result
 
     @pytest.mark.asyncio
     async def test_get_stats_empty_dialogue(self, mock_context):
@@ -479,7 +479,7 @@ class TestHandleAfmExportHistory:
 
         assert "AFM Export Failed" in result
         assert "Could not save dialogue history" in result
-        assert "Check logs" in result
+        assert "Check the server log" in result
 
 
 class TestHandleAfmImportHistory:

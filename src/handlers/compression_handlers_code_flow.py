@@ -1,4 +1,4 @@
-"""Compression handlers for codebase search, budget knapsack, and code-flow delta verification."""
+"""Handlers that select and compress the files of a code base and compare two code versions."""
 
 from pathlib import Path as _Path
 from typing import Any, Dict, List
@@ -14,7 +14,12 @@ def _apply_codebase_budget(
     budget_tokens: int,
     path_validator: Any,
 ) -> None:
-    """Apply knapsack token-budget compression across selected codebase files in-place."""
+    """Compress the selected files to a total token budget and store the code in ``result``.
+
+    Each file receives an equal share of the budget. If the sum is still too large, the files with
+    the lowest value are left out. Files that are unreadable or outside the allowed directories are
+    skipped.
+    """
     from ..code_budget_knapsack import compress_code_with_knapsack
     from ..token_estimation import TokenEstimator
 
@@ -104,10 +109,11 @@ def _apply_codebase_budget(
 
 
 async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle compress_codebase tool call.
+    """Select source files of a directory and optionally compress them to a token budget.
 
-    Uses tensor-grep AST analysis when available; falls back to a plain
-    directory glob when tensor-grep is not installed.
+    With tensor-grep, the files that match the query are selected, or the first files of the
+    repository map if there is no query or no match. Without it, the Python, JavaScript and
+    TypeScript files are selected in alphabetical order.
     """
     import glob
 
@@ -146,19 +152,21 @@ async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]
             return json.dumps(
                 {
                     "status": "error",
-                    "error": f"budget_tokens must be <= {max_budget_tokens}",
+                    "error": f"budget_tokens must not exceed {max_budget_tokens}",
                 }
             )
 
     path_validator = context.get("path_validator")
     if path_validator is None:
-        logger.error("path_validator absent from context; refusing to run unconfined (CWE-22)")
+        logger.error(
+            "path_validator missing from server context. The directory was not read (CWE-22)."
+        )
         return json.dumps(
             {
                 "status": "error",
                 "error": "path_validator missing from server context",
-                "message": "directory cannot be confined without a path validator; "
-                "refusing rather than enumerating an unconfined path.",
+                "message": "The directory cannot be checked without a path validator, "
+                "so the request was refused.",
             }
         )
     try:
@@ -168,8 +176,7 @@ async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]
             {
                 "status": "error",
                 "error": f"Invalid directory path: {e}",
-                "message": "directory must be within the current working "
-                "directory or user home directory.",
+                "message": "The directory must be within the allowed directories.",
             }
         )
 
@@ -216,7 +223,7 @@ async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]
 
 
 async def handle_verify_code_flow_delta(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle verify_code_flow_delta tool call (FlowPlan CFG/DFG delta verifier)."""
+    """Compare the control flow and the data flow of two versions of a source text."""
     from ..code_flow_graph import verify_code_flow_delta
     from .mcp_core._constants import SCOPE_PROPERTIES
 
@@ -248,7 +255,7 @@ async def handle_verify_code_flow_delta(context: HandlerContext, args: Dict[str,
         return json.dumps(
             {
                 "status": "error",
-                "error": "expected_changes must be a list or object when provided",
+                "error": "expected_changes must be a list or an object",
             }
         )
 

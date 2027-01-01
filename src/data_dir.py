@@ -1,4 +1,4 @@
-"""Where the engine keeps its state: one directory shared by every store."""
+"""Location of the data directory that all stores use."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ DEFAULT_DATA_DIR = ".semantic_modulator_data"
 def data_path(*parts: str) -> Path:
     """Return a path inside ``GOTCONTEXT_DATA_DIR`` (default: below the working directory).
 
-    Read on every call, not at import, so the setting applies however the engine is started.
+    The environment variable is read with every call, so it can be set after the import.
     """
     base = Path(os.getenv("GOTCONTEXT_DATA_DIR") or DEFAULT_DATA_DIR).expanduser()
     return base.joinpath(*parts)

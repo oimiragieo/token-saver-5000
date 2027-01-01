@@ -1,7 +1,8 @@
 """Common interface of the text compressor and the code compressor.
 
 Files with a known source code extension go to CodeSemanticCompressor, and everything else goes to
-SemanticCompressor. Code files use the text compressor if the code model cannot be loaded.
+SemanticCompressor. Code files also go to SemanticCompressor if CodeSemanticCompressor cannot be
+created.
 """
 
 import asyncio
@@ -66,7 +67,7 @@ class AdapterNode:
     metadata: Dict[str, Any]
     source_type: str  # 'text' or 'code'
 
-    # Set for code nodes only
+    # Set for code nodes only.
     chunk_type: Optional[str] = None  # 'function', 'class', 'import', etc.
     name: Optional[str] = None
     docstring: Optional[str] = None
@@ -90,13 +91,15 @@ class CodeCompressionAdapter:
         similarity_threshold: float = 0.75,
         skeleton_ratio: Union[float, str] = 0.2,
     ):
-        """Args:
-        text_model: Embedding model for text
-        code_model: Embedding model for code
-        preload_code_model: If True, load the code model immediately
-        similarity_threshold: Minimum similarity for graph edges
-        skeleton_ratio: Fraction of nodes to include in the skeleton, or ``"auto"`` to let
-            ``compute_adaptive_ratio`` choose it from the size of the document.
+        """Create both compressors, the one for code only if ``preload_code_model`` is set.
+
+        Args:
+            text_model: Embedding model for text
+            code_model: Embedding model for code
+            preload_code_model: If True, load the code model immediately
+            similarity_threshold: Minimum similarity for edges in the graphs of text documents
+            skeleton_ratio: Fraction of nodes to include in the skeleton, or ``"auto"`` to let
+                ``compute_adaptive_ratio`` choose it from the size of the document
         """
         self._text_compressor = SemanticCompressor(
             model_name=text_model,
@@ -112,7 +115,7 @@ class CodeCompressionAdapter:
 
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="code_compress_")
 
-        # Documents that the code compressor holds
+        # IDs of the documents that the code compressor holds.
         self._code_file_ids: set = set()
 
         # Other modules read these attributes directly.
@@ -131,8 +134,6 @@ class CodeCompressionAdapter:
             preload_code_model or env_preload,
         )
 
-    # --- Access to the compressors ---
-    #
     # Other modules read compressor attributes directly, so these methods and properties pass them
     # on. `graphs`, `chunks` and `file_metadata` merge the data of both compressors.
 
@@ -202,10 +203,14 @@ class CodeCompressionAdapter:
         graph_data: Any,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Put a saved document into the text compressor."""
+        """Add a saved document to the text compressor.
+
+        Raises:
+            ValueError: If a node ID does not match its key or belongs to another document
+        """
         for chunk_key, chunk in chunks.items():
             if getattr(chunk, "node_id", None) != chunk_key:
-                raise ValueError(f"Chunk '{chunk_key}' node_id does not match chunk key")
+                raise ValueError(f"The node_id of chunk '{chunk_key}' does not match its key")
             if extract_file_id_from_node(chunk_key) != file_id:
                 raise ValueError(f"Chunk '{chunk_key}' does not belong to document '{file_id}'")
 
@@ -272,7 +277,7 @@ class CodeCompressionAdapter:
         return self._forget_text_document(file_id) + self._forget_code_document(file_id)
 
     def _forget_text_document(self, file_id: str) -> int:
-        """Drop a document from the text compressor. Returns the chunks removed."""
+        """Delete a document from the text compressor and return the number of deleted nodes."""
         tc = self._text_compressor
         removed = drop_document_chunks(tc.chunks, file_id)
         tc.graphs.pop(file_id, None)
@@ -285,7 +290,7 @@ class CodeCompressionAdapter:
         return removed
 
     def _forget_code_document(self, file_id: str) -> int:
-        """Drop a document from the code compressor, if loaded. Returns the chunks removed."""
+        """Delete a document from the code compressor and return the number of deleted nodes."""
         self._code_file_ids.discard(file_id)
         cc = self._code_compressor
         if cc is None:
@@ -308,10 +313,11 @@ class CodeCompressionAdapter:
         """Embedding model of the text compressor."""
         return self._text_compressor.model
 
-    # --- Code model ---
-
     def _load_code_compressor(self) -> Optional[CodeSemanticCompressor]:
-        """Return the code compressor, loading it if needed, or None if that failed once."""
+        """Return the code compressor, or None if it cannot be created.
+
+        The compressor is created with the first call. A failed attempt is not repeated.
+        """
         if self._code_compressor is not None:
             return self._code_compressor
 
@@ -330,7 +336,7 @@ class CodeCompressionAdapter:
         except Exception as e:
             self._code_model_available = False
             self._code_model_error = str(e)
-            logger.warning(f"Cannot load the code model: {e}. Code files will use the text model.")
+            logger.warning(f"Cannot load the code model: {e}. Code files use the text compressor.")
             return None
 
     def _is_code_file(self, filepath: str) -> bool:
@@ -341,7 +347,7 @@ class CodeCompressionAdapter:
         return ext in CODE_EXTENSIONS
 
     def is_code_model_available(self) -> bool:
-        """Check whether the code model can be used. Tries to load it once."""
+        """Return whether the code compressor can be used, and create it if necessary."""
         if self._code_model_available is None:
             return self._load_code_compressor() is not None
         return self._code_model_available
@@ -355,8 +361,6 @@ class CodeCompressionAdapter:
             "error": self._code_model_error,
             "code_files_ingested": len(self._code_file_ids),
         }
-
-    # --- Compression ---
 
     async def ingest_file_async(
         self,
@@ -376,7 +380,7 @@ class CodeCompressionAdapter:
             chunking_strategy: Chunking strategy of the text compressor
 
         Returns:
-            SkeletonResponse
+            SkeletonResponse with the skeleton and the token counts
         """
         is_code = file_path and self._is_code_file(file_path)
 
@@ -405,7 +409,7 @@ class CodeCompressionAdapter:
                 return self._convert_code_stats_to_skeleton(stats, file_id)
             else:
                 logger.warning(
-                    f"Using the text model for {file_path} "
+                    f"Using the text compressor for {file_path} "
                     f"(code model unavailable: {self._code_model_error})"
                 )
 
@@ -493,7 +497,7 @@ class CodeCompressionAdapter:
         )
 
     def _generate_skeleton(self, file_id: str, *, exclude_node_ids=None, **kwargs):
-        """Generate a skeleton with the compressor that holds the document."""
+        """Return the skeleton of a document from the compressor that holds it."""
         if file_id in self._code_file_ids and self._code_compressor:
             return self._generate_code_skeleton(file_id, exclude_node_ids=exclude_node_ids)
         if exclude_node_ids:
@@ -501,8 +505,7 @@ class CodeCompressionAdapter:
         return self._text_compressor._generate_skeleton(file_id, **kwargs)
 
     def _generate_code_skeleton(self, file_id: str, *, exclude_node_ids=None):
-        """Generate the skeleton of a code file."""
-
+        """Return the skeleton of a code file."""
         if not self._code_compressor or file_id not in self._code_compressor.graphs:
             raise ValueError(f"Code file {file_id} not found")
 
@@ -554,7 +557,7 @@ class CodeCompressionAdapter:
         - ABSTRACT, OUTLINE: name and type
         """
         if not self._code_compressor:
-            return "Error: Code compressor not available"
+            return "Error: The code compressor is not available."
 
         output_lines = []
 
@@ -619,7 +622,7 @@ class CodeCompressionAdapter:
             query: Search query
             file_id: Document to search (default: all documents)
             top_k: Number of results to return
-            file_filter: Test for the documents that may be ranked
+            file_filter: Function that returns whether a document may be ranked
 
         Returns:
             List of (node_id, score), best first
@@ -634,7 +637,7 @@ class CodeCompressionAdapter:
         top_k: int,
         file_filter: Optional[Callable[[str], bool]],
     ) -> List[Tuple[str, float]]:
-        """Rank text and code nodes, each with the vectors of its own model."""
+        """Rank text and code nodes by similarity, each with a query vector of its own model."""
         self._text_compressor.refresh_vectors(file_id, file_filter)
         candidates: list[tuple[str, float]] = []
         compressors: tuple[SemanticCompressor | CodeSemanticCompressor | None, ...] = (
@@ -644,7 +647,7 @@ class CodeCompressionAdapter:
         for compressor in compressors:
             if compressor is None:
                 continue
-            # Snapshot before encoding. Ingest and deletion may run on another thread.
+            # The nodes are copied first, because ingest and deletion may run on another thread.
             chunks: Mapping[str, SemanticNode | CodeChunk] = compressor.chunks
             nodes = [
                 (node_id, node.embedding)
@@ -674,10 +677,10 @@ class CodeCompressionAdapter:
         top_k: int = 5,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> Tuple[List[Tuple[str, float]], str]:
-        """Return ranked nodes and the kind of score they carry.
+        """Return the ranked nodes and the type of their score.
 
-        Text documents use the configured ranking. Code nodes have vectors of
-        another model, so a store that holds both is ranked by cosine similarity.
+        Text documents use the configured ranking method. Code nodes have vectors of another model,
+        so a store that holds both is ranked by cosine similarity.
         """
         if self._code_compressor is None or not self._code_compressor.chunks:
             return self._text_compressor.search_semantic_with_scores_typed(
@@ -753,7 +756,7 @@ class CodeCompressionAdapter:
         }
 
     def delete_document(self, file_id: str) -> bool:
-        """Delete a document. Returns whether it existed."""
+        """Delete a document from both compressors and return whether it was found."""
         deleted = False
         if file_id in self._text_compressor.graphs:
             self._forget_text_document(file_id)
@@ -764,5 +767,5 @@ class CodeCompressionAdapter:
         return deleted
 
     def cleanup(self):
-        """Stop the thread pool."""
+        """Shut down the thread pool without waiting for running tasks."""
         self._executor.shutdown(wait=False)

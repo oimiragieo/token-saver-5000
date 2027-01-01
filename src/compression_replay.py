@@ -11,7 +11,7 @@ from src.identity_scope import scope_matches
 
 
 class CompressionReplayLog:
-    """Records compression events and computes insights, isolated per account."""
+    """Records compressions and calculates statistics, separately for each account."""
 
     def __init__(self, max_accounts: int = 10_000):
         # One bounded log per account. The oldest events are removed first.
@@ -62,15 +62,17 @@ class CompressionReplayLog:
         timestamp: float | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """Record a compression event.
+        """Record a compression.
 
         Args:
-            doc_id: Document identifier
-            content_type: Type of content (code, prose, etc.)
-            input_tokens: Input token count
-            output_tokens: Output token count
-            ratio: Compression ratio used
-            fidelity_score: Measured fidelity score (0-1)
+            doc_id: Scoped ID of the document
+            content_type: Type of the content, for example "code" or "prose"
+            input_tokens: Number of tokens before the compression
+            output_tokens: Number of tokens after the compression
+            ratio: Compression ratio
+            fidelity_score: Measured fidelity, from 0.0 to 1.0
+            timestamp: Unix time of the compression (default: now)
+            metadata: Additional data to store with the record
         """
         entry = {
             "doc_id": doc_id,
@@ -96,20 +98,18 @@ class CompressionReplayLog:
                 )
 
     def get_history(self, doc_id: str) -> List[dict]:
-        """Get compression history for a specific document."""
+        """Return the records of a document, oldest first."""
         return [e for e in self._entries() if e["doc_id"] == doc_id]
 
     def get_insights(self, *, scope_kw: Optional[Dict[str, Any]] = None) -> Dict[str, dict]:
-        """Compute insights: best ratio per content type.
+        """Return statistics by content type.
 
-        Returns:
-            Map of content_type -> {best_ratio, avg_fidelity, count}
+        ``best_ratio`` is the ratio of the compression with the highest fidelity score.
         """
         entries_source = self._entries(scope_kw=scope_kw)
         if not entries_source:
             return {}
 
-        # Group by content type
         by_type: Dict[str, List[dict]] = {}
         for entry in entries_source:
             ct = entry["content_type"]
@@ -117,7 +117,6 @@ class CompressionReplayLog:
 
         insights = {}
         for content_type, entries in by_type.items():
-            # Best ratio = the one with highest fidelity
             best_entry = max(entries, key=lambda e: e["fidelity_score"])
             avg_fidelity = sum(e["fidelity_score"] for e in entries) / len(entries)
 
@@ -138,25 +137,24 @@ class CompressionReplayLog:
         *,
         scope_kw: Optional[Dict[str, Any]] = None,
     ) -> Optional[float]:
-        """Recommend compression ratio based on past performance.
+        """Return the ratio of the recorded compression with the highest fidelity score.
 
         Args:
-            content_type: Type of content to get recommendation for
-            min_fidelity: Minimum acceptable fidelity score
+            content_type: Type of the content
+            min_fidelity: Minimum fidelity score of a record
+            scope_kw: Scope whose documents are considered (default: all documents of the account)
 
         Returns:
-            Recommended ratio, or None if no data available
+            The ratio, or None if no record of this type has the minimum fidelity score
         """
         entries = [e for e in self._entries(scope_kw=scope_kw) if e["content_type"] == content_type]
         if not entries:
             return None
 
-        # Filter by min fidelity, then pick the most compressed (lowest ratio)
         qualifying = [e for e in entries if e["fidelity_score"] >= min_fidelity]
         if not qualifying:
             return None
 
-        # Best = highest fidelity among qualifying
         best = max(qualifying, key=lambda e: e["fidelity_score"])
         return best["ratio"]
 
@@ -170,7 +168,7 @@ class CompressionReplayLog:
         limit: int | None = 50,
         scope_kw: Optional[Dict[str, Any]] = None,
     ) -> List[dict[str, Any]]:
-        """Return replay records as timeline events."""
+        """Return the matching records, newest first."""
         events: List[dict[str, Any]] = []
         for entry in reversed(self._entries(scope_kw=scope_kw)):
             if doc_id is not None and entry["doc_id"] != doc_id:

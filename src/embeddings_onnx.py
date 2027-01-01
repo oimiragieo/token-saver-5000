@@ -150,12 +150,12 @@ class ONNXEmbeddingManager:
 
             except ImportError as e:
                 logger.error(
-                    f"ONNX dependencies not available: {e}. "
-                    "Install with pip install 'gotcontext-server[onnx]'"
+                    f"The ONNX packages are not installed: {e}. "
+                    "Install them with pip install 'gotcontext-server[onnx]'."
                 )
                 raise
             except Exception as e:
-                logger.error(f"Failed to initialize ONNX embedding manager: {e}")
+                logger.error(f"Cannot load the ONNX embedding model: {e}")
                 raise
 
     def encode(
@@ -197,7 +197,7 @@ class ONNXEmbeddingManager:
             return embeddings
 
         except Exception as e:
-            logger.error(f"ONNX inference failed: {e}")
+            logger.error(f"Cannot encode the texts with the ONNX model: {e}")
             raise
 
     @staticmethod
@@ -384,18 +384,24 @@ class ONNXEmbeddingManager:
         return sum_embeddings / sum_mask
 
     def get_embedding_dim(self) -> int:
-        """Return the embedding dimension of the model."""
+        """Return the embedding dimension of the model.
+
+        With a tokenizer of transformers the result is 384, without a check of the model.
+        """
         self._initialize()
 
         if hasattr(self._tokenizer, "model_max_length"):
-            # The default text models have 384 dimensions.
             return 384
 
         dummy_embedding = self.encode("test")
         return dummy_embedding.shape[1]
 
     def get_memory_usage(self) -> dict:
-        """Return the memory use of the process in MB and in percent of the system memory."""
+        """Return the memory use of the process in MB and in percent of the system memory.
+
+        ``model_size_mb`` is the size of the Python object that holds the model. It does not include
+        the memory of the model itself.
+        """
         import psutil
         import sys
 
@@ -419,15 +425,10 @@ def get_onnx_embedding_manager(
     cache_dir: Optional[str] = None,
     quantized: bool = True,
 ) -> ONNXEmbeddingManager:
-    """Return the shared manager of the process. The arguments have an effect on the first call only.
+    """Return the shared manager of the process.
 
-    Args:
-        model_name: Hugging Face model identifier
-        cache_dir: Directory for exported models
-        quantized: See ONNXEmbeddingManager
-
-    Returns:
-        ONNXEmbeddingManager instance
+    The arguments are those of ONNXEmbeddingManager. They apply only to the first call, which
+    creates the manager.
     """
     global _onnx_manager_instance
 

@@ -65,10 +65,10 @@ async def handle_create_connector_feed(context: dict[str, Any], args: dict[str, 
     connector_type = _required_string(args, "connector_type", "create_connector_feed")
     config = args.get("config")
     if not isinstance(config, dict):
-        raise ValueError("create_connector_feed requires object 'config'")
+        raise ValueError("create_connector_feed requires an object 'config'")
     metadata = args.get("metadata") or {}
     if metadata and not isinstance(metadata, dict):
-        raise ValueError("'metadata' must be an object when provided")
+        raise ValueError("create_connector_feed requires an object 'metadata' when it is provided")
     with observe.trace(
         "connector_registry.create_feed", feed_name=name, connector_type=connector_type
     ):
@@ -199,9 +199,11 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
             }
             if not doc_persisted:
                 item_result["persistence_warning"] = (
-                    "The document is in memory only. It was not saved, because its semantic graph was missing."
+                    "The document is in memory only, because its semantic graph was missing. "
+                    "It will be lost on restart."
                     if graph_missing
-                    else "The document is in memory only, because saving it failed."
+                    else "The document is in memory only, because saving it failed. "
+                    "It will be lost on restart."
                 )
             results.append(item_result)
 

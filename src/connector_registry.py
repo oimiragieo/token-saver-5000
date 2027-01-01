@@ -1,4 +1,4 @@
-"""Registry for managed connector feeds and available connector types."""
+"""Registry of connector types and of the feeds that use them."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _utc_now() -> str:
 
 @dataclass
 class ConnectorFeedRecord:
-    """Stored feed definition."""
+    """Definition of a feed and the result of its last synchronization."""
 
     name: str
     connector_type: str
@@ -55,13 +55,13 @@ class ConnectorFeedRecord:
 
 
 class ConnectorRegistry:
-    """Registry of connector types and managed feed definitions."""
+    """Stores feeds in memory, separately for each account."""
 
     _instance: Optional["ConnectorRegistry"] = None
 
     def __init__(self, max_feeds: int = MAX_CONNECTOR_FEEDS):
         if max_feeds < 1:
-            raise ValueError("max_items must be >= 1")
+            raise ValueError("max_feeds must be at least 1")
         self._lock = RLock()
         self._connectors = {
             "web": WebConnector(),
@@ -126,7 +126,10 @@ class ConnectorRegistry:
             connector = self._get_connector(feed.connector_type)
             docs = connector.collect_documents(deepcopy(feed.config))
             if len({document.file_id for document in docs}) != len(docs):
-                raise ValueError("Duplicate connector source identity in feed")
+                raise ValueError(
+                    "Duplicate connector source in the feed. List each page, file, object and channel "
+                    "once."
+                )
             return feed.to_dict(include_config=True), docs
 
     def mark_synced(self, feed_name: str, document_ids: list[str]) -> dict[str, Any]:

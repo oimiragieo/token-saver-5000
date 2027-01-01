@@ -38,10 +38,12 @@ class LRUEmbeddingCache:
         persist_path: Optional[str] = None,
         ttl_seconds: Optional[int] = None,
     ):
-        """Args:
-        max_entries: Maximum number of entries
-        persist_path: File to save the cache in (default: not saved)
-        ttl_seconds: Lifetime of an entry in seconds (default: unlimited).
+        """Create the cache and load the entries of ``persist_path``.
+
+        Args:
+            max_entries: Maximum number of entries
+            persist_path: File to save the cache in (default: not saved)
+            ttl_seconds: Lifetime of an entry in seconds (default: unlimited)
         """
         self.max_entries = max_entries
         self.persist_path = Path(persist_path) if persist_path else None
@@ -225,7 +227,7 @@ class LRUEmbeddingCache:
 
         except Exception as e:
             if not silent:
-                logger.error(f"Failed to save cache to disk: {e}")
+                logger.error(f"Cannot save the embedding cache: {e}")
 
     def _load_from_disk(self):
         """Read the entries from the file."""
@@ -248,10 +250,10 @@ class LRUEmbeddingCache:
             logger.info(f"Loaded {len(entries)} cache entries from {self.persist_path}")
 
         except Exception as e:
-            logger.error(f"Failed to load cache from disk: {e}")
+            logger.error(f"Cannot load the embedding cache: {e}")
 
     def persist(self):
-        """Save the cache to disk now."""
+        """Save the cache to its file."""
         self._save_to_disk()
 
     def __del__(self):
@@ -271,7 +273,7 @@ def get_embedding_cache(
     persist_path: Optional[str] = None,
     ttl_seconds: Optional[int] = None,
 ) -> LRUEmbeddingCache:
-    """Return the shared cache. The arguments only apply to the first call, which creates it.
+    """Return the shared cache. The arguments apply only to the first call, which creates it.
 
     Args:
         max_entries: Maximum number of entries

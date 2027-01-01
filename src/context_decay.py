@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 
 class AccessTracker:
-    """Tracks document access timestamps and counts."""
+    """Records when and how often documents are used."""
 
     def __init__(self):
         self._access_log: Dict[str, dict] = {}
@@ -19,7 +19,7 @@ class AccessTracker:
         access_type: str = "access",
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """Record an access event for a document."""
+        """Record that a document was used. The default time is the current one."""
         now = time.time() if timestamp is None else float(timestamp)
         if doc_id not in self._access_log:
             self._access_log[doc_id] = {
@@ -44,18 +44,11 @@ class AccessTracker:
         self._events = [event for event in self._events if event["doc_id"] != doc_id]
 
     def get_access_info(self, doc_id: str) -> Optional[dict]:
-        """Get access info for a document, or None if not tracked."""
+        """Return the first access, the last access and the number of accesses, or None."""
         return self._access_log.get(doc_id)
 
     def find_stale(self, max_age_seconds: float = 3600) -> List[str]:
-        """Find documents not accessed within max_age_seconds.
-
-        Args:
-            max_age_seconds: Maximum age in seconds before considered stale
-
-        Returns:
-            List of stale document IDs
-        """
+        """Return the IDs of the documents that were last used more than ``max_age_seconds`` ago."""
         now = time.time()
         stale = []
         for doc_id, info in self._access_log.items():
@@ -65,7 +58,7 @@ class AccessTracker:
         return stale
 
     def get_all_stats(self) -> Dict[str, dict]:
-        """Get access stats for all tracked documents."""
+        """Return the access data of all documents by ID."""
         return dict(self._access_log)
 
     def get_access_timeline(
@@ -77,7 +70,7 @@ class AccessTracker:
         access_type: str | None = None,
         limit: int | None = 50,
     ) -> List[dict[str, Any]]:
-        """Return individual access events in reverse chronological order."""
+        """Return the matching access events, newest first."""
         events: List[dict[str, Any]] = []
         for event in reversed(self._events):
             if doc_id is not None and event["doc_id"] != doc_id:
@@ -100,24 +93,23 @@ def compute_decay_score(
     base_importance: float,
     half_life_seconds: float = 3600,
 ) -> float:
-    """Compute a decayed importance score based on access recency.
+    """Return an importance score that falls with the time since the last access.
 
-    Uses exponential decay: score decreases by half every half_life_seconds.
-    Access frequency provides a small boost.
+    The base importance is halved after every ``half_life_seconds``. The number of accesses adds up
+    to 0.2.
 
     Args:
-        last_accessed: Unix timestamp of last access
-        access_count: Number of times accessed
-        base_importance: Original importance score (0-1)
-        half_life_seconds: Time for score to halve (default: 1 hour)
+        last_accessed: Unix time of the last access
+        access_count: Number of accesses
+        base_importance: Importance without decay, from 0.0 to 1.0
+        half_life_seconds: Time in seconds after which the importance is halved
 
     Returns:
-        Decayed score in [0, 1]
+        Score from 0.0 to 1.0
     """
     age = time.time() - last_accessed
     decay_factor = math.pow(0.5, age / half_life_seconds)
 
-    # Small frequency boost (log-scaled, capped at 0.2)
     freq_boost = min(0.2, math.log1p(access_count) * 0.05)
 
     score = base_importance * decay_factor + freq_boost

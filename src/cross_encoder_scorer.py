@@ -1,8 +1,8 @@
 """Cross-encoder that scores the relevance of documents to a query, for reranking.
 
 :class:`CrossEncoderScorer` implements the ``reranker_gate.RerankScorer`` protocol with a
-quantized ONNX model that runs on the CPU. The model is loaded on the first use, so importing
-this module costs nothing while reranking is disabled.
+quantized ONNX model that runs on the CPU. The model is loaded on the first use, so a
+server without reranking does not load it.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-# The constructor accepts another model or another variant of this one.
+# Defaults of the constructor arguments.
 DEFAULT_RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 DEFAULT_ONNX_SUBFOLDER = "onnx"
 DEFAULT_ONNX_FILE = "model_quint8_avx2.onnx"

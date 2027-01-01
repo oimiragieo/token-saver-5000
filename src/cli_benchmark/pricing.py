@@ -1,4 +1,4 @@
-"""Cost computation for benchmark results."""
+"""Prices of models and the cost of token counts."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from __future__ import annotations
 PRO_PLAN_PRICE = 49.0
 
 # Prices in USD per million tokens. The Claude, GPT-4o, GPT-4.1, GPT-5.1 Codex, Gemini 3.1 Pro and
-# Gemini 3.5 Flash prices were compared with OpenRouter on 2027-01-01. The other models are no
-# longer listed there or are sold by several providers, so check their price before you rely on it.
+# Gemini 3.5 Flash prices were compared with OpenRouter on 2027-01-01. The other models are not
+# listed there or are sold by several providers, so check their price before you rely on it.
 PRICING: dict[str, dict[str, float]] = {
     "claude-fable-5": {"input": 10.0, "output": 50.0, "cache_read": 1.0},
     "claude-sonnet-4-6": {"input": 3.0, "output": 15.0, "cache_read": 0.30},

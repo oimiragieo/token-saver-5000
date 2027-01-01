@@ -1001,7 +1001,7 @@ class TestHandleModulateRegionSingularNodeId:
             await ch.handle_modulate_region(self.context, {"fidelity_level": "RAW"})
         msg = str(exc.value)
         assert "node_ids" in msg and "node_id" in msg
-        assert "[TIP]" in msg
+        assert "Tip:" in msg
 
 
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
@@ -1419,7 +1419,7 @@ class TestHandleRecommendFidelity:
         with pytest.raises(ValueError) as exc_info:
             await ch.handle_recommend_fidelity({}, args)
 
-        assert "very high" in str(exc_info.value)
+        assert "too high" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_too_low_token_budget_raises_error(self):

@@ -48,7 +48,7 @@ async def handle_create_handoff_bundle(context: dict[str, Any], args: dict[str, 
     observe = get_observability()
     file_id = args.get("file_id")
     if not isinstance(file_id, str) or not file_id.strip():
-        raise ValueError("create_handoff_bundle requires non-empty 'file_id'")
+        raise ValueError("create_handoff_bundle requires a non-empty 'file_id'")
 
     scoped_file_id = _scoped_file_id(file_id, args)
     if not scope_matches(scoped_file_id, **_scope_kwargs(args)):
@@ -97,7 +97,7 @@ async def handle_get_handoff_bundle(context: dict[str, Any], args: dict[str, Any
     observe = get_observability()
     bundle_id = args.get("bundle_id")
     if not isinstance(bundle_id, str) or not bundle_id.strip():
-        raise ValueError("get_handoff_bundle requires non-empty 'bundle_id'")
+        raise ValueError("get_handoff_bundle requires a non-empty 'bundle_id'")
     with observe.trace("handoff_bundle.get", bundle_id=bundle_id, **_scope_kwargs(args)):
         bundle = _registry(context).get_bundle(bundle_id, **_scope_kwargs(args))
     return json.dumps({"status": "success", "bundle": bundle}, indent=2)
@@ -107,7 +107,7 @@ async def handle_replay_handoff_bundle(context: dict[str, Any], args: dict[str, 
     observe = get_observability()
     bundle_id = args.get("bundle_id")
     if not isinstance(bundle_id, str) or not bundle_id.strip():
-        raise ValueError("replay_handoff_bundle requires non-empty 'bundle_id'")
+        raise ValueError("replay_handoff_bundle requires a non-empty 'bundle_id'")
     with observe.trace("handoff_bundle.replay", bundle_id=bundle_id, **_scope_kwargs(args)):
         replay = _registry(context).replay_bundle(bundle_id, **_scope_kwargs(args))
     return json.dumps({"status": "success", "replay": replay}, indent=2)

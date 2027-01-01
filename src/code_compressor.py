@@ -2,7 +2,7 @@
 
 Python is split into functions and classes with the ``ast`` module, JavaScript and TypeScript with
 regular expressions. Other languages are split into blocks of lines. The graph of a file connects
-its chunks by calls and by semantic similarity.
+its chunks by calls, by membership in a class and by semantic similarity.
 """
 
 import ast
@@ -109,7 +109,7 @@ def _ast_qualname(node: ast.AST) -> str:
 
 
 class CodeLanguage(Enum):
-    """Supported programming languages."""
+    """Programming languages that the file extension identifies."""
 
     PYTHON = "python"
     JAVASCRIPT = "javascript"
@@ -149,9 +149,11 @@ class CodeSemanticCompressor:
         model_name: str = "microsoft/codebert-base",
         similarity_threshold: float = 0.70,
     ):
-        """Args:
-        model_name: Embedding model, for example "microsoft/codebert-base"
-        similarity_threshold: Minimum similarity for edges.
+        """Create a compressor and load the embedding model.
+
+        Args:
+            model_name: Embedding model for code
+            similarity_threshold: Minimum similarity for semantic edges
         """
         # EmbeddingManager shares loaded models. Without sentence-transformers the adapter uses
         # the ONNX or TF-IDF embeddings of the manager.
@@ -195,9 +197,8 @@ class CodeSemanticCompressor:
     def chunk_python_code(self, code: str, file_id: str) -> List[CodeChunk]:
         """Split Python code into chunks with the ``ast`` module.
 
-        The chunks are the import statements (as one chunk) and every function, method and class.
-        Other statements at module level are not part of a chunk. Code that cannot be parsed is
-        split by lines.
+        The chunks are the import statements (as one chunk), every function, method and class, and
+        the lines between them. Code that cannot be parsed is split by lines.
         """
         chunks = []
 
@@ -207,8 +208,8 @@ class CodeSemanticCompressor:
             # Deeply nested code can raise RecursionError or MemoryError in the parser, and null
             # bytes raise ValueError. Such input must not stop the server.
             logger.warning(
-                f"Failed to parse {file_id} as Python ({type(exc).__name__}), "
-                "falling back to line-based chunking"
+                f"Cannot parse {file_id} as Python ({type(exc).__name__}). "
+                "The file is split by lines."
             )
             return self._chunk_by_lines(code, file_id)
 
@@ -355,11 +356,11 @@ class CodeSemanticCompressor:
         last_end = 0
         for match in re.finditer(sig_pattern, code, re.MULTILINE | re.DOTALL):
             if match.start() < last_end:
-                continue  # Nested in the previous function
+                continue  # The function is nested in the previous one.
             open_idx = match.end() - 1
             close_idx = self._find_matching_brace(code, open_idx)
             if close_idx is None:
-                continue  # Incomplete source
+                continue  # The source is incomplete.
             func_name = match.group(1)
             start = prefix_pattern.search(code, last_end, match.start()).start()
             full = code[start : close_idx + 1]
@@ -501,7 +502,7 @@ class CodeSemanticCompressor:
     def _chunk_by_lines(
         self, code: str, file_id: str, lines_per_chunk: int = 50
     ) -> List[CodeChunk]:
-        """Split code into blocks of lines. Used when no parser is available."""
+        """Split code into blocks of lines, for languages without a parser and for invalid code."""
         lines = code.split("\n")
         chunks = []
 
@@ -574,10 +575,10 @@ class CodeSemanticCompressor:
         """Split a source file into chunks and create its graph.
 
         Args:
-            code: Source code content
-            file_id: Unique identifier
-            filepath: File path that determines the language
-            metadata: Optional metadata
+            code: Source code
+            file_id: Unique identifier of the document
+            filepath: Path whose extension determines the language
+            metadata: Metadata to store with the document
 
         Returns:
             Number of chunks by type and the size of the graph
@@ -695,7 +696,7 @@ class CodeSemanticCompressor:
         budget_tokens: Optional[int] = None,
         query: str = "",
     ) -> str:
-        """Generate an overview of a source file.
+        """Return an overview of a source file.
 
         The overview lists the imports and the most important functions and classes with their
         signatures, the first line of their documentation and their line numbers.
@@ -704,7 +705,7 @@ class CodeSemanticCompressor:
             file_id: Document identifier
             show_top_n: Number of chunks to show (default: a quarter of all chunks)
             budget_tokens: If set, return the code of the best chunks that fit into this budget
-            query: Text that influences the selection when budget_tokens is set
+            query: Query whose words raise the score of a chunk when budget_tokens is set
         """
         graph = self.graphs.get(file_id)
         if not graph:
@@ -804,15 +805,15 @@ class CodeSemanticCompressor:
     def search_code(
         self, query: str, file_id: Optional[str] = None, top_k: int = 5
     ) -> List[Tuple[str, float]]:
-        """Search code chunks by semantic similarity.
+        """Search the chunks by semantic similarity.
 
         Args:
-            query: Natural language query or code snippet
-            file_id: Optional file to search within
+            query: Question or code to compare with the chunks
+            file_id: Document to search (default: all documents)
             top_k: Number of results
 
         Returns:
-            List of (chunk_id, similarity_score) tuples
+            List of (chunk_id, similarity), most similar first
         """
         query_embedding = self.model.encode([query])[0]
 
@@ -836,7 +837,7 @@ class CodeSemanticCompressor:
             include_context: Not used
 
         Returns:
-            Code content, or a message if the chunk does not exist
+            Text with the code, or a message if the chunk does not exist
         """
         chunk = self.chunks.get(chunk_id)
         if not chunk:

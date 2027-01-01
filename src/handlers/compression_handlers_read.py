@@ -41,17 +41,19 @@ def _search_ranking() -> str:
 
 
 async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle read_skeleton tool call.
+    """Return the skeleton of a document.
 
     Args:
-        context: Server context dict
-        args: Tool arguments containing file_id
+        context: Server context
+        args: Tool argument ``file_id``, and optionally ``selection_mode``, ``query``, ``top_k``,
+            ``min_similarity``, ``anchored_keywords``, ``as_of`` and ``include_invalidated``
 
     Returns:
-        JSON string with skeleton data and optional staleness warning
+        JSON string with the skeleton, its statistics, and a warning if the source file changed
 
     Raises:
-        RuntimeError: If reading skeleton fails
+        ValueError: If an argument is invalid or the document does not exist
+        RuntimeError: If the skeleton cannot be generated
     """
     file_id = args["file_id"]
     scoped_file_id = _scoped_file_id(file_id, args)
@@ -71,7 +73,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
     if selection_mode in {"query_guided", "evidence_aware"} and not query:
         raise ValueError(
             f"query is required when selection_mode='{selection_mode}'\n"
-            "Tip: Provide a natural-language query to guide anchor selection."
+            "Tip: Provide the question that the skeleton must answer."
         )
 
     validate_file_id(scoped_file_id, context, must_exist=True, args=args)
@@ -89,7 +91,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
                 "reason": status["reason"],
                 "cached_time": status.get("cached_mtime"),
                 "current_time": status.get("current_mtime"),
-                "recommendation": f"Use refresh_document('{file_id}') to update or diff_cached_file('{file_id}') to see changes",
+                "recommendation": f"Use refresh_document('{file_id}') to update the document, or diff_cached_file('{file_id}') to see the changes",
             }
 
     try:
@@ -101,8 +103,8 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
             else set()
         )
 
-        # The stored chunks are in insertion order, so joining them restores enough of the
-        # document structure for the heuristics of "auto". Without text, "auto" uses baseline.
+        # Joining the chunks restores enough of the document structure for the heuristics of
+        # "auto". Their order is approximate, because node IDs are sorted as text (n10 before n2).
         raw_text_for_auto: str | None = None
         if selection_mode == "auto":
             try:
@@ -228,23 +230,23 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
     except Exception as e:
         raise RuntimeError(
             f"Failed to read skeleton for '{file_id}': {str(e)}\n"
-            f"Tip: Verify the document was ingested successfully with get_stats()"
+            f"Tip: Use get_stats() to check that the document was ingested."
         ) from e
 
 
 async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle modulate_region tool call.
+    """Return the content of nodes at a fidelity level.
 
     Args:
-        context: Server context dict
-        args: Tool arguments containing node_ids and optional fidelity_level
+        context: Server context
+        args: Tool arguments ``node_ids`` or ``node_id``, and optionally ``fidelity_level``
 
     Returns:
-        Modulated content with optional staleness warning
+        The content, preceded by a warning if the source file changed
 
     Raises:
-        ValueError: If validation fails
-        RuntimeError: If modulation fails
+        ValueError: If an argument is invalid or a node does not exist
+        RuntimeError: If the content cannot be generated
     """
     # `node_id` is a convenience for one region. `node_ids` takes precedence.
     if "node_ids" in args:
@@ -253,8 +255,8 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
         node_ids = [args["node_id"]]
     else:
         raise ValueError(
-            "modulate_region requires `node_ids` (list) or `node_id` (single string)\n"
-            '[TIP] For one region: node_id="<id>". For many: node_ids=["<id1>", "<id2>"]'
+            "modulate_region requires 'node_ids' (list) or 'node_id' (string)\n"
+            'Tip: Use node_id="<id>" for one node or node_ids=["<id1>", "<id2>"] for several nodes.'
         )
     profile = selected_profile(context, args)
     fidelity_str = args.get("fidelity_level") or (profile.fidelity if profile else "RAW")
@@ -267,7 +269,7 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
         if not scope_matches(nid_file_id, **scope_kw):
             raise ValueError(
                 f"Node ID '{nid}' not found.\n"
-                "Tip: Use read_skeleton() to see valid node IDs in your scope."
+                "Tip: Use read_skeleton() to see the valid node IDs."
             )
 
     validate_node_ids(node_ids, context)
@@ -297,10 +299,10 @@ The cached version is used.
             f"Invalid fidelity_level: '{fidelity_str}'\n"
             f"Tip: Valid levels: {valid_levels}\n"
             f"   ABSTRACT: ~10 tokens (summary only)\n"
-            f"   OUTLINE: ~30 tokens (summary + section markers)\n"
-            f"   STRUCTURE: ~50 tokens (headers + entities)\n"
-            f"   DETAILED: ~100 tokens (summary + excerpts)\n"
-            f"   RAW: Full original text"
+            f"   OUTLINE: ~30 tokens (summary, position and two key terms)\n"
+            f"   STRUCTURE: ~50 tokens (summary, entities, token count and importance)\n"
+            f"   DETAILED: ~100 tokens (summary, entities and the first sentences)\n"
+            f"   RAW: original text"
         )
 
     logger.info(f"Modulating {len(node_ids)} nodes at {fidelity_str} fidelity")
@@ -311,7 +313,7 @@ The cached version is used.
         if not scope_matches(file_id, **scope_kw):
             raise ValueError(
                 f"Node ID '{node_id}' not found.\n"
-                "Tip: Use read_skeleton() to see valid node IDs in your scope."
+                "Tip: Use read_skeleton() to see the valid node IDs."
             )
         if file_id not in context["retrieval_history"]:
             context["retrieval_history"][file_id] = []
@@ -340,23 +342,24 @@ The cached version is used.
     except Exception as e:
         raise RuntimeError(
             f"Failed to modulate region: {str(e)}\n"
-            f"Tip: Verify node IDs are valid with read_skeleton()"
+            f"Tip: Use read_skeleton() to see the valid node IDs."
         ) from e
 
 
 async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle search_semantic tool call.
+    """Search one document or all documents in the scope of the caller for a query.
 
     Each result has two scores:
     - similarity: how well the node matches the query
     - importance: how central the node is in the document graph (PageRank)
 
     Args:
-        context: Server context dict
-        args: Tool arguments containing query, optional file_id and top_k
+        context: Server context
+        args: Tool argument ``query``, and optionally ``file_id``, ``top_k``, ``evidence_aware``,
+            ``min_similarity``, ``as_of`` and ``include_invalidated``
 
     Returns:
-        JSON string with search results including similarity scores
+        JSON string with the results and the type of their similarity score
     """
     query = args["query"]
     file_id = args.get("file_id")
@@ -393,8 +396,8 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
         _ranker_score_type = _valid_score_type(getattr(evidence, "score_type", None))
     else:
         evidence = None
-        # The ranking "auto" decides for each query whether to fuse, so prefer the method that reports
-        # the score type together with the results.
+        # The ranking "auto" decides for each query whether to fuse the rankings, so the method that
+        # reports the score type together with the results is preferred.
         typed_fn = getattr(compressor, "search_semantic_with_scores_typed", None)
         raw_results = None
         _ranker_score_type = _fallback_score_type
@@ -446,14 +449,16 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
         "score_type": _score_type,
         "total_results": len(results),
         "results": results,
-        "tip": "Use modulate_region() with node_ids to retrieve full content",
+        "tip": "Use modulate_region() with node_ids to retrieve the full content.",
         "score_explanation": {
             "similarity": (
-                "RRF score (rank-fusion, not cosine; higher = better match)"
+                "Reciprocal rank fusion score, not a cosine similarity. "
+                "A higher value means a better match."
                 if _score_type == "rrf"
-                else "Semantic match to query (higher = better match)"
+                else "Cosine similarity to the query. A higher value means a better match."
             ),
-            "importance": "PageRank centrality in document graph (higher = more central)",
+            "importance": "Centrality in the document graph (PageRank). "
+            "A higher value means a more central node.",
         },
         "temporal_filters": {
             "as_of": (
@@ -501,18 +506,16 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
 
 
 async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle adapt_to_context_window tool call.
+    """Return a skeleton that fits the free part of the context window.
 
     Args:
-        context: Server context dict
-        args: Tool arguments containing file_id, available_tokens, optional max_tokens and query_priority
-
-    Returns:
-        Adapted skeleton text
+        context: Server context
+        args: Tool arguments ``file_id`` and ``available_tokens``, and optionally ``max_tokens``
+            (default: 100000) and ``query_priority`` (0.0 to 1.0, default: 0.5)
 
     Raises:
-        ValueError: If validation fails
-        RuntimeError: If adaptation fails
+        ValueError: If an argument is invalid or the document does not exist
+        RuntimeError: If the skeleton cannot be generated
     """
     file_id = args["file_id"]
     scoped_file_id = _scoped_file_id(file_id, args)
@@ -526,7 +529,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
     if not 0.0 <= query_priority <= 1.0:
         raise ValueError(
             f"query_priority must be between 0.0 and 1.0, got {query_priority}\n"
-            "Tip: 0.0 = low priority, 0.5 = medium, 1.0 = high priority"
+            "Tip: 0.0 is a low priority, 0.5 a medium priority and 1.0 a high priority."
         )
 
     logger.info(
@@ -549,18 +552,15 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
 
 
 async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle multilevel_encode tool call.
+    """Return a skeleton that adds less important nodes while enough tokens remain.
 
     Args:
-        context: Server context dict
-        args: Tool arguments containing file_id and available_tokens
-
-    Returns:
-        Multi-level encoded skeleton
+        context: Server context
+        args: Tool arguments ``file_id`` and ``available_tokens``
 
     Raises:
-        ValueError: If validation fails
-        RuntimeError: If encoding fails
+        ValueError: If an argument is invalid or the document does not exist
+        RuntimeError: If the skeleton cannot be generated
     """
     file_id = args["file_id"]
     scoped_file_id = _scoped_file_id(file_id, args)
@@ -581,5 +581,5 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
     except Exception as e:
         raise RuntimeError(
             f"Failed to generate multi-level encoding: {str(e)}\n"
-            "Tip: Try at least 1000 available tokens."
+            "Tip: Check that the document exists and the token counts are valid."
         ) from e

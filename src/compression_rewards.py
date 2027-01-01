@@ -286,9 +286,11 @@ class CompressionRewardCalculator:
         weights: Optional[Dict[RewardComponent, float]] = None,
         memory_budget_mb: float = 100.0,
     ):
-        """Args:
-        weights: Weights by component (default: the weights of CompressionReward)
-        memory_budget_mb: Memory budget for memory discipline scoring.
+        """Create a calculator.
+
+        Args:
+            weights: Weights by component (default: the weights of CompressionReward)
+            memory_budget_mb: Memory in MB that a compression may use
         """
         self.weights = weights or {
             RewardComponent.SCHEMA: 0.15,
@@ -318,22 +320,22 @@ class CompressionRewardCalculator:
         """Calculate the score of a compression.
 
         Args:
-            input_text: Original document text
-            output_text: Compressed skeleton text
-            input_tokens: Original token count
-            output_tokens: Compressed token count
-            fidelity_level: Target fidelity level
-            node_map: Node ID to description mapping
-            graph_edges: List of (source, target) edges
-            input_embedding: Embedding of original document
-            output_embedding: Embedding of compressed skeleton
+            input_text: Original document
+            output_text: Skeleton of the document
+            input_tokens: Number of tokens of the document
+            output_tokens: Number of tokens of the skeleton
+            fidelity_level: Fidelity level that sets the target ratio and the token budget
+            node_map: Descriptions by node ID
+            graph_edges: Edges as (source, target)
+            input_embedding: Embedding of the document
+            output_embedding: Embedding of the skeleton
             ssim_score: SSIM score, if the caller has calculated one
-            context_growth_rate: Rate of context growth
-            eviction_efficiency: LRU eviction efficiency
-            peak_memory_mb: Peak memory usage
+            context_growth_rate: New tokens as a share of all tokens
+            eviction_efficiency: Efficiency of the cache eviction, from 0.0 to 1.0
+            peak_memory_mb: Highest memory use in MB
 
         Returns:
-            CompressionReward with all component scores
+            CompressionReward with the results of all components
         """
         schema = self._validate_schema(input_text, output_text, node_map)
 
@@ -369,20 +371,20 @@ class CompressionRewardCalculator:
 
         if not input_text:
             result.input_valid = False
-            result.input_errors.append("Empty input text")
+            result.input_errors.append("The input text is empty")
         if not isinstance(input_text, str):
             result.input_valid = False
-            result.input_errors.append("Input must be string")
+            result.input_errors.append("The input must be a string")
 
         if not output_text:
             result.output_valid = False
-            result.output_errors.append("Empty output text")
+            result.output_errors.append("The output text is empty")
         if not isinstance(output_text, str):
             result.output_valid = False
-            result.output_errors.append("Output must be string")
+            result.output_errors.append("The output must be a string")
         if node_map is not None and not isinstance(node_map, dict):
             result.output_valid = False
-            result.output_errors.append("Node map must be dict")
+            result.output_errors.append("The node map must be a dictionary")
 
         return result
 
@@ -456,7 +458,7 @@ class CompressionRewardCalculator:
     def _calculate_composition(
         self, node_map: Optional[Dict[str, str]], graph_edges: Optional[List[Tuple[str, str]]]
     ) -> CompositionIntegrityResult:
-        """Check that the edges refer to existing nodes."""
+        """Check the node IDs and that every edge connects nodes of the node map."""
         result = CompositionIntegrityResult()
 
         if node_map is None:
@@ -534,10 +536,8 @@ class ProgressiveRewardShaper:
         self.current_phase = 0
 
     def get_weights_for_phase(self, phase: int) -> Dict[RewardComponent, float]:
-        """Return the component weights of a phase, starting at 0."""
-
+        """Return the component weights of a phase. Phases are numbered from 0."""
         phase_weights = [
-            # Schema
             {
                 RewardComponent.SCHEMA: 0.40,
                 RewardComponent.SEMANTIC: 0.20,
@@ -545,7 +545,6 @@ class ProgressiveRewardShaper:
                 RewardComponent.COMPOSITION: 0.15,
                 RewardComponent.MEMORY: 0.10,
             },
-            # Balanced
             {
                 RewardComponent.SCHEMA: 0.25,
                 RewardComponent.SEMANTIC: 0.30,
@@ -553,7 +552,6 @@ class ProgressiveRewardShaper:
                 RewardComponent.COMPOSITION: 0.15,
                 RewardComponent.MEMORY: 0.10,
             },
-            # Meaning
             {
                 RewardComponent.SCHEMA: 0.15,
                 RewardComponent.SEMANTIC: 0.35,
@@ -561,7 +559,6 @@ class ProgressiveRewardShaper:
                 RewardComponent.COMPOSITION: 0.15,
                 RewardComponent.MEMORY: 0.15,
             },
-            # Efficiency
             {
                 RewardComponent.SCHEMA: 0.10,
                 RewardComponent.SEMANTIC: 0.30,

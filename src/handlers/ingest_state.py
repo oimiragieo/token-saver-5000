@@ -1,7 +1,6 @@
-"""The state every ingest leaves behind, however the document arrived.
+"""Steps that every ingestion tool runs before and after the compression of a document.
 
-Single, batch and directory ingest all use these steps, so a document counts against
-the same limits, survives a restart and can be refreshed no matter which tool added it.
+They count the document against the limits, save it, and record its source for a later refresh.
 """
 
 import hashlib
@@ -21,18 +20,19 @@ logger = logging.getLogger("semantic-modulator")
 
 
 def _defines(obj: Any, method: str) -> bool:
-    """True if ``obj`` really has ``method`` (a bare Mock answers yes to everything)."""
+    """Return whether ``obj`` defines ``method``. ``hasattr`` is always true for a mock object."""
     return inspect.getattr_static(obj, method, None) is not None
 
 
 async def reserve_capacity(context: Mapping[str, Any], scoped_file_id: str, text: str) -> Any:
-    """Hold room for a document before it is ingested.
+    """Reserve capacity for a document before it is ingested.
 
-    Returns a token for ``commit_capacity`` or ``release_capacity``, or None when the
-    resource manager can only check limits.
+    Returns:
+        A token for ``commit_capacity`` or ``release_capacity``, or None if the resource manager
+        supports only checks
 
     Raises:
-        ValueError: If the document does not fit within the resource limits.
+        ValueError: If the document exceeds the resource limits
     """
     manager = context.get("resource_manager")
     if manager is None:
@@ -54,7 +54,7 @@ async def reserve_capacity(context: Mapping[str, Any], scoped_file_id: str, text
 
 
 async def release_capacity(context: Mapping[str, Any], token: Any) -> None:
-    """Give back the room held for a document that was not ingested."""
+    """Release the capacity reserved for a document that was not ingested."""
     if token is not None and _defines(context["resource_manager"], "release_document_async"):
         await context["resource_manager"].release_document_async(token)
 
@@ -62,7 +62,7 @@ async def release_capacity(context: Mapping[str, Any], token: Any) -> None:
 async def commit_capacity(
     context: Mapping[str, Any], token: Any, scoped_file_id: str, text: str
 ) -> None:
-    """Count an ingested document against the limits."""
+    """Count an ingested document against the resource limits."""
     manager = context.get("resource_manager")
     if token is not None:
         await context["resource_manager"].commit_document_async(token)
@@ -74,7 +74,7 @@ async def commit_capacity(
 
 @asynccontextmanager
 async def replacement_capacity(context: HandlerContext, scoped_file_id: str, text: str):
-    """Keep the previous charge until a refresh or incremental update succeeds."""
+    """Reserve capacity for a new version, and keep the size of the old one until it succeeds."""
     token = await reserve_capacity(context, scoped_file_id, text)
     try:
         yield
@@ -85,7 +85,7 @@ async def replacement_capacity(context: HandlerContext, scoped_file_id: str, tex
 
 
 async def save_document(context: HandlerContext, scoped_file_id: str) -> bool:
-    """Save an ingested document. Returns whether it will survive a restart."""
+    """Save an ingested document and return whether it was saved. Errors are only logged."""
     compressor = context["compressor"]
     try:
         saved = context["persistence"].save_document(
@@ -106,7 +106,7 @@ async def save_document(context: HandlerContext, scoped_file_id: str) -> bool:
 
 
 async def save_refreshed_documents(context: HandlerContext) -> None:
-    """Save documents whose vectors were replaced while answering a query."""
+    """Save the documents whose vectors were replaced during a query."""
     take = getattr(context["compressor"], "take_refreshed_documents", None)
     refreshed = take() if callable(take) else None
     if not isinstance(refreshed, list):
@@ -124,9 +124,9 @@ async def record_source(
     file_path: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Track where a document came from and add this text to its version history.
+    """Record the source of a document and add the text to its version history.
 
-    ``file_path`` is read again by refresh_document, so it must already be validated.
+    refresh_document reads ``file_path`` again, so the path must be validated before the call.
     """
     context["sync_manager"].register_file(scoped_file_id, file_path, text)
     try:
@@ -148,7 +148,7 @@ async def record_source(
 
 
 async def save_sync_metadata(context: HandlerContext) -> bool:
-    """Save the source tracking of all documents. Returns whether that worked."""
+    """Save the sync metadata of all documents and return whether it was saved."""
     try:
         metadata = context["sync_manager"].export_metadata()
         saved = bool(
@@ -172,17 +172,18 @@ async def ingest_batch(
     file_paths: Optional[Sequence[str]] = None,
     skeleton_ratio: Optional[float] = None,
 ) -> Tuple[List[BatchResult], Set[str], bool]:
-    """Ingest documents concurrently and leave the same state as single ingests would.
+    """Ingest documents concurrently, with the same state afterwards as after single ingestions.
 
     Args:
-        documents: Documents with scoped ids.
-        max_concurrent: How many to ingest at once.
-        file_paths: Validated source path of each document, if they come from files.
-        skeleton_ratio: Share of nodes shown as anchors, if the session has chosen one.
+        context: Server context
+        documents: Documents with scoped IDs
+        max_concurrent: Number of documents that are ingested at the same time
+        file_paths: Validated source path of each document, if the documents come from files
+        skeleton_ratio: Share of the nodes that become anchors, or None for the default
 
     Returns:
-        One result per document in the given order, the ids that were saved, and whether
-        source tracking was saved.
+        One result per document in the given order, the IDs of the saved documents, and whether
+        the sync metadata was saved
     """
     results: List[Optional[BatchResult]] = [None] * len(documents)
     tokens: Dict[int, Any] = {}

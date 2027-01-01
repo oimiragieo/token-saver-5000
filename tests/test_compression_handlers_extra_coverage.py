@@ -512,7 +512,7 @@ class TestRecommendFidelityValidation:
         from src.handlers.compression_handlers import handle_recommend_fidelity
 
         ctx = _make_mock_context()
-        with pytest.raises(ValueError, match="very high"):
+        with pytest.raises(ValueError, match="too high"):
             await handle_recommend_fidelity(
                 ctx,
                 {

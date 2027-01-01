@@ -29,15 +29,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# Constants for validation
-MAX_DOCUMENT_TOKENS = 100_000  # 100k token limit
-MAX_DOCUMENT_SIZE_MB = 100  # 100MB limit
-MIN_COMPRESSION_RATIO = 0.5  # At least 50% of target
-MAX_SKELETON_TOKENS = 50_000  # 50k token limit for skeleton
+MAX_DOCUMENT_TOKENS = 100_000
+MAX_DOCUMENT_SIZE_MB = 100
+MIN_COMPRESSION_RATIO = 0.5  # Share of the target ratio that a compression must reach
+MAX_SKELETON_TOKENS = 50_000
 
 
 class ContractType(Enum):
-    """Types of contracts."""
+    """Point at which a condition must hold."""
 
     PRECONDITION = "precondition"
     POSTCONDITION = "postcondition"
@@ -46,7 +45,7 @@ class ContractType(Enum):
 
 @dataclass
 class ContractViolation:
-    """Details of a contract violation."""
+    """A condition that was not met."""
 
     contract_name: str
     contract_type: ContractType
@@ -68,7 +67,7 @@ class ContractViolation:
 
 @dataclass
 class VerificationResult:
-    """Result of verification operation."""
+    """Result of the verification of one compression."""
 
     verified: bool
     timestamp: float = field(default_factory=time.time)
@@ -102,13 +101,7 @@ class VerificationResult:
 
 
 class CompressionContract:
-    """Precondition/postcondition contracts for compression operations.
-
-    Contracts define:
-    - What inputs are required (preconditions)
-    - What outputs are guaranteed (postconditions)
-    - What invariants must hold (invariants)
-    """
+    """Conditions for the input, the output and the graph of a compression."""
 
     @staticmethod
     def check_preconditions(
@@ -116,61 +109,54 @@ class CompressionContract:
         fidelity_level: str,
         file_path: Optional[str] = None,
     ) -> ContractResult:
-        """Check preconditions before compression.
+        """Check the input of a compression.
 
-        Preconditions:
-        - Document is non-empty string
-        - Document is valid UTF-8
-        - Document size within limits
-        - Fidelity level is valid
-        - File path (if provided) is safe
-
-        Args:
-            document: Document text to compress
-            fidelity_level: Target fidelity level
-            file_path: Optional source file path
-
-        Returns:
-            ContractResult with all check results
+        - The document is a string that is not empty.
+        - The document can be encoded as UTF-8 and contains no null bytes.
+        - The document has at most ``MAX_DOCUMENT_SIZE_MB`` megabytes.
+        - The fidelity level is known.
+        - The file path, if there is one, contains no ``..`` or system directory.
         """
         result = ContractResult()
 
-        result.add_check("non_empty_document", len(document) > 0, "Document must be non-empty")
+        result.add_check("non_empty_document", len(document) > 0, "The document must not be empty")
 
         result.add_check(
-            "document_is_string", isinstance(document, str), "Document must be a string"
+            "document_is_string", isinstance(document, str), "The document must be a string"
         )
 
         try:
             document.encode("utf-8")
             result.add_check("valid_utf8", True)
         except UnicodeEncodeError as e:
-            result.add_check("valid_utf8", False, f"Invalid UTF-8: {e}")
+            result.add_check("valid_utf8", False, f"The document cannot be encoded as UTF-8: {e}")
 
         doc_size_mb = len(document.encode("utf-8")) / (1024 * 1024)
         result.add_check(
             "document_size_limit",
             doc_size_mb <= MAX_DOCUMENT_SIZE_MB,
-            f"Document size {doc_size_mb:.2f}MB exceeds {MAX_DOCUMENT_SIZE_MB}MB limit",
+            f"The document has {doc_size_mb:.2f} MB. The limit is {MAX_DOCUMENT_SIZE_MB} MB.",
         )
 
         valid_levels = {"ABSTRACT", "OUTLINE", "STRUCTURE", "DETAILED", "RAW", "BALANCED"}
         result.add_check(
             "valid_fidelity_level",
             fidelity_level.upper() in valid_levels,
-            f"Fidelity level must be one of {valid_levels}",
+            f"The fidelity level must be one of {valid_levels}",
         )
 
         result.add_check(
             "no_null_bytes",
             "\x00" not in document,
-            "Document contains null bytes (potential binary content)",
+            "The document must not contain null bytes, which indicate binary data",
         )
 
         if file_path:
             path_safe = not any(seq in file_path for seq in ["../", "..\\", "/etc/", "C:\\Windows"])
             result.add_check(
-                "safe_file_path", path_safe, "File path contains potentially unsafe sequences"
+                "safe_file_path",
+                path_safe,
+                "The file path must not contain a parent directory or a system directory",
             )
 
         return result
@@ -184,50 +170,42 @@ class CompressionContract:
         fidelity_level: str,
         compression_ratio: float,
     ) -> ContractResult:
-        """Check postconditions after compression.
+        """Check the output of a compression.
 
-        Postconditions:
-        - Skeleton is non-empty
-        - Skeleton is parseable
-        - Node map is valid
-        - Compression achieved target range
-        - Token count reduced (or maintained for RAW)
-
-        Args:
-            skeleton_text: Compressed skeleton text
-            node_map: Mapping of node IDs to descriptions
-            original_tokens: Original document token count
-            skeleton_tokens: Skeleton token count
-            fidelity_level: Target fidelity level
-            compression_ratio: Achieved compression ratio
-
-        Returns:
-            ContractResult with all check results
+        - The skeleton is not empty and has at most ``MAX_SKELETON_TOKENS`` tokens.
+        - The node map is a dictionary of strings. Except for RAW, it is not empty if the document
+          has more than 50 tokens.
+        - Except for RAW, the compression ratio reaches at least half of the target for the fidelity
+          level, and the skeleton has fewer tokens than the document.
         """
         result = ContractResult()
 
-        result.add_check("skeleton_non_empty", len(skeleton_text) > 0, "Skeleton must be non-empty")
+        result.add_check(
+            "skeleton_non_empty", len(skeleton_text) > 0, "The skeleton must not be empty"
+        )
 
         result.add_check(
             "skeleton_token_limit",
             skeleton_tokens <= MAX_SKELETON_TOKENS,
-            f"Skeleton {skeleton_tokens} tokens exceeds {MAX_SKELETON_TOKENS} limit",
+            f"The skeleton has {skeleton_tokens} tokens. The limit is {MAX_SKELETON_TOKENS}.",
         )
 
         result.add_check(
-            "valid_node_map", isinstance(node_map, dict), "Node map must be a dictionary"
+            "valid_node_map", isinstance(node_map, dict), "The node map must be a dictionary"
         )
 
         if fidelity_level.upper() == "RAW":
-            result.add_check("node_map_populated", True, "RAW mode - node map optional")
+            result.add_check("node_map_populated", True, "Not required for the fidelity level RAW")
         elif original_tokens > 50:
             result.add_check(
                 "node_map_populated",
                 len(node_map) > 0,
-                "Node map should have entries for non-trivial documents",
+                "The node map must not be empty for a document of more than 50 tokens",
             )
         else:
-            result.add_check("node_map_populated", True, "Skipped for small document")
+            result.add_check(
+                "node_map_populated", True, "Not required for a document of at most 50 tokens"
+            )
 
         target_ratios = {
             "ABSTRACT": 10.0,
@@ -240,23 +218,26 @@ class CompressionContract:
         target = target_ratios.get(fidelity_level.upper(), 3.0)
 
         if fidelity_level.upper() != "RAW":
-            # Allow 50% tolerance for compression
             result.add_check(
                 "compression_achieved",
                 compression_ratio >= target * MIN_COMPRESSION_RATIO,
-                f"Compression ratio {compression_ratio:.2f}x below target {target}x (min {target * MIN_COMPRESSION_RATIO:.2f}x)",
+                f"The compression ratio is {compression_ratio:.2f}x. The target is {target}x and "
+                f"the minimum {target * MIN_COMPRESSION_RATIO:.2f}x.",
             )
         else:
-            result.add_check("compression_achieved", True, "RAW mode - no compression expected")
+            result.add_check(
+                "compression_achieved", True, "Not required for the fidelity level RAW"
+            )
 
         if fidelity_level.upper() != "RAW":
             result.add_check(
                 "tokens_reduced",
                 skeleton_tokens < original_tokens,
-                f"Skeleton ({skeleton_tokens}) should have fewer tokens than original ({original_tokens})",
+                f"The skeleton ({skeleton_tokens} tokens) must be smaller than the document "
+                f"({original_tokens} tokens)",
             )
         else:
-            result.add_check("tokens_reduced", True, "RAW mode - no reduction expected")
+            result.add_check("tokens_reduced", True, "Not required for the fidelity level RAW")
 
         if node_map:
             valid_ids = all(
@@ -266,7 +247,7 @@ class CompressionContract:
             result.add_check(
                 "valid_node_ids",
                 valid_ids,
-                "All node IDs must be non-empty strings with string values",
+                "The node map must contain only strings, and no node ID may be empty",
             )
 
         return result
@@ -277,20 +258,11 @@ class CompressionContract:
         edges: List[Tuple[str, str]],
         skeleton_text: str,
     ) -> ContractResult:
-        """Check composition invariants for graph consistency.
+        """Check that the graph and the skeleton are consistent.
 
-        Invariants:
-        - All edge endpoints exist in node set
-        - No duplicate edges
-        - Node IDs referenced in skeleton exist
-
-        Args:
-            node_ids: List of valid node IDs
-            edges: List of (source, target) edges
-            skeleton_text: Skeleton text (may reference nodes)
-
-        Returns:
-            ContractResult with invariant checks
+        - Every edge connects nodes of ``node_ids``.
+        - No edge occurs more than once.
+        - Every node that the skeleton refers to is in ``node_ids``.
         """
         result = ContractResult()
         node_set = set(node_ids)
@@ -305,17 +277,17 @@ class CompressionContract:
         result.add_check(
             "edge_endpoints_valid",
             len(missing_nodes) == 0,
-            f"Edges reference {len(missing_nodes)} missing nodes: {list(missing_nodes)[:5]}",
+            f"The edges refer to {len(missing_nodes)} unknown nodes: {list(missing_nodes)[:5]}",
         )
 
         edge_set = set(edges)
         result.add_check(
             "no_duplicate_edges",
             len(edge_set) == len(edges),
-            f"Found {len(edges) - len(edge_set)} duplicate edges",
+            f"The graph contains {len(edges) - len(edge_set)} duplicate edges",
         )
 
-        # Look for patterns like [node_123] or (node_abc)
+        # A reference has the form [node ID] or (node_...).
         node_refs = re.findall(r"\[([^\[\]]+)\]|\(node_([^()]+)\)", skeleton_text)
         if node_refs:
             flat_refs = [r[0] or r[1] for r in node_refs if r[0] or r[1]]
@@ -323,29 +295,19 @@ class CompressionContract:
             result.add_check(
                 "skeleton_refs_valid",
                 len(invalid_refs) == 0,
-                f"Skeleton references {len(invalid_refs)} invalid nodes",
+                f"The skeleton refers to {len(invalid_refs)} unknown nodes",
             )
         else:
-            result.add_check("skeleton_refs_valid", True, "No node references in skeleton")
+            result.add_check("skeleton_refs_valid", True, "The skeleton does not refer to nodes")
 
         return result
 
 
 class CompressionVerifier:
-    """Replay-based verification independent of runtime.
-
-    Implements ASG-SI's verifier pattern:
-    - Verifies compression from evidence bundles
-    - Produces verification reports
-    - Supports replay for reproducibility
-    """
+    """Verifies compressions from their data or from evidence bundles, and counts the results."""
 
     def __init__(self, compressor: Optional["SemanticCompressor"] = None):
-        """Initialize verifier.
-
-        Args:
-            compressor: Optional SemanticCompressor for replay verification
-        """
+        """Create a verifier. ``compressor`` is stored, but no check uses it."""
         self.compressor = compressor
         self._verification_count = 0
         self._passed_count = 0
@@ -356,7 +318,7 @@ class CompressionVerifier:
         fidelity_level: str,
         file_path: Optional[str] = None,
     ) -> ContractResult:
-        """Check preconditions before compression."""
+        """Check the input with :meth:`CompressionContract.check_preconditions`."""
         return CompressionContract.check_preconditions(document, fidelity_level, file_path)
 
     def check_postconditions(
@@ -368,7 +330,7 @@ class CompressionVerifier:
         fidelity_level: str,
         compression_ratio: float,
     ) -> ContractResult:
-        """Check postconditions after compression."""
+        """Check the output with :meth:`CompressionContract.check_postconditions`."""
         return CompressionContract.check_postconditions(
             skeleton_text,
             node_map,
@@ -379,50 +341,39 @@ class CompressionVerifier:
         )
 
     def verify_bundle(self, bundle: EvidenceBundle) -> VerificationResult:
-        """Verify a compression operation from its evidence bundle.
+        """Verify a compression from its evidence bundle.
 
-        Performs:
-        1. Bundle integrity check (hash verification)
-        2. Precondition verification
-        3. Postcondition verification
-        4. Optional replay verification (if compressor available)
-
-        Args:
-            bundle: Evidence bundle to verify
-
-        Returns:
-            VerificationResult with full verification details
+        The hash of the bundle must match its content, and all recorded checks must have passed. The
+        checks themselves are not repeated. Bundles with a wrong hash are not counted in the
+        statistics.
         """
         start_time = time.time()
         result = VerificationResult(verified=False)
 
-        # Step 1: Verify bundle integrity
         if not bundle.verify_integrity():
             result.violations.append(
                 ContractViolation(
                     contract_name="bundle_integrity",
                     contract_type=ContractType.INVARIANT,
-                    expected="Hash matches content",
-                    actual="Hash mismatch detected",
+                    expected="The hash matches the content",
+                    actual="The hash does not match the content",
                     severity="error",
-                    remediation="Bundle may have been tampered with",
+                    remediation="Use the original bundle, because this one was changed",
                 )
             )
             result.verification_time_ms = (time.time() - start_time) * 1000
             return result
 
-        # Step 2: Verify contracts from bundle
         result.preconditions = bundle.preconditions
         result.postconditions = bundle.postconditions
 
-        # Collect violations from failed checks
         for check in bundle.preconditions.checks:
             if check.status != ContractStatus.PASSED:
                 result.violations.append(
                     ContractViolation(
                         contract_name=check.name,
                         contract_type=ContractType.PRECONDITION,
-                        expected="Check should pass",
+                        expected="The check passes",
                         actual=check.message or "Check failed",
                         severity="error" if check.status == ContractStatus.FAILED else "warning",
                     )
@@ -434,13 +385,12 @@ class CompressionVerifier:
                     ContractViolation(
                         contract_name=check.name,
                         contract_type=ContractType.POSTCONDITION,
-                        expected="Check should pass",
+                        expected="The check passes",
                         actual=check.message or "Check failed",
                         severity="error" if check.status == ContractStatus.FAILED else "warning",
                     )
                 )
 
-        # Step 3: Set verification status
         result.verified = bundle.contracts_satisfied and len(result.violations) == 0
         result.original_hash = bundle.bundle_hash
 
@@ -462,28 +412,16 @@ class CompressionVerifier:
         compression_ratio: float,
         edges: Optional[List[Tuple[str, str]]] = None,
     ) -> VerificationResult:
-        """Verify a compression operation directly (without bundle).
+        """Verify a compression from its input and output.
 
-        Args:
-            document: Original document
-            skeleton_text: Compressed skeleton
-            node_map: Node mapping
-            original_tokens: Original token count
-            skeleton_tokens: Skeleton token count
-            fidelity_level: Target fidelity
-            compression_ratio: Achieved compression
-            edges: Optional graph edges
-
-        Returns:
-            VerificationResult
+        With ``edges``, the graph is checked as well. Errors in the graph are listed as warnings and
+        do not change ``verified``.
         """
         start_time = time.time()
         result = VerificationResult(verified=False)
 
-        # Check preconditions
         result.preconditions = self.check_preconditions(document, fidelity_level)
 
-        # Check postconditions
         result.postconditions = self.check_postconditions(
             skeleton_text,
             node_map,
@@ -493,7 +431,6 @@ class CompressionVerifier:
             compression_ratio,
         )
 
-        # Check composition invariants if edges provided
         if edges is not None:
             invariants = CompressionContract.check_composition_invariants(
                 list(node_map.keys()), edges, skeleton_text
@@ -504,20 +441,19 @@ class CompressionVerifier:
                         ContractViolation(
                             contract_name=check.name,
                             contract_type=ContractType.INVARIANT,
-                            expected="Invariant should hold",
+                            expected="The invariant holds",
                             actual=check.message or "Invariant violated",
                             severity="warning",
                         )
                     )
 
-        # Collect all violations
         for check in result.preconditions.checks:
             if check.status != ContractStatus.PASSED:
                 result.violations.append(
                     ContractViolation(
                         contract_name=check.name,
                         contract_type=ContractType.PRECONDITION,
-                        expected="Check should pass",
+                        expected="The check passes",
                         actual=check.message or "Check failed",
                         severity="error",
                     )
@@ -529,7 +465,7 @@ class CompressionVerifier:
                     ContractViolation(
                         contract_name=check.name,
                         contract_type=ContractType.POSTCONDITION,
-                        expected="Check should pass",
+                        expected="The check passes",
                         actual=check.message or "Check failed",
                         severity="error",
                     )
@@ -544,7 +480,7 @@ class CompressionVerifier:
         return result
 
     def get_statistics(self) -> Dict[str, Any]:
-        """Get verification statistics."""
+        """Return the number of verifications and the share that passed."""
         return {
             "total_verifications": self._verification_count,
             "passed_verifications": self._passed_count,
@@ -552,19 +488,13 @@ class CompressionVerifier:
         }
 
     def reset_statistics(self) -> None:
-        """Reset verification statistics."""
+        """Set the counters to zero."""
         self._verification_count = 0
         self._passed_count = 0
 
 
 class BatchVerifier:
-    """Batch verification for multiple compression operations.
-
-    Supports:
-    - Parallel verification
-    - Aggregate statistics
-    - Failure pattern analysis
-    """
+    """Verifies several evidence bundles one after the other and summarizes the results."""
 
     def __init__(self, verifier: Optional[CompressionVerifier] = None):
         self.verifier = verifier or CompressionVerifier()
@@ -572,14 +502,7 @@ class BatchVerifier:
     def verify_bundles(
         self, bundles: List[EvidenceBundle]
     ) -> Tuple[List[VerificationResult], Dict[str, Any]]:
-        """Verify a batch of evidence bundles.
-
-        Args:
-            bundles: List of bundles to verify
-
-        Returns:
-            Tuple of (results, aggregate_statistics)
-        """
+        """Verify the bundles and return the results and their statistics."""
         results = []
         for bundle in bundles:
             result = self.verifier.verify_bundle(bundle)
@@ -589,21 +512,19 @@ class BatchVerifier:
         return results, stats
 
     def _aggregate_statistics(self, results: List[VerificationResult]) -> Dict[str, Any]:
-        """Aggregate statistics from verification results."""
+        """Return the pass rate, the mean time and the number of violations by check."""
         if not results:
             return {"count": 0}
 
         passed = sum(1 for r in results if r.verified)
         total_violations = sum(len(r.violations) for r in results)
 
-        # Count violation types
         violation_types: Dict[str, int] = {}
         for result in results:
             for violation in result.violations:
                 key = violation.contract_name
                 violation_types[key] = violation_types.get(key, 0) + 1
 
-        # Average verification time
         avg_time = sum(r.verification_time_ms for r in results) / len(results)
 
         return {
