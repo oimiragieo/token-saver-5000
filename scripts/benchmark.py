@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Measure the latency of ingestion, outline generation, search and expansion.
+"""Measure the latency of ingestion, outline generation, search and expansion.
 
 Times each operation on the sample documents in ``benchmarks/corpus``. Every ingestion uses new
 text, so the embedding cache does not shorten it. Compression ratios are measured by

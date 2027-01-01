@@ -64,7 +64,8 @@ def _sections(fixture: QualityGateFixture) -> List[str]:
 
 def _build_correct_skeleton(fixture: QualityGateFixture) -> str:
     """A skeleton where every section is a full-fidelity ANCHOR node, in
-    original source order -- must pass all 3 pure graders."""
+    original source order -- must pass all 3 pure graders.
+    """
     sections = _sections(fixture)
     lines = [
         f"=== SEMANTIC SKELETON: {fixture.fixture_id} ===",

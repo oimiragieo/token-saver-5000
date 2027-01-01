@@ -15,7 +15,7 @@ from src.path_validator import PathValidator
 
 @pytest.fixture
 def temp_project_dir():
-    """Create a temporary project directory for testing"""
+    """Create a temporary project directory for testing."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # Create some subdirectories
         docs_dir = os.path.join(tmpdir, "docs")
@@ -33,7 +33,7 @@ def temp_project_dir():
 
 @pytest.fixture
 def validator_with_temp_dir(temp_project_dir):
-    """Create a PathValidator with temp directory as allowed base"""
+    """Create a PathValidator with temp directory as allowed base."""
     return PathValidator(allowed_base_dirs=[temp_project_dir])
 
 
@@ -43,7 +43,7 @@ def validator_with_temp_dir(temp_project_dir):
 
 
 class TestPathTraversalPrevention:
-    """Critical security tests for path traversal prevention"""
+    """Critical security tests for path traversal prevention."""
 
     def test_reject_parent_directory_traversal(self, validator_with_temp_dir, temp_project_dir):
         # Try to escape temp directory using ../
@@ -65,7 +65,7 @@ class TestPathTraversalPrevention:
         assert "Access denied" in str(exc_info.value)
 
     def test_reject_relative_parent_traversal(self, validator_with_temp_dir):
-        """Test rejection of relative ../ without absolute base"""
+        """Test rejection of relative ../ without absolute base."""
         # Just ../.. without starting in allowed dir
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate("../../etc/passwd")
@@ -73,7 +73,7 @@ class TestPathTraversalPrevention:
         assert "Access denied" in str(exc_info.value)
 
     def test_reject_hidden_traversal_in_path(self, validator_with_temp_dir, temp_project_dir):
-        """Test rejection of hidden ../ in middle of path"""
+        """Test rejection of hidden ../ in middle of path."""
         # docs/../../../etc/passwd
         malicious_path = os.path.join(temp_project_dir, "docs", "..", "..", "..", "etc", "passwd")
 
@@ -89,10 +89,10 @@ class TestPathTraversalPrevention:
 
 
 class TestAbsolutePathValidation:
-    """Test handling of absolute paths outside allowed directories"""
+    """Test handling of absolute paths outside allowed directories."""
 
     def test_reject_absolute_path_outside_allowed(self, validator_with_temp_dir):
-        """Test rejection of absolute path to sensitive files"""
+        """Test rejection of absolute path to sensitive files."""
         # Try to access /etc/passwd directly (Unix) or C:\Windows\System32 (Windows)
         if os.name == "posix":
             malicious_path = "/etc/passwd"
@@ -105,7 +105,7 @@ class TestAbsolutePathValidation:
         assert "Access denied" in str(exc_info.value)
 
     def test_reject_absolute_path_to_root(self, validator_with_temp_dir):
-        """Test rejection of root directory access"""
+        """Test rejection of root directory access."""
         if os.name == "posix":
             root_path = "/"
         else:
@@ -117,7 +117,7 @@ class TestAbsolutePathValidation:
         assert "Access denied" in str(exc_info.value)
 
     def test_accept_absolute_path_within_allowed(self, validator_with_temp_dir, temp_project_dir):
-        """Test acceptance of absolute path within allowed directory"""
+        """Test acceptance of absolute path within allowed directory."""
         # Absolute path to allowed file
         allowed_file = os.path.join(temp_project_dir, "docs", "test.txt")
 
@@ -134,11 +134,11 @@ class TestAbsolutePathValidation:
 
 
 class TestSymlinkResolution:
-    """Test symlink resolution to prevent symlink-based traversal"""
+    """Test symlink resolution to prevent symlink-based traversal."""
 
     @pytest.mark.skipif(os.name == "nt", reason="Symlinks require admin on Windows")
     def test_reject_symlink_to_outside_directory(self, validator_with_temp_dir, temp_project_dir):
-        """Test rejection of symlink pointing outside allowed directory"""
+        """Test rejection of symlink pointing outside allowed directory."""
         # Create symlink to /etc/passwd inside allowed directory
         symlink_path = os.path.join(temp_project_dir, "safe.txt")
         target_path = "/etc/passwd"
@@ -159,7 +159,7 @@ class TestSymlinkResolution:
     def test_accept_symlink_within_allowed_directory(
         self, validator_with_temp_dir, temp_project_dir
     ):
-        """Test acceptance of symlink pointing to file within allowed directory"""
+        """Test acceptance of symlink pointing to file within allowed directory."""
         # Create symlink pointing to file within allowed dir
         target_file = os.path.join(temp_project_dir, "docs", "test.txt")
         symlink_path = os.path.join(temp_project_dir, "link.txt")
@@ -183,10 +183,10 @@ class TestSymlinkResolution:
 
 
 class TestRelativePathHandling:
-    """Test relative path resolution"""
+    """Test relative path resolution."""
 
     def test_accept_relative_path_within_allowed(self, temp_project_dir):
-        """Test acceptance of relative path within allowed directory"""
+        """Test acceptance of relative path within allowed directory."""
         # Create validator with temp dir as allowed
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])
 
@@ -206,7 +206,7 @@ class TestRelativePathHandling:
             os.chdir(old_cwd)
 
     def test_accept_dot_slash_path(self, temp_project_dir):
-        """Test acceptance of ./path within allowed directory"""
+        """Test acceptance of ./path within allowed directory."""
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])
 
         old_cwd = os.getcwd()
@@ -239,7 +239,7 @@ class TestRelativePathHandling:
 
 
 class TestInputValidation:
-    """Test input validation and error handling"""
+    """Test input validation and error handling."""
 
     def test_reject_empty_path(self, validator_with_temp_dir):
         with pytest.raises(ValueError) as exc_info:
@@ -260,7 +260,7 @@ class TestInputValidation:
         assert "cannot be empty" in str(exc_info.value) or "non-string" in str(exc_info.value)
 
     def test_detailed_error_message(self, validator_with_temp_dir):
-        """Test that error messages provide helpful details"""
+        """Test that error messages provide helpful details."""
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.validate("/etc/passwd")
 
@@ -276,7 +276,7 @@ class TestInputValidation:
 
 
 class TestDefaultBehavior:
-    """Test PathValidator default behavior (cwd only)"""
+    """Test PathValidator default behavior (cwd only)."""
 
     def test_default_allows_current_directory(self):
         validator = PathValidator()  # No args = cwd only
@@ -316,7 +316,7 @@ class TestDefaultBehavior:
 
 
 class TestHelperMethods:
-    """Test is_allowed() and directory management methods"""
+    """Test is_allowed() and directory management methods."""
 
     def test_is_allowed_returns_true_for_valid_path(
         self, validator_with_temp_dir, temp_project_dir
@@ -334,14 +334,14 @@ class TestHelperMethods:
         assert validator_with_temp_dir.is_allowed("") is False
 
     def test_get_allowed_directories(self, validator_with_temp_dir, temp_project_dir):
-        """Test get_allowed_directories() returns correct list"""
+        """Test get_allowed_directories() returns correct list."""
         allowed_dirs = validator_with_temp_dir.get_allowed_directories()
 
         assert len(allowed_dirs) == 1
         assert os.path.normpath(temp_project_dir) in allowed_dirs
 
     def test_add_allowed_directory(self, validator_with_temp_dir):
-        """Test adding a new allowed directory"""
+        """Test adding a new allowed directory."""
         with tempfile.TemporaryDirectory() as new_dir:
             # Add new directory
             validator_with_temp_dir.add_allowed_directory(new_dir)
@@ -355,7 +355,7 @@ class TestHelperMethods:
             assert os.path.normpath(new_dir) in allowed_dirs
 
     def test_add_allowed_directory_rejects_nonexistent(self, validator_with_temp_dir):
-        """Test adding non-existent directory raises error"""
+        """Test adding non-existent directory raises error."""
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.add_allowed_directory("/nonexistent/directory")
 
@@ -370,7 +370,7 @@ class TestHelperMethods:
         assert validator_with_temp_dir.is_allowed(test_file) is False
 
     def test_remove_allowed_directory_rejects_nonexistent(self, validator_with_temp_dir):
-        """Test removing non-allowed directory raises error"""
+        """Test removing non-allowed directory raises error."""
         with pytest.raises(ValueError) as exc_info:
             validator_with_temp_dir.remove_allowed_directory("/not/in/list")
 
@@ -383,10 +383,10 @@ class TestHelperMethods:
 
 
 class TestMultipleAllowedDirectories:
-    """Test behavior with multiple allowed base directories"""
+    """Test behavior with multiple allowed base directories."""
 
     def test_allow_paths_in_multiple_directories(self):
-        """Test that paths in any allowed directory are accepted"""
+        """Test that paths in any allowed directory are accepted."""
         with tempfile.TemporaryDirectory() as dir1:
             with tempfile.TemporaryDirectory() as dir2:
                 validator = PathValidator(allowed_base_dirs=[dir1, dir2])
@@ -412,7 +412,7 @@ class TestMultipleAllowedDirectories:
                 assert validator.is_allowed(outside_path) is False
 
     def test_longest_match_first(self):
-        """Test that longest matching directory is used first"""
+        """Test that longest matching directory is used first."""
         with tempfile.TemporaryDirectory() as parent_dir:
             child_dir = os.path.join(parent_dir, "child")
             os.makedirs(child_dir)
@@ -433,10 +433,10 @@ class TestMultipleAllowedDirectories:
 
 
 class TestIntegration:
-    """Integration tests simulating real-world usage"""
+    """Integration tests simulating real-world usage."""
 
     def test_typical_project_structure(self, temp_project_dir):
-        """Test validation with typical project structure"""
+        """Test validation with typical project structure."""
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])
 
         # Typical project files should be allowed
@@ -456,7 +456,7 @@ class TestIntegration:
                 pass
 
     def test_exploit_scenarios(self, temp_project_dir):
-        """Test common exploit scenarios are blocked"""
+        """Test common exploit scenarios are blocked."""
         validator = PathValidator(allowed_base_dirs=[temp_project_dir])
 
         # Common exploit patterns

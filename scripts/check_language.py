@@ -49,7 +49,9 @@ RULES: dict[str, re.Pattern[str]] = {
         r"(?<![\w`\"'#:-])(?:NOT|NEVER|ALWAYS|ONLY|BEFORE|AFTER|EVERY|BOTH|SAME|VERY|REAL|WHY|MUST"
         r"|END|START)(?![\w`\"':-])"
     ),
-    "work note": re.compile(r"\b(?:TODO|FIXME|XXX|HACK|WIP|NB)\b|\b(?:wave|sprint|phase) ?\d+\b", re.I),
+    "work note": re.compile(
+        r"\b(?:TODO|FIXME|XXX|HACK|WIP|NB)\b|\b(?:wave|sprint|phase) ?\d+\b", re.I
+    ),
     "British spelling": re.compile(
         r"\b(?:behaviour|colour|neighbour|favour|honour|centre|catalogue|artefact|licence"
         r"|(?:normal|serial|organ|optim|initial|summar|recogn|token|custom|minim|maxim|prior"
@@ -59,8 +61,13 @@ RULES: dict[str, re.Pattern[str]] = {
     ),
 }
 
-# Words that carry a technical meaning in a file, with the reason.
+# Words that carry a technical meaning in a file.
 ALLOWED: dict[str, set[str]] = {}
+
+# Files with sample dialogues. Their messages are data, so only docstrings and comments are read.
+_SAMPLE_DATA = re.compile(
+    r"^(?:tests|examples)/|^src/experience_synthesis\.py$|^scripts/benchmark_cuj"
+)
 
 _SKIPPED = re.compile(
     r"(?:^|/)claude\.md$|^benchmarks/corpus/|^tests/fixtures/|^LICENSE$|^NOTICE$"
@@ -83,8 +90,10 @@ class Finding(NamedTuple):
 
 
 def _is_message(value: str) -> bool:
-    """Tell a sentence from an identifier, a regular expression or a format string."""
-    return "\\" not in value and len(re.findall(r"\b[A-Za-z']{2,}\b", value)) >= 3
+    """Tell a sentence from an identifier, a regular expression or an SQL statement."""
+    if "\\" in value or re.match(r"\s*(?:CREATE|SELECT|INSERT|DELETE|UPDATE|PRAGMA) ", value):
+        return False
+    return len(re.findall(r"\b[A-Za-z']{2,}\b", value)) >= 3
 
 
 def python_prose(source: str, *, messages: bool = True) -> Iterator[tuple[int, str]]:
@@ -124,7 +133,7 @@ def text_prose(source: str, *, comments_only: bool) -> Iterator[tuple[int, str]]
 def check_file(path: str, source: str) -> list[Finding]:
     """Return the findings of one file. ``path`` is relative to the repository."""
     if path.endswith(".py"):
-        prose = python_prose(source, messages=not path.startswith("tests/"))
+        prose = python_prose(source, messages=not _SAMPLE_DATA.search(path))
     else:
         prose = text_prose(source, comments_only=not path.endswith(".md"))
     allowed = ALLOWED.get(path, set())

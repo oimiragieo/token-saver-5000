@@ -17,39 +17,39 @@ from src.afm import FocusManager, AFMConfig
 
 
 class TestInputValidation:
-    """Test input validation and error handling"""
+    """Test input validation and error handling."""
 
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         self.compressor = SemanticCompressor()
 
     def test_empty_document_ingestion(self):
-        """Test ingesting empty document raises appropriate error"""
+        """Test ingesting empty document raises appropriate error."""
         with pytest.raises(ValueError, match="empty|text"):
             self.compressor.ingest_file("", "empty_doc")
 
     def test_whitespace_only_document(self):
-        """Test ingesting whitespace-only document"""
+        """Test ingesting whitespace-only document."""
         with pytest.raises(ValueError, match="empty|text"):
             self.compressor.ingest_file("   \n\n\t  ", "whitespace_doc")
 
     def test_invalid_file_id_empty(self):
-        """Test empty file_id is rejected"""
+        """Test empty file_id is rejected."""
         with pytest.raises(ValueError, match="file_id"):
             self.compressor.ingest_file("valid text", "")
 
     def test_invalid_file_id_whitespace(self):
-        """Test whitespace file_id is rejected"""
+        """Test whitespace file_id is rejected."""
         with pytest.raises(ValueError, match="file_id"):
             self.compressor.ingest_file("valid text", "   ")
 
     def test_read_skeleton_nonexistent_file(self):
-        """Test reading skeleton of non-existent file"""
+        """Test reading skeleton of non-existent file."""
         with pytest.raises(ValueError, match="not found|File.*not found"):
             self.compressor.read_skeleton("nonexistent_file")
 
     def test_search_semantic_nonexistent_file(self):
-        """Test searching in non-existent file"""
+        """Test searching in non-existent file."""
         results = self.compressor.search_semantic("query", file_id="nonexistent")
         assert len(results) == 0  # Should return empty results, not crash
 
@@ -62,13 +62,13 @@ class TestInputValidation:
         assert "not found" in result.lower()
 
     def test_get_stats_nonexistent_file(self):
-        """Test getting stats for non-existent file"""
+        """Test getting stats for non-existent file."""
         with pytest.raises((ValueError, KeyError), match="not found|File"):
             self.compressor.get_stats("nonexistent_file")
 
 
 class TestResourceLimits:
-    """Test resource limit enforcement"""
+    """Test resource limit enforcement."""
 
     def test_document_size_limit_exceeded(self):
         manager = ResourceManager(ResourceLimits(max_document_size_mb=0.001))  # 1KB limit
@@ -93,7 +93,7 @@ class TestResourceLimits:
         assert "total storage" in msg.lower()
 
     def test_document_count_limit_exceeded(self):
-        """Test maximum document count"""
+        """Test maximum document count."""
         manager = ResourceManager(ResourceLimits(max_documents=3))
 
         # Register max documents
@@ -107,7 +107,7 @@ class TestResourceLimits:
         assert "too many documents" in msg.lower()
 
     def test_unregister_document(self):
-        """Test unregistering documents frees up space"""
+        """Test unregistering documents frees up space."""
         manager = ResourceManager(ResourceLimits(max_documents=2))
 
         manager.register_document("doc1", 1024)
@@ -126,38 +126,38 @@ class TestResourceLimits:
 
 
 class TestAFMEdgeCases:
-    """Test AFM dialogue memory edge cases"""
+    """Test AFM dialogue memory edge cases."""
 
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         self.manager = FocusManager(AFMConfig())
 
     def test_empty_message_content(self):
-        """Test adding message with empty content"""
+        """Test adding message with empty content."""
         with pytest.raises(ValueError, match="content|empty"):
             self.manager.add_message("user", "")
 
     def test_invalid_role(self):
-        """Test adding message with invalid role"""
+        """Test adding message with invalid role."""
         with pytest.raises(ValueError, match="role|invalid"):
             self.manager.add_message("invalid_role", "test message")
 
     def test_build_context_zero_budget(self):
-        """Test building context with zero token budget"""
+        """Test building context with zero token budget."""
         self.manager.add_message("user", "Hello")
 
         with pytest.raises(ValueError, match="budget|positive"):
             self.manager.build_context("query", budget_tokens=0)
 
     def test_build_context_negative_budget(self):
-        """Test building context with negative token budget"""
+        """Test building context with negative token budget."""
         self.manager.add_message("user", "Hello")
 
         with pytest.raises(ValueError, match="budget|positive"):
             self.manager.build_context("query", budget_tokens=-100)
 
     def test_build_context_empty_history(self):
-        """Test building context with no messages"""
+        """Test building context with no messages."""
         context, stats = self.manager.build_context("query", budget_tokens=1000)
 
         # Should return empty context but not crash
@@ -165,7 +165,7 @@ class TestAFMEdgeCases:
         assert stats.total_messages == 0
 
     def test_clear_history(self):
-        """Test clearing dialogue history"""
+        """Test clearing dialogue history."""
         self.manager.add_message("user", "Message 1")
         self.manager.add_message("user", "Message 2")
 
@@ -188,14 +188,14 @@ class TestAFMEdgeCases:
 
 
 class TestDataIntegrity:
-    """Test data integrity and corruption scenarios"""
+    """Test data integrity and corruption scenarios."""
 
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         self.compressor = SemanticCompressor()
 
     def test_duplicate_file_id_ingestion(self):
-        """Test ingesting same file_id twice (should overwrite)"""
+        """Test ingesting same file_id twice (should overwrite)."""
         text1 = "First version of document"
         text2 = "Second version of document"
 
@@ -222,7 +222,7 @@ class TestDataIntegrity:
         assert result.total_nodes > 0
 
     def test_very_short_document(self):
-        """Test handling very short documents (single sentence)"""
+        """Test handling very short documents (single sentence)."""
         short_text = "This is a very short document."
 
         result = self.compressor.ingest_file(short_text, "short_doc")
@@ -233,7 +233,7 @@ class TestDataIntegrity:
         assert result.total_tokens > 0
 
     def test_document_with_no_semantic_structure(self):
-        """Test random/nonsense text"""
+        """Test random/nonsense text."""
         random_text = "asdf qwer zxcv poiu lkjh mnbv"
 
         # Should still work, just might not compress well
@@ -243,10 +243,10 @@ class TestDataIntegrity:
 
 
 class TestConcurrency:
-    """Test concurrent operations (basic thread safety checks)"""
+    """Test concurrent operations (basic thread safety checks)."""
 
     def test_multiple_documents_sequential(self):
-        """Test ingesting multiple documents sequentially"""
+        """Test ingesting multiple documents sequentially."""
         compressor = SemanticCompressor()
 
         for i in range(5):
@@ -262,10 +262,10 @@ class TestConcurrency:
 
 
 class TestValidationHelpers:
-    """Test validation helper functions"""
+    """Test validation helper functions."""
 
     def test_token_counting_fallback(self):
-        """Test token counting works even without tiktoken"""
+        """Test token counting works even without tiktoken."""
         compressor = SemanticCompressor()
 
         text = "This is a test sentence with approximately ten words here."
@@ -276,7 +276,7 @@ class TestValidationHelpers:
         assert tokens < 100  # Sanity check
 
     def test_chunk_text_preserves_paragraphs(self):
-        """Test text chunking respects paragraph boundaries"""
+        """Test text chunking respects paragraph boundaries."""
         compressor = SemanticCompressor()
 
         text = """First paragraph here.
@@ -303,10 +303,10 @@ Third paragraph here."""
 
 
 class TestErrorRecovery:
-    """Test error recovery and graceful degradation"""
+    """Test error recovery and graceful degradation."""
 
     def test_search_with_invalid_top_k(self):
-        """Test search with invalid top_k values"""
+        """Test search with invalid top_k values."""
         compressor = SemanticCompressor()
         compressor.ingest_file("Sample document for testing", "test_doc")
 
@@ -319,7 +319,7 @@ class TestErrorRecovery:
         assert len(results) == 0
 
     def test_modulate_region_with_mixed_valid_invalid_nodes(self):
-        """Test modulation with mix of valid and invalid node IDs"""
+        """Test modulation with mix of valid and invalid node IDs."""
         compressor = SemanticCompressor()
         compressor.ingest_file("Sample document for testing modulation", "test_doc")
 
@@ -337,14 +337,14 @@ class TestErrorRecovery:
 
 
 class TestSemanticCompressorAdvanced:
-    """Advanced edge cases for semantic compression"""
+    """Advanced edge cases for semantic compression."""
 
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         self.compressor = SemanticCompressor()
 
     def test_extremely_large_document(self):
-        """Test document approaching 1M token limit"""
+        """Test document approaching 1M token limit."""
         # Create a document ~500K tokens (word-based estimate)
         large_text = " ".join(["word"] * 500_000)
 
@@ -357,7 +357,7 @@ class TestSemanticCompressorAdvanced:
         assert result.compression_ratio > 1.0
 
     def test_single_word_document(self):
-        """Test document with only one word"""
+        """Test document with only one word."""
         result = self.compressor.ingest_file("Hello", "single_word")
 
         assert result is not None
@@ -366,7 +366,7 @@ class TestSemanticCompressorAdvanced:
         assert result.total_tokens >= 1
 
     def test_circular_semantic_references(self):
-        """Test document with circular conceptual structure"""
+        """Test document with circular conceptual structure."""
         circular_text = """
         A leads to B. B depends on C. C references A.
         The cycle continues: A -> B -> C -> A.
@@ -380,7 +380,7 @@ class TestSemanticCompressorAdvanced:
         assert "circular_doc" in skeleton
 
     def test_duplicate_node_content(self):
-        """Test document with highly repetitive content"""
+        """Test document with highly repetitive content."""
         # Exact repetition 100 times
         repetitive = "This exact sentence appears many times. " * 100
 
@@ -391,28 +391,28 @@ class TestSemanticCompressorAdvanced:
 
 
 class TestAFMAdvanced:
-    """Advanced AFM edge cases"""
+    """Advanced AFM edge cases."""
 
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         from src.afm import FocusManager, AFMConfig
 
         self.manager = FocusManager(AFMConfig())
 
     def test_message_with_only_punctuation(self):
-        """Test message containing only punctuation marks"""
+        """Test message containing only punctuation marks."""
         # AFM should accept punctuation (may be meaningful in some contexts)
         # but handle it gracefully
         self.manager.add_message("user", "!@#$%^&*()")
         assert len(self.manager.messages) == 1
 
     def test_null_message_content(self):
-        """Test None as message content"""
+        """Test None as message content."""
         with pytest.raises((ValueError, TypeError)):
             self.manager.add_message("user", None)
 
     def test_budget_exhaustion_during_compression(self):
-        """Test behavior when budget runs out mid-build"""
+        """Test behavior when budget runs out mid-build."""
         # Add many messages
         for i in range(20):
             self.manager.add_message("user", f"Message {i} with content " * 50)
@@ -426,7 +426,7 @@ class TestAFMAdvanced:
         assert stats.dropped_count > 0
 
     def test_concurrent_focus_manager_access(self):
-        """Test thread-safety of AFM operations"""
+        """Test thread-safety of AFM operations."""
         import threading
 
         def add_messages(manager, prefix):
@@ -447,10 +447,10 @@ class TestAFMAdvanced:
 
 
 class TestFileSyncEdgeCases:
-    """File sync manager edge cases"""
+    """File sync manager edge cases."""
 
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         from src.file_sync_manager import FileSyncManager
         import tempfile
 
@@ -458,14 +458,14 @@ class TestFileSyncEdgeCases:
         self.temp_dir = tempfile.mkdtemp()
 
     def teardown_method(self):
-        """Cleanup temp files"""
+        """Cleanup temp files."""
         import shutil
 
         if os.path.exists(self.temp_dir):
             shutil.rmtree(self.temp_dir)
 
     def test_file_deleted_mid_sync(self):
-        """Test handling of deleted source file"""
+        """Test handling of deleted source file."""
         import tempfile
 
         # Create temp file
@@ -515,7 +515,7 @@ class TestFileSyncEdgeCases:
             os.unlink(temp_file.name)
 
     def test_symlink_handling(self):
-        """Test handling of symbolic links"""
+        """Test handling of symbolic links."""
         import tempfile
 
         # Create actual file
@@ -544,7 +544,7 @@ class TestFileSyncEdgeCases:
             os.unlink(actual_file.name)
 
     def test_network_path_handling(self):
-        """Test UNC paths (Windows network paths)"""
+        """Test UNC paths (Windows network paths)."""
         # This is a basic validation test
         # Real UNC paths would require network setup
 
@@ -562,7 +562,7 @@ class TestFileSyncEdgeCases:
         assert not status["in_sync"]
 
     def test_checksum_collision_detection(self):
-        """Test handling of checksum collisions (theoretical)"""
+        """Test handling of checksum collisions (theoretical)."""
         # MD5 collisions are extremely rare but possible
         # Test that system relies on checksum correctly
 
@@ -578,7 +578,7 @@ class TestFileSyncEdgeCases:
         assert meta.checksum != meta2.checksum
 
     def test_file_path_with_special_characters(self):
-        """Test file paths with Unicode and special chars"""
+        """Test file paths with Unicode and special chars."""
 
         # Create file with special chars in name
         special_name = "file with spaces & üñíçödé 你好.txt"
@@ -597,7 +597,7 @@ class TestFileSyncEdgeCases:
         os.unlink(special_path)
 
     def test_concurrent_sync_checks(self):
-        """Test thread-safety of sync checking"""
+        """Test thread-safety of sync checking."""
         import threading
         import tempfile
 
@@ -630,7 +630,7 @@ class TestFileSyncEdgeCases:
 
 class TestVersionManagerEdgeCases:
     def setup_method(self):
-        """Initialize for each test"""
+        """Initialize for each test."""
         from src.version_manager import VersionManager
         import tempfile
 
@@ -638,14 +638,14 @@ class TestVersionManagerEdgeCases:
         self.vm = VersionManager(storage_dir=self.temp_dir)
 
     def teardown_method(self):
-        """Cleanup"""
+        """Cleanup."""
         import shutil
 
         if os.path.exists(self.temp_dir):
             shutil.rmtree(self.temp_dir)
 
     def test_storage_corruption_recovery(self):
-        """Test recovery from corrupted storage file"""
+        """Test recovery from corrupted storage file."""
         # Add valid version
         self.vm.add_version("doc1", "Content", "checksum123")
 
@@ -663,7 +663,7 @@ class TestVersionManagerEdgeCases:
         assert "doc1" not in vm2.versions
 
     def test_version_limit_enforcement(self):
-        """Test that old versions are removed when there are many"""
+        """Test that old versions are removed when there are many."""
         # Add 100 versions
         for i in range(100):
             self.vm.add_version("doc2", f"Content version {i}", f"checksum{i}")
@@ -681,7 +681,7 @@ class TestVersionManagerEdgeCases:
         assert oldest["version_id"] == 91
 
     def test_concurrent_version_writes(self):
-        """Test thread-safety of version writes"""
+        """Test thread-safety of version writes."""
         import threading
 
         def add_versions(prefix):
@@ -704,7 +704,7 @@ class TestVersionManagerEdgeCases:
             assert len(self.vm.versions[f"doc_{i}"]) == 10
 
     def test_diff_on_binary_content(self):
-        """Test diffing binary-like content"""
+        """Test diffing binary-like content."""
         # Binary content (will be stored as string)
         binary_content = "Binary data: \x00\x01\x02\xff"
 
@@ -716,7 +716,7 @@ class TestVersionManagerEdgeCases:
         assert diff is not None
 
     def test_missing_version_file(self):
-        """Test handling when version file is manually deleted"""
+        """Test handling when version file is manually deleted."""
         # Add version (creates file)
         self.vm.add_version("doc4", "Content", "checksum")
 

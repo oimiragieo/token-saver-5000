@@ -29,7 +29,7 @@ from src.path_validator import PathValidator
 
 @pytest.fixture
 def mock_context():
-    """Create mock HandlerContext for testing"""
+    """Create mock HandlerContext for testing."""
     # Use a real dict for context to avoid MagicMock issues
     context = {}
 
@@ -80,10 +80,10 @@ def get_context_for_tempfile():
 
 
 class TestCreateProgressBar:
-    """Test progress bar creation with various percentages and states"""
+    """Test progress bar creation with various percentages and states."""
 
     def test_progress_bar_healthy_low(self):
-        """Test progress bar with low percentage (healthy state)"""
+        """Test progress bar with low percentage (healthy state)."""
         result = create_progress_bar(25.0, width=40)
 
         assert "[" in result
@@ -94,7 +94,7 @@ class TestCreateProgressBar:
         assert "-" in result  # ASCII empty blocks
 
     def test_progress_bar_healthy_medium(self):
-        """Test progress bar with medium percentage (still healthy)"""
+        """Test progress bar with medium percentage (still healthy)."""
         result = create_progress_bar(50.0, width=40)
 
         assert "[OK]" in result
@@ -104,7 +104,7 @@ class TestCreateProgressBar:
         assert filled_count == 20  # Half of 40
 
     def test_progress_bar_healthy_high(self):
-        """Test progress bar just below warning threshold"""
+        """Test progress bar just below warning threshold."""
         result = create_progress_bar(79.0, width=40)
 
         assert "[OK]" in result
@@ -119,14 +119,14 @@ class TestCreateProgressBar:
         assert "-" in result
 
     def test_progress_bar_warning_high(self):
-        """Test progress bar at high warning percentage"""
+        """Test progress bar at high warning percentage."""
         result = create_progress_bar(95.0, width=40)
 
         assert "[WARN]" in result
         assert "95%" in result
 
     def test_progress_bar_full(self):
-        """Test progress bar at 100% (critical state)"""
+        """Test progress bar at 100% (critical state)."""
         result = create_progress_bar(100.0, width=40)
 
         assert "[CRIT]" in result
@@ -136,7 +136,7 @@ class TestCreateProgressBar:
         assert filled_count == 40
 
     def test_progress_bar_over_100(self):
-        """Test progress bar with over 100% (edge case)"""
+        """Test progress bar with over 100% (edge case)."""
         result = create_progress_bar(150.0, width=40)
 
         assert "[CRIT]" in result
@@ -181,10 +181,10 @@ class TestCreateProgressBar:
 
 @pytest.mark.asyncio
 class TestHandleCheckResourceHealth:
-    """Test resource health check handler with various states"""
+    """Test resource health check handler with various states."""
 
     async def test_check_health_healthy_state(self, mock_context):
-        """Test health check with healthy system state"""
+        """Test health check with healthy system state."""
         result = await handle_check_resource_health(mock_context, {})
         assert "Resource Health" in result
         assert "Storage" in result
@@ -199,7 +199,7 @@ class TestHandleCheckResourceHealth:
         assert "Healthy" in result
 
     async def test_check_health_with_warnings(self, mock_context):
-        """Test health check with system warnings"""
+        """Test health check with system warnings."""
         mock_context["resource_manager"].check_health_async.return_value = {
             "healthy": True,
             "metrics": {
@@ -233,7 +233,7 @@ class TestHandleCheckResourceHealth:
         assert "Delete old or unused documents" in result
 
     async def test_check_health_critical_state(self, mock_context):
-        """Test health check with critical resource usage"""
+        """Test health check with critical resource usage."""
         mock_context["resource_manager"].check_health_async.return_value = {
             "healthy": False,
             "metrics": {
@@ -266,7 +266,7 @@ class TestHandleCheckResourceHealth:
         assert "Immediate cleanup required" in result
 
     async def test_check_health_with_memory_metrics(self, mock_context):
-        """Test health check with optional memory metrics"""
+        """Test health check with optional memory metrics."""
         mock_context["resource_manager"].check_health_async.return_value = {
             "healthy": True,
             "metrics": {
@@ -290,7 +290,7 @@ class TestHandleCheckResourceHealth:
         assert "25" in result  # 25% memory usage
 
     async def test_check_health_without_memory_metrics(self, mock_context):
-        """Test health check without optional memory metrics"""
+        """Test health check without optional memory metrics."""
         result = await handle_check_resource_health(mock_context, {})
         assert "Resource Health" in result
         assert "Memory" not in result  # Should not show memory section
@@ -304,7 +304,7 @@ class TestHandleCheckResourceHealth:
         assert "Recommendations:" not in result
 
     async def test_check_health_only_warnings_no_recommendations(self, mock_context):
-        """Test health check with warnings but no recommendations"""
+        """Test health check with warnings but no recommendations."""
         mock_context["resource_manager"].check_health_async.return_value = {
             "healthy": True,
             "metrics": {
@@ -326,7 +326,7 @@ class TestHandleCheckResourceHealth:
         assert "Recommendations:" not in result
 
     async def test_check_health_formatting_consistency(self, mock_context):
-        """Test that health check output has consistent formatting"""
+        """Test that health check output has consistent formatting."""
         result = await handle_check_resource_health(mock_context, {})
 
         # Verify formatting elements
@@ -341,14 +341,14 @@ class TestHandleCheckResourceHealth:
         assert len(progress_lines) >= 2  # At least storage + documents
 
     async def test_check_health_resource_manager_called(self, mock_context):
-        """Test that resource manager check_health_async is called correctly"""
+        """Test that resource manager check_health_async is called correctly."""
         await handle_check_resource_health(mock_context, {})
 
         # Verify
         mock_context["resource_manager"].check_health_async.assert_called_once()
 
     async def test_check_health_handles_missing_optional_fields(self, mock_context):
-        """Test health check with minimal required fields only"""
+        """Test health check with minimal required fields only."""
         mock_context["resource_manager"].check_health_async.return_value = {
             "healthy": True,
             "metrics": {
@@ -432,11 +432,11 @@ class TestHandleCheckEnvironment:
 
 @pytest.mark.asyncio
 class TestHandleShouldCompress:
-    """Test should_compress token estimation handler"""
+    """Test should_compress token estimation handler."""
 
     # PathValidator requirement tests
     async def test_should_compress_no_path_validator_returns_error(self):
-        """Test that missing PathValidator returns error"""
+        """Test that missing PathValidator returns error."""
         result = await handle_should_compress({}, {"file_path": "/some/file.txt"})
         data = json.loads(result)
 
@@ -446,7 +446,7 @@ class TestHandleShouldCompress:
         assert "suggestion" in data
 
     async def test_should_compress_missing_file_path(self):
-        """Test with missing file_path argument"""
+        """Test with missing file_path argument."""
         result = await handle_should_compress(get_context_for_tempfile(), {})
         data = json.loads(result)
 
@@ -454,7 +454,7 @@ class TestHandleShouldCompress:
         assert data["recommendation"] == "UNKNOWN"
 
     async def test_should_compress_file_not_found(self):
-        """Test with non-existent file"""
+        """Test with non-existent file."""
         result = await handle_should_compress(
             get_context_for_tempfile(), {"file_path": "/nonexistent/file.txt"}
         )
@@ -465,7 +465,7 @@ class TestHandleShouldCompress:
         assert data["recommendation"] == "UNKNOWN"
 
     async def test_should_compress_small_file_direct_read(self):
-        """Test small file returns DIRECT_READ recommendation"""
+        """Test small file returns DIRECT_READ recommendation."""
         # Create a small temp file (~500 bytes = ~130 tokens, between 100-500 threshold)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 500)  # 500 bytes
@@ -488,7 +488,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_medium_file_compress(self):
-        """Test medium file returns COMPRESS recommendation"""
+        """Test medium file returns COMPRESS recommendation."""
         # Create medium file (~3000 bytes = ~790 tokens at 3.8 chars/token)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 3000)
@@ -534,7 +534,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_huge_file_compress(self):
-        """Test very large file returns COMPRESS"""
+        """Test very large file returns COMPRESS."""
         # Create huge file (~50000 bytes = ~13158 tokens)
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 50000)
@@ -556,7 +556,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_code_file_auto_detect(self):
-        """Test auto-detection of code file types"""
+        """Test auto-detection of code file types."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
             f.write("x" * 1000)  # 1000 bytes
             temp_path = f.name
@@ -576,7 +576,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_prose_file_auto_detect(self):
-        """Test auto-detection of prose file types"""
+        """Test auto-detection of prose file types."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
             f.write("x" * 1000)  # 1000 bytes
             temp_path = f.name
@@ -593,7 +593,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_explicit_code_type(self):
-        """Test explicit code content type"""
+        """Test explicit code content type."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 1000)
             temp_path = f.name
@@ -611,7 +611,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_explicit_prose_type(self):
-        """Test explicit prose content type"""
+        """Test explicit prose content type."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
             f.write("x" * 1000)
             temp_path = f.name
@@ -629,7 +629,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_potential_savings(self):
-        """Test potential token savings calculation"""
+        """Test potential token savings calculation."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 20000)  # ~5263 tokens
             temp_path = f.name
@@ -648,7 +648,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_json_format(self):
-        """Test output is valid JSON with all expected fields"""
+        """Test output is valid JSON with all expected fields."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("x" * 5000)
             temp_path = f.name
@@ -672,7 +672,7 @@ class TestHandleShouldCompress:
             os.unlink(temp_path)
 
     async def test_should_compress_various_code_extensions(self):
-        """Test auto-detection for various code extensions"""
+        """Test auto-detection for various code extensions."""
         code_extensions = [".js", ".ts", ".jsx", ".tsx", ".java", ".c", ".cpp", ".go", ".rs"]
 
         for ext in code_extensions:
@@ -699,7 +699,7 @@ class TestIsBinaryContent:
     """is_binary_content returns a tuple."""
 
     def test_binary_content_with_null_bytes(self):
-        """Test detection of binary content via null byte ratio"""
+        """Test detection of binary content via null byte ratio."""
         # Create file with >1% null bytes
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".dat", delete=False) as f:
             # Write 100 bytes: 5 null bytes + 95 regular bytes = 5% null
@@ -714,7 +714,7 @@ class TestIsBinaryContent:
             os.unlink(temp_path)
 
     def test_text_content_no_null_bytes(self):
-        """Test text content detection (no null bytes)"""
+        """Test text content detection (no null bytes)."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("This is plain text content with no null bytes.")
             temp_path = f.name
@@ -727,7 +727,7 @@ class TestIsBinaryContent:
             os.unlink(temp_path)
 
     def test_empty_file_not_binary(self):
-        """Test empty file is not considered binary"""
+        """Test empty file is not considered binary."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             temp_path = f.name
 
@@ -748,12 +748,12 @@ class TestIsBinaryContent:
 
 @pytest.mark.asyncio
 class TestBinaryFileDetection:
-    """Test binary file detection in should_compress"""
+    """Test binary file detection in should_compress."""
 
     # Extension-based detection tests
 
     async def test_binary_pdf_extension(self):
-        """Test PDF file returns CONVERT_THEN_COMPRESS"""
+        """Test PDF file returns CONVERT_THEN_COMPRESS."""
         # Create a dummy PDF-like file (binary content)
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".pdf", delete=False) as f:
             f.write(b"%PDF-1.4\x00" + b"binary content")
@@ -775,7 +775,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_binary_docx_extension(self):
-        """Test DOCX file returns CONVERT_THEN_COMPRESS"""
+        """Test DOCX file returns CONVERT_THEN_COMPRESS."""
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".docx", delete=False) as f:
             f.write(b"PK\x03\x04" + b"\x00" * 50)  # ZIP signature (DOCX is a ZIP)
             temp_path = f.name
@@ -794,7 +794,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_binary_image_extension(self):
-        """Test image file (PNG) returns CONVERT_THEN_COMPRESS"""
+        """Test image file (PNG) returns CONVERT_THEN_COMPRESS."""
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".png", delete=False) as f:
             # PNG header
             f.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 50)
@@ -854,7 +854,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_text_extension_skips_content_sniff(self):
-        """Test known text extension skips content sniffing for efficiency"""
+        """Test known text extension skips content sniffing for efficiency."""
         # .txt is in TEXT_EXTENSIONS, so content sniffing is skipped
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("Normal text content")
@@ -874,7 +874,7 @@ class TestBinaryFileDetection:
     # Threshold boundary tests
 
     async def test_threshold_boundary_skip(self):
-        """Test file at exactly SKIP threshold boundary"""
+        """Test file at exactly SKIP threshold boundary."""
         # Create file with exactly ~99 tokens (should be SKIP)
         # 99 tokens * 3.8 chars/token = 376 bytes
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
@@ -893,7 +893,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_threshold_boundary_direct_read(self):
-        """Test file just above SKIP threshold returns DIRECT_READ"""
+        """Test file just above SKIP threshold returns DIRECT_READ."""
         # Create file with ~101 tokens (should be DIRECT_READ)
         # 101 tokens * 3.8 chars/token = 384 bytes
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
@@ -912,7 +912,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_threshold_boundary_compress(self):
-        """Test file just above DIRECT_READ threshold returns COMPRESS"""
+        """Test file just above DIRECT_READ threshold returns COMPRESS."""
         # Create file with ~501 tokens (should be COMPRESS)
         # 501 tokens * 3.8 chars/token = 1904 bytes
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
@@ -1017,7 +1017,7 @@ class TestBinaryFileDetection:
     # Media and archive file tests
 
     async def test_media_file_detection(self):
-        """Test media file (mp4) returns CONVERT_THEN_COMPRESS"""
+        """Test media file (mp4) returns CONVERT_THEN_COMPRESS."""
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".mp4", delete=False) as f:
             f.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 50)
             temp_path = f.name
@@ -1034,7 +1034,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_archive_file_detection(self):
-        """Test archive file (zip) returns CONVERT_THEN_COMPRESS"""
+        """Test archive file (zip) returns CONVERT_THEN_COMPRESS."""
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".zip", delete=False) as f:
             f.write(b"PK\x03\x04" + b"\x00" * 50)  # ZIP signature
             temp_path = f.name
@@ -1051,7 +1051,7 @@ class TestBinaryFileDetection:
             os.unlink(temp_path)
 
     async def test_executable_file_detection(self):
-        """Test executable file (exe) returns CONVERT_THEN_COMPRESS"""
+        """Test executable file (exe) returns CONVERT_THEN_COMPRESS."""
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".exe", delete=False) as f:
             f.write(b"MZ" + b"\x00" * 50)  # DOS header
             temp_path = f.name
@@ -1070,7 +1070,7 @@ class TestBinaryFileDetection:
     # Path validation
 
     async def test_path_traversal_blocked(self):
-        """Test that path traversal attempts are blocked (CWE-22 prevention)"""
+        """Test that path traversal attempts are blocked (CWE-22 prevention)."""
         # Import PathValidator for the test
         from src.path_validator import PathValidator
 
@@ -1090,7 +1090,7 @@ class TestBinaryFileDetection:
             assert "suggestion" in data
 
     async def test_path_traversal_with_absolute_path(self):
-        """Test that absolute path outside allowed dirs is blocked"""
+        """Test that absolute path outside allowed dirs is blocked."""
         from src.path_validator import PathValidator
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1105,7 +1105,7 @@ class TestBinaryFileDetection:
             assert data["recommendation"] == "UNKNOWN"
 
     async def test_valid_path_with_validator(self):
-        """Test that valid paths within allowed dirs work with PathValidator"""
+        """Test that valid paths within allowed dirs work with PathValidator."""
         from src.path_validator import PathValidator
 
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -1,5 +1,4 @@
-"""
-The vectorized MMR selection returns the same nodes in the same order as a simple loop.
+"""The vectorized MMR selection returns the same nodes in the same order as a simple loop.
 
 ``_select_skeleton_nodes`` normalizes the embedding matrix once and keeps a running maximum of
 the similarity to the selected nodes. The reference below computes each similarity on its own

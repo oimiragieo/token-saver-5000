@@ -140,7 +140,8 @@ def run_query(
 ) -> Tuple[Optional[int], bool, bool, float, List[str], str]:
     """Run one query on an ingested document. Returns
     (rank_of_best_gold, recall_at_3, recall_at_5, mrr_at_5, ranked_markers,
-    evidence_aware_skeleton_text)."""
+    evidence_aware_skeleton_text).
+    """
     ranked = compressor.search_semantic_with_scores(
         query.query_text, file_id=file_id, top_k=rank_top_k
     )

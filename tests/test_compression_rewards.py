@@ -1,5 +1,4 @@
-"""
-Tests for Compression Rewards System
+"""Tests for Compression Rewards System.
 
 Tests for:
 - Individual reward component calculations
@@ -58,7 +57,7 @@ class TestSemanticPreservationResult:
         assert result.score == 1.0
 
     def test_weighted_score(self):
-        """Test weighted score calculation"""
+        """Test weighted score calculation."""
         result = SemanticPreservationResult(
             ssim_score=0.8,  # weight: 0.35
             embedding_similarity=0.9,  # weight: 0.30
@@ -69,7 +68,7 @@ class TestSemanticPreservationResult:
         assert abs(result.score - expected) < 0.001
 
     def test_zero_scores(self):
-        """Test all zero scores"""
+        """Test all zero scores."""
         result = SemanticPreservationResult()
         assert result.score == 0.0
 
@@ -87,7 +86,7 @@ class TestFidelityAdherenceResult:
         assert result.score == 1.0
 
     def test_within_tolerance(self):
-        """Test ratio within tolerance"""
+        """Test ratio within tolerance."""
         result = FidelityAdherenceResult(
             achieved_ratio=4.5, target_ratio=5.0, within_budget=True  # 10% below target
         )
@@ -116,7 +115,7 @@ class TestCompositionIntegrityResult:
         assert result.score < 1.0
 
     def test_disconnected_graph(self):
-        """Test disconnected graph (partial credit)"""
+        """Test disconnected graph (partial credit)."""
         result = CompositionIntegrityResult(graph_connected=False)
         # Should get partial credit (0.5) instead of 0
         assert result.score > 0.5
@@ -124,7 +123,7 @@ class TestCompositionIntegrityResult:
 
 class TestMemoryDisciplineResult:
     def test_no_growth(self):
-        """Test no context growth"""
+        """Test no context growth."""
         result = MemoryDisciplineResult(
             context_growth_rate=0.0,
             eviction_efficiency=1.0,
@@ -136,7 +135,7 @@ class TestMemoryDisciplineResult:
         assert result.score == 1.0
 
     def test_high_growth(self):
-        """Test high context growth"""
+        """Test high context growth."""
         result = MemoryDisciplineResult(
             context_growth_rate=0.5,  # 50% growth
             eviction_efficiency=1.0,
@@ -157,10 +156,10 @@ class TestMemoryDisciplineResult:
 
 
 class TestCompressionReward:
-    """Tests for CompressionReward aggregation"""
+    """Tests for CompressionReward aggregation."""
 
     def test_perfect_reward(self):
-        """Test perfect reward score"""
+        """Test perfect reward score."""
         reward = CompressionReward(
             schema=SchemaValidationResult(),
             semantic=SemanticPreservationResult(
@@ -180,7 +179,7 @@ class TestCompressionReward:
         assert reward.passes_threshold()
 
     def test_component_scores(self):
-        """Test component scores dict"""
+        """Test component scores dict."""
         reward = CompressionReward()
         scores = reward.component_scores
 
@@ -191,7 +190,7 @@ class TestCompressionReward:
         assert RewardComponent.MEMORY in scores
 
     def test_weakest_component(self):
-        """Test weakest component identification"""
+        """Test weakest component identification."""
         reward = CompressionReward(
             schema=SchemaValidationResult(input_valid=False),  # 0.5
             semantic=SemanticPreservationResult(ssim_score=0.9, embedding_similarity=0.9),
@@ -207,7 +206,7 @@ class TestCompressionReward:
         assert score == 0.5
 
     def test_to_dict(self):
-        """Test serialization to dict"""
+        """Test serialization to dict."""
         reward = CompressionReward()
         d = reward.to_dict()
 
@@ -218,7 +217,7 @@ class TestCompressionReward:
         assert "semantic" in d
 
     def test_passes_threshold(self):
-        """Test threshold checking"""
+        """Test threshold checking."""
         low_reward = CompressionReward(
             schema=SchemaValidationResult(input_valid=False, output_valid=False)
         )
@@ -237,10 +236,10 @@ class TestCompressionReward:
 
 
 class TestCompressionRewardCalculator:
-    """Tests for CompressionRewardCalculator"""
+    """Tests for CompressionRewardCalculator."""
 
     def test_calculate_basic(self):
-        """Test basic calculation"""
+        """Test basic calculation."""
         calc = CompressionRewardCalculator()
 
         reward = calc.calculate(
@@ -256,7 +255,7 @@ class TestCompressionRewardCalculator:
         assert 0.0 <= reward.total_reward <= 1.0
 
     def test_empty_input_fails(self):
-        """Test that empty input fails schema validation"""
+        """Test that empty input fails schema validation."""
         calc = CompressionRewardCalculator()
 
         reward = calc.calculate(
@@ -271,7 +270,7 @@ class TestCompressionRewardCalculator:
         assert reward.schema_score < 1.0
 
     def test_with_embeddings(self):
-        """Test with embedding vectors"""
+        """Test with embedding vectors."""
         calc = CompressionRewardCalculator()
 
         input_emb = np.array([1.0, 0.0, 0.0])
@@ -291,7 +290,7 @@ class TestCompressionRewardCalculator:
         assert reward.semantic.embedding_similarity > 0.8
 
     def test_with_ssim(self):
-        """Test with pre-calculated SSIM"""
+        """Test with pre-calculated SSIM."""
         calc = CompressionRewardCalculator()
 
         reward = calc.calculate(
@@ -324,7 +323,7 @@ class TestCompressionRewardCalculator:
         assert reward.composition.edge_consistency is True
 
     def test_batch_calculate(self):
-        """Test batch calculation"""
+        """Test batch calculation."""
         calc = CompressionRewardCalculator()
 
         operations = [
@@ -343,7 +342,7 @@ class TestCompressionRewardCalculator:
         assert all(isinstance(r, CompressionReward) for r in rewards)
 
     def test_aggregate_rewards(self):
-        """Test reward aggregation"""
+        """Test reward aggregation."""
         calc = CompressionRewardCalculator()
 
         rewards = [
@@ -367,10 +366,10 @@ class TestCompressionRewardCalculator:
 
 
 class TestProgressiveRewardShaper:
-    """Tests for progressive reward shaping"""
+    """Tests for progressive reward shaping."""
 
     def test_initial_phase(self):
-        """Test initial phase weights"""
+        """Test initial phase weights."""
         shaper = ProgressiveRewardShaper(total_phases=4)
         weights = shaper.get_weights_for_phase(0)
 
@@ -378,7 +377,7 @@ class TestProgressiveRewardShaper:
         assert weights[RewardComponent.SCHEMA] > weights[RewardComponent.SEMANTIC]
 
     def test_final_phase(self):
-        """Test final phase weights"""
+        """Test final phase weights."""
         shaper = ProgressiveRewardShaper(total_phases=4)
         weights = shaper.get_weights_for_phase(3)
 
@@ -396,7 +395,7 @@ class TestProgressiveRewardShaper:
         assert shaper.current_phase == 2
 
     def test_phase_cap(self):
-        """Test phase doesn't exceed maximum"""
+        """Test phase doesn't exceed maximum."""
         shaper = ProgressiveRewardShaper(total_phases=2)
         shaper.advance_phase()
         shaper.advance_phase()
@@ -405,7 +404,7 @@ class TestProgressiveRewardShaper:
         assert shaper.current_phase == 1  # Capped at max - 1
 
     def test_get_current_calculator(self):
-        """Test getting calculator with current phase weights"""
+        """Test getting calculator with current phase weights."""
         shaper = ProgressiveRewardShaper()
         calc = shaper.get_current_calculator()
 
@@ -415,13 +414,13 @@ class TestProgressiveRewardShaper:
 
 class TestFidelityConstants:
     def test_target_ratios(self):
-        """Test target ratios are defined"""
+        """Test target ratios are defined."""
         assert "ABSTRACT" in FIDELITY_TARGET_RATIOS
         assert "RAW" in FIDELITY_TARGET_RATIOS
         assert FIDELITY_TARGET_RATIOS["ABSTRACT"] > FIDELITY_TARGET_RATIOS["RAW"]
 
     def test_token_budgets(self):
-        """Test token budgets are defined"""
+        """Test token budgets are defined."""
         assert "ABSTRACT" in FIDELITY_TOKEN_BUDGETS
         assert "RAW" in FIDELITY_TOKEN_BUDGETS
         assert FIDELITY_TOKEN_BUDGETS["ABSTRACT"] < FIDELITY_TOKEN_BUDGETS["DETAILED"]

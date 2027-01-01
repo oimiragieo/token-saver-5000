@@ -154,8 +154,7 @@ def handler_context(
     persistence_manager,
     path_validator,
 ):
-    """
-    Create a complete handler context for testing MCP handlers.
+    """Create a complete handler context for testing MCP handlers.
 
     This fixture provides all managers and state needed for handler testing.
     """

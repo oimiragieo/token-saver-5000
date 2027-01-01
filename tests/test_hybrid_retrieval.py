@@ -1,5 +1,4 @@
-"""
-Tests for hybrid retrieval, ``GOTCONTEXT_SEARCH_RANKING=hybrid``: BM25 and reciprocal rank fusion (RRF).
+"""Tests for hybrid retrieval, ``GOTCONTEXT_SEARCH_RANKING=hybrid``: BM25 and reciprocal rank fusion (RRF).
 
 They check that BM25 scores only the nodes of the requested document, that other documents do
 not change its IDF values, that the response names the score type, and that fused scores differ
@@ -260,8 +259,7 @@ class TestIdfScope:
 
     @pytest.mark.asyncio
     async def test_search_semantic_with_scores_does_not_pollute_across_files(self, fake_embedder):
-        """
-        handle_search_semantic with a file_id returns only nodes of that document.
+        """handle_search_semantic with a file_id returns only nodes of that document.
 
         doc_a holds Python error terms and doc_b holds recipes. The query "ValueError asyncpg"
         is limited to doc_a.
@@ -318,9 +316,7 @@ class TestIdfScope:
             restore_search_ranking(orig)
 
     def test_full_corpus_bm25_differs_from_filtered(self, fake_embedder):
-        """
-        The IDF over all documents differs from the IDF over one document.
-        """
+        """The IDF over all documents differs from the IDF over one document."""
         from src.bm25_utils import bm25_scores as raw_bm25
 
         # doc_a text
@@ -409,7 +405,7 @@ class TestRRFFuse:
         assert len(fused) == 2
 
     def test_rrf_zero_division_safe(self, fake_embedder):
-        """k must never be zero (would divide by zero at rank=0)."""
+        """K must never be zero (would divide by zero at rank=0)."""
         compressor = _make_compressor_with_chunks({}, fake_embedder)
         # k=0 with start=1 -> 1/(0+1) = 1.0, safe
         # But we test k=1 as the minimum practical value
@@ -479,8 +475,7 @@ class TestSearchSemanticWithScoresPathDispatch:
             restore_search_ranking(orig)
 
     def test_rrf_scores_differ_from_dense_only(self, fake_embedder):
-        """
-        Fused scores differ from cosine scores, so BM25 contributes to the ranking.
+        """Fused scores differ from cosine scores, so BM25 contributes to the ranking.
 
         One chunk contains the query term "_rrf_fuse" literally, while the fake embedder gives
         it an unrelated vector. At least one of three queries must rank differently.

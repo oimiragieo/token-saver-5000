@@ -43,8 +43,7 @@ class AFMHistoryFiles:
         turn_counter: int,
         metadata: Optional[Dict] = None,
     ) -> bool:
-        """
-        Save the history of an AFM conversation.
+        """Save the history of an AFM conversation.
 
         Args:
             session_id: Session identifier
@@ -98,8 +97,7 @@ class AFMHistoryFiles:
             return False
 
     def load_afm_history(self, session_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Load the history of an AFM conversation.
+        """Load the history of an AFM conversation.
 
         Args:
             session_id: Session identifier
@@ -169,8 +167,7 @@ class AFMHistoryFiles:
             return None
 
     def list_afm_sessions(self) -> List[str]:
-        """
-        List the IDs of all stored AFM sessions, including sessions in pickle files.
+        """List the IDs of all stored AFM sessions, including sessions in pickle files.
 
         Returns:
             List of session_ids
@@ -191,8 +188,7 @@ class AFMHistoryFiles:
             return []
 
     def delete_afm_history(self, session_id: str) -> bool:
-        """
-        Delete the history of an AFM conversation in every file format.
+        """Delete the history of an AFM conversation in every file format.
 
         Args:
             session_id: Session identifier

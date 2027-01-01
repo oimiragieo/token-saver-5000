@@ -1,5 +1,4 @@
-"""
-Tests for the persistence layer.
+"""Tests for the persistence layer.
 
 They cover documents, AFM history and file synchronization metadata, handling of a full disk
 and of damaged files, recovery, concurrent access, storage statistics, backups and the

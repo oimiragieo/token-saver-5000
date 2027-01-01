@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-OpenTelemetry tracing and structured logging.
+"""OpenTelemetry tracing and structured logging.
 
 The example traces the ingestion and search of two documents and shows:
 

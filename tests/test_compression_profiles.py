@@ -23,7 +23,7 @@ from src.constants import COMPRESSION_PROFILES, DEFAULT_COMPRESSION_PROFILE
 
 
 def test_minimal_profile_values():
-    """minimal profile has skeleton_ratio=0.05, fidelity=ABSTRACT, chunk_size=256."""
+    """Minimal profile has skeleton_ratio=0.05, fidelity=ABSTRACT, chunk_size=256."""
     p = get_profile("minimal")
     assert p.skeleton_ratio == pytest.approx(0.05)
     assert p.fidelity == "ABSTRACT"
@@ -31,7 +31,7 @@ def test_minimal_profile_values():
 
 
 def test_summary_profile_values():
-    """summary profile has skeleton_ratio=0.15, fidelity=OUTLINE, chunk_size=512."""
+    """Summary profile has skeleton_ratio=0.15, fidelity=OUTLINE, chunk_size=512."""
     p = get_profile("summary")
     assert p.skeleton_ratio == pytest.approx(0.15)
     assert p.fidelity == "OUTLINE"
@@ -47,7 +47,7 @@ def test_balanced_profile_values():
 
 
 def test_detailed_profile_values():
-    """detailed profile has skeleton_ratio=0.50, fidelity=DETAILED, chunk_size=1024."""
+    """Detailed profile has skeleton_ratio=0.50, fidelity=DETAILED, chunk_size=1024."""
     p = get_profile("detailed")
     assert p.skeleton_ratio == pytest.approx(0.50)
     assert p.fidelity == "DETAILED"
@@ -55,7 +55,7 @@ def test_detailed_profile_values():
 
 
 def test_full_profile_values():
-    """full profile has skeleton_ratio=0.80, fidelity=RAW, chunk_size=2048."""
+    """Full profile has skeleton_ratio=0.80, fidelity=RAW, chunk_size=2048."""
     p = get_profile("full")
     assert p.skeleton_ratio == pytest.approx(0.80)
     assert p.fidelity == "RAW"

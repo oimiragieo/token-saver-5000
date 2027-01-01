@@ -1,5 +1,4 @@
-"""
-MCP over Streamable HTTP, for clients that cannot start the server themselves.
+"""MCP over Streamable HTTP, for clients that cannot start the server themselves.
 
 Enabled with MCP_TRANSPORT=http; the default transport is stdio.
 

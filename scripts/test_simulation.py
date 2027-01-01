@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Print the ratio that the adaptive rate allocator selects as a context window fills up.
+"""Print the ratio that the adaptive rate allocator selects as a context window fills up.
 
 The input is a generated graph, not a document, and no text is compressed. With PyTorch the
 allocator is an untrained network that samples its output, so the ratios carry no meaning beyond

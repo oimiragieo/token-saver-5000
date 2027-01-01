@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Set up a source checkout for development.
+"""Set up a source checkout for development.
 
 Installs the requirements and the package into the current Python environment, verifies the
 installation, runs the functional tests and runs the compression example. The embedding model is

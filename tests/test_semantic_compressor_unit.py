@@ -20,10 +20,10 @@ from src.semantic_compressor import (
 
 
 class TestSemanticNodeDataclass:
-    """Test SemanticNode dataclass"""
+    """Test SemanticNode dataclass."""
 
     def test_semantic_node_initialization(self):
-        """Test SemanticNode can be created with required fields"""
+        """Test SemanticNode can be created with required fields."""
         embedding = np.array([0.1, 0.2, 0.3])
         node = SemanticNode(
             node_id="test_n0", text="Test content", embedding=embedding, importance=0.5
@@ -36,7 +36,7 @@ class TestSemanticNodeDataclass:
         assert node.metadata == {}
 
     def test_semantic_node_metadata_default(self):
-        """Test that metadata defaults to empty dict"""
+        """Test that metadata defaults to empty dict."""
         embedding = np.array([0.1, 0.2, 0.3])
         node = SemanticNode(node_id="test_n0", text="Test", embedding=embedding)
 
@@ -45,7 +45,7 @@ class TestSemanticNodeDataclass:
         assert len(node.metadata) == 0
 
     def test_semantic_node_with_metadata(self):
-        """Test SemanticNode with custom metadata"""
+        """Test SemanticNode with custom metadata."""
         embedding = np.array([0.1, 0.2, 0.3])
         metadata = {"position": 0, "tokens": 10}
         node = SemanticNode(node_id="test_n0", text="Test", embedding=embedding, metadata=metadata)
@@ -57,7 +57,7 @@ class TestSemanticNodeDataclass:
 
 class TestTokenCounting:
     def test_token_counting_with_tiktoken(self):
-        """Test token counting using tiktoken (normal path)"""
+        """Test token counting using tiktoken (normal path)."""
         compressor = SemanticCompressor()
 
         # Tiktoken should be available by default
@@ -71,7 +71,7 @@ class TestTokenCounting:
         assert isinstance(tokens, int)
 
     def test_tiktoken_initialization_failure(self):
-        """Test initialization when tiktoken is not available"""
+        """Test initialization when tiktoken is not available."""
         # Mock tiktoken to raise exception during initialization
         with patch("src.semantic_compressor.tiktoken.get_encoding") as mock_tiktoken:
             mock_tiktoken.side_effect = Exception("tiktoken not available")
@@ -87,7 +87,7 @@ class TestTokenCounting:
             assert tokens > 0
 
     def test_token_counting_fallback_no_tiktoken(self):
-        """Test token counting fallback when tiktoken unavailable"""
+        """Test token counting fallback when tiktoken unavailable."""
         compressor = SemanticCompressor()
 
         # Force fallback by setting use_tiktoken to False
@@ -103,7 +103,7 @@ class TestTokenCounting:
         assert isinstance(tokens, int)
 
     def test_token_counting_tiktoken_exception_handling(self):
-        """Test token counting handles tiktoken exceptions gracefully"""
+        """Test token counting handles tiktoken exceptions gracefully."""
         compressor = SemanticCompressor()
 
         # Mock tokenizer to raise exception
@@ -120,10 +120,10 @@ class TestTokenCounting:
 
 
 class TestTextChunking:
-    """Test intelligent text chunking"""
+    """Test intelligent text chunking."""
 
     def setup_method(self):
-        """Initialize compressor for each test"""
+        """Initialize compressor for each test."""
         self.compressor = SemanticCompressor()
 
     def test_chunk_single_paragraph(self):
@@ -146,7 +146,7 @@ Third paragraph is here."""
         assert all(len(chunk) > 0 for chunk in chunks)
 
     def test_chunk_empty_paragraphs_filtered(self):
-        """Test that empty paragraphs are filtered out"""
+        """Test that empty paragraphs are filtered out."""
         text = """First paragraph.
 
 
@@ -158,7 +158,7 @@ Third paragraph."""
         assert all("paragraph" in chunk.lower() for chunk in chunks)
 
     def test_chunk_whitespace_paragraphs_filtered(self):
-        """Test that whitespace-only paragraphs are filtered"""
+        """Test that whitespace-only paragraphs are filtered."""
         text = "First paragraph.\n\n   \n\n\t\t\n\nSecond paragraph."
         chunks = self.compressor._chunk_text(text, max_chunk_size=512)
 
@@ -182,7 +182,7 @@ Third paragraph."""
             assert tokens <= 150
 
     def test_chunk_respects_token_limit(self):
-        """Test chunking respects max_chunk_size"""
+        """Test chunking respects max_chunk_size."""
         text = """This is a medium-length paragraph. It has several sentences.
         We want to test if it gets properly chunked when needed.
         The chunking should respect the token limit."""
@@ -217,11 +217,11 @@ Para 3."""
 
 class TestEntityExtraction:
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_extract_capitalized_entities(self):
-        """Test extraction of capitalized words as entities"""
+        """Test extraction of capitalized words as entities."""
         text = "The United States and European Union discussed NATO expansion."
         entities = self.compressor._extract_key_entities(text, max_entities=5)
 
@@ -232,14 +232,14 @@ class TestEntityExtraction:
         )
 
     def test_extract_entities_max_limit(self):
-        """Test entity extraction respects max_entities limit"""
+        """Test entity extraction respects max_entities limit."""
         text = "Alice met Bob and Charlie at Microsoft in Seattle with David and Eve."
         entities = self.compressor._extract_key_entities(text, max_entities=3)
 
         assert len(entities) <= 3
 
     def test_extract_entities_no_duplicates(self):
-        """Test that duplicate entities are removed"""
+        """Test that duplicate entities are removed."""
         text = "Python is great. Python is versatile. Python is popular."
         entities = self.compressor._extract_key_entities(text, max_entities=10)
 
@@ -247,7 +247,7 @@ class TestEntityExtraction:
         assert len(entities) == len(set(entities))
 
     def test_extract_entities_sentence_start_excluded(self):
-        """Test that sentence-start capitals are excluded"""
+        """Test that sentence-start capitals are excluded."""
         text = "The first word is capitalized. But should be excluded."
         entities = self.compressor._extract_key_entities(text, max_entities=5)
 
@@ -258,18 +258,18 @@ class TestEntityExtraction:
 
 class TestSummaryGeneration:
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_generate_summary_first_sentence(self):
-        """Test that summary uses first sentence"""
+        """Test that summary uses first sentence."""
         text = "First sentence is here. Second sentence follows. Third sentence ends."
         summary = self.compressor._generate_summary(text, max_length=100)
 
         assert "First sentence is here." in summary
 
     def test_generate_summary_truncates_long_sentence(self):
-        """Test summary truncation for long sentences"""
+        """Test summary truncation for long sentences."""
         long_sentence = "This is a very long sentence that exceeds the maximum length " * 10
         summary = self.compressor._generate_summary(long_sentence, max_length=50)
 
@@ -277,7 +277,7 @@ class TestSummaryGeneration:
         assert summary.endswith("...")
 
     def test_generate_summary_truncates_text_without_sentences(self):
-        """Test summary truncation for text without sentence boundaries"""
+        """Test summary truncation for text without sentence boundaries."""
         long_text_no_periods = "word " * 100  # No sentence boundaries
         summary = self.compressor._generate_summary(long_text_no_periods, max_length=30)
 
@@ -285,7 +285,7 @@ class TestSummaryGeneration:
         assert summary.endswith("...")
 
     def test_generate_summary_no_sentences(self):
-        """Test summary when no sentence boundaries"""
+        """Test summary when no sentence boundaries."""
         text = "just some text without punctuation"
         summary = self.compressor._generate_summary(text, max_length=100)
 
@@ -293,10 +293,10 @@ class TestSummaryGeneration:
 
 
 class TestGraphBuilding:
-    """Test semantic graph construction"""
+    """Test semantic graph construction."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_graph_creation_basic(self):
@@ -315,7 +315,7 @@ Qubits are the basic units of quantum information."""
         assert graph.number_of_nodes() <= 3
 
     def test_graph_edges_based_on_similarity(self):
-        """Test that edges are created based on similarity threshold"""
+        """Test that edges are created based on similarity threshold."""
         # Create highly similar text (should create edges)
         similar_text = """Quantum error correction is important.
 
@@ -368,14 +368,14 @@ Topic C is completely different."""
 
 
 class TestPageRankImportance:
-    """Test PageRank importance calculation"""
+    """Test PageRank importance calculation."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_pagerank_scores_assigned(self):
-        """Test that PageRank scores are calculated and assigned"""
+        """Test that PageRank scores are calculated and assigned."""
         text = """First paragraph about quantum computing.
 
 Second paragraph about error correction.
@@ -392,7 +392,7 @@ Third paragraph about surface codes."""
             assert node.importance <= 1
 
     def test_pagerank_sum_approximately_one(self):
-        """Test that PageRank scores sum to approximately 1"""
+        """Test that PageRank scores sum to approximately 1."""
         text = """Para 1.
 
 Para 2.
@@ -411,14 +411,14 @@ Para 4."""
 
 
 class TestSkeletonGeneration:
-    """Test skeleton generation and formatting"""
+    """Test skeleton generation and formatting."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_skeleton_contains_header(self):
-        """Test skeleton has proper header"""
+        """Test skeleton has proper header."""
         text = "Test document for skeleton."
         result = self.compressor.ingest_file(text, "skeleton_header_test")
 
@@ -426,7 +426,7 @@ class TestSkeletonGeneration:
         assert "skeleton_header_test" in result.skeleton_text
 
     def test_skeleton_shows_compression_stats(self):
-        """Test skeleton displays compression statistics"""
+        """Test skeleton displays compression statistics."""
         text = """Paragraph 1 about topic A.
 
 Paragraph 2 about topic B.
@@ -440,7 +440,7 @@ Paragraph 3 about topic C."""
         assert "Compression:" in result.skeleton_text
 
     def test_skeleton_anchor_nodes_marked(self):
-        """Test that high-importance nodes are marked as ANCHOR"""
+        """Test that high-importance nodes are marked as ANCHOR."""
         text = """Important central paragraph connecting everything.
 
 Related paragraph one.
@@ -453,7 +453,7 @@ Related paragraph two."""
         assert "[ANCHOR]" in result.skeleton_text or "[HIDDEN]" in result.skeleton_text
 
     def test_skeleton_hidden_nodes_marked(self):
-        """Test that low-importance nodes are marked as hidden"""
+        """Test that low-importance nodes are marked as hidden."""
         # Create enough paragraphs so skeleton_ratio produces hidden nodes
         text = "\n\n".join([f"Paragraph {i} content." for i in range(10)])
 
@@ -473,7 +473,7 @@ Related paragraph two."""
             self.compressor._generate_skeleton("nonexistent_file")
 
     def test_skeleton_response_structure(self):
-        """Test SkeletonResponse dataclass structure"""
+        """Test SkeletonResponse dataclass structure."""
         text = "Test content."
         result = self.compressor.ingest_file(text, "structure_test")
 
@@ -487,7 +487,7 @@ Related paragraph two."""
         assert isinstance(result.node_map, dict)
 
     def test_read_skeleton_method(self):
-        """Test read_skeleton method (MCP tool interface)"""
+        """Test read_skeleton method (MCP tool interface)."""
         text = "Test content for read_skeleton method."
         self.compressor.ingest_file(text, "read_skeleton_test")
 
@@ -499,10 +499,10 @@ Related paragraph two."""
 
 
 class TestFidelityModulation:
-    """Test adaptive fidelity modulation"""
+    """Test adaptive fidelity modulation."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_modulate_nonexistent_node(self):
@@ -535,7 +535,7 @@ class TestFidelityModulation:
         assert "Summary:" in result
 
     def test_modulate_outline_with_entities(self):
-        """Test OUTLINE level with entities"""
+        """Test OUTLINE level with entities."""
         text = "The United Nations and European Union work with NATO on global issues."
         self.compressor.ingest_file(text, "outline_entities_test")
 
@@ -569,7 +569,7 @@ class TestFidelityModulation:
         assert "Key excerpt:" in result
 
     def test_modulate_detailed_long_excerpt_truncation(self):
-        """Test DETAILED level truncates long excerpts"""
+        """Test DETAILED level truncates long excerpts."""
         # Create text with many long sentences to trigger truncation
         sentences = [f"This is sentence number {i} with substantial content. " for i in range(20)]
         long_text = "".join(sentences)
@@ -598,7 +598,7 @@ class TestFidelityModulation:
 
 class TestSemanticSearch:
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_search_basic(self):
@@ -618,7 +618,7 @@ Machine learning uses neural networks."""
         assert "search_test" in results[0]
 
     def test_search_with_file_filter(self):
-        """Test search filtered to specific file"""
+        """Test search filtered to specific file."""
         self.compressor.ingest_file("Quantum content.", "doc1")
         self.compressor.ingest_file("Machine learning content.", "doc2")
 
@@ -628,7 +628,7 @@ Machine learning uses neural networks."""
         assert all(node_id.startswith("doc1") for node_id in results)
 
     def test_search_across_all_files(self):
-        """Test search across all ingested files"""
+        """Test search across all ingested files."""
         self.compressor.ingest_file("Quantum mechanics.", "file1")
         self.compressor.ingest_file("Quantum computing.", "file2")
         self.compressor.ingest_file("Classical physics.", "file3")
@@ -642,7 +642,7 @@ Machine learning uses neural networks."""
         assert "file1" in file_ids or "file2" in file_ids
 
     def test_search_respects_top_k(self):
-        """Test that search respects top_k limit"""
+        """Test that search respects top_k limit."""
         text = """Para 1.
 
 Para 2.
@@ -660,7 +660,7 @@ Para 5."""
         assert len(results) <= 3
 
     def test_search_empty_results(self):
-        """Test search when no documents ingested"""
+        """Test search when no documents ingested."""
         results = self.compressor.search_semantic("test", top_k=5)
 
         assert isinstance(results, list)
@@ -668,10 +668,10 @@ Para 5."""
 
 
 class TestInputValidation:
-    """Test input validation and error handling"""
+    """Test input validation and error handling."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_ingest_empty_text(self):
@@ -687,7 +687,7 @@ class TestInputValidation:
             self.compressor.ingest_file("Valid text", "")
 
     def test_ingest_whitespace_file_id(self):
-        """Test ingestion with whitespace-only file_id"""
+        """Test ingestion with whitespace-only file_id."""
         with pytest.raises(ValueError, match="file_id"):
             self.compressor.ingest_file("Valid text", "   ")
 
@@ -697,14 +697,14 @@ class TestInputValidation:
 
 
 class TestGetStats:
-    """Test statistics retrieval"""
+    """Test statistics retrieval."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_get_file_stats(self):
-        """Test file-specific statistics"""
+        """Test file-specific statistics."""
         text = "Test content for stats."
         self.compressor.ingest_file(text, "stats_file")
 
@@ -719,7 +719,7 @@ class TestGetStats:
         assert "metadata" in stats
 
     def test_get_global_stats(self):
-        """Test global statistics"""
+        """Test global statistics."""
         self.compressor.ingest_file("Doc 1 content.", "doc1")
         self.compressor.ingest_file("Doc 2 content.", "doc2")
 
@@ -732,7 +732,7 @@ class TestGetStats:
 
 
 class TestCompressorConfiguration:
-    """Test compressor configuration options"""
+    """Test compressor configuration options."""
 
     def test_custom_similarity_threshold(self):
         compressor = SemanticCompressor(similarity_threshold=0.9)
@@ -745,7 +745,7 @@ class TestCompressorConfiguration:
         assert compressor.skeleton_ratio == 0.3
 
     def test_custom_model_name(self):
-        """Test custom embedding model name"""
+        """Test custom embedding model name."""
         # Use same model to avoid download
         compressor = SemanticCompressor(model_name="all-MiniLM-L6-v2")
 
@@ -754,7 +754,7 @@ class TestCompressorConfiguration:
 
 class TestEdgeCasesAndRobustness:
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_single_sentence_document(self):
@@ -787,7 +787,7 @@ Year 2024."""
         assert result.total_nodes > 0
 
     def test_duplicate_file_id_overwrite(self):
-        """Test that re-ingesting same file_id overwrites"""
+        """Test that re-ingesting same file_id overwrites."""
         self.compressor.ingest_file("Original content.", "duplicate_id")
         self.compressor.ingest_file("New content.", "duplicate_id")
 
@@ -818,10 +818,10 @@ Year 2024."""
 
 
 class TestIntegrationScenarios:
-    """Integration tests for common usage scenarios"""
+    """Integration tests for common usage scenarios."""
 
     def test_ingest_search_retrieve_workflow(self):
-        """Test complete workflow: ingest -> search -> retrieve"""
+        """Test complete workflow: ingest -> search -> retrieve."""
         compressor = SemanticCompressor()
 
         # 1. Ingest - use larger text to ensure compression
@@ -854,7 +854,7 @@ Lattice surgery enables logical gate operations between code blocks."""
         assert len(raw) > len(detailed)
 
     def test_multi_document_management(self):
-        """Test managing multiple documents"""
+        """Test managing multiple documents."""
         compressor = SemanticCompressor()
 
         # Ingest multiple documents
@@ -878,11 +878,10 @@ Lattice surgery enables logical gate operations between code blocks."""
 
 
 class TestPageRankCaching:
-    """Test PageRank caching for performance optimization"""
+    """Test PageRank caching for performance optimization."""
 
     def test_pagerank_cache_hit(self):
-        """
-        Test that PageRank cache provides hits on repeated reads.
+        """Test that PageRank cache provides hits on repeated reads.
 
         Verifies:
         - First ingest computes PageRank (cache MISS)
@@ -909,8 +908,7 @@ class TestPageRankCaching:
         assert final_cache_size == initial_cache_size, "Cache should remain stable after ingestion"
 
     def test_pagerank_cache_invalidation(self):
-        """
-        Test that PageRank cache handles multiple documents correctly.
+        """Test that PageRank cache handles multiple documents correctly.
 
         Verifies:
         - Each document gets its own cache entry
@@ -936,8 +934,7 @@ class TestPageRankCaching:
         assert "doc2" in cache_keys[1], "Second cache key should reference doc2"
 
     def test_pagerank_cache_performance(self):
-        """
-        Test that PageRank caching improves performance.
+        """Test that PageRank caching improves performance.
 
         Verifies:
         - Cache lookup is faster than computation

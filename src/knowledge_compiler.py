@@ -1,5 +1,4 @@
-"""
-Knowledge compiler — periodic consolidation of flat memories into
+"""Knowledge compiler — periodic consolidation of flat memories into
 cross-linked markdown concept articles with a navigable index.
 
 Designed to be called on-demand or via a scheduled hook.  Idempotent:

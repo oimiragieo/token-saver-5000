@@ -6,8 +6,7 @@ from .registry import registered_tools
 
 
 def setup_mcp_tools(profile: str = "full") -> list[Tool]:
-    """
-    Define all MCP tools available in the Semantic Modulator server.
+    """Define all MCP tools available in the Semantic Modulator server.
 
     Returns:
         List of Tool objects with complete schemas (name, description, inputSchema)

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Measure the Python memory that the in-memory stores keep after repeated use.
+"""Measure the Python memory that the in-memory stores keep after repeated use.
 
 Each check runs one cycle to fill caches, records the traced memory, repeats the cycle and reports
 the difference. Growth that increases with ``--cycles`` points to a leak. ``tracemalloc`` does not

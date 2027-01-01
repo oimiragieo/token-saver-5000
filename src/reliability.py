@@ -25,8 +25,7 @@ logger = get_logger(__name__)
 
 
 class TimeoutManager:
-    """
-    Configurable timeout enforcement for all async operations.
+    """Configurable timeout enforcement for all async operations.
 
     Prevents server hangs by wrapping async operations with timeouts.
     Timeouts are configurable per operation type (embedding, compression, etc.).
@@ -50,8 +49,7 @@ class TimeoutManager:
 
     @staticmethod
     async def with_timeout(coro, operation: str, timeout: Optional[float] = None) -> Any:
-        """
-        Wrap async operation with configured timeout.
+        """Wrap async operation with configured timeout.
 
         Args:
             coro: Async coroutine to execute
@@ -90,8 +88,7 @@ class TimeoutManager:
 
     @staticmethod
     def configure_timeout(operation: str, timeout: float) -> None:
-        """
-        Configure timeout for specific operation type.
+        """Configure timeout for specific operation type.
 
         Args:
             operation: Operation type to configure
@@ -109,8 +106,7 @@ class TimeoutManager:
 
 
 class CircuitBreaker:
-    """
-    Prevent cascading failures with circuit breaker pattern.
+    """Prevent cascading failures with circuit breaker pattern.
 
     States:
     - CLOSED: Normal operation, requests pass through
@@ -128,8 +124,7 @@ class CircuitBreaker:
         timeout: float = 60.0,
         half_open_max_calls: int = 1,
     ):
-        """
-        Initialize circuit breaker.
+        """Initialize circuit breaker.
 
         Args:
             failure_threshold: Number of consecutive failures before opening
@@ -153,8 +148,7 @@ class CircuitBreaker:
         )
 
     async def call(self, func: Callable, *args, **kwargs) -> Any:
-        """
-        Execute function with circuit breaker protection.
+        """Execute function with circuit breaker protection.
 
         Args:
             func: Async function to execute
@@ -251,8 +245,7 @@ class CircuitBreaker:
             raise
 
     def get_state(self) -> Dict[str, Any]:
-        """
-        Get current circuit breaker state.
+        """Get current circuit breaker state.
 
         Returns:
             Dictionary with state, failure_count, success_count
@@ -284,8 +277,7 @@ TRANSIENT_ERRORS = (
 
 
 class RetryPolicy:
-    """
-    Configurable retry with exponential backoff.
+    """Configurable retry with exponential backoff.
 
     Handles transient errors by retrying with increasing delays.
     Uses exponential backoff to avoid overwhelming failing services.
@@ -303,8 +295,7 @@ class RetryPolicy:
         backoff_factor: float = 2.0,
         retryable_exceptions: Optional[Tuple[type, ...]] = None,
     ):
-        """
-        Initialize retry policy.
+        """Initialize retry policy.
 
         Args:
             max_retries: Maximum number of retry attempts
@@ -328,8 +319,7 @@ class RetryPolicy:
         )
 
     async def execute(self, func: Callable, *args, **kwargs) -> Any:
-        """
-        Execute function with retry logic.
+        """Execute function with retry logic.
 
         Args:
             func: Async function to execute

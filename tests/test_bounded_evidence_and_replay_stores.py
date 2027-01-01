@@ -1,7 +1,8 @@
 """Check FIFO eviction in EvidenceStore and CompressionReplayLog.
 
 The limits are MAX_EVIDENCE_BUNDLES and MAX_REPLAY_LOG_ENTRIES in src/constants.py.
-Both stores use bounded deques to retain recent entries."""
+Both stores use bounded deques to retain recent entries.
+"""
 
 from src.compression_replay import CompressionReplayLog
 from src.evidence_bundle import EvidenceBundle, EvidenceStore

@@ -1,5 +1,4 @@
-"""
-Node identity helpers shared across server and handlers.
+"""Node identity helpers shared across server and handlers.
 
 Node IDs in this project currently use two patterns:
 - Text nodes: "{file_id}_n{index}" (example: "paper_n12")
@@ -13,8 +12,7 @@ _TEXT_NODE_SUFFIX_RE = re.compile(r"^(?P<file_id>.+)_n\d+$")
 
 
 def extract_file_id_from_node(node_id: str) -> str:
-    """
-    Extract file_id from a node ID, handling both text and code patterns.
+    """Extract file_id from a node ID, handling both text and code patterns.
 
     Args:
         node_id: Node identifier in either text or code format.
@@ -31,8 +29,7 @@ def extract_file_id_from_node(node_id: str) -> str:
 
 
 def collect_file_ids(node_ids: Iterable[str]) -> Set[str]:
-    """
-    Collect unique file IDs from an iterable of node IDs.
+    """Collect unique file IDs from an iterable of node IDs.
 
     Args:
         node_ids: Iterable of node identifiers.

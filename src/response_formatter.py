@@ -1,5 +1,4 @@
-"""
-Response formatter for MCP tool results.
+"""Response formatter for MCP tool results.
 
 Enforces TOOL_RESULT_SOFT_LIMIT_CHARS / TOOL_RESULT_HARD_LIMIT_CHARS to keep
 responses within Claude Code's tool-result size caps. Adds token estimates and

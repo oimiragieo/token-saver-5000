@@ -1,5 +1,4 @@
-"""
-Detection of relevant passages that an AI response did not take into account.
+"""Detection of relevant passages that an AI response did not take into account.
 
 The detector compares the embedding of a response with the nodes of the document. Nodes that are
 similar to the response but were not retrieved are reported as blind spots.
@@ -38,8 +37,7 @@ class BlindSpotReport:
 
 
 class BlindSpotDetector:
-    """
-    Finds relevant nodes that an AI response did not use.
+    """Finds relevant nodes that an AI response did not use.
 
     A node is a blind spot when it is similar to the response and was not retrieved. Its urgency
     is the product of this similarity and the importance of the node in the document.
@@ -51,19 +49,17 @@ class BlindSpotDetector:
         similarity_threshold: float = 0.70,
         urgency_threshold: float = 0.50,
     ):
-        """
-        Args:
-            compressor: The semantic compressor with document graphs
-            similarity_threshold: Minimum similarity to consider a node relevant
-            urgency_threshold: Stored on the instance. The analysis does not use it.
+        """Args:
+        compressor: The semantic compressor with document graphs
+        similarity_threshold: Minimum similarity to consider a node relevant
+        urgency_threshold: Stored on the instance. The analysis does not use it.
         """
         self.compressor = compressor
         self.similarity_threshold = similarity_threshold
         self.urgency_threshold = urgency_threshold
 
     def _calculate_urgency(self, similarity: float, importance: float) -> Tuple[str, float]:
-        """
-        Calculate the urgency of a node as similarity times importance.
+        """Calculate the urgency of a node as similarity times importance.
 
         Args:
             similarity: Similarity of the node to the response
@@ -90,8 +86,7 @@ class BlindSpotDetector:
         retrieved_node_ids: List[str],
         auto_inject_threshold: float = 0.6,
     ) -> BlindSpotReport:
-        """
-        Find the relevant nodes that an AI response did not use.
+        """Find the relevant nodes that an AI response did not use.
 
         Args:
             ai_response: The AI's generated response
@@ -192,8 +187,7 @@ class BlindSpotDetector:
         )
 
     def check_blind_spots(self, ai_response: str, file_id: str, retrieved_nodes: List[str]) -> dict:
-        """
-        Run analyze_response and return the result as a dictionary.
+        """Run analyze_response and return the result as a dictionary.
 
         Args:
             ai_response: The AI's generated response
@@ -216,8 +210,7 @@ class BlindSpotDetector:
     def detect_hallucination(
         self, ai_response: str, file_id: str, confidence_threshold: Optional[float] = None
     ) -> dict:
-        """
-        Check a response with HaloEffectDetector and return the result as a dictionary.
+        """Check a response with HaloEffectDetector and return the result as a dictionary.
 
         Args:
             ai_response: The AI's generated response
@@ -276,8 +269,7 @@ class BlindSpotDetector:
         file_id: str,
         retrieved_node_ids: List[str],
     ) -> Tuple[bool, Optional[str]]:
-        """
-        Check whether a response missed critical nodes.
+        """Check whether a response missed critical nodes.
 
         Returns:
             (is_valid, correction_message). The message is None for a valid response.
@@ -294,8 +286,7 @@ class BlindSpotDetector:
 
 
 class HaloEffectDetector:
-    """
-    Flags responses that are not similar to any node of the document.
+    """Flags responses that are not similar to any node of the document.
 
     The check compares the embedding of the whole response. It does not extract single claims and
     does not detect contradictions.
@@ -310,8 +301,7 @@ class HaloEffectDetector:
         file_id: str,
         confidence_threshold: Optional[float] = None,
     ) -> Tuple[bool, List[str]]:
-        """
-        Check whether a response is similar to at least one node of the document.
+        """Check whether a response is similar to at least one node of the document.
 
         Args:
             ai_response: The AI's generated response

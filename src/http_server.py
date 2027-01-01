@@ -1,5 +1,4 @@
-"""
-HTTP Server for Health Checks and Metrics Endpoints
+"""HTTP Server for Health Checks and Metrics Endpoints.
 
 Optional HTTP endpoints for production monitoring (Kubernetes, Docker).
 Activated via HTTP_ENABLED=true environment variable.

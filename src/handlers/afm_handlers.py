@@ -79,8 +79,7 @@ def _afm_persistence_scope(context: HandlerContext, args: Dict[str, Any]):
 
 
 async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_add_message tool call.
+    """Handle afm_add_message tool call.
 
     Adds a message to the dialogue history and classifies its importance as CRITICAL,
     RELEVANT or TRIVIAL.
@@ -143,8 +142,7 @@ Call afm_build_context(current_query, budget_tokens) to build a context from the
 
 
 async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_build_context tool call.
+    """Handle afm_build_context tool call.
 
     Builds a context for the query within the token budget. The similarity to the query, the age
     and the importance of a message decide how much of it is included.
@@ -219,8 +217,7 @@ Paper: Adaptive Focus Memory (arXiv:2511.12712v1)
 
 
 async def handle_afm_get_stats(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_get_stats tool call.
+    """Handle afm_get_stats tool call.
 
     Args:
         context: Server context containing focus_manager
@@ -257,8 +254,7 @@ Only the latest message has a higher priority.
 
 
 async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_clear_history tool call.
+    """Handle afm_clear_history tool call.
 
     Deletes all messages and resets the turn counter.
 
@@ -301,8 +297,7 @@ Ready for new conversation
 
 
 async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_export_history tool call.
+    """Handle afm_export_history tool call.
 
     Saves the messages and the turn counter under a session ID, so that the dialogue can be
     restored later.
@@ -376,8 +371,7 @@ Check logs for details.
 
 
 async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_import_history tool call.
+    """Handle afm_import_history tool call.
 
     Loads a saved dialogue. It replaces the current dialogue history.
 

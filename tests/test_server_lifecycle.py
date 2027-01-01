@@ -7,12 +7,11 @@ from src.server import SemanticModulatorServer
 
 
 class TestServerLifecycle:
-    """Test suite for server lifespan management"""
+    """Test suite for server lifespan management."""
 
     @pytest.mark.asyncio
     async def test_server_lifespan_context_manager(self):
-        """
-        Test that server implements async context manager protocol.
+        """Test that server implements async context manager protocol.
 
         Verifies:
         - __aenter__ returns server instance
@@ -31,8 +30,7 @@ class TestServerLifecycle:
 
     @pytest.mark.asyncio
     async def test_server_persists_on_shutdown(self):
-        """
-        Test that server persists state on graceful shutdown.
+        """Test that server persists state on graceful shutdown.
 
         Verifies:
         - _save_file_sync_metadata() is called
@@ -52,8 +50,7 @@ class TestServerLifecycle:
 
     @pytest.mark.asyncio
     async def test_server_loads_state_on_startup(self):
-        """
-        Test that server loads persisted state on startup.
+        """Test that server loads persisted state on startup.
 
         Verifies:
         - _load_persisted_documents() is called in __aenter__
@@ -73,8 +70,7 @@ class TestServerLifecycle:
 
     @pytest.mark.asyncio
     async def test_server_handles_shutdown_errors(self):
-        """
-        Test that server handles errors gracefully during shutdown.
+        """Test that server handles errors gracefully during shutdown.
 
         Verifies:
         - Exceptions during _save_file_sync_metadata() don't crash shutdown
@@ -95,8 +91,7 @@ class TestServerLifecycle:
 
     @pytest.mark.asyncio
     async def test_server_cleanup_on_exception(self):
-        """
-        Test that server cleans up properly even if exception occurs during use.
+        """Test that server cleans up properly even if exception occurs during use.
 
         Verifies:
         - __aexit__ is called even if exception occurs in context
@@ -119,8 +114,7 @@ class TestServerLifecycle:
 
 @pytest.mark.asyncio
 async def test_server_initialization_sequence():
-    """
-    Integration test: Verify full initialization sequence.
+    """Integration test: Verify full initialization sequence.
 
     Tests:
     - Components initialized in __init__

@@ -15,7 +15,7 @@ from src.client_config import ClientConfig, _detect_provider
 
 
 def test_cache_stable_ordering_puts_status_first():
-    """status key appears before content keys for anthropic provider."""
+    """Status key appears before content keys for anthropic provider."""
     data = {"content": "hello", "status": "success", "_token_estimates": {"bytes": 10}}
     result = cache_stable_format(data, "anthropic")
     keys = list(result.keys())
@@ -50,7 +50,7 @@ def test_cache_stable_ordering_volatile_last():
 
 
 def test_cache_stable_codex_mirrors_at_tail():
-    """openai provider appends _stable_summary containing status and file_id at the end."""
+    """Openai provider appends _stable_summary containing status and file_id at the end."""
     data = {
         "status": "success",
         "file_id": "doc-42",
@@ -112,7 +112,7 @@ def test_cache_stable_google_no_stable_summary():
 
 
 def test_cache_stable_openai_no_stable_summary_when_no_status_or_file_id():
-    """openai provider omits _stable_summary when neither status nor file_id are present."""
+    """Openai provider omits _stable_summary when neither status nor file_id are present."""
     data = {"result": "content", "_token_estimates": {"bytes": 5}}
     result = cache_stable_format(data, "openai")
     assert "_stable_summary" not in result

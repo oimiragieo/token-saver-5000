@@ -37,10 +37,10 @@ Code concatenation methods reduce the required physical qubit count.
 
 
 class TestBasicFunctionality:
-    """Test core semantic compressor features"""
+    """Test core semantic compressor features."""
 
     def setup_method(self):
-        """Initialize compressor for each test"""
+        """Initialize compressor for each test."""
         self.compressor = SemanticCompressor()
 
     def test_document_ingestion(self):
@@ -60,7 +60,7 @@ class TestBasicFunctionality:
         print(f"   Compression: {result.compression_ratio:.1f}x")
 
     def test_skeleton_generation(self):
-        """Test that skeleton view is generated correctly"""
+        """Test that skeleton view is generated correctly."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "skeleton_test")
         skeleton = self.compressor.read_skeleton("skeleton_test")
 
@@ -74,7 +74,7 @@ class TestBasicFunctionality:
         print(f"   Preview:\n{skeleton[:300]}...")
 
     def test_semantic_graph_creation(self):
-        """Test that semantic graph is built with nodes and edges"""
+        """Test that semantic graph is built with nodes and edges."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "graph_test")
 
         graph = self.compressor.graphs["graph_test"]
@@ -116,7 +116,7 @@ class TestBasicFunctionality:
             print(f"   {i}. {node_id}: {summary}")
 
     def test_fidelity_modulation_levels(self):
-        """Test that all fidelity levels work correctly"""
+        """Test that all fidelity levels work correctly."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "fidelity_test")
 
         nodes = list(self.compressor.chunks.keys())[:2]
@@ -134,7 +134,7 @@ class TestBasicFunctionality:
             print(f"   {fidelity.name}: {tokens} tokens")
 
     def test_cross_file_search(self):
-        """Test searching across multiple ingested files"""
+        """Test searching across multiple ingested files."""
         # Ingest multiple documents
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "doc1")
         self.compressor.ingest_file(
@@ -156,7 +156,7 @@ class TestBasicFunctionality:
         assert doc1_count > 0
 
     def test_stats_retrieval(self):
-        """Test that stats can be retrieved"""
+        """Test that stats can be retrieved."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "stats_test")
 
         # File-specific stats
@@ -181,7 +181,7 @@ class TestBasicFunctionality:
 
 class TestBlindSpotDetection:
     def setup_method(self):
-        """Initialize compressor and blind spot detector"""
+        """Initialize compressor and blind spot detector."""
         self.compressor = SemanticCompressor()
         self.detector = BlindSpotDetector(self.compressor)
 
@@ -210,7 +210,7 @@ class TestBlindSpotDetection:
             print(f"   Detected {len(blind_spots['blind_spot_nodes'])} missed nodes")
 
     def test_no_blind_spots_when_comprehensive(self):
-        """Test that no blind spots when all relevant nodes retrieved"""
+        """Test that no blind spots when all relevant nodes retrieved."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "complete_test")
 
         # Retrieve ALL nodes
@@ -236,7 +236,7 @@ class TestBlindSpotDetection:
         assert blind_spots["total_blind_spots"] >= 0
 
     def test_hallucination_detection(self):
-        """Test detection of hallucinated content"""
+        """Test detection of hallucinated content."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "hallucination_test")
 
         # AI response with hallucinated information
@@ -263,10 +263,10 @@ class TestBlindSpotDetection:
 
 
 class TestSCARFunctionality:
-    """Test SCAR-enhanced features"""
+    """Test SCAR-enhanced features."""
 
     def setup_method(self):
-        """Initialize SCAR-enhanced compressor"""
+        """Initialize SCAR-enhanced compressor."""
         base = SemanticCompressor()
         self.scar = SCAREnhancedCompressor(
             base_compressor=base,
@@ -276,7 +276,7 @@ class TestSCARFunctionality:
         self.base = base
 
     def test_scar_initialization(self):
-        """Test that SCAR modules initialize correctly"""
+        """Test that SCAR modules initialize correctly."""
         assert self.scar.use_learnable_compression
         assert self.scar.use_alignment_guidance
         assert self.scar.learnable_compressor is not None
@@ -341,7 +341,7 @@ class TestSCARFunctionality:
             assert 0 <= score <= 1
 
     def test_adaptive_modulation(self):
-        """Test that adaptive fidelity modulation works"""
+        """Test that adaptive fidelity modulation works."""
         self.base.ingest_file(SAMPLE_DOCUMENT, "adaptive_test")
 
         query = "error thresholds"
@@ -362,10 +362,10 @@ class TestSCARFunctionality:
 
 
 class TestEdgeCases:
-    """Test edge cases and error handling"""
+    """Test edge cases and error handling."""
 
     def setup_method(self):
-        """Initialize compressor"""
+        """Initialize compressor."""
         self.compressor = SemanticCompressor()
 
     def test_empty_document(self):
@@ -386,7 +386,7 @@ class TestEdgeCases:
         print(f"   Tokens: {result.total_tokens}")
 
     def test_nonexistent_file_stats(self):
-        """Test stats request for nonexistent file"""
+        """Test stats request for nonexistent file."""
         # Nonexistent files should raise ValueError (strict validation)
         with pytest.raises(ValueError, match="not found"):
             self.compressor.get_stats("nonexistent_file")
@@ -394,7 +394,7 @@ class TestEdgeCases:
         print("\nNonexistent File Handling: Correctly rejects missing file")
 
     def test_search_before_ingestion(self):
-        """Test search when no documents ingested"""
+        """Test search when no documents ingested."""
         results = self.compressor.search_semantic("test query", top_k=5)
 
         # Should return empty list or handle gracefully
@@ -405,7 +405,7 @@ class TestEdgeCases:
         print(f"   Results: {results}")
 
     def test_duplicate_file_id_ingestion(self):
-        """Test re-ingesting same file_id"""
+        """Test re-ingesting same file_id."""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "duplicate_test")
         result2 = self.compressor.ingest_file("Different content", "duplicate_test")
 

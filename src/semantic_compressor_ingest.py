@@ -33,8 +33,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         metadata: Optional[Dict] = None,
         chunking_strategy: str = "auto",
     ) -> SkeletonResponse:
-        """
-        Ingest a document from asynchronous code, such as the MCP server.
+        """Ingest a document from asynchronous code, such as the MCP server.
 
         ``chunking_strategy`` is described in ``_chunk_text``. See ``ingest_file`` for the rest.
         """
@@ -51,8 +50,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         *,
         max_chunk_size: Optional[int] = None,
     ) -> SkeletonResponse:
-        """
-        Ingest a document from synchronous code and return its skeleton.
+        """Ingest a document from synchronous code and return its skeleton.
 
         Asynchronous callers use ``ingest_file_async`` instead. ``max_chunk_size`` sets a
         positive token target for grouping text or records. The default uses the standard
@@ -93,8 +91,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         max_chunk_size: Optional[int] = None,
         incremental: bool = False,
     ) -> Tuple[SkeletonResponse, Dict[str, int]]:
-        """
-        Split a document into chunks, embed them and build the graph and the skeleton.
+        """Split a document into chunks, embed them and build the graph and the skeleton.
 
         The nodes of the graph are the chunks. An edge connects two similar chunks, and PageRank
         gives each node its importance. The new version replaces the previous one only when
@@ -386,8 +383,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         priority_scores: Optional[Dict[str, float]] = None,
         importance_override: Optional[Dict[str, float]] = None,
     ) -> Set[str]:
-        """
-        Return the nodes that become anchors in the skeleton.
+        """Return the nodes that become anchors in the skeleton.
 
         Without a query, the most important nodes are selected, and near-duplicates only when
         no other nodes are left. With a query, the score combines
@@ -418,8 +414,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         priority_scores: Optional[Dict[str, float]] = None,
         importance_override: Optional[Dict[str, float]] = None,
     ) -> List[str]:
-        """
-        Return the selected node ids in the order in which they were picked.
+        """Return the selected node ids in the order in which they were picked.
 
         With a query, each step picks the node with the best score (maximal marginal relevance).
         When two nodes have the same score, the one that comes first in ``file_nodes`` wins.
@@ -720,8 +715,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         staged_chunks: Optional[Dict[str, SemanticNode]] = None,
         skeleton_ratio: Optional[float] = None,
     ) -> SkeletonResponse:
-        """
-        Build the skeleton of a document.
+        """Build the skeleton of a document.
 
         The selected nodes become anchors with a summary and key entities. The other nodes are
         hidden and appear with their identifier and a short summary.

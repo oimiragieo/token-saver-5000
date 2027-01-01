@@ -1,5 +1,4 @@
-"""
-Tests for SessionJournal (src/session_journal.py).
+"""Tests for SessionJournal (src/session_journal.py).
 
 All tests use a temporary directory so they never touch the real data store.
 """

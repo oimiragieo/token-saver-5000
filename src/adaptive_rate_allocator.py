@@ -119,10 +119,9 @@ def _build_adaptive_rate_allocator_cls():
             num_rate_levels: int = 5,
             temperature: float = 1.5,
         ):
-            """
-            Args:
-                num_rate_levels: Number of discrete skeleton ratios to choose from
-                temperature: Gumbel-Softmax temperature for smooth approximation
+            """Args:
+            num_rate_levels: Number of discrete skeleton ratios to choose from
+            temperature: Gumbel-Softmax temperature for smooth approximation.
             """
             super().__init__()
 
@@ -264,8 +263,7 @@ class ContextWindowAdapter:
         max_tokens: int = 100000,
         query_priority: float = 0.5,
     ) -> str:
-        """
-        Return a skeleton whose size depends on the free context window.
+        """Return a skeleton whose size depends on the free context window.
 
         The ratio grows with the free share of the window, the priority of the query and the
         density of the document graph. It is then lowered until the skeleton fits into

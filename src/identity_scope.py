@@ -118,8 +118,7 @@ def scope_matches(
     agent_id: Optional[str] = None,
     session_id: Optional[str] = None,
 ) -> bool:
-    """
-    Return True when a document belongs to the requested scope.
+    """Return True when a document belongs to the requested scope.
 
     With no requested scope, only unscoped documents match. This preserves
     backward-compatible single-tenant behavior while preventing scoped data

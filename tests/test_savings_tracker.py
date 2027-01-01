@@ -1,5 +1,4 @@
-"""
-Tests for the SavingsTracker module.
+"""Tests for the SavingsTracker module.
 
 Covers SavingsEvent creation, SavingsReport aggregation, ROI/breakeven
 calculations, per-model pricing, journal persistence, and JSON serialisability.

@@ -1,5 +1,4 @@
-"""
-Handlers for the check_blind_spots and detect_hallucination tools.
+"""Handlers for the check_blind_spots and detect_hallucination tools.
 
 Both tools compare the embedding of an AI response with the nodes of a document.
 """
@@ -32,8 +31,7 @@ def _scoped_file_id(args: Dict[str, Any]) -> str:
 
 
 def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None = None) -> None:
-    """
-    Check that file_id is well formed and names a document in the scope of the caller.
+    """Check that file_id is well formed and names a document in the scope of the caller.
 
     Args:
         file_id: Document identifier to validate
@@ -94,8 +92,7 @@ def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None
 
 
 async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the check_blind_spots tool.
+    """Handle the check_blind_spots tool.
 
     Args:
         context: Server context containing blind_spot_detector
@@ -139,8 +136,7 @@ async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]
 
 
 async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the detect_hallucination tool.
+    """Handle the detect_hallucination tool.
 
     A response that has a low similarity to every node of the document is flagged.
 

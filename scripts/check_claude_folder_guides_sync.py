@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Regenerate per-folder claude.md guides and fail if git working tree differs.
+"""Regenerate per-folder claude.md guides and fail if git working tree differs.
 
 Use in CI and pre-commit so guides cannot drift from the generator. Only
 `claude.md` files under src/, tests/, and scripts/ are compared (other local

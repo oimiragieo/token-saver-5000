@@ -18,7 +18,7 @@ from src.evidence_bundle import (
 
 
 class TestContractCheck:
-    """Tests for ContractCheck dataclass"""
+    """Tests for ContractCheck dataclass."""
 
     def test_create_passed_check(self):
         check = ContractCheck(name="test_check", status=ContractStatus.PASSED, message="All good")
@@ -37,14 +37,14 @@ class TestContractCheck:
         assert check.details["field"] == "input"
 
     def test_to_dict(self):
-        """Test serialization to dict"""
+        """Test serialization to dict."""
         check = ContractCheck(name="test", status=ContractStatus.PASSED)
         d = check.to_dict()
         assert d["name"] == "test"
         assert d["status"] == "passed"
 
     def test_from_dict(self):
-        """Test deserialization from dict"""
+        """Test deserialization from dict."""
         data = {"name": "test", "status": "failed", "message": "Error"}
         check = ContractCheck.from_dict(data)
         assert check.name == "test"
@@ -52,7 +52,7 @@ class TestContractCheck:
 
 
 class TestContractResult:
-    """Tests for ContractResult"""
+    """Tests for ContractResult."""
 
     def test_empty_result(self):
         result = ContractResult()
@@ -70,7 +70,7 @@ class TestContractResult:
         assert result.failed_count == 0
 
     def test_add_failing_check(self):
-        """Test adding failing check sets overall to failed"""
+        """Test adding failing check sets overall to failed."""
         result = ContractResult()
         result.add_check("check1", True)
         result.add_check("check2", False, "Failed!")
@@ -87,7 +87,7 @@ class TestContractResult:
         assert result.checks[0].status == ContractStatus.ERROR
 
     def test_serialization_roundtrip(self):
-        """Test to_dict and from_dict"""
+        """Test to_dict and from_dict."""
         result = ContractResult()
         result.add_check("check1", True)
         result.add_check("check2", False, "Failed")
@@ -100,7 +100,7 @@ class TestContractResult:
 
 
 class TestQualityMetrics:
-    """Tests for QualityMetrics"""
+    """Tests for QualityMetrics."""
 
     def test_empty_metrics(self):
         metrics = QualityMetrics()
@@ -113,19 +113,19 @@ class TestQualityMetrics:
         assert metrics.embedding_similarity is None
 
     def test_custom_metrics(self):
-        """Test custom metrics dict"""
+        """Test custom metrics dict."""
         metrics = QualityMetrics(custom_metrics={"my_metric": 0.75})
         assert metrics.custom_metrics["my_metric"] == 0.75
 
     def test_to_dict_filters_none(self):
-        """Test that to_dict filters None values"""
+        """Test that to_dict filters None values."""
         metrics = QualityMetrics(ssim_score=0.9)
         d = metrics.to_dict()
         assert "ssim_score" in d
         assert "embedding_similarity" not in d
 
     def test_from_dict(self):
-        """Test from_dict reconstruction"""
+        """Test from_dict reconstruction."""
         data = {"ssim_score": 0.88, "compression_ratio": 7.5, "custom_metrics": {"test": 1.0}}
         metrics = QualityMetrics.from_dict(data)
         assert metrics.ssim_score == 0.88
@@ -134,7 +134,7 @@ class TestQualityMetrics:
 
 
 class TestEvidenceBundle:
-    """Tests for EvidenceBundle"""
+    """Tests for EvidenceBundle."""
 
     def test_create_bundle(self):
         bundle = EvidenceBundle.create(
@@ -153,7 +153,7 @@ class TestEvidenceBundle:
         assert len(bundle.bundle_hash) == 64  # SHA-256
 
     def test_hash_determinism(self):
-        """Test that same inputs produce same hash"""
+        """Test that same inputs produce same hash."""
         params = {
             "operation": "test",
             "input_data": "same input",
@@ -194,7 +194,7 @@ class TestEvidenceBundle:
         assert not bundle.verify_integrity()
 
     def test_compression_achieved(self):
-        """Test compression ratio calculation"""
+        """Test compression ratio calculation."""
         bundle = EvidenceBundle.create(
             operation="compress",
             input_data="a" * 1000,
@@ -207,7 +207,7 @@ class TestEvidenceBundle:
         assert bundle.compression_achieved == 10.0
 
     def test_contracts_satisfied(self):
-        """Test contracts satisfied property"""
+        """Test contracts satisfied property."""
         pre = ContractResult()
         pre.add_check("pre1", True)
 
@@ -245,7 +245,7 @@ class TestEvidenceBundle:
         assert not bundle2.contracts_satisfied
 
     def test_serialization_roundtrip(self):
-        """Test full serialization roundtrip"""
+        """Test full serialization roundtrip."""
         pre = ContractResult()
         pre.add_check("check1", True)
 
@@ -284,7 +284,7 @@ class TestEvidenceBundle:
 
 
 class TestEvidenceStore:
-    """Tests for EvidenceStore"""
+    """Tests for EvidenceStore."""
 
     def test_empty_store(self):
         store = EvidenceStore()
@@ -381,7 +381,7 @@ class TestEvidenceStore:
         assert len(errors) > 0
 
     def test_get_by_operation(self):
-        """Test filtering by operation"""
+        """Test filtering by operation."""
         store = EvidenceStore()
 
         for op in ["ingest", "ingest", "modulate", "search"]:
@@ -399,7 +399,7 @@ class TestEvidenceStore:
         assert len(ingest_bundles) == 2
 
     def test_get_failed_contracts(self):
-        """Test getting bundles with failed contracts"""
+        """Test getting bundles with failed contracts."""
         store = EvidenceStore()
 
         # Good bundle
@@ -437,7 +437,7 @@ class TestEvidenceStore:
         assert failed[0].operation == "bad"
 
     def test_statistics(self):
-        """Test statistics generation"""
+        """Test statistics generation."""
         store = EvidenceStore()
 
         for i in range(10):
@@ -457,7 +457,7 @@ class TestEvidenceStore:
         assert stats["operations"]["ingest"]["count"] == 7
 
     def test_persistence(self):
-        """Test persistence to disk"""
+        """Test persistence to disk."""
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / "evidence.json"
 
@@ -483,7 +483,7 @@ class TestEvidenceStore:
             assert is_valid
 
     def test_iteration(self):
-        """Test iterating over store"""
+        """Test iterating over store."""
         store = EvidenceStore()
 
         for i in range(3):
@@ -517,20 +517,20 @@ class TestEvidenceStore:
 
 
 class TestGlobalStore:
-    """Tests for global store singleton"""
+    """Tests for global store singleton."""
 
     def setup_method(self):
-        """Reset global store before each test"""
+        """Reset global store before each test."""
         reset_evidence_store()
 
     def test_get_global_store(self):
-        """Test getting global store"""
+        """Test getting global store."""
         store1 = get_evidence_store()
         store2 = get_evidence_store()
         assert store1 is store2
 
     def test_reset_global_store(self):
-        """Test resetting global store"""
+        """Test resetting global store."""
         store1 = get_evidence_store()
         bundle = EvidenceBundle.create(
             operation="test",

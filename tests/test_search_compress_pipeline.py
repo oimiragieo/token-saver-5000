@@ -146,7 +146,7 @@ def test_max_files_limit():
 
 
 def test_stages_populated():
-    """stages list must be non-empty after a successful run."""
+    """Stages list must be non-empty after a successful run."""
     result = search_then_compress(str(CODE_CORPUS), "authentication")
     assert result.stages, "stages list should not be empty"
     assert "scan" in result.stages

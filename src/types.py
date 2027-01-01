@@ -23,8 +23,7 @@ if TYPE_CHECKING:
 
 
 class HandlerContext(TypedDict, total=True):
-    """
-    Context dictionary passed to all MCP tool handlers.
+    """Context dictionary passed to all MCP tool handlers.
 
     This TypedDict defines the complete structure of the context dictionary
     that is built in SemanticModulatorServer._build_context() and passed
@@ -88,8 +87,7 @@ class HandlerContext(TypedDict, total=True):
 
 
 class ToolArguments(TypedDict, total=False):
-    """
-    Common tool arguments dictionary.
+    """Common tool arguments dictionary.
 
     This is a base TypedDict for common arguments passed to tools.
     Individual tools can extend this or define their own specific TypedDict.

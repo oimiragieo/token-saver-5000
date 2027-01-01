@@ -1,5 +1,4 @@
-"""
-Correctness of ingestion, retrieval, statistics and the embedding fallback.
+"""Correctness of ingestion, retrieval, statistics and the embedding fallback.
 
 The tests cover sufficiency under each ranker, side effects of re-ranking and get_stats() on
 node importance, the isolation of documents whose ids share a prefix, the failure of all
@@ -312,7 +311,8 @@ class TestFileIdPrefixIsolation:
     @pytest.mark.asyncio
     async def test_multi_level_skeleton_handler_excludes_prefix_sibling(self):
         """handle_multi_level_skeleton must scope nodes by boundary-safe file_id match.
-        Model-free: fake chunks, no embedder involved."""
+        Model-free: fake chunks, no embedder involved.
+        """
         from types import SimpleNamespace
         from unittest.mock import Mock
 

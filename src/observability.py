@@ -45,8 +45,7 @@ _current_span: contextvars.ContextVar = contextvars.ContextVar("current_span", d
 
 
 class NoOpSpan:
-    """
-    No-op span implementation when OpenTelemetry is not available.
+    """No-op span implementation when OpenTelemetry is not available.
 
     Provides the same interface as OpenTelemetry Span but performs no operations.
     Used for graceful degradation when OpenTelemetry is not installed.
@@ -92,8 +91,7 @@ class NoOpSpan:
 
 
 class ObservabilityManager:
-    """
-    OpenTelemetry observability manager with async context propagation.
+    """OpenTelemetry observability manager with async context propagation.
 
     Provides distributed tracing with automatic span creation, context propagation,
     and trace correlation with structured logging. Implements graceful degradation
@@ -130,8 +128,7 @@ class ObservabilityManager:
         otlp_endpoint: Optional[str] = None,
         enable_console_export: bool = False,
     ):
-        """
-        Initialize observability manager.
+        """Initialize observability manager.
 
         Args:
             service_name: Service identifier for traces
@@ -188,8 +185,7 @@ class ObservabilityManager:
             self._enabled = False
 
     def _configure_tracer(self) -> None:
-        """
-        Configure OpenTelemetry tracer with resource, sampling, and exporters.
+        """Configure OpenTelemetry tracer with resource, sampling, and exporters.
 
         Sets up:
         - Resource with service metadata
@@ -250,8 +246,7 @@ class ObservabilityManager:
 
     @classmethod
     def get_observability(cls, **kwargs) -> "ObservabilityManager":
-        """
-        Get singleton observability manager instance.
+        """Get singleton observability manager instance.
 
         Args:
             **kwargs: Configuration parameters (only used on first call)
@@ -270,8 +265,7 @@ class ObservabilityManager:
 
     @contextmanager
     def trace(self, operation_name: str, **attributes) -> Generator[Optional[Any], None, None]:
-        """
-        Context manager for span creation with attributes.
+        """Context manager for span creation with attributes.
 
         Creates a new span with the given operation name and attributes.
         The span is automatically finished when the context exits.
@@ -324,8 +318,7 @@ class ObservabilityManager:
                 _current_span.reset(token)
 
     def set_attribute(self, key: str, value: Any) -> None:
-        """
-        Set attribute on current span.
+        """Set attribute on current span.
 
         Attributes are key-value pairs that provide additional context about
         the operation. They are searchable in trace backends.
@@ -353,8 +346,7 @@ class ObservabilityManager:
             span.set_attribute(key, value)
 
     def set_attributes(self, attributes: Dict[str, Any]) -> None:
-        """
-        Set multiple attributes on current span.
+        """Set multiple attributes on current span.
 
         More efficient than calling set_attribute() multiple times.
 
@@ -379,8 +371,7 @@ class ObservabilityManager:
     def record_exception(
         self, exception: Exception, attributes: Optional[Dict[str, Any]] = None
     ) -> None:
-        """
-        Record exception on current span.
+        """Record exception on current span.
 
         Records exception details including type, message, and stack trace.
         Sets span status to ERROR automatically.
@@ -418,8 +409,7 @@ class ObservabilityManager:
             span.set_attribute("error.message", str(exception))
 
     def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
-        """
-        Add event to current span.
+        """Add event to current span.
 
         Events are timestamped records within a span that mark specific
         occurrences or milestones.
@@ -450,8 +440,7 @@ class ObservabilityManager:
         self.add_event("provider_cache_telemetry", attributes=attributes)
 
     def get_current_trace_context(self) -> Dict[str, str]:
-        """
-        Get trace context for current span.
+        """Get trace context for current span.
 
         Returns trace_id and span_id for correlation with structured logs.
         These IDs can be included in log messages to connect logs with traces.
@@ -489,8 +478,7 @@ class ObservabilityManager:
         return {}
 
     def is_enabled(self) -> bool:
-        """
-        Check if observability is enabled.
+        """Check if observability is enabled.
 
         Returns:
             True if OpenTelemetry is available and configured, False otherwise
@@ -503,8 +491,7 @@ class ObservabilityManager:
         return self._enabled
 
     def shutdown(self, timeout: float = 5.0) -> bool:
-        """
-        Shutdown observability manager and flush pending spans.
+        """Shutdown observability manager and flush pending spans.
 
         Should be called before application exit to ensure all spans are exported.
 
@@ -544,8 +531,7 @@ class ObservabilityManager:
 
 
 def get_observability(**kwargs) -> ObservabilityManager:
-    """
-    Get global observability manager instance.
+    """Get global observability manager instance.
 
     Args:
         **kwargs: Configuration parameters (only used on first call)
@@ -569,8 +555,7 @@ def configure_observability(
     otlp_endpoint: Optional[str] = None,
     enable_console_export: bool = False,
 ) -> ObservabilityManager:
-    """
-    Configure global observability manager.
+    """Configure global observability manager.
 
     This should be called once at application startup. Subsequent calls
     will return the existing instance without reconfiguration.

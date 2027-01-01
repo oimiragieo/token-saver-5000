@@ -179,7 +179,7 @@ def test_core_stable_is_subset_of_full():
 
 
 def test_full_profile_has_more_tools_than_core_stable():
-    """full profile contains more tools than core_stable."""
+    """Full profile contains more tools than core_stable."""
     full_count = len(setup_mcp_tools(profile="full"))
     core_count = len(setup_mcp_tools(profile="core_stable"))
     assert full_count > core_count

@@ -43,8 +43,7 @@ logger = logging.getLogger(__name__)
 
 
 class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrievalMixin):
-    """
-    Compress text documents and return their content at a requested level of detail.
+    """Compress text documents and return their content at a requested level of detail.
 
     Ingestion splits the text into chunks and connects similar chunks in a graph. PageRank
     scores the importance of each chunk. The skeleton shows the important chunks, and the
@@ -57,8 +56,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         similarity_threshold: float = 0.75,
         skeleton_ratio: float | str = 0.2,
     ):
-        """
-        Initialize the semantic compressor.
+        """Initialize the semantic compressor.
 
         Args:
             model_name: Name of the text embedding model
@@ -127,8 +125,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return int(len(text.split()) * 1.3)
 
     def _compute_graph_hash(self, graph: nx.Graph, doc_id: str) -> str:
-        """
-        Return a hash of the nodes, the edges and the edge weights.
+        """Return a hash of the nodes, the edges and the edge weights.
 
         Python's hash() differs between processes, so this uses SHA-1. The weights are
         included because a new version of a document can keep the same edges with other weights.
@@ -166,8 +163,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         self._clear_cache_for_doc(file_id)
 
     def _get_cached_pagerank(self, graph: nx.Graph, doc_id: str) -> Dict[str, float]:
-        """
-        Return the PageRank scores of a graph from the cache, or compute and store them.
+        """Return the PageRank scores of a graph from the cache, or compute and store them.
 
         A change to the graph changes the hash in the cache key, so the scores are computed again.
 
@@ -196,8 +192,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
     _HEADING_FIRST_LINE_RE = re.compile(r"^(#{1,6}) (.+?)[ \t]*$", re.MULTILINE)
 
     def _split_oversized_section(self, section: str, max_chunk_size: int) -> List[str]:
-        """
-        Split a section with a heading into chunks at paragraph boundaries.
+        """Split a section with a heading into chunks at paragraph boundaries.
 
         Each chunk starts with the heading, so that the embedding of every chunk contains it.
         """
@@ -225,8 +220,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return chunks if chunks else [section]
 
     def _extract_heading_metadata(self, text: str) -> dict:
-        """
-        Return the level and text of the Markdown heading at the start of a chunk.
+        """Return the level and text of the Markdown heading at the start of a chunk.
 
         The result is empty when the chunk does not start with a heading.
         """
@@ -282,8 +276,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
     def _chunk_text(
         self, text: str, max_chunk_size: int = DEFAULT_CHUNK_SIZE, strategy: str = "auto"
     ) -> List[str]:
-        """
-        Split text into chunks at headings, paragraphs or sentences.
+        """Split text into chunks at headings, paragraphs or sentences.
 
         Args:
             text: Input text to chunk
@@ -404,8 +397,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return chunks
 
     def _extract_key_entities(self, text: str, max_entities: int = 5) -> List[str]:
-        """
-        Return capitalized words as an approximation of the named entities in a text.
+        """Return capitalized words as an approximation of the named entities in a text.
 
         Words at the start of a sentence and common capitalized words are left out.
         """
@@ -569,8 +561,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return list(dict.fromkeys(entities))[:max_entities]
 
     def _generate_summary(self, text: str, max_length: int = 100) -> str:
-        """
-        Return the first sentence with content, without Markdown syntax.
+        """Return the first sentence with content, without Markdown syntax.
 
         A sentence longer than ``max_length`` characters is cut and ends with "...".
         """

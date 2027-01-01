@@ -1,5 +1,4 @@
-"""
-Memory classification system for auto-categorizing insights.
+"""Memory classification system for auto-categorizing insights.
 
 Classifies compressed insights into categories (gotcha, issue,
 decision, pattern, general) using keyword-based matching.

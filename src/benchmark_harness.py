@@ -1,6 +1,7 @@
 """Measure the compression of fixed test documents and write a JSON report.
 
-``benchmark_guard`` compares the report with the stored limits."""
+``benchmark_guard`` compares the report with the stored limits.
+"""
 
 from __future__ import annotations
 

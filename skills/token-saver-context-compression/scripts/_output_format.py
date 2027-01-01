@@ -28,8 +28,7 @@ def render_output(
     output_format: str,
     auto_min_rows: int = 8,
 ) -> Tuple[str, str, Dict[str, Any]]:
-    """
-    Render payload as JSON or TOON.
+    """Render payload as JSON or TOON.
 
     Returns tuple: (serialized_text, resolved_format, format_meta)
     """

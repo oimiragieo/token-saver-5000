@@ -1,7 +1,8 @@
 """Ingest several documents at the same time.
 
 A semaphore limits the number of concurrent ingestions. A document that fails does not stop the
-others and can be retried."""
+others and can be retried.
+"""
 
 import asyncio
 import logging
@@ -74,8 +75,7 @@ class BatchProgressTracker:
         total: int,
         on_progress: Optional[Callable[[BatchProgress], None]] = None,
     ):
-        """
-        Initialize the progress tracker.
+        """Initialize the progress tracker.
 
         Args:
             total: Total number of documents to process
@@ -85,8 +85,7 @@ class BatchProgressTracker:
         self.on_progress = on_progress
 
     def update(self, success: bool, file_id: Optional[str] = None) -> BatchProgress:
-        """
-        Update progress after a document completes.
+        """Update progress after a document completes.
 
         Args:
             success: Whether the document ingestion succeeded
@@ -118,8 +117,7 @@ class BatchProgressTracker:
 
 
 class BatchCompressionManager:
-    """
-    Manages concurrent document compression with backpressure control.
+    """Manages concurrent document compression with backpressure control.
 
     Uses asyncio semaphores to limit concurrent operations and prevent
     resource exhaustion during large batch operations.
@@ -130,8 +128,7 @@ class BatchCompressionManager:
         compressor: SemanticCompressor,
         max_concurrent: int = 4,
     ):
-        """
-        Initialize the batch compression manager.
+        """Initialize the batch compression manager.
 
         Args:
             compressor: SemanticCompressor instance to use for ingestion
@@ -146,8 +143,7 @@ class BatchCompressionManager:
         document: BatchDocument,
         tracker: BatchProgressTracker,
     ) -> BatchResult:
-        """
-        Ingest a single document with semaphore-based rate limiting.
+        """Ingest a single document with semaphore-based rate limiting.
 
         Args:
             document: Document to ingest
@@ -203,8 +199,7 @@ class BatchCompressionManager:
         documents: List[BatchDocument],
         on_progress: Optional[Callable[[BatchProgress], None]] = None,
     ) -> List[BatchResult]:
-        """
-        Compress multiple documents concurrently with bounded parallelism.
+        """Compress multiple documents concurrently with bounded parallelism.
 
         Args:
             documents: List of documents to ingest
@@ -267,8 +262,7 @@ class BatchCompressionManager:
         max_retries: int = 2,
         on_progress: Optional[Callable[[BatchProgress], None]] = None,
     ) -> Tuple[List[BatchResult], List[BatchDocument]]:
-        """
-        Compress batch with automatic retry for failed documents.
+        """Compress batch with automatic retry for failed documents.
 
         Args:
             documents: List of documents to ingest
@@ -338,8 +332,7 @@ async def batch_ingest_from_dict(
     max_concurrent: int = 4,
     on_progress: Optional[Callable[[BatchProgress], None]] = None,
 ) -> List[BatchResult]:
-    """
-    Convenience function to ingest documents from a dictionary.
+    """Convenience function to ingest documents from a dictionary.
 
     Args:
         compressor: SemanticCompressor instance
@@ -384,8 +377,7 @@ async def batch_ingest_from_files(
     max_concurrent: int = 4,
     on_progress: Optional[Callable[[BatchProgress], None]] = None,
 ) -> List[BatchResult]:
-    """
-    Convenience function to ingest documents from file paths.
+    """Convenience function to ingest documents from file paths.
 
     Args:
         compressor: SemanticCompressor instance

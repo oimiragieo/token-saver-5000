@@ -1,7 +1,8 @@
 """Keep code ingestion from writing to stdout.
 
 CodeCompressionAdapter invokes CodeSemanticCompressor.ingest_code_file for
-code files. A print in that path would corrupt the MCP stdio JSON-RPC stream."""
+code files. A print in that path would corrupt the MCP stdio JSON-RPC stream.
+"""
 
 from unittest.mock import patch
 
@@ -63,7 +64,8 @@ class TestIngestCodeFileNeverPrintsToStdout:
         self, mock_embedding_manager_class, capsys
     ):
         """The line-based fallback path (unknown/no filepath) is a separate
-        branch through the same function — cover it too."""
+        branch through the same function — cover it too.
+        """
         compressor = self._make_compressor(mock_embedding_manager_class)
 
         compressor.ingest_code_file(

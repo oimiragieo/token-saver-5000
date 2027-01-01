@@ -155,8 +155,7 @@ class DecodeResult:
 
 
 def decode_table(table_toon: str) -> DecodeResult:
-    """
-    Decode a TOON table in the form: name[N]{field1,field2}:<rows>.
+    """Decode a TOON table in the form: name[N]{field1,field2}:<rows>.
 
     This powers round-trip checks and retrieval benchmarks for uniform arrays.
     """

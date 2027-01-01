@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Component check with measured results.
+"""Component check with measured results.
 
 The example runs seven components against one short document or conversation, prints what each
 returned and exits with status 1 if a check fails:

@@ -1,5 +1,4 @@
-"""
-TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
+"""TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
 
 No model is downloaded. The vectors compare words, not meaning, and ignore words that are not in the
 fitted vocabulary. They cannot be compared with vectors of a neural model.
@@ -14,8 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 class TFIDFEmbeddingManager:
-    """
-    Encode texts with a TfidfVectorizer.
+    """Encode texts with a TfidfVectorizer.
 
     The vocabulary comes from the texts passed to fit, fit_transform or the first call of encode.
     """
@@ -27,8 +25,7 @@ class TFIDFEmbeddingManager:
         min_df: int = 1,
         max_df: float = 0.95,
     ):
-        """
-        Create a vectorizer that is not fitted.
+        """Create a vectorizer that is not fitted.
 
         Args:
             max_features: Maximum number of terms in the vocabulary
@@ -58,8 +55,7 @@ class TFIDFEmbeddingManager:
         self._embedding_dim = max_features
 
     def fit(self, texts: List[str]):
-        """
-        Build the vocabulary from texts. An earlier vocabulary is replaced.
+        """Build the vocabulary from texts. An earlier vocabulary is replaced.
 
         Args:
             texts: The texts
@@ -89,8 +85,7 @@ class TFIDFEmbeddingManager:
         texts: Union[str, List[str]],
         normalize: bool = True,
     ) -> np.ndarray:
-        """
-        Return the TF-IDF vectors of texts.
+        """Return the TF-IDF vectors of texts.
 
         If the vectorizer is not fitted, it is fitted with these texts first.
 
@@ -133,8 +128,7 @@ class TFIDFEmbeddingManager:
         texts: List[str],
         normalize: bool = True,
     ) -> np.ndarray:
-        """
-        Build the vocabulary from texts and return their TF-IDF vectors.
+        """Build the vocabulary from texts and return their TF-IDF vectors.
 
         Args:
             texts: The texts
@@ -160,23 +154,18 @@ class TFIDFEmbeddingManager:
         return embeddings
 
     def get_embedding_dim(self) -> int:
-        """
-        Return the size of the vectors, or max_features before the vectorizer is fitted.
-        """
+        """Return the size of the vectors, or max_features before the vectorizer is fitted."""
         return self._embedding_dim
 
     def get_vocabulary_size(self) -> int:
-        """
-        Return the number of terms in the vocabulary, or 0 before the vectorizer is fitted.
-        """
+        """Return the number of terms in the vocabulary, or 0 before the vectorizer is fitted."""
         if not self._fitted:
             return 0
 
         return len(self.vectorizer.vocabulary_)
 
     def get_memory_usage(self) -> dict:
-        """
-        Return the size in MB of the vocabulary dictionary and the IDF weights.
+        """Return the size in MB of the vocabulary dictionary and the IDF weights.
 
         The size of the terms themselves is not included.
         """
@@ -194,8 +183,7 @@ class TFIDFEmbeddingManager:
         }
 
     def get_feature_names(self) -> List[str]:
-        """
-        Return the terms of the vocabulary.
+        """Return the terms of the vocabulary.
 
         Raises:
             ValueError: If the vectorizer is not fitted
@@ -215,8 +203,7 @@ def get_tfidf_embedding_manager(
     min_df: int = 1,
     max_df: float = 0.95,
 ) -> TFIDFEmbeddingManager:
-    """
-    Return the shared TFIDFEmbeddingManager.
+    """Return the shared TFIDFEmbeddingManager.
 
     The arguments are used only by the first call, which creates the instance.
     """

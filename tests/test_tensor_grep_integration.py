@@ -1,5 +1,4 @@
-"""
-Tests for tensor_grep_integration.py
+"""Tests for tensor_grep_integration.py.
 
 All subprocess calls are mocked so that tests run without tensor-grep installed.
 """
@@ -622,7 +621,7 @@ class TestScanRuleset:
         assert "owasp-top-10" in cmd
 
     def test_scan_passes_language_flag(self) -> None:
-        """language parameter adds --language <lang> to the command."""
+        """Language parameter adds --language <lang> to the command."""
         cp = _make_completed_process(json.dumps({"findings": [], "total_findings": 0}))
 
         with (

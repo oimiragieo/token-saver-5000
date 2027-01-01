@@ -170,7 +170,7 @@ class TestCacheStrategyAdvisor(unittest.TestCase):
         assert strategy.cache_discount_pct == 0
 
     def test_grok_strategy_no_cache(self) -> None:
-        """xAI Grok models do not support caching."""
+        """XAI Grok models do not support caching."""
         strategy = self.advise("grok-3")
         assert strategy.supports_cache is False
         assert strategy.provider == "xai"

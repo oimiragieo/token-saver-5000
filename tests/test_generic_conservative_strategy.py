@@ -538,7 +538,8 @@ class TestMaskedNearDupCollapse:
 
     def test_plain_numbers_never_masked_by_mask_line(self):
         """Direct unit check: `_mask_line` leaves plain integers/decimals
-        untouched -- only timestamps/UUIDs/long hex blobs are masked."""
+        untouched -- only timestamps/UUIDs/long hex blobs are masked.
+        """
         from src.cli_generic_cleanup import _mask_line
 
         assert _mask_line("processed batch 1: 137 records") != _mask_line(
@@ -680,7 +681,8 @@ class TestStructuredContentBypass:
     def test_is_structured_line_detects_oversized_json_regardless_of_length(self):
         """Direct unit check: the shape-based detector fires on a
         >2000-char JSON object without needing (or risking) a full
-        `json.loads` parse of the whole line."""
+        `json.loads` parse of the whole line.
+        """
         from src.cli_generic_cleanup import _is_structured_line
 
         long_obj = '{"id": 1, "payload": "' + ("x" * 2100) + '"}'
@@ -723,7 +725,8 @@ class TestLengthCeiling:
     def test_oversized_masked_near_dup_run_not_collapsed(self):
         """A >2000-char line that would otherwise mask-group (timestamp-
         only-varying) must still never be collapsed once past the
-        length ceiling."""
+        length ceiling.
+        """
         long_suffix = "z" * 2000
         lines = [f"2026-07-22T10:00:{i:02d}.000Z [INFO] payload={long_suffix}" for i in range(8)]
         assert all(len(ln) > 2000 for ln in lines)

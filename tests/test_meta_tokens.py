@@ -206,7 +206,7 @@ class TestCompress:
         assert "sat" in decompressed
 
     def test_compress_max_entries_limits_dictionary(self):
-        """dictionary list is limited to max_entries."""
+        """Dictionary list is limited to max_entries."""
         c = make_compressor(max_entries=2)
         # Create text with many different repeated phrases
         text = " ".join(

@@ -1,5 +1,4 @@
-"""
-Tests for CodeCompressionAdapter: skeletons and their node map, fidelity levels, search, file
+"""Tests for CodeCompressionAdapter: skeletons and their node map, fidelity levels, search, file
 ids with slashes, and deletion.
 """
 
@@ -12,7 +11,7 @@ class TestCodeSkeletonWithNodeMap:
     """read_skeleton returns a populated node_map for code files."""
 
     def test_code_skeleton_has_populated_node_map(self):
-        """Test that code file skeleton returns non-empty node_map"""
+        """Test that code file skeleton returns non-empty node_map."""
         # Patch both compressors at module level
         with (
             patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls,
@@ -79,7 +78,7 @@ class TestCodeSkeletonWithNodeMap:
             assert "src/main.py::helper" in skeleton.node_map
 
     def test_code_skeleton_node_map_has_descriptive_values(self):
-        """Test that node_map values contain chunk type and name"""
+        """Test that node_map values contain chunk type and name."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -174,7 +173,7 @@ class TestFileIdWithSlashes:
         assert [node_id for node_id, _ in results] == ["src/module.py_n0"]
 
     def test_search_filters_code_nodes_with_double_colon(self):
-        """Test search filters correctly with code node IDs using :: separator"""
+        """Test search filters correctly with code node IDs using :: separator."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.chunks = {}
@@ -214,7 +213,7 @@ class TestFileIdWithSlashes:
 
 
 class TestModulateRegionForCodeFiles:
-    """Test modulate_region output for code files"""
+    """Test modulate_region output for code files."""
 
     def test_modulate_code_returns_markdown_fences(self):
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
@@ -311,10 +310,10 @@ class TestModulateRegionForCodeFiles:
 
 
 class TestValidateNodeIdsWithSlashesAndColons:
-    """Test validate_node_ids handles both :: and _n separators"""
+    """Test validate_node_ids handles both :: and _n separators."""
 
     def test_extract_file_id_from_code_node(self):
-        """Test file_id extraction from code node with :: separator"""
+        """Test file_id extraction from code node with :: separator."""
         node_id = "src/utils/helpers.py::format_data"
 
         # Extract file_id (should handle :: separator)
@@ -328,7 +327,7 @@ class TestValidateNodeIdsWithSlashesAndColons:
         assert file_id == "src/utils/helpers.py"
 
     def test_extract_file_id_from_text_node(self):
-        """Test file_id extraction from text node with _n separator"""
+        """Test file_id extraction from text node with _n separator."""
         node_id = "src/readme.md_n5"
 
         # Extract file_id (should handle _n separator)
@@ -342,7 +341,7 @@ class TestValidateNodeIdsWithSlashesAndColons:
         assert file_id == "src/readme.md"
 
     def test_file_id_with_underscores_in_name(self):
-        """Test file_id extraction when filename contains underscores"""
+        """Test file_id extraction when filename contains underscores."""
         node_id = "src/my_utils_helper_n3"
 
         # Using rsplit("_n", 1) should handle this correctly
@@ -357,10 +356,10 @@ class TestValidateNodeIdsWithSlashesAndColons:
 
 
 class TestSkeletonTokensDocumentation:
-    """Test skeleton_tokens approximation is documented and acceptable"""
+    """Test skeleton_tokens approximation is documented and acceptable."""
 
     def test_skeleton_tokens_is_word_count(self):
-        """Verify skeleton_tokens uses word count (documented as approximation)"""
+        """Verify skeleton_tokens uses word count (documented as approximation)."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -417,7 +416,7 @@ class TestFidelityLevelBalancedDoesNotExist:
 
 
 class TestDeletionDoesNotOverreach:
-    """Test that delete_document doesn't affect files with shared prefixes"""
+    """Test that delete_document doesn't affect files with shared prefixes."""
 
     def test_text_deletion_does_not_affect_similar_prefix(self):
         """Deleting 'src/mod' does not delete text chunks of 'src/module.py'."""

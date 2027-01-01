@@ -37,7 +37,7 @@ MAX_SKELETON_TOKENS = 50_000  # 50k token limit for skeleton
 
 
 class ContractType(Enum):
-    """Types of contracts"""
+    """Types of contracts."""
 
     PRECONDITION = "precondition"
     POSTCONDITION = "postcondition"
@@ -46,7 +46,7 @@ class ContractType(Enum):
 
 @dataclass
 class ContractViolation:
-    """Details of a contract violation"""
+    """Details of a contract violation."""
 
     contract_name: str
     contract_type: ContractType
@@ -68,7 +68,7 @@ class ContractViolation:
 
 @dataclass
 class VerificationResult:
-    """Result of verification operation"""
+    """Result of verification operation."""
 
     verified: bool
     timestamp: float = field(default_factory=time.time)
@@ -102,8 +102,7 @@ class VerificationResult:
 
 
 class CompressionContract:
-    """
-    Precondition/postcondition contracts for compression operations.
+    """Precondition/postcondition contracts for compression operations.
 
     Contracts define:
     - What inputs are required (preconditions)
@@ -117,8 +116,7 @@ class CompressionContract:
         fidelity_level: str,
         file_path: Optional[str] = None,
     ) -> ContractResult:
-        """
-        Check preconditions before compression.
+        """Check preconditions before compression.
 
         Preconditions:
         - Document is non-empty string
@@ -186,8 +184,7 @@ class CompressionContract:
         fidelity_level: str,
         compression_ratio: float,
     ) -> ContractResult:
-        """
-        Check postconditions after compression.
+        """Check postconditions after compression.
 
         Postconditions:
         - Skeleton is non-empty
@@ -280,8 +277,7 @@ class CompressionContract:
         edges: List[Tuple[str, str]],
         skeleton_text: str,
     ) -> ContractResult:
-        """
-        Check composition invariants for graph consistency.
+        """Check composition invariants for graph consistency.
 
         Invariants:
         - All edge endpoints exist in node set
@@ -336,8 +332,7 @@ class CompressionContract:
 
 
 class CompressionVerifier:
-    """
-    Replay-based verification independent of runtime.
+    """Replay-based verification independent of runtime.
 
     Implements ASG-SI's verifier pattern:
     - Verifies compression from evidence bundles
@@ -346,8 +341,7 @@ class CompressionVerifier:
     """
 
     def __init__(self, compressor: Optional["SemanticCompressor"] = None):
-        """
-        Initialize verifier.
+        """Initialize verifier.
 
         Args:
             compressor: Optional SemanticCompressor for replay verification
@@ -362,7 +356,7 @@ class CompressionVerifier:
         fidelity_level: str,
         file_path: Optional[str] = None,
     ) -> ContractResult:
-        """Check preconditions before compression"""
+        """Check preconditions before compression."""
         return CompressionContract.check_preconditions(document, fidelity_level, file_path)
 
     def check_postconditions(
@@ -374,7 +368,7 @@ class CompressionVerifier:
         fidelity_level: str,
         compression_ratio: float,
     ) -> ContractResult:
-        """Check postconditions after compression"""
+        """Check postconditions after compression."""
         return CompressionContract.check_postconditions(
             skeleton_text,
             node_map,
@@ -385,8 +379,7 @@ class CompressionVerifier:
         )
 
     def verify_bundle(self, bundle: EvidenceBundle) -> VerificationResult:
-        """
-        Verify a compression operation from its evidence bundle.
+        """Verify a compression operation from its evidence bundle.
 
         Performs:
         1. Bundle integrity check (hash verification)
@@ -469,8 +462,7 @@ class CompressionVerifier:
         compression_ratio: float,
         edges: Optional[List[Tuple[str, str]]] = None,
     ) -> VerificationResult:
-        """
-        Verify a compression operation directly (without bundle).
+        """Verify a compression operation directly (without bundle).
 
         Args:
             document: Original document
@@ -552,7 +544,7 @@ class CompressionVerifier:
         return result
 
     def get_statistics(self) -> Dict[str, Any]:
-        """Get verification statistics"""
+        """Get verification statistics."""
         return {
             "total_verifications": self._verification_count,
             "passed_verifications": self._passed_count,
@@ -560,14 +552,13 @@ class CompressionVerifier:
         }
 
     def reset_statistics(self) -> None:
-        """Reset verification statistics"""
+        """Reset verification statistics."""
         self._verification_count = 0
         self._passed_count = 0
 
 
 class BatchVerifier:
-    """
-    Batch verification for multiple compression operations.
+    """Batch verification for multiple compression operations.
 
     Supports:
     - Parallel verification
@@ -581,8 +572,7 @@ class BatchVerifier:
     def verify_bundles(
         self, bundles: List[EvidenceBundle]
     ) -> Tuple[List[VerificationResult], Dict[str, Any]]:
-        """
-        Verify a batch of evidence bundles.
+        """Verify a batch of evidence bundles.
 
         Args:
             bundles: List of bundles to verify
@@ -599,7 +589,7 @@ class BatchVerifier:
         return results, stats
 
     def _aggregate_statistics(self, results: List[VerificationResult]) -> Dict[str, Any]:
-        """Aggregate statistics from verification results"""
+        """Aggregate statistics from verification results."""
         if not results:
             return {"count": 0}
 

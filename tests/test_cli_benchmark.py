@@ -515,7 +515,7 @@ class TestComparisonResult:
         assert result.document_savings_pct == 0.0
 
     def test_document_savings_defaults_to_zero(self):
-        """document fields default to 0 when not provided."""
+        """Document fields default to 0 when not provided."""
         result = self._make_result(10000, 1000)
         assert result.document_original_tokens == 0
         assert result.document_compressed_tokens == 0

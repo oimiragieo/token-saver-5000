@@ -20,13 +20,10 @@ class VisualizationConfig:
 
 
 class GraphVisualizer:
-    """
-    Render and export the graphs of a compressor.
-    """
+    """Render and export the graphs of a compressor."""
 
     def __init__(self, compressor):
-        """
-        Create a visualizer.
+        """Create a visualizer.
 
         Args:
             compressor: SemanticCompressor instance with graphs and chunks
@@ -35,8 +32,7 @@ class GraphVisualizer:
         self.config = VisualizationConfig()
 
     def render_ascii(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
-        """
-        Return the most important nodes and their edges as text.
+        """Return the most important nodes and their edges as text.
 
         Args:
             file_id: Document ID to visualize
@@ -107,8 +103,7 @@ class GraphVisualizer:
         return "\n".join(lines)
 
     def export_json(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
-        """
-        Return the graph as JSON.
+        """Return the graph as JSON.
 
         Args:
             file_id: Document ID to export
@@ -206,8 +201,7 @@ class GraphVisualizer:
         return json.dumps(result, indent=2)
 
     def export_graphml(self, file_id: str, output_path: str) -> str:
-        """
-        Write the graph to a GraphML file, for example for Gephi or Cytoscape.
+        """Write the graph to a GraphML file, for example for Gephi or Cytoscape.
 
         Args:
             file_id: Document ID to export
@@ -245,8 +239,7 @@ class GraphVisualizer:
     def visualize_html(
         self, file_id: str, output_path: str, config: Optional[VisualizationConfig] = None
     ) -> str:
-        """
-        Write an interactive HTML page with the graph. This needs the pyvis package.
+        """Write an interactive HTML page with the graph. This needs the pyvis package.
 
         The color and size of a node show its importance, and the width of an edge shows the
         similarity.
@@ -317,8 +310,7 @@ class GraphVisualizer:
         return f"Generated interactive visualization: {output_path} ({len(node_ids)} nodes)"
 
     def explain_compression_decision(self, file_id: str, node_id: str) -> str:
-        """
-        Return whether a node is in the skeleton, with its importance and its neighbors.
+        """Return whether a node is in the skeleton, with its importance and its neighbors.
 
         Args:
             file_id: Document ID

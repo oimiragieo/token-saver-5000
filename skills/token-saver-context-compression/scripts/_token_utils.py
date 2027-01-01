@@ -11,8 +11,7 @@ _WORD_OR_PUNCT = re.compile(r"\w+|[^\w\s]", re.UNICODE)
 
 
 def count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:
-    """
-    Count tokens using tiktoken when available.
+    """Count tokens using tiktoken when available.
 
     Falls back to a stable approximation for out-of-the-box portability.
     """

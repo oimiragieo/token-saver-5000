@@ -1,6 +1,7 @@
 """Definitions of the tools for prompt templates.
 
-``ACE_TOOLS`` is imported here for existing callers."""
+``ACE_TOOLS`` is imported here for existing callers.
+"""
 
 from mcp.types import Tool
 

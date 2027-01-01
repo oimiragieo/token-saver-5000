@@ -148,7 +148,7 @@ class TokenCounter:
                 logger.warning("tiktoken not available, using word count fallback")
 
     def count(self, text: str) -> int:
-        """Count tokens in text"""
+        """Count tokens in text."""
         if self.encoding:
             return len(encode_document_text(self.encoding, text))
         else:
@@ -157,11 +157,10 @@ class TokenCounter:
 
 
 class Compressor:
-    """Base class for message compressors"""
+    """Base class for message compressors."""
 
     def compress(self, content: str, target_tokens: int) -> str:
-        """
-        Compress message content to approximately target_tokens
+        """Compress message content to approximately target_tokens.
 
         Args:
             content: Original message content
@@ -274,15 +273,15 @@ class LLMCompressor(Compressor):
 
 
 class Embedder:
-    """Base class for embedding models"""
+    """Base class for embedding models."""
 
     def encode(self, texts: List[str]) -> np.ndarray:
-        """Encode texts to embeddings"""
+        """Encode texts to embeddings."""
         raise NotImplementedError
 
 
 class SentenceTransformerEmbedder(Embedder):
-    """Use sentence-transformers for embeddings"""
+    """Use sentence-transformers for embeddings."""
 
     def __init__(self, model_name: str = DEFAULT_TEXT_MODEL):
         if not SENTENCE_TRANSFORMERS_AVAILABLE:
@@ -577,7 +576,7 @@ class FocusManager:
     def _calculate_similarity(
         self, msg_embedding: np.ndarray, query_embedding: np.ndarray
     ) -> float:
-        """Calculate cosine similarity between embeddings"""
+        """Calculate cosine similarity between embeddings."""
         sim = cosine_similarity([msg_embedding], [query_embedding])[0][0]
         return float(sim)
 

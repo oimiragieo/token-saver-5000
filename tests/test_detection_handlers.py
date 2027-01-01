@@ -17,7 +17,7 @@ from src.handlers.detection_handlers import (
 
 @dataclass
 class MockBlindSpot:
-    """Mock BlindSpot for testing"""
+    """Mock BlindSpot for testing."""
 
     node_id: str
     similarity_to_response: float
@@ -27,7 +27,7 @@ class MockBlindSpot:
 
 @dataclass
 class MockBlindSpotReport:
-    """Mock BlindSpotReport for testing"""
+    """Mock BlindSpotReport for testing."""
 
     response_analyzed: str
     total_blind_spots: int
@@ -44,7 +44,7 @@ class MockBlindSpotReport:
 
 @pytest.fixture
 def mock_context():
-    """Create mock HandlerContext for detection handlers"""
+    """Create mock HandlerContext for detection handlers."""
     context = {}
 
     # Mock blind_spot_detector
@@ -73,7 +73,7 @@ def mock_context():
 
 @pytest.fixture
 def mock_rate_limiter():
-    """Mock rate limiter for async handler tests"""
+    """Mock rate limiter for async handler tests."""
     with patch("src.handlers.detection_handlers.RATE_LIMITERS") as mock_limiters:
         mock_limiter = AsyncMock()
         mock_limiter.acquire = AsyncMock()
@@ -89,7 +89,7 @@ def mock_rate_limiter():
 class TestHandleCheckBlindSpots:
     @pytest.mark.asyncio
     async def test_check_blind_spots_no_blind_spots_found(self, mock_context, mock_rate_limiter):
-        """Test blind spot check when no issues found"""
+        """Test blind spot check when no issues found."""
         # Setup
         report = MockBlindSpotReport(
             response_analyzed="Test response",
@@ -128,7 +128,7 @@ class TestHandleCheckBlindSpots:
 
     @pytest.mark.asyncio
     async def test_check_blind_spots_with_critical_issues(self, mock_context, mock_rate_limiter):
-        """Test blind spot check with critical issues requiring auto-injection"""
+        """Test blind spot check with critical issues requiring auto-injection."""
         # Setup
         report = MockBlindSpotReport(
             response_analyzed="Test response",
@@ -181,7 +181,7 @@ class TestHandleCheckBlindSpots:
     async def test_check_blind_spots_with_multiple_auto_inject(
         self, mock_context, mock_rate_limiter
     ):
-        """Test blind spot check with multiple nodes for auto-injection"""
+        """Test blind spot check with multiple nodes for auto-injection."""
         # Setup
         report = MockBlindSpotReport(
             response_analyzed="Test response",
@@ -213,7 +213,7 @@ class TestHandleCheckBlindSpots:
 
     @pytest.mark.asyncio
     async def test_check_blind_spots_empty_retrieved_nodes(self, mock_context, mock_rate_limiter):
-        """Test blind spot check with no nodes initially retrieved"""
+        """Test blind spot check with no nodes initially retrieved."""
         # Setup
         report = MockBlindSpotReport(
             response_analyzed="Test response",
@@ -284,7 +284,7 @@ class TestHandleCheckBlindSpots:
 class TestHandleDetectHallucination:
     @pytest.mark.asyncio
     async def test_detect_hallucination_not_hallucinating(self, mock_context, mock_rate_limiter):
-        """Test hallucination detection when response is grounded"""
+        """Test hallucination detection when response is grounded."""
         # Setup
         mock_context["halo_detector"].detect_hallucination.return_value = (False, [])
 
@@ -367,7 +367,7 @@ class TestHandleDetectHallucination:
 
     @pytest.mark.asyncio
     async def test_detect_hallucination_empty_warnings(self, mock_context, mock_rate_limiter):
-        """Test hallucination detection with hallucination but empty warnings list"""
+        """Test hallucination detection with hallucination but empty warnings list."""
         # Setup - edge case where is_hallucinating=True but warnings=[]
         mock_context["halo_detector"].detect_hallucination.return_value = (True, [])
 
@@ -388,7 +388,7 @@ class TestHandleDetectHallucination:
     async def test_detect_hallucination_handles_special_characters(
         self, mock_context, mock_rate_limiter
     ):
-        """Test hallucination detection with special characters in response"""
+        """Test hallucination detection with special characters in response."""
         # Setup
         mock_context["halo_detector"].detect_hallucination.return_value = (False, [])
 
@@ -406,7 +406,7 @@ class TestHandleDetectHallucination:
 
     @pytest.mark.asyncio
     async def test_detect_hallucination_handler_logging(self, mock_context, mock_rate_limiter):
-        """Test that handler logs appropriately"""
+        """Test that handler logs appropriately."""
         # Setup
         mock_context["halo_detector"].detect_hallucination.return_value = (False, [])
 
@@ -445,11 +445,11 @@ class TestHandleDetectHallucination:
 
 
 class TestDetectionHandlersIntegration:
-    """Integration tests for both detection handlers"""
+    """Integration tests for both detection handlers."""
 
     @pytest.mark.asyncio
     async def test_both_handlers_use_correct_context_keys(self, mock_context, mock_rate_limiter):
-        """Test that both handlers access correct context manager keys"""
+        """Test that both handlers access correct context manager keys."""
         # Setup blind spots
         blind_report = MockBlindSpotReport(
             response_analyzed="Test",
@@ -485,7 +485,7 @@ class TestDetectionHandlersIntegration:
 
     @pytest.mark.asyncio
     async def test_handlers_with_minimal_args(self, mock_context, mock_rate_limiter):
-        """Test handlers work with minimal required arguments"""
+        """Test handlers work with minimal required arguments."""
         # Setup
         blind_report = MockBlindSpotReport(
             response_analyzed="",

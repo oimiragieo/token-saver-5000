@@ -1,5 +1,4 @@
-"""
-Version history of ingested documents.
+"""Version history of ingested documents.
 
 Each document keeps its most recent versions with their full content, so that versions can be
 compared with each other and with the source file. The ``*_async`` methods run the same operations
@@ -43,8 +42,7 @@ class DocumentVersion:
 
 
 class VersionManager:
-    """
-    Keeps the version history of all documents in memory and on disk.
+    """Keeps the version history of all documents in memory and on disk.
 
     When a document has more than max_versions versions, add_version removes the oldest ones.
 
@@ -58,11 +56,10 @@ class VersionManager:
         storage_dir: str | Path | None = None,
         max_versions: int = DEFAULT_VERSION_RETENTION,
     ):
-        """
-        Args:
-            storage_dir: Directory for the version history (default: "versions" in the data
-                directory)
-            max_versions: Number of versions to keep for each document (0 = unlimited)
+        """Args:
+        storage_dir: Directory for the version history (default: "versions" in the data
+            directory)
+        max_versions: Number of versions to keep for each document (0 = unlimited).
         """
         self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path("versions")
         self._assert_safe_storage_dir()
@@ -97,8 +94,7 @@ class VersionManager:
         metadata: Optional[Dict] = None,
         compression_stats: Optional[Dict] = None,
     ) -> DocumentVersion:
-        """
-        Add a version of a document and remove the versions that exceed max_versions.
+        """Add a version of a document and remove the versions that exceed max_versions.
 
         Args:
             doc_id: Document identifier
@@ -186,8 +182,7 @@ class VersionManager:
         )
 
     def get_version(self, doc_id: str, version_id: int) -> Optional[DocumentVersion]:
-        """
-        Get a specific version of a document.
+        """Get a specific version of a document.
 
         Args:
             doc_id: Document identifier
@@ -203,8 +198,7 @@ class VersionManager:
         return None
 
     def get_latest_version(self, doc_id: str) -> Optional[DocumentVersion]:
-        """
-        Get the most recent version of a document.
+        """Get the most recent version of a document.
 
         Args:
             doc_id: Document identifier
@@ -218,8 +212,7 @@ class VersionManager:
         return self.versions[doc_id][-1]
 
     def get_latest_content(self, doc_id: str) -> Optional[str]:
-        """
-        Get the content of the most recent version of a document.
+        """Get the content of the most recent version of a document.
 
         Args:
             doc_id: Document identifier
@@ -231,8 +224,7 @@ class VersionManager:
         return latest.content if latest else None
 
     def get_version_history(self, doc_id: str) -> List[Dict]:
-        """
-        Get the version history of a document without the content.
+        """Get the version history of a document without the content.
 
         Args:
             doc_id: Document identifier
@@ -264,8 +256,7 @@ class VersionManager:
     def diff_versions(
         self, doc_id: str, from_version: int, to_version: int, context_lines: int = 3
     ) -> Optional[str]:
-        """
-        Generate diff between two versions.
+        """Generate diff between two versions.
 
         Args:
             doc_id: Document identifier
@@ -295,8 +286,7 @@ class VersionManager:
     def diff_with_current_file(
         self, doc_id: str, cached_version_id: Optional[int] = None, context_lines: int = 3
     ) -> Optional[str]:
-        """
-        Compare a cached version with the file on disk.
+        """Compare a cached version with the file on disk.
 
         Args:
             doc_id: Document identifier
@@ -408,8 +398,7 @@ class VersionManager:
         return list(self.versions.keys())
 
     def delete_versions(self, doc_id: str):
-        """
-        Delete all versions of a document. Its version numbers start at 1 again.
+        """Delete all versions of a document. Its version numbers start at 1 again.
 
         Args:
             doc_id: Document identifier
@@ -441,8 +430,7 @@ class VersionManager:
         await loop.run_in_executor(self._executor, lambda: self.delete_versions(doc_id))
 
     def prune_old_versions(self, doc_id: Optional[str] = None) -> Dict[str, int]:
-        """
-        Remove the versions that exceed max_versions.
+        """Remove the versions that exceed max_versions.
 
         add_version does this for the document that it changes. Call this method after
         max_versions was reduced.
@@ -567,8 +555,7 @@ class VersionManager:
         return self._confine_version_relpath(Path(f"{doc_id}.json"))
 
     def _save_all_versions(self, doc_id: str):
-        """
-        Write all versions of a document to its history file.
+        """Write all versions of a document to its history file.
 
         Args:
             doc_id: Document identifier

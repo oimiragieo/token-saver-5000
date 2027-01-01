@@ -373,7 +373,7 @@ print(fibonacci(10))
         ]
 
     def _empty_dialogue(self) -> List[Dict[str, str]]:
-        """Empty dialogue"""
+        """Empty dialogue."""
         return []
 
     def _single_turn(self) -> List[Dict[str, str]]:
@@ -484,7 +484,7 @@ print(fibonacci(10))
         }
 
     def _empty_context(self) -> Dict[str, Any]:
-        """Empty ACE context"""
+        """Empty ACE context."""
         return {
             "name": "empty_context",
             "bullets": [],

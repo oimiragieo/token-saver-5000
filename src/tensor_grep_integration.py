@@ -131,9 +131,7 @@ def is_available() -> bool:
 
 
 def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
-    """
-    Return the files and symbols of a directory (``tg map --json``).
-    """
+    """Return the files and symbols of a directory (``tg map --json``)."""
     if not is_available():
         return RepoMapResult(path=str(directory), available=False)
 
@@ -195,8 +193,7 @@ def code_search(
     max_bytes: int = _MAX_STREAM_BYTES,
     max_matches: int = _MAX_STREAM_MATCHES,
 ) -> CodeSearchResult:
-    """
-    Search for *pattern* under *directory* (``tg <pattern> --ndjson``).
+    """Search for *pattern* under *directory* (``tg <pattern> --ndjson``).
 
     A pattern of several words matches lines with any of them. The output is read while the
     tool runs, because a large output would otherwise block it. ``overflow`` is True when the
@@ -282,8 +279,7 @@ def ast_search(
     timeout: float = 30.0,
     max_bytes: int = _MAX_STREAM_BYTES,
 ) -> ASTSearchResult:
-    """
-    Search for a syntax pattern (``tg run <pattern> <directory> --json``).
+    """Search for a syntax pattern (``tg run <pattern> <directory> --json``).
 
     ``overflow`` is True, and the matches are empty, when the output exceeds ``max_bytes``.
     """
@@ -339,8 +335,7 @@ def get_context_render(
     optimize_context: bool = True,
     timeout: float = 60.0,
 ) -> ContextRenderResult:
-    """
-    Return the files that are most relevant to a query, and text for a prompt
+    """Return the files that are most relevant to a query, and text for a prompt
     (``tg context-render --json``).
 
     Parameters
@@ -425,8 +420,7 @@ def scan_ruleset(
     baseline: str | Path | None = None,
     timeout: float = 60.0,
 ) -> ScanResult:
-    """
-    Check files against a set of rules (``tg scan --json --ruleset <ruleset>``).
+    """Check files against a set of rules (``tg scan --json --ruleset <ruleset>``).
 
     Parameters
     ----------

@@ -24,13 +24,13 @@ from src.embeddings import EmbeddingManager
 
 @pytest.fixture
 def embedding_manager():
-    """Shared embedding manager for tests"""
+    """Shared embedding manager for tests."""
     return EmbeddingManager()
 
 
 @pytest.fixture
 def sample_bullet(embedding_manager):
-    """Create a sample ACEBullet for testing"""
+    """Create a sample ACEBullet for testing."""
     text = "Be concise and direct in responses"
     text_model = embedding_manager.get_text_embedder()
     embedding = text_model.encode(text, convert_to_numpy=True)
@@ -44,7 +44,7 @@ def sample_bullet(embedding_manager):
 
 @pytest.fixture
 def sample_context(embedding_manager):
-    """Create a sample ACEContext with a few bullets"""
+    """Create a sample ACEContext with a few bullets."""
     context = ACEContext()
     text_model = embedding_manager.get_text_embedder()
 
@@ -74,7 +74,7 @@ def sample_context(embedding_manager):
 
 
 def test_bullet_creation(sample_bullet):
-    """Test ACEBullet initialization"""
+    """Test ACEBullet initialization."""
     assert sample_bullet.text == "Be concise and direct in responses"
     assert sample_bullet.bullet_type == BulletType.PRINCIPLE
     assert sample_bullet.confidence == 0.6
@@ -86,7 +86,7 @@ def test_bullet_creation(sample_bullet):
 
 
 def test_bullet_update_performance_success(sample_bullet):
-    """Test bullet performance tracking on success"""
+    """Test bullet performance tracking on success."""
     initial_confidence = sample_bullet.confidence
     sample_bullet.update_performance(success=True, confidence_boost=0.1)
 
@@ -97,7 +97,7 @@ def test_bullet_update_performance_success(sample_bullet):
 
 
 def test_bullet_update_performance_failure(sample_bullet):
-    """Test bullet performance tracking on failure"""
+    """Test bullet performance tracking on failure."""
     initial_confidence = sample_bullet.confidence
     sample_bullet.update_performance(success=False, confidence_boost=0.1)
 
@@ -123,7 +123,7 @@ def test_bullet_success_rate_calculation(sample_bullet):
 
 
 def test_bullet_confidence_bounds(sample_bullet):
-    """Test confidence stays within [0.0, 1.0] bounds"""
+    """Test confidence stays within [0.0, 1.0] bounds."""
     # Max out confidence
     for _ in range(20):
         sample_bullet.update_performance(success=True, confidence_boost=0.1)
@@ -136,7 +136,7 @@ def test_bullet_confidence_bounds(sample_bullet):
 
 
 def test_bullet_serialization(sample_bullet):
-    """Test bullet to_dict serialization"""
+    """Test bullet to_dict serialization."""
     bullet_dict = sample_bullet.to_dict()
 
     assert "bullet_id" in bullet_dict
@@ -153,7 +153,7 @@ def test_bullet_serialization(sample_bullet):
 
 
 def test_context_creation():
-    """Test ACEContext initialization"""
+    """Test ACEContext initialization."""
     context = ACEContext()
 
     assert len(context.bullets) == 0
@@ -179,7 +179,7 @@ def test_context_add_bullet(embedding_manager):
 
 
 def test_context_update_bullet(sample_context):
-    """Test updating existing bullet"""
+    """Test updating existing bullet."""
     bullet_id = list(sample_context.bullets.keys())[0]
     old_bullet = sample_context.bullets[bullet_id]
     old_version = sample_context.version
@@ -219,7 +219,7 @@ def test_context_remove_bullet(sample_context):
 
 
 def test_context_get_bullets_by_type(sample_context):
-    """Test filtering bullets by type"""
+    """Test filtering bullets by type."""
     principles = sample_context.get_bullets_by_type(BulletType.PRINCIPLE)
     constraints = sample_context.get_bullets_by_type(BulletType.CONSTRAINT)
 
@@ -230,7 +230,7 @@ def test_context_get_bullets_by_type(sample_context):
 
 
 def test_context_get_top_bullets(sample_context):
-    """Test getting top bullets by confidence"""
+    """Test getting top bullets by confidence."""
     top_bullets = sample_context.get_top_bullets(k=2, min_confidence=0.5)
 
     assert len(top_bullets) <= 2
@@ -241,7 +241,7 @@ def test_context_get_top_bullets(sample_context):
 
 
 def test_context_performance_stats(sample_context):
-    """Test aggregate performance statistics"""
+    """Test aggregate performance statistics."""
     stats = sample_context.get_performance_stats()
 
     assert stats["total_bullets"] == len(sample_context.bullets)
@@ -252,7 +252,7 @@ def test_context_performance_stats(sample_context):
 
 
 def test_context_serialization(sample_context):
-    """Test context to_dict serialization"""
+    """Test context to_dict serialization."""
     context_dict = sample_context.to_dict()
 
     assert "context_id" in context_dict
@@ -269,7 +269,7 @@ def test_context_serialization(sample_context):
 
 
 def test_generator_creation(embedding_manager):
-    """Test ACEGenerator initialization"""
+    """Test ACEGenerator initialization."""
     generator = ACEGenerator(embedding_manager)
     assert generator.embedding_manager is not None
 
@@ -295,7 +295,7 @@ def test_generator_trajectory_generation(sample_context, embedding_manager):
 
 
 def test_generator_empty_context(embedding_manager):
-    """Test trajectory generation with empty context"""
+    """Test trajectory generation with empty context."""
     generator = ACEGenerator(embedding_manager)
     empty_context = ACEContext()
     task = "Test task"
@@ -307,7 +307,7 @@ def test_generator_empty_context(embedding_manager):
 
 
 def test_generator_finds_relevant_bullets(sample_context, embedding_manager):
-    """Test that generator finds relevant bullets for task"""
+    """Test that generator finds relevant bullets for task."""
     generator = ACEGenerator(embedding_manager)
     task = "Check for edge cases in the implementation"
 
@@ -329,13 +329,13 @@ def test_generator_finds_relevant_bullets(sample_context, embedding_manager):
 
 
 def test_reflector_creation(embedding_manager):
-    """Test ACEReflector initialization"""
+    """Test ACEReflector initialization."""
     reflector = ACEReflector(embedding_manager)
     assert reflector.embedding_manager is not None
 
 
 def test_reflector_success_insights(embedding_manager):
-    """Test insight extraction from successful trajectory"""
+    """Test insight extraction from successful trajectory."""
     reflector = ACEReflector(embedding_manager)
 
     trajectory = [
@@ -357,7 +357,7 @@ def test_reflector_success_insights(embedding_manager):
 
 
 def test_reflector_failure_insights(embedding_manager):
-    """Test insight extraction from failed trajectory"""
+    """Test insight extraction from failed trajectory."""
     reflector = ACEReflector(embedding_manager)
 
     trajectory = [
@@ -384,14 +384,14 @@ def test_reflector_failure_insights(embedding_manager):
 
 
 def test_curator_creation(embedding_manager):
-    """Test ACECurator initialization"""
+    """Test ACECurator initialization."""
     curator = ACECurator(embedding_manager, deduplication_threshold=0.85)
     assert curator.embedding_manager is not None
     assert curator.deduplication_threshold == 0.85
 
 
 def test_curator_integrate_new_insight(sample_context, embedding_manager):
-    """Test integrating a new insight (grow operation)"""
+    """Test integrating a new insight (grow operation)."""
     curator = ACECurator(embedding_manager)
     initial_count = len(sample_context.bullets)
 
@@ -460,7 +460,7 @@ def test_curator_integrates_valid_insight_despite_malformed_sibling(
 
 
 def test_curator_update_similar_insight(sample_context, embedding_manager):
-    """Test updating similar insight (refine operation)"""
+    """Test updating similar insight (refine operation)."""
     curator = ACECurator(embedding_manager, deduplication_threshold=0.90)
 
     # Create insight very similar to existing bullet
@@ -481,7 +481,7 @@ def test_curator_update_similar_insight(sample_context, embedding_manager):
 
 
 def test_curator_deduplication(embedding_manager):
-    """Test semantic deduplication"""
+    """Test semantic deduplication."""
     curator = ACECurator(embedding_manager, deduplication_threshold=0.80)
     context = ACEContext()
     text_model = embedding_manager.get_text_embedder()
@@ -507,7 +507,7 @@ def test_curator_deduplication(embedding_manager):
 
 
 def test_curator_pruning(sample_context, embedding_manager):
-    """Test pruning low-confidence bullets"""
+    """Test pruning low-confidence bullets."""
     curator = ACECurator(embedding_manager)
     text_model = embedding_manager.get_text_embedder()
 
@@ -533,7 +533,7 @@ def test_curator_pruning(sample_context, embedding_manager):
 
 
 def test_curator_max_bullets_limit(sample_context, embedding_manager):
-    """Test enforcing max bullets limit"""
+    """Test enforcing max bullets limit."""
     curator = ACECurator(embedding_manager)
 
     # Create many insights
@@ -561,7 +561,7 @@ def test_curator_max_bullets_limit(sample_context, embedding_manager):
 
 
 def test_framework_creation(embedding_manager):
-    """Test ACEFramework initialization"""
+    """Test ACEFramework initialization."""
     framework = ACEFramework(
         embedding_manager=embedding_manager,
         deduplication_threshold=0.85,
@@ -575,7 +575,7 @@ def test_framework_creation(embedding_manager):
 
 
 def test_framework_create_initial_context(embedding_manager):
-    """Test creating initial context with seed bullets"""
+    """Test creating initial context with seed bullets."""
     framework = ACEFramework(embedding_manager)
 
     seed_bullets = [
@@ -591,7 +591,7 @@ def test_framework_create_initial_context(embedding_manager):
 
 
 def test_framework_execute_ace_cycle_success(sample_context, embedding_manager):
-    """Test full ACE cycle with successful outcome"""
+    """Test full ACE cycle with successful outcome."""
     framework = ACEFramework(embedding_manager, max_bullets=20)
 
     task = "Explain quantum computing simply"
@@ -618,7 +618,7 @@ def test_framework_execute_ace_cycle_success(sample_context, embedding_manager):
 
 
 def test_framework_execute_ace_cycle_failure(sample_context, embedding_manager):
-    """Test full ACE cycle with failed outcome"""
+    """Test full ACE cycle with failed outcome."""
     framework = ACEFramework(embedding_manager, max_bullets=20)
 
     task = "Solve unsolvable problem"
@@ -641,7 +641,7 @@ def test_framework_execute_ace_cycle_failure(sample_context, embedding_manager):
 
 
 def test_framework_iterative_improvement(embedding_manager):
-    """Test that ACE framework can evolve context over iterations"""
+    """Test that ACE framework can evolve context over iterations."""
     framework = ACEFramework(embedding_manager, max_bullets=50)
 
     # Start with minimal context
@@ -676,7 +676,7 @@ def test_framework_iterative_improvement(embedding_manager):
 
 
 def test_full_ace_workflow(embedding_manager):
-    """Test complete ACE workflow from seed to evolved playbook"""
+    """Test complete ACE workflow from seed to evolved playbook."""
     framework = ACEFramework(embedding_manager, max_bullets=30)
 
     # 1. Create initial context
@@ -717,7 +717,7 @@ def test_full_ace_workflow(embedding_manager):
 
 
 def test_deduplication_prevents_bloat(embedding_manager):
-    """Test that deduplication prevents context bloat"""
+    """Test that deduplication prevents context bloat."""
     framework = ACEFramework(embedding_manager, max_bullets=20, deduplication_threshold=0.80)
 
     context = framework.create_initial_context(

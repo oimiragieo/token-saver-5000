@@ -1,5 +1,4 @@
-"""
-Detection of passages in a document that say nearly the same.
+"""Detection of passages in a document that say nearly the same.
 
 Ingest uses only ``pick_diverse``, which keeps repetition out of the skeleton without removing
 text. ``collapse_redundant_nodes`` discards text, so do not use it for a document whose original

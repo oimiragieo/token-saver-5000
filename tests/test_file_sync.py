@@ -1,5 +1,4 @@
-"""
-Test File Sync and Version Management Systems
+"""Test File Sync and Version Management Systems.
 
 Tests for:
 - FileSyncManager: Track file changes and detect staleness
@@ -17,14 +16,14 @@ from src.version_manager import VersionManager
 
 
 class TestFileSyncManager:
-    """Test FileSyncManager functionality"""
+    """Test FileSyncManager functionality."""
 
     def setup_method(self):
-        """Initialize sync manager for each test"""
+        """Initialize sync manager for each test."""
         self.sync_manager = FileSyncManager()
 
     def test_register_file_with_path(self):
-        """Test registering a file with source path"""
+        """Test registering a file with source path."""
         # Create temporary file
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Test content for sync")
@@ -50,7 +49,7 @@ class TestFileSyncManager:
             os.unlink(temp_path)
 
     def test_register_file_text_only(self):
-        """Test registering text without source file"""
+        """Test registering text without source file."""
         metadata = self.sync_manager.register_file(
             doc_id="text_only", file_path=None, content="Just text, no file"
         )
@@ -127,7 +126,7 @@ class TestFileSyncManager:
         assert status["has_source_file"] is False
 
     def test_check_file_sync_text_only(self):
-        """Test sync check for text-only document"""
+        """Test sync check for text-only document."""
         self.sync_manager.register_file("text_doc", None, "Text content")
 
         status = self.sync_manager.check_file_sync("text_doc")
@@ -137,7 +136,7 @@ class TestFileSyncManager:
         assert status["has_source_file"] is False
 
     def test_check_file_sync_unregistered(self):
-        """Test sync check for unregistered document"""
+        """Test sync check for unregistered document."""
         status = self.sync_manager.check_file_sync("nonexistent")
 
         assert status["in_sync"] is False
@@ -145,7 +144,7 @@ class TestFileSyncManager:
         assert status["has_source_file"] is False
 
     def test_get_stale_documents(self):
-        """Test getting list of stale documents"""
+        """Test getting list of stale documents."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f1:
             f1.write("Content 1")
             temp1 = f1.name
@@ -175,7 +174,7 @@ class TestFileSyncManager:
             os.unlink(temp2)
 
     def test_get_sync_summary(self):
-        """Test getting sync summary for all documents"""
+        """Test getting sync summary for all documents."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Content")
             temp_path = f.name
@@ -201,7 +200,7 @@ class TestFileSyncManager:
             os.unlink(temp_path)
 
     def test_update_metadata(self):
-        """Test updating metadata after re-ingestion"""
+        """Test updating metadata after re-ingestion."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Original")
             temp_path = f.name
@@ -259,7 +258,7 @@ class TestFileSyncManager:
             os.unlink(temp_path)
 
     def test_checksum_calculation(self):
-        """Test MD5 checksum calculation"""
+        """Test MD5 checksum calculation."""
         content = "Test content for checksum"
         checksum1 = self.sync_manager._calculate_checksum(content)
 
@@ -272,7 +271,7 @@ class TestFileSyncManager:
         assert checksum1 != checksum3
 
     def test_lru_eviction_on_max_entries(self):
-        """Test automatic LRU eviction when max_entries exceeded"""
+        """Test automatic LRU eviction when max_entries exceeded."""
         # Create sync manager with max_entries=5
         sync = FileSyncManager(max_entries=5)
 
@@ -293,7 +292,7 @@ class TestFileSyncManager:
             assert f"doc{i}" in sync.file_metadata
 
     def test_lru_eviction_unlimited(self):
-        """Test that max_entries=0 disables LRU eviction"""
+        """Test that max_entries=0 disables LRU eviction."""
         sync = FileSyncManager(max_entries=0)
 
         # Register many files
@@ -304,7 +303,7 @@ class TestFileSyncManager:
         assert len(sync.file_metadata) == 20
 
     def test_lru_eviction_stats(self):
-        """Test that get_stats shows LRU eviction info"""
+        """Test that get_stats shows LRU eviction info."""
         sync = FileSyncManager(max_entries=10)
 
         # Register 8 files (below limit)
@@ -326,7 +325,7 @@ class TestFileSyncManager:
         assert stats["approaching_limit"] is True  # 10/10 = 100% >= 90%
 
     def test_lru_eviction_preserves_newest(self):
-        """Test that LRU eviction keeps newest entries"""
+        """Test that LRU eviction keeps newest entries."""
         sync = FileSyncManager(max_entries=3)
 
         # Register 5 files with distinguishable ingestion times
@@ -378,21 +377,21 @@ class TestFileSyncManager:
 
 
 class TestVersionManager:
-    """Test VersionManager functionality"""
+    """Test VersionManager functionality."""
 
     def setup_method(self):
-        """Initialize version manager with temp storage"""
+        """Initialize version manager with temp storage."""
         self.temp_dir = tempfile.mkdtemp()
         self.version_manager = VersionManager(storage_dir=self.temp_dir)
 
     def teardown_method(self):
-        """Clean up temp storage"""
+        """Clean up temp storage."""
         import shutil
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_add_version(self):
-        """Test adding a new version"""
+        """Test adding a new version."""
         # Use absolute path for security validation
         test_file_path = (
             os.path.abspath("/tmp/test_file.txt")
@@ -416,7 +415,7 @@ class TestVersionManager:
         assert version.file_path == test_file_path
 
     def test_add_multiple_versions(self):
-        """Test adding multiple versions of same document"""
+        """Test adding multiple versions of same document."""
         v1 = self.version_manager.add_version("doc", "Version 1", "check1")
         v2 = self.version_manager.add_version("doc", "Version 2", "check2")
         v3 = self.version_manager.add_version("doc", "Version 3", "check3")
@@ -427,7 +426,7 @@ class TestVersionManager:
         assert len(self.version_manager.versions["doc"]) == 3
 
     def test_get_version(self):
-        """Test getting specific version"""
+        """Test getting specific version."""
         self.version_manager.add_version("doc", "V1", "c1")
         self.version_manager.add_version("doc", "V2", "c2")
         self.version_manager.add_version("doc", "V3", "c3")
@@ -439,7 +438,7 @@ class TestVersionManager:
         assert v2.content == "V2"
 
     def test_get_version_invalid(self):
-        """Test getting invalid version"""
+        """Test getting invalid version."""
         self.version_manager.add_version("doc", "V1", "c1")
 
         # Non-existent doc
@@ -450,7 +449,7 @@ class TestVersionManager:
         assert self.version_manager.get_version("doc", 0) is None
 
     def test_get_latest_version(self):
-        """Test getting latest version"""
+        """Test getting latest version."""
         self.version_manager.add_version("doc", "V1", "c1")
         self.version_manager.add_version("doc", "V2", "c2")
         self.version_manager.add_version("doc", "V3", "c3")
@@ -462,7 +461,7 @@ class TestVersionManager:
         assert latest.content == "V3"
 
     def test_get_version_history(self):
-        """Test getting version history summary"""
+        """Test getting version history summary."""
         self.version_manager.add_version("doc", "V1" * 100, "c1")
         self.version_manager.add_version("doc", "V2" * 200, "c2")
 
@@ -476,7 +475,7 @@ class TestVersionManager:
         assert "timestamp" in history[0]
 
     def test_diff_versions(self):
-        """Test diffing between versions"""
+        """Test diffing between versions."""
         content1 = "Line 1\nLine 2\nLine 3\n"
         content2 = "Line 1\nModified Line 2\nLine 3\n"
 
@@ -497,7 +496,7 @@ class TestVersionManager:
         assert self.version_manager.diff_versions("nonexistent", 1, 2) is None
 
     def test_diff_with_current_file(self):
-        """Test diffing cached version with current file"""
+        """Test diffing cached version with current file."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Original content")
             temp_path = f.name
@@ -521,7 +520,7 @@ class TestVersionManager:
             os.unlink(temp_path)
 
     def test_diff_with_current_file_no_changes(self):
-        """Test diff when file hasn't changed"""
+        """Test diff when file hasn't changed."""
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Same content")
             temp_path = f.name
@@ -538,7 +537,7 @@ class TestVersionManager:
             os.unlink(temp_path)
 
     def test_get_all_documents(self):
-        """Test getting all document IDs"""
+        """Test getting all document IDs."""
         self.version_manager.add_version("doc1", "Content", "c1")
         self.version_manager.add_version("doc2", "Content", "c2")
         self.version_manager.add_version("doc3", "Content", "c3")
@@ -551,7 +550,7 @@ class TestVersionManager:
         assert "doc3" in all_docs
 
     def test_delete_versions(self):
-        """Test deleting all versions of a document"""
+        """Test deleting all versions of a document."""
         self.version_manager.add_version("doc", "V1", "c1")
         self.version_manager.add_version("doc", "V2", "c2")
 
@@ -562,7 +561,7 @@ class TestVersionManager:
         assert "doc" not in self.version_manager.versions
 
     def test_get_stats(self):
-        """Test getting storage statistics"""
+        """Test getting storage statistics."""
         self.version_manager.add_version("doc1", "A" * 1000, "c1")
         self.version_manager.add_version("doc1", "B" * 2000, "c2")
         self.version_manager.add_version("doc2", "C" * 500, "c3")
@@ -575,7 +574,7 @@ class TestVersionManager:
         assert stats["avg_versions_per_doc"] == 1.5
 
     def test_persistence_save_and_load(self):
-        """Test that versions persist to disk and reload"""
+        """Test that versions persist to disk and reload."""
         # Add versions
         self.version_manager.add_version("doc1", "Content 1", "c1")
         self.version_manager.add_version("doc1", "Content 2", "c2")
@@ -591,7 +590,7 @@ class TestVersionManager:
         assert latest.content == "Content 2"
 
     def test_automatic_pruning_on_add(self):
-        """Test automatic pruning when adding versions beyond max_versions"""
+        """Test automatic pruning when adding versions beyond max_versions."""
         # Create version manager with max_versions=5
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=5)
 
@@ -613,7 +612,7 @@ class TestVersionManager:
         assert last_version.content == "Version 7"
 
     def test_automatic_pruning_persists_to_disk(self):
-        """Test that automatic pruning removes versions from disk"""
+        """Test that automatic pruning removes versions from disk."""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=3)
 
         # Add 5 versions
@@ -676,7 +675,7 @@ class TestVersionManager:
         assert len(vm.versions["doc3"]) == 3
 
     def test_pruning_with_unlimited_max_versions(self):
-        """Test that max_versions=0 disables pruning"""
+        """Test that max_versions=0 disables pruning."""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=0)
 
         # Add many versions
@@ -691,7 +690,7 @@ class TestVersionManager:
         assert len(pruned) == 0
 
     def test_pruning_stats(self):
-        """Test that get_stats shows pruning info"""
+        """Test that get_stats shows pruning info."""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=5)
 
         # Add versions that exceed limit
@@ -709,7 +708,7 @@ class TestVersionManager:
         assert stats["potential_savings_mb"] == 0  # Already pruned
 
     def test_pruning_memory_efficiency(self):
-        """Test that pruning actually reduces memory usage"""
+        """Test that pruning actually reduces memory usage."""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=10)
 
         # Add 50 versions with significant content
@@ -728,7 +727,7 @@ class TestVersionManager:
         assert total_size < 20000  # 20KB threshold
 
     def test_pruning_preserves_version_ids(self):
-        """Test that pruning preserves correct version_id numbering"""
+        """Test that pruning preserves correct version_id numbering."""
         vm = VersionManager(storage_dir=self.temp_dir, max_versions=3)
 
         # Add 7 versions
@@ -748,10 +747,10 @@ class TestVersionManager:
 
 
 class TestACEContextManager:
-    """Tests for ACEContextManager LRU eviction"""
+    """Tests for ACEContextManager LRU eviction."""
 
     def test_basic_add_and_get(self):
-        """Test basic add and get operations"""
+        """Test basic add and get operations."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=5)
@@ -768,7 +767,7 @@ class TestACEContextManager:
         assert len(manager) == 2
 
     def test_automatic_lru_eviction(self):
-        """Test automatic LRU eviction when max_contexts exceeded"""
+        """Test automatic LRU eviction when max_contexts exceeded."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=3)
@@ -786,7 +785,7 @@ class TestACEContextManager:
         assert "ctx4" in manager
 
     def test_access_tracking_moves_to_end(self):
-        """Test that accessing a context marks it as recently used"""
+        """Test that accessing a context marks it as recently used."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=3)
@@ -832,7 +831,7 @@ class TestACEContextManager:
         assert "ctx4" in manager
 
     def test_unlimited_mode(self):
-        """Test that max_contexts=0 disables eviction"""
+        """Test that max_contexts=0 disables eviction."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=0)
@@ -866,7 +865,7 @@ class TestACEContextManager:
         assert stats["approaching_limit"] is False  # 3/5 = 60% < 90%
 
     def test_approaching_limit_warning(self):
-        """Test approaching_limit warning (> 90% capacity)"""
+        """Test approaching_limit warning (> 90% capacity)."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=10)
@@ -884,7 +883,7 @@ class TestACEContextManager:
         assert stats["approaching_limit"] is True  # 10/10 = 100% (> 90%)
 
     def test_eviction_order(self):
-        """Test that eviction happens in correct LRU order"""
+        """Test that eviction happens in correct LRU order."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=5)
@@ -914,7 +913,7 @@ class TestACEContextManager:
         assert "ctx7" in manager
 
     def test_stats_unlimited_mode(self):
-        """Test get_stats with unlimited mode"""
+        """Test get_stats with unlimited mode."""
         from src.server import ACEContextManager
 
         manager = ACEContextManager(max_contexts=0)
@@ -931,22 +930,22 @@ class TestACEContextManager:
 
 
 class TestIntegration:
-    """Integration tests for FileSyncManager + VersionManager"""
+    """Integration tests for FileSyncManager + VersionManager."""
 
     def setup_method(self):
-        """Initialize both managers"""
+        """Initialize both managers."""
         self.temp_dir = tempfile.mkdtemp()
         self.sync_manager = FileSyncManager()
         self.version_manager = VersionManager(storage_dir=self.temp_dir)
 
     def teardown_method(self):
-        """Clean up"""
+        """Clean up."""
         import shutil
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_full_workflow(self):
-        """Test complete workflow: register, version, modify, detect, diff"""
+        """Test complete workflow: register, version, modify, detect, diff."""
         # Create a file
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
             f.write("Original document content")
@@ -1006,18 +1005,18 @@ class TestIntegration:
 
 
 class TestThreadSafety:
-    """Test thread safety of FileSyncManager"""
+    """Test thread safety of FileSyncManager."""
 
     def setup_method(self):
-        """Initialize sync manager for each test"""
+        """Initialize sync manager for each test."""
         self.sync_manager = FileSyncManager()
         self.errors = []  # Track errors from threads
 
     def test_concurrent_register_file(self):
-        """Test concurrent file registration doesn't cause race conditions"""
+        """Test concurrent file registration doesn't cause race conditions."""
 
         def register_files(thread_id, count):
-            """Register multiple files from a thread"""
+            """Register multiple files from a thread."""
             try:
                 for i in range(count):
                     doc_id = f"thread{thread_id}_doc{i}"
@@ -1044,7 +1043,7 @@ class TestThreadSafety:
         assert len(self.sync_manager.file_metadata) == 200
 
     def test_concurrent_check_sync(self):
-        """Test concurrent sync checking doesn't cause race conditions"""
+        """Test concurrent sync checking doesn't cause race conditions."""
 
         # Pre-register some files
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
@@ -1060,7 +1059,7 @@ class TestThreadSafety:
                 )
 
             def check_sync_repeatedly(thread_id, iterations):
-                """Check sync status repeatedly from a thread"""
+                """Check sync status repeatedly from a thread."""
                 try:
                     for _ in range(iterations):
                         for i in range(50):
@@ -1086,7 +1085,7 @@ class TestThreadSafety:
             os.unlink(temp_path)
 
     def test_concurrent_mixed_operations(self):
-        """Test concurrent mixed operations (register, check, remove, export)"""
+        """Test concurrent mixed operations (register, check, remove, export)."""
 
         def register_worker(thread_id):
             try:
@@ -1105,7 +1104,7 @@ class TestThreadSafety:
                 self.errors.append(f"Check thread {thread_id}: {e}")
 
         def remove_worker(thread_id):
-            """Remove metadata"""
+            """Remove metadata."""
             try:
                 for i in range(10):
                     self.sync_manager.remove_metadata(f"remove_{thread_id}_{i}")
@@ -1113,7 +1112,7 @@ class TestThreadSafety:
                 self.errors.append(f"Remove thread {thread_id}: {e}")
 
         def export_worker(thread_id):
-            """Export metadata"""
+            """Export metadata."""
             try:
                 for _ in range(10):
                     self.sync_manager.export_metadata()
@@ -1171,14 +1170,14 @@ class TestThreadSafety:
         assert len(self.errors) == 0, f"Errors occurred: {self.errors}"
 
     def test_concurrent_iteration_safety(self):
-        """Test that iteration doesn't fail when dict is modified concurrently"""
+        """Test that iteration doesn't fail when dict is modified concurrently."""
 
         # Pre-register files
         for i in range(100):
             self.sync_manager.register_file(f"doc{i}", None, f"Content {i}")
 
         def modifier_thread():
-            """Add and remove files while others iterate"""
+            """Add and remove files while others iterate."""
             try:
                 for i in range(50):
                     self.sync_manager.register_file(f"new_doc{i}", None, "New content")
@@ -1187,7 +1186,7 @@ class TestThreadSafety:
                 self.errors.append(f"Modifier: {e}")
 
         def iterator_thread(thread_id):
-            """Iterate over files"""
+            """Iterate over files."""
             try:
                 for _ in range(20):
                     self.sync_manager.get_stale_documents()

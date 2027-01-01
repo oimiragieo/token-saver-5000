@@ -1,6 +1,7 @@
 """Create prompts with which a client can ask its language model to rewrite a text.
 
-The server itself does not call a language model."""
+The server itself does not call a language model.
+"""
 
 from typing import List, Optional
 

@@ -66,57 +66,57 @@ const increment = () => {
 
 
 class TestCodeLanguageDetection:
-    """Test language detection from file extensions"""
+    """Test language detection from file extensions."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         with patch("src.code_compressor.EmbeddingManager"):
             self.compressor = CodeSemanticCompressor()
 
     def test_detect_python_language(self):
-        """Test Python file detection"""
+        """Test Python file detection."""
         assert self.compressor.detect_language("test.py") == CodeLanguage.PYTHON
 
     def test_detect_javascript_language(self):
-        """Test JavaScript file detection"""
+        """Test JavaScript file detection."""
         assert self.compressor.detect_language("app.js") == CodeLanguage.JAVASCRIPT
         assert self.compressor.detect_language("app.jsx") == CodeLanguage.JAVASCRIPT
 
     def test_detect_typescript_language(self):
-        """Test TypeScript file detection"""
+        """Test TypeScript file detection."""
         assert self.compressor.detect_language("app.ts") == CodeLanguage.TYPESCRIPT
         assert self.compressor.detect_language("app.tsx") == CodeLanguage.TYPESCRIPT
 
     def test_detect_java_language(self):
-        """Test Java file detection"""
+        """Test Java file detection."""
         assert self.compressor.detect_language("Main.java") == CodeLanguage.JAVA
 
     def test_detect_cpp_language(self):
-        """Test C++ file detection"""
+        """Test C++ file detection."""
         assert self.compressor.detect_language("main.cpp") == CodeLanguage.CPP
         assert self.compressor.detect_language("main.cc") == CodeLanguage.CPP
         assert self.compressor.detect_language("main.h") == CodeLanguage.CPP
         assert self.compressor.detect_language("main.hpp") == CodeLanguage.CPP
 
     def test_detect_go_language(self):
-        """Test Go file detection"""
+        """Test Go file detection."""
         assert self.compressor.detect_language("main.go") == CodeLanguage.GO
 
     def test_detect_rust_language(self):
-        """Test Rust file detection"""
+        """Test Rust file detection."""
         assert self.compressor.detect_language("main.rs") == CodeLanguage.RUST
 
     def test_detect_unknown_language(self):
-        """Test unknown file extension"""
+        """Test unknown file extension."""
         assert self.compressor.detect_language("unknown.xyz") == CodeLanguage.UNKNOWN
         assert self.compressor.detect_language("README.md") == CodeLanguage.UNKNOWN
 
 
 class TestPythonCodeChunking:
-    """Test AST-based Python code chunking"""
+    """Test AST-based Python code chunking."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         with patch("src.code_compressor.EmbeddingManager"):
             self.compressor = CodeSemanticCompressor()
 
@@ -133,7 +133,7 @@ class TestPythonCodeChunking:
         assert "sklearn.metrics.accuracy_score" in import_chunk.dependencies
 
     def test_chunk_python_code_extracts_functions(self):
-        """Test that Python functions are extracted with docstrings"""
+        """Test that Python functions are extracted with docstrings."""
         chunks = self.compressor.chunk_python_code(SAMPLE_PYTHON_CODE, "test_file")
 
         # Should have function chunks
@@ -150,7 +150,7 @@ class TestPythonCodeChunking:
         assert preprocess_chunk.end_line > preprocess_chunk.start_line
 
     def test_chunk_python_code_extracts_classes(self):
-        """Test that Python classes are extracted with methods"""
+        """Test that Python classes are extracted with methods."""
         chunks = self.compressor.chunk_python_code(SAMPLE_PYTHON_CODE, "test_file")
 
         # Should have class chunks
@@ -168,7 +168,7 @@ class TestPythonCodeChunking:
         assert "forward" in nn_chunk.dependencies
 
     def test_chunk_python_code_extracts_function_dependencies(self):
-        """Test that function calls are tracked as dependencies"""
+        """Test that function calls are tracked as dependencies."""
         chunks = self.compressor.chunk_python_code(SAMPLE_PYTHON_CODE, "test_file")
 
         # Check forward method has dependencies
@@ -181,7 +181,7 @@ class TestPythonCodeChunking:
             assert "dot" in forward_chunk.dependencies
 
     def test_chunk_python_code_with_syntax_error_falls_back(self):
-        """Test that syntax errors trigger line-based fallback"""
+        """Test that syntax errors trigger line-based fallback."""
         chunks = self.compressor.chunk_python_code(SAMPLE_PYTHON_SYNTAX_ERROR, "broken_file")
 
         # Should fall back to line-based chunking
@@ -231,7 +231,7 @@ class TestPythonCodeChunking:
         )
 
     def test_chunk_python_code_preserves_chunk_ids(self):
-        """Test that chunk IDs are properly formatted with :: separator"""
+        """Test that chunk IDs are properly formatted with :: separator."""
         chunks = self.compressor.chunk_python_code(SAMPLE_PYTHON_CODE, "test_file")
 
         for chunk in chunks:
@@ -315,10 +315,10 @@ class TestPythonCodeChunking:
 
 
 class TestJavaScriptCodeChunking:
-    """Test regex-based JavaScript code chunking"""
+    """Test regex-based JavaScript code chunking."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         with patch("src.code_compressor.EmbeddingManager"):
             self.compressor = CodeSemanticCompressor()
 
@@ -342,7 +342,7 @@ class TestJavaScriptCodeChunking:
         assert len(func_chunks) >= 1
 
     def test_chunk_javascript_code_extracts_jsdoc(self):
-        """Test that JSDoc comments are extracted as docstrings"""
+        """Test that JSDoc comments are extracted as docstrings."""
         chunks = self.compressor.chunk_javascript_code(SAMPLE_JAVASCRIPT_CODE, "app.js")
 
         docs = {c.name: c.docstring for c in chunks if c.chunk_type == "function"}
@@ -367,10 +367,10 @@ class TestJavaScriptCodeChunking:
 
 
 class TestLineBasedChunking:
-    """Test fallback line-based chunking"""
+    """Test fallback line-based chunking."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         with patch("src.code_compressor.EmbeddingManager"):
             self.compressor = CodeSemanticCompressor()
 
@@ -383,7 +383,7 @@ class TestLineBasedChunking:
         assert all(c.chunk_type == "block" for c in chunks)
 
     def test_chunk_by_lines_respects_chunk_size(self):
-        """Test that chunks respect the specified line count"""
+        """Test that chunks respect the specified line count."""
         code = "\n".join([f"line {i}" for i in range(100)])
         chunks = self.compressor._chunk_by_lines(code, "test_file", lines_per_chunk=30)
 
@@ -397,7 +397,7 @@ class TestLineBasedChunking:
         assert len(last_chunk_lines) == 10
 
     def test_chunk_by_lines_assigns_correct_line_numbers(self):
-        """Test that start_line and end_line are correctly assigned"""
+        """Test that start_line and end_line are correctly assigned."""
         code = "\n".join([f"line {i}" for i in range(100)])
         chunks = self.compressor._chunk_by_lines(code, "test_file", lines_per_chunk=25)
 
@@ -420,10 +420,10 @@ class TestLineBasedChunking:
 
 @patch("src.code_compressor.EmbeddingManager")
 class TestCodeIngestion:
-    """Test main ingest_code_file method"""
+    """Test main ingest_code_file method."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         # Create mock embedding manager and model
         self.mock_embedding_manager = Mock()
         self.mock_model = Mock()
@@ -437,7 +437,7 @@ class TestCodeIngestion:
         self.mock_embedding_manager.get_code_embedder.return_value = self.mock_model
 
     def test_ingest_python_code_file(self, mock_embedding_manager_class):
-        """Test successful Python code ingestion"""
+        """Test successful Python code ingestion."""
         # Configure mock
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
@@ -464,7 +464,7 @@ class TestCodeIngestion:
         assert "test_py" in compressor.graphs
 
     def test_ingest_javascript_code_file(self, mock_embedding_manager_class):
-        """Test successful JavaScript code ingestion"""
+        """Test successful JavaScript code ingestion."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -479,7 +479,7 @@ class TestCodeIngestion:
         assert stats["total_chunks"] > 0
 
     def test_ingest_code_with_unknown_language(self, mock_embedding_manager_class):
-        """Test ingestion with unknown language falls back to line-based chunking"""
+        """Test ingestion with unknown language falls back to line-based chunking."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -494,7 +494,7 @@ class TestCodeIngestion:
         assert stats["chunk_types"]["blocks"] > 0
 
     def test_ingest_code_without_filepath(self, mock_embedding_manager_class):
-        """Test ingestion without filepath uses UNKNOWN language"""
+        """Test ingestion without filepath uses UNKNOWN language."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -507,7 +507,7 @@ class TestCodeIngestion:
         assert stats["language"] == "unknown"
 
     def test_ingest_code_generates_embeddings(self, mock_embedding_manager_class):
-        """Test that embeddings are generated for all chunks"""
+        """Test that embeddings are generated for all chunks."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -522,7 +522,7 @@ class TestCodeIngestion:
             assert chunk.embedding.shape == (384,)  # Embedding dimension
 
     def test_ingest_code_builds_dependency_graph(self, mock_embedding_manager_class):
-        """Test that dependency edges are created between chunks"""
+        """Test that dependency edges are created between chunks."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -536,7 +536,7 @@ class TestCodeIngestion:
         assert graph.number_of_edges() > 0
 
     def test_ingest_code_calculates_importance_scores(self, mock_embedding_manager_class):
-        """Test that PageRank importance scores are calculated"""
+        """Test that PageRank importance scores are calculated."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -551,7 +551,7 @@ class TestCodeIngestion:
             assert chunk.importance <= 1.0
 
     def test_ingest_code_stores_metadata(self, mock_embedding_manager_class):
-        """Test that optional metadata is stored"""
+        """Test that optional metadata is stored."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -570,10 +570,10 @@ class TestCodeIngestion:
 
 @patch("src.code_compressor.EmbeddingManager")
 class TestCodeSkeleton:
-    """Test code skeleton generation"""
+    """Test code skeleton generation."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         self.mock_embedding_manager = Mock()
         self.mock_model = Mock()
 
@@ -584,7 +584,7 @@ class TestCodeSkeleton:
         self.mock_embedding_manager.get_code_embedder.return_value = self.mock_model
 
     def test_generate_code_skeleton_shows_imports(self, mock_embedding_manager_class):
-        """Test that skeleton always shows imports first"""
+        """Test that skeleton always shows imports first."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -599,7 +599,7 @@ class TestCodeSkeleton:
         assert "numpy" in skeleton or "sklearn" in skeleton
 
     def test_generate_code_skeleton_shows_top_chunks(self, mock_embedding_manager_class):
-        """Test that skeleton shows top N important chunks"""
+        """Test that skeleton shows top N important chunks."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -625,7 +625,7 @@ class TestCodeSkeleton:
         assert "importance:" in skeleton
 
     def test_generate_code_skeleton_shows_docstrings(self, mock_embedding_manager_class):
-        """Test that skeleton includes docstring summaries when chunks have them"""
+        """Test that skeleton includes docstring summaries when chunks have them."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -663,7 +663,7 @@ class TestCodeSkeleton:
         assert "Doc:" not in skeleton
 
     def test_generate_code_skeleton_for_nonexistent_file(self, mock_embedding_manager_class):
-        """Test that skeleton generation fails gracefully for missing files"""
+        """Test that skeleton generation fails gracefully for missing files."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -674,10 +674,10 @@ class TestCodeSkeleton:
 
 @patch("src.code_compressor.EmbeddingManager")
 class TestCodeSearch:
-    """Test semantic code search"""
+    """Test semantic code search."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         self.mock_embedding_manager = Mock()
         self.mock_model = Mock()
 
@@ -697,7 +697,7 @@ class TestCodeSearch:
         self.mock_embedding_manager.get_code_embedder.return_value = self.mock_model
 
     def test_search_code_returns_results(self, mock_embedding_manager_class):
-        """Test that code search returns similarity-ranked results"""
+        """Test that code search returns similarity-ranked results."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -717,7 +717,7 @@ class TestCodeSearch:
             assert 0.0 <= score <= 1.0
 
     def test_search_code_filters_by_file_id(self, mock_embedding_manager_class):
-        """Test that search can be restricted to specific file"""
+        """Test that search can be restricted to specific file."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -732,7 +732,7 @@ class TestCodeSearch:
             assert chunk_id.startswith("file1::")
 
     def test_search_code_returns_sorted_results(self, mock_embedding_manager_class):
-        """Test that results are sorted by similarity score"""
+        """Test that results are sorted by similarity score."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -749,10 +749,10 @@ class TestCodeSearch:
 
 @patch("src.code_compressor.EmbeddingManager")
 class TestCodeChunkRetrieval:
-    """Test get_code_chunk method"""
+    """Test get_code_chunk method."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         self.mock_embedding_manager = Mock()
         self.mock_model = Mock()
 
@@ -763,7 +763,7 @@ class TestCodeChunkRetrieval:
         self.mock_embedding_manager.get_code_embedder.return_value = self.mock_model
 
     def test_get_code_chunk_returns_full_code(self, mock_embedding_manager_class):
-        """Test that get_code_chunk returns complete chunk details"""
+        """Test that get_code_chunk returns complete chunk details."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -782,7 +782,7 @@ class TestCodeChunkRetrieval:
         assert "Code:" in result
 
     def test_get_code_chunk_includes_docstring(self, mock_embedding_manager_class):
-        """Test that docstrings are included when present"""
+        """Test that docstrings are included when present."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -800,7 +800,7 @@ class TestCodeChunkRetrieval:
             assert "Documentation:" in result
 
     def test_get_code_chunk_shows_line_numbers(self, mock_embedding_manager_class):
-        """Test that line numbers are shown"""
+        """Test that line numbers are shown."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -815,7 +815,7 @@ class TestCodeChunkRetrieval:
         assert "Lines:" in result
 
     def test_get_code_chunk_shows_dependencies(self, mock_embedding_manager_class):
-        """Test that dependencies are listed"""
+        """Test that dependencies are listed."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -831,7 +831,7 @@ class TestCodeChunkRetrieval:
             assert "Dependencies:" in result
 
     def test_get_code_chunk_for_nonexistent_chunk(self, mock_embedding_manager_class):
-        """Test that missing chunks are handled gracefully"""
+        """Test that missing chunks are handled gracefully."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -845,10 +845,10 @@ class TestCodeChunkRetrieval:
 # Edge case tests
 @patch("src.code_compressor.EmbeddingManager")
 class TestCodeCompressorEdgeCases:
-    """Test edge cases and error handling"""
+    """Test edge cases and error handling."""
 
     def setup_method(self):
-        """Set up test fixtures"""
+        """Set up test fixtures."""
         self.mock_embedding_manager = Mock()
         self.mock_model = Mock()
 
@@ -859,7 +859,7 @@ class TestCodeCompressorEdgeCases:
         self.mock_embedding_manager.get_code_embedder.return_value = self.mock_model
 
     def test_empty_code_file(self, mock_embedding_manager_class):
-        """Test ingestion of empty code file"""
+        """Test ingestion of empty code file."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -871,7 +871,7 @@ class TestCodeCompressorEdgeCases:
         assert stats["total_chunks"] >= 0
 
     def test_code_with_only_comments(self, mock_embedding_manager_class):
-        """Test ingestion of file with only comments"""
+        """Test ingestion of file with only comments."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -885,7 +885,7 @@ class TestCodeCompressorEdgeCases:
         assert stats["file_id"] == "comments"
 
     def test_very_long_code_file(self, mock_embedding_manager_class):
-        """Test ingestion of very long code file"""
+        """Test ingestion of very long code file."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -907,7 +907,7 @@ def function_{i}(x):
         assert stats["chunk_types"]["functions"] == 100
 
     def test_code_with_unicode_characters(self, mock_embedding_manager_class):
-        """Test ingestion of code with unicode characters"""
+        """Test ingestion of code with unicode characters."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()
@@ -927,7 +927,7 @@ def greet(name):
         assert stats["total_chunks"] > 0
 
     def test_search_with_no_chunks(self, mock_embedding_manager_class):
-        """Test search on empty compressor"""
+        """Test search on empty compressor."""
         mock_embedding_manager_class.return_value = self.mock_embedding_manager
 
         compressor = CodeSemanticCompressor()

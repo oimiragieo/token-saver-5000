@@ -1,6 +1,7 @@
 """Separate in-memory registries for each account.
 
-The transport authenticates the account and sets it for the request."""
+The transport authenticates the account and sets it for the request.
+"""
 
 from __future__ import annotations
 

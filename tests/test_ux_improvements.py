@@ -12,10 +12,10 @@ from src.compression_advisor import CompressionAdvisor, estimate_compression_siz
 
 
 class TestFidelityAdvisor:
-    """Test fidelity level recommendation system"""
+    """Test fidelity level recommendation system."""
 
     def test_quick_summary_use_case(self):
-        """Quick summary should recommend ABSTRACT"""
+        """Quick summary should recommend ABSTRACT."""
         advisor = FidelityAdvisor()
         rec = advisor.recommend(UseCase.QUICK_SUMMARY, num_nodes=3)
 
@@ -24,7 +24,7 @@ class TestFidelityAdvisor:
         assert "ABSTRACT" in rec.reasoning.upper()
 
     def test_question_answering_use_case(self):
-        """Question answering should recommend DETAILED"""
+        """Question answering should recommend DETAILED."""
         advisor = FidelityAdvisor()
         rec = advisor.recommend(UseCase.QUESTION_ANSWERING, num_nodes=5)
 
@@ -32,7 +32,7 @@ class TestFidelityAdvisor:
         assert rec.token_estimate == 500  # 5 nodes × 100 tokens/node
 
     def test_exact_quotes_use_case(self):
-        """Exact quotes should recommend RAW"""
+        """Exact quotes should recommend RAW."""
         advisor = FidelityAdvisor()
         rec = advisor.recommend(UseCase.EXACT_QUOTES, num_nodes=2)
 
@@ -40,7 +40,7 @@ class TestFidelityAdvisor:
         assert "RAW" in rec.reasoning or "exact" in rec.reasoning.lower()
 
     def test_token_budget_downgrade(self):
-        """Budget constraints should downgrade fidelity"""
+        """Budget constraints should downgrade fidelity."""
         advisor = FidelityAdvisor()
 
         # Without budget: DETAILED for Q&A
@@ -75,7 +75,7 @@ class TestFidelityAdvisor:
         assert rec_complex.recommended_level.value >= rec_medium.recommended_level.value
 
     def test_alternatives_provided(self):
-        """Recommendations should include alternatives"""
+        """Recommendations should include alternatives."""
         advisor = FidelityAdvisor()
         rec = advisor.recommend(UseCase.QUESTION_ANSWERING, num_nodes=3)
 
@@ -84,7 +84,7 @@ class TestFidelityAdvisor:
         assert any("Save" in alt["trade_off"] for alt in rec.alternatives)
 
     def test_token_estimate_accuracy(self):
-        """Token estimates should match expected values"""
+        """Token estimates should match expected values."""
         advisor = FidelityAdvisor()
 
         # ABSTRACT: 10 tokens/node
@@ -102,10 +102,10 @@ class TestFidelityAdvisor:
 
 
 class TestSmartError:
-    """Test fuzzy matching error messages"""
+    """Test fuzzy matching error messages."""
 
     def test_file_id_fuzzy_match_typo(self):
-        """Typo in file_id should suggest correction"""
+        """Typo in file_id should suggest correction."""
         available = ["quantum_paper", "neural_nets", "blockchain_intro"]
         error = SmartError.file_id_not_found("quantum_papper", available)
 
@@ -114,7 +114,7 @@ class TestSmartError:
         assert "Did you mean" in error_msg
 
     def test_file_id_no_match(self):
-        """Very different file_id should still show available"""
+        """Very different file_id should still show available."""
         available = ["quantum_paper", "neural_nets"]
         error = SmartError.file_id_not_found("totally_different", available)
 
@@ -123,7 +123,7 @@ class TestSmartError:
         assert "quantum_paper" in error_msg or "neural_nets" in error_msg
 
     def test_node_id_fuzzy_match(self):
-        """Node ID typo should suggest correction"""
+        """Node ID typo should suggest correction."""
         available = ["quantum_paper_n0", "quantum_paper_n1", "quantum_paper_n2"]
         error = SmartError.node_id_not_found("quantum_paper_n99", available, "quantum_paper")
 
@@ -132,7 +132,7 @@ class TestSmartError:
         assert "quantum_paper" in error_msg
 
     def test_enum_value_fuzzy_match(self):
-        """Enum typo should suggest correction"""
+        """Enum typo should suggest correction."""
         valid = ["ABSTRACT", "OUTLINE", "STRUCTURE", "DETAILED", "RAW"]
         error = SmartError.invalid_enum_value("DETALED", valid, "fidelity_level")
 
@@ -141,7 +141,7 @@ class TestSmartError:
         assert "Did you mean" in error_msg
 
     def test_invalid_parameter_message(self):
-        """Invalid parameter should have clear message"""
+        """Invalid parameter should have clear message."""
         error = SmartError.invalid_parameter("num_nodes", -5, "positive integer", "between 1-1000")
 
         error_msg = str(error)
@@ -151,7 +151,7 @@ class TestSmartError:
         assert "between 1-1000" in error_msg
 
     def test_missing_required_field(self):
-        """Missing field should have clear message"""
+        """Missing field should have clear message."""
         error = SmartError.missing_required_field("file_id", "ingest_context")
         assert str(error).count("Tip:") == 1
 
@@ -160,7 +160,7 @@ class TestSmartError:
         assert "required" in error_msg.lower()
 
     def test_convenience_functions(self):
-        """Convenience functions should work"""
+        """Convenience functions should work."""
         # Test suggest_file_id
         suggestion = suggest_file_id("quantum_papper", ["quantum_paper", "neural_nets"])
         assert "quantum_paper" in suggestion
@@ -181,7 +181,7 @@ class TestSmartError:
 
 
 class TestCompressionAdvisor:
-    """Test compression size estimation"""
+    """Test compression size estimation."""
 
     def test_small_document_warning(self):
         """Tiny documents should advise sending as-is."""
@@ -194,7 +194,7 @@ class TestCompressionAdvisor:
         assert "as-is" in estimate.reasoning
 
     def test_medium_document_estimate(self):
-        """Medium documents should have high confidence"""
+        """Medium documents should have high confidence."""
         advisor = CompressionAdvisor()
         # Create ~500 token document
         text = "Quantum computing uses qubits for parallel computation. " * 50
@@ -207,7 +207,7 @@ class TestCompressionAdvisor:
         assert 1.0 <= estimate.compression_ratio < 2.5
 
     def test_large_document_estimate(self):
-        """Large documents should predict high compression"""
+        """Large documents should predict high compression."""
         advisor = CompressionAdvisor()
         # Create ~2000 token document
         text = "Quantum error correction codes protect quantum information. " * 200
@@ -219,7 +219,7 @@ class TestCompressionAdvisor:
         assert 1.0 <= estimate.compression_ratio < 2.5
 
     def test_redundancy_detection(self):
-        """High redundancy should increase compression estimate"""
+        """High redundancy should increase compression estimate."""
         advisor = CompressionAdvisor()
 
         # Low redundancy: unique sentences
@@ -235,7 +235,7 @@ class TestCompressionAdvisor:
         assert est_repetitive.compression_ratio > est_unique.compression_ratio
 
     def test_structure_detection(self):
-        """Structured documents should score higher"""
+        """Structured documents should score higher."""
         advisor = CompressionAdvisor()
 
         # Structured: headers, paragraphs
@@ -266,7 +266,7 @@ Many potential uses exist.
         assert structure_score_structured > structure_score_unstructured
 
     def test_best_worst_case_scenarios(self):
-        """Estimates should include range"""
+        """Estimates should include range."""
         advisor = CompressionAdvisor()
         text = "Medium length document. " * 100
 
@@ -278,7 +278,7 @@ Many potential uses exist.
         assert estimate.worst_case["ratio"] < estimate.compression_ratio
 
     def test_format_estimate_output(self):
-        """Formatted output should be readable"""
+        """Formatted output should be readable."""
         advisor = CompressionAdvisor()
         text = "Test document. " * 50
 
@@ -291,7 +291,7 @@ Many potential uses exist.
         assert "WORST CASE" in formatted
 
     def test_functional_interface(self):
-        """Convenience function should work"""
+        """Convenience function should work."""
         text = "Test document. " * 50
         result = estimate_compression_size(text)
 
@@ -306,10 +306,10 @@ Many potential uses exist.
 
 
 class TestUXIntegration:
-    """Test UX features working together"""
+    """Test UX features working together."""
 
     def test_fidelity_recommendation_with_estimate(self):
-        """Fidelity advisor + compression advisor integration"""
+        """Fidelity advisor + compression advisor integration."""
         # Scenario: User wants to know best fidelity for document
         text = "Quantum paper content. " * 100
 
@@ -330,7 +330,7 @@ class TestUXIntegration:
         assert fid_rec.token_estimate <= 300
 
     def test_error_message_improvements(self):
-        """Smart errors should be actionable"""
+        """Smart errors should be actionable."""
         # Simulate common user error: typo in file_id
         available_files = ["quantum_paper_v1", "neural_nets_doc", "blockchain_research"]
 

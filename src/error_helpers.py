@@ -9,8 +9,7 @@ from typing import List, Optional, Any
 
 
 class SmartError:
-    """
-    Generates helpful error messages with fuzzy-matched suggestions.
+    """Generates helpful error messages with fuzzy-matched suggestions.
 
     Uses Python's difflib.get_close_matches() to find similar values
     when users make typos or misremember exact names.
@@ -30,8 +29,7 @@ class SmartError:
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
-        """
-        Generate error for invalid file_id with fuzzy match suggestions.
+        """Generate error for invalid file_id with fuzzy match suggestions.
 
         Args:
             invalid_id: The file_id that wasn't found
@@ -80,8 +78,7 @@ class SmartError:
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
-        """
-        Generate error for invalid node_id with fuzzy match suggestions.
+        """Generate error for invalid node_id with fuzzy match suggestions.
 
         Args:
             invalid_id: The node_id that wasn't found
@@ -130,8 +127,7 @@ class SmartError:
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
-        """
-        Generate error for invalid enum value with fuzzy match suggestions.
+        """Generate error for invalid enum value with fuzzy match suggestions.
 
         Args:
             invalid_value: The value that wasn't recognized
@@ -178,8 +174,7 @@ class SmartError:
         expected_type: str,
         constraints: Optional[str] = None,
     ) -> ValueError:
-        """
-        Generate error for invalid parameter value.
+        """Generate error for invalid parameter value.
 
         Args:
             param_name: Name of the parameter
@@ -210,8 +205,7 @@ class SmartError:
 
     @staticmethod
     def missing_required_field(field_name: str, parent_object: str = "input") -> ValueError:
-        """
-        Generate error for missing required field.
+        """Generate error for missing required field.
 
         Args:
             field_name: Name of the missing field
@@ -232,8 +226,7 @@ class SmartError:
 
 # Convenience functions for backward compatibility
 def suggest_file_id(invalid_id: str, available_ids: List[str]) -> str:
-    """
-    Get fuzzy-matched suggestions for file_id.
+    """Get fuzzy-matched suggestions for file_id.
 
     Args:
         invalid_id: The file_id that wasn't found
@@ -253,8 +246,7 @@ def suggest_file_id(invalid_id: str, available_ids: List[str]) -> str:
 
 
 def suggest_node_id(invalid_id: str, available_ids: List[str]) -> str:
-    """
-    Get fuzzy-matched suggestions for node_id.
+    """Get fuzzy-matched suggestions for node_id.
 
     Args:
         invalid_id: The node_id that wasn't found
@@ -274,8 +266,7 @@ def suggest_node_id(invalid_id: str, available_ids: List[str]) -> str:
 
 
 def suggest_enum(invalid_value: str, valid_values: List[str]) -> str:
-    """
-    Get fuzzy-matched suggestions for enum value.
+    """Get fuzzy-matched suggestions for enum value.
 
     Args:
         invalid_value: The value that wasn't recognized

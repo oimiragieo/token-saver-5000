@@ -1,5 +1,4 @@
-"""
-Health checks for the HTTP server.
+"""Health checks for the HTTP server.
 
 ``HealthChecker`` has three checks: liveness (the process runs), readiness (the embedding model,
 storage, cache and disk space are usable) and diagnostics (readiness, operation latencies, error
@@ -53,8 +52,7 @@ class ComponentHealth:
 
 
 class HealthChecker:
-    """
-    Run the health checks and record operation metrics.
+    """Run the health checks and record operation metrics.
 
     Readiness and diagnostics results are reused for 10 seconds, because a check runs the
     embedding model and writes a file.
@@ -85,17 +83,14 @@ class HealthChecker:
         return cls._instance
 
     def check_liveness(self) -> Dict[str, Any]:
-        """
-        Return the status "healthy" and the current time, without checking any component.
-        """
+        """Return the status "healthy" and the current time, without checking any component."""
         return {
             "status": HealthStatus.HEALTHY.value,
             "timestamp": _format_time(datetime.now(timezone.utc)),
         }
 
     def check_readiness(self) -> Dict[str, Any]:
-        """
-        Check the embedding model, storage, cache and disk space.
+        """Check the embedding model, storage, cache and disk space.
 
         The overall status is "unhealthy" when one component is unhealthy, and "degraded" when
         one is degraded.
@@ -144,8 +139,7 @@ class HealthChecker:
         return result
 
     def get_diagnostics(self) -> Dict[str, Any]:
-        """
-        Return the readiness result with latencies, error rates and resource usage.
+        """Return the readiness result with latencies, error rates and resource usage.
 
         Returns:
             Dict with the readiness result, ``performance`` and ``resources``
@@ -181,8 +175,7 @@ class HealthChecker:
         return diagnostics
 
     def check_component(self, component_name: str) -> Optional[ComponentHealth]:
-        """
-        Check one component.
+        """Check one component.
 
         Args:
             component_name: Name of component (embedding_manager, persistence, cache, disk_space)
@@ -203,8 +196,7 @@ class HealthChecker:
         return None
 
     def record_operation_latency(self, operation: str, latency_seconds: float):
-        """
-        Record the duration of an operation. The last 1000 values per operation are kept.
+        """Record the duration of an operation. The last 1000 values per operation are kept.
 
         Args:
             operation: Operation name (e.g., "compress", "ingest", "expand")

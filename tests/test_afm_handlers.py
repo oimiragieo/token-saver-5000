@@ -20,7 +20,7 @@ from src.handlers.afm_handlers import (
 
 @dataclass
 class MockPackingStats:
-    """Mock packing statistics from AFM"""
+    """Mock packing statistics from AFM."""
 
     total_messages: int
     full_count: int
@@ -39,7 +39,7 @@ class MockPackingStats:
 
 @pytest.fixture
 def mock_context():
-    """Create mock HandlerContext for AFM handlers"""
+    """Create mock HandlerContext for AFM handlers."""
     context = {}
 
     # Mock focus manager
@@ -57,7 +57,7 @@ def mock_context():
 
 @pytest.fixture
 def mock_message():
-    """Create a mock Message object"""
+    """Create a mock Message object."""
     msg = Mock(spec=Message)
     msg.turn_index = 5
     msg.role = "user"
@@ -135,7 +135,7 @@ class TestHandleAfmAddMessage:
 
     @pytest.mark.asyncio
     async def test_add_message_critical_importance(self, mock_context, mock_message):
-        """Test adding a message with critical importance (e.g., allergy)"""
+        """Test adding a message with critical importance (e.g., allergy)."""
         # Setup
         mock_message.importance = ImportanceLevel.CRITICAL
         mock_context["focus_manager"].add_message.return_value = mock_message
@@ -151,7 +151,7 @@ class TestHandleAfmAddMessage:
 
     @pytest.mark.asyncio
     async def test_add_message_truncates_long_content(self, mock_context, mock_message):
-        """Test that very long content is truncated in output"""
+        """Test that very long content is truncated in output."""
         # Setup
         long_content = "A" * 200
         mock_context["focus_manager"].add_message.return_value = mock_message
@@ -169,7 +169,7 @@ class TestHandleAfmAddMessage:
 
     @pytest.mark.asyncio
     async def test_add_message_invalid_role(self, mock_context):
-        """Test that invalid role raises ValueError"""
+        """Test that invalid role raises ValueError."""
         args = {"role": "invalid_role", "content": "Test content"}
 
         # Execute & Verify
@@ -184,7 +184,7 @@ class TestHandleAfmAddMessage:
 
     @pytest.mark.asyncio
     async def test_add_message_shows_stats(self, mock_context, mock_message):
-        """Test that dialogue stats are shown"""
+        """Test that dialogue stats are shown."""
         # Setup
         mock_context["focus_manager"].add_message.return_value = mock_message
         mock_context["focus_manager"].messages = [mock_message] * 10
@@ -209,7 +209,7 @@ class TestHandleAfmAddMessage:
 class TestHandleAfmBuildContext:
     @pytest.mark.asyncio
     async def test_build_context_success(self, mock_context):
-        """Test successful context building"""
+        """Test successful context building."""
         # Setup
         ctx = [
             ("system", "You are a helpful assistant"),
@@ -254,7 +254,7 @@ class TestHandleAfmBuildContext:
 
     @pytest.mark.asyncio
     async def test_build_context_with_system_preamble(self, mock_context):
-        """Test building context with custom system preamble"""
+        """Test building context with custom system preamble."""
         # Setup
         ctx = [("system", "Custom preamble"), ("user", "Hello")]
         stats = MockPackingStats(
@@ -288,7 +288,7 @@ class TestHandleAfmBuildContext:
 
     @pytest.mark.asyncio
     async def test_build_context_truncates_long_messages(self, mock_context):
-        """Test that long messages are truncated in display"""
+        """Test that long messages are truncated in display."""
         # Setup
         long_message = "A" * 200
         ctx = [("user", long_message)]
@@ -316,7 +316,7 @@ class TestHandleAfmBuildContext:
 
     @pytest.mark.asyncio
     async def test_build_context_truncates_long_query(self, mock_context):
-        """Test that long query is truncated in output"""
+        """Test that long query is truncated in output."""
         # Setup
         long_query = "Q" * 200
         ctx = []
@@ -344,7 +344,7 @@ class TestHandleAfmBuildContext:
 
     @pytest.mark.asyncio
     async def test_build_context_negative_budget_raises_error(self, mock_context):
-        """Test that negative budget_tokens raises ValueError"""
+        """Test that negative budget_tokens raises ValueError."""
         args = {"current_query": "Test", "budget_tokens": -100}
 
         # Execute & Verify
@@ -356,7 +356,7 @@ class TestHandleAfmBuildContext:
 
     @pytest.mark.asyncio
     async def test_build_context_zero_budget_raises_error(self, mock_context):
-        """Test that zero budget_tokens raises ValueError"""
+        """Test that zero budget_tokens raises ValueError."""
         args = {"current_query": "Test", "budget_tokens": 0}
 
         # Execute & Verify
@@ -367,7 +367,7 @@ class TestHandleAfmBuildContext:
 
     @pytest.mark.asyncio
     async def test_build_context_shows_compression_stats(self, mock_context):
-        """Test that compression ratio and savings are shown"""
+        """Test that compression ratio and savings are shown."""
         # Setup
         ctx = [("user", "Test")]
         stats = MockPackingStats(
@@ -402,7 +402,7 @@ class TestHandleAfmBuildContext:
 class TestHandleAfmGetStats:
     @pytest.mark.asyncio
     async def test_get_stats_basic(self, mock_context):
-        """Test getting basic dialogue statistics"""
+        """Test getting basic dialogue statistics."""
         # Setup
         mock_context["focus_manager"].get_stats.return_value = {
             "total_messages": 15,
@@ -427,7 +427,7 @@ class TestHandleAfmGetStats:
 
     @pytest.mark.asyncio
     async def test_get_stats_empty_dialogue(self, mock_context):
-        """Test getting stats for empty dialogue"""
+        """Test getting stats for empty dialogue."""
         # Setup
         mock_context["focus_manager"].get_stats.return_value = {
             "total_messages": 0,
@@ -447,7 +447,7 @@ class TestHandleAfmGetStats:
 
     @pytest.mark.asyncio
     async def test_get_stats_all_critical(self, mock_context):
-        """Test stats with all critical messages"""
+        """Test stats with all critical messages."""
         # Setup
         mock_context["focus_manager"].get_stats.return_value = {
             "total_messages": 5,
@@ -474,7 +474,7 @@ class TestHandleAfmGetStats:
 class TestHandleAfmClearHistory:
     @pytest.mark.asyncio
     async def test_clear_history_with_messages(self, mock_context):
-        """Test clearing non-empty dialogue history"""
+        """Test clearing non-empty dialogue history."""
         # Setup
         mock_context["focus_manager"].messages = [Mock()] * 10
         mock_context["focus_manager"].turn_counter = 15
@@ -497,7 +497,7 @@ class TestHandleAfmClearHistory:
 
     @pytest.mark.asyncio
     async def test_clear_history_already_empty(self, mock_context):
-        """Test clearing already empty dialogue"""
+        """Test clearing already empty dialogue."""
         # Setup
         mock_context["focus_manager"].messages = []
         mock_context["focus_manager"].turn_counter = 0
@@ -522,7 +522,7 @@ class TestHandleAfmClearHistory:
 class TestHandleAfmExportHistory:
     @pytest.mark.asyncio
     async def test_export_history_success(self, mock_context, mock_message):
-        """Test successful export of dialogue history"""
+        """Test successful export of dialogue history."""
         # Setup
         mock_context["focus_manager"].messages = [mock_message] * 5
         mock_context["focus_manager"].turn_counter = 10
@@ -567,7 +567,7 @@ class TestHandleAfmExportHistory:
 
     @pytest.mark.asyncio
     async def test_export_history_empty_dialogue(self, mock_context):
-        """Test export with no dialogue history"""
+        """Test export with no dialogue history."""
         # Setup
         mock_context["focus_manager"].messages = []
 
@@ -583,7 +583,7 @@ class TestHandleAfmExportHistory:
 
     @pytest.mark.asyncio
     async def test_export_history_persistence_failure(self, mock_context, mock_message):
-        """Test export when persistence fails"""
+        """Test export when persistence fails."""
         # Setup
         mock_context["focus_manager"].messages = [mock_message]
         mock_context["focus_manager"].turn_counter = 1
@@ -608,7 +608,7 @@ class TestHandleAfmExportHistory:
 class TestHandleAfmImportHistory:
     @pytest.mark.asyncio
     async def test_import_history_success(self, mock_context, mock_message):
-        """Test successful import of dialogue history"""
+        """Test successful import of dialogue history."""
         # Setup
         import_data = {
             "messages": [mock_message] * 3,
@@ -654,7 +654,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_session_not_found(self, mock_context):
-        """Test import when session doesn't exist"""
+        """Test import when session doesn't exist."""
         # Setup
         mock_context["persistence"].load_afm_history.return_value = None
         mock_context["persistence"].list_afm_sessions.return_value = [
@@ -674,7 +674,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_no_available_sessions(self, mock_context):
-        """Test import when no sessions exist"""
+        """Test import when no sessions exist."""
         # Setup
         mock_context["persistence"].load_afm_history.return_value = None
         mock_context["persistence"].list_afm_sessions.return_value = []
@@ -690,7 +690,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_missing_messages_field(self, mock_context):
-        """Test import with invalid data - missing messages field"""
+        """Test import with invalid data - missing messages field."""
         # Setup
         import_data = {
             "turn_counter": 5,  # Missing "messages"
@@ -708,7 +708,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_missing_turn_counter_field(self, mock_context):
-        """Test import with invalid data - missing turn_counter field"""
+        """Test import with invalid data - missing turn_counter field."""
         # Setup
         import_data = {
             "messages": [],  # Missing "turn_counter"
@@ -726,7 +726,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_messages_not_list(self, mock_context):
-        """Test import with invalid data - messages is not a list"""
+        """Test import with invalid data - messages is not a list."""
         # Setup
         import_data = {
             "messages": "not a list",
@@ -745,7 +745,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_message_missing_role(self, mock_context):
-        """Test import with invalid message - missing role field"""
+        """Test import with invalid message - missing role field."""
         # Setup
         invalid_msg = Mock()
         del invalid_msg.role  # Remove role attribute
@@ -766,7 +766,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_message_missing_content(self, mock_context):
-        """Test import with invalid message - missing content field"""
+        """Test import with invalid message - missing content field."""
         # Setup
         invalid_msg = Mock()
         invalid_msg.role = "user"
@@ -788,7 +788,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_message_invalid_role(self, mock_context):
-        """Test import with invalid message - invalid role value"""
+        """Test import with invalid message - invalid role value."""
         # Setup
         invalid_msg = Mock()
         invalid_msg.role = "invalid_role"
@@ -810,7 +810,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_turn_counter_not_int(self, mock_context, mock_message):
-        """Test import with invalid turn_counter - not an integer"""
+        """Test import with invalid turn_counter - not an integer."""
         # Setup
         import_data = {
             "messages": [mock_message],
@@ -829,7 +829,7 @@ class TestHandleAfmImportHistory:
 
     @pytest.mark.asyncio
     async def test_import_history_metadata_default_unknown(self, mock_context, mock_message):
-        """Test import with missing metadata shows 'unknown' exported time"""
+        """Test import with missing metadata shows 'unknown' exported time."""
         # Setup
         import_data = {
             "messages": [mock_message],

@@ -1,5 +1,4 @@
-"""
-Token estimation utilities for Semantic Modulator.
+"""Token estimation utilities for Semantic Modulator.
 
 Provides dual-mode estimation: accurate (tiktoken) and fast (byte-based).
 Falls back gracefully when tiktoken is not installed.

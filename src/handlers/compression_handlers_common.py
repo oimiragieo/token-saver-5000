@@ -254,8 +254,7 @@ async def _resolve_awaitable(result: Any) -> Any:
 async def _call_explicit_optional_method(
     obj: Any, attr_name: str, method_name: str, *args: Any, **kwargs: Any
 ) -> Any:
-    """
-    Call a method if the object defines it, and await the result if necessary.
+    """Call a method if the object defines it, and await the result if necessary.
 
     inspect.getattr_static() is used because mock objects create missing attributes on access.
     """

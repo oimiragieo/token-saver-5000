@@ -38,11 +38,10 @@ class LRUEmbeddingCache:
         persist_path: Optional[str] = None,
         ttl_seconds: Optional[int] = None,
     ):
-        """
-        Args:
-            max_entries: Maximum number of entries
-            persist_path: File to save the cache in (default: not saved)
-            ttl_seconds: Lifetime of an entry in seconds (default: unlimited)
+        """Args:
+        max_entries: Maximum number of entries
+        persist_path: File to save the cache in (default: not saved)
+        ttl_seconds: Lifetime of an entry in seconds (default: unlimited).
         """
         self.max_entries = max_entries
         self.persist_path = Path(persist_path) if persist_path else None

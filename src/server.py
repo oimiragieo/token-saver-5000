@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Semantic Modulator MCP Server
+"""Semantic Modulator MCP Server.
 
 Exposes adaptive semantic fidelity tools to AI agents via MCP protocol.
 
@@ -50,7 +49,7 @@ logger = get_logger("semantic-modulator")
 
 
 class SemanticModulatorServer:
-    """MCP Server for Semantic Modulation"""
+    """MCP Server for Semantic Modulation."""
 
     def __init__(self):
         self.http_settings = McpHttpSettings.from_env()
@@ -82,7 +81,7 @@ class SemanticModulatorServer:
         self._setup_handlers()
 
     def _load_persisted_documents(self):
-        """Load previously persisted documents on server start"""
+        """Load previously persisted documents on server start."""
         self.service_adapter.load_persisted_documents(
             compressor=self.compressor,
             persistence=self.persistence,
@@ -90,22 +89,21 @@ class SemanticModulatorServer:
         )
 
     def _load_file_sync_metadata(self):
-        """Load file sync metadata on server start"""
+        """Load file sync metadata on server start."""
         self.service_adapter.load_file_sync_metadata(
             persistence=self.persistence,
             sync_manager=self.sync_manager,
         )
 
     def _save_file_sync_metadata(self):
-        """Save file sync metadata to persistent storage"""
+        """Save file sync metadata to persistent storage."""
         self.service_adapter.save_file_sync_metadata(
             sync_manager=self.sync_manager,
             persistence=self.persistence,
         )
 
     def _build_context(self) -> HandlerContext:
-        """
-        Build context dictionary for handlers.
+        """Build context dictionary for handlers.
 
         Returns:
             HandlerContext TypedDict containing all components needed by handlers
@@ -145,15 +143,14 @@ class SemanticModulatorServer:
         )
 
     def _extract_file_id_from_node(self, node_id: str) -> str:
-        """
-        Extract file_id from a node_id, handling both patterns:
+        """Extract file_id from a node_id, handling both patterns:
         - Text pattern: 'doc_n0', 'doc_n1' -> 'doc'
-        - Code pattern: 'file.py::ClassName', 'file.py::func_name' -> 'file.py'
+        - Code pattern: 'file.py::ClassName', 'file.py::func_name' -> 'file.py'.
         """
         return self.service_adapter.extract_file_id_from_node(node_id)
 
     def _validate_file_id(self, file_id: str, must_exist: bool = True) -> None:
-        """Validate file_id and provide helpful error messages"""
+        """Validate file_id and provide helpful error messages."""
         self.service_adapter.validate_file_id(
             compressor=self.compressor,
             file_id=file_id,
@@ -161,23 +158,22 @@ class SemanticModulatorServer:
         )
 
     def _validate_node_ids(self, node_ids: List[str]) -> None:
-        """Validate node_ids and provide helpful suggestions"""
+        """Validate node_ids and provide helpful suggestions."""
         self.service_adapter.validate_node_ids(compressor=self.compressor, node_ids=node_ids)
 
     def _validate_token_count(self, available_tokens: int, max_tokens: int = None) -> None:
-        """Validate token counts"""
+        """Validate token counts."""
         self.service_adapter.validate_token_count(
             available_tokens=available_tokens,
             max_tokens=max_tokens,
         )
 
     def _create_progress_bar(self, percentage: float, width: int = 40) -> str:
-        """Create a text progress bar"""
+        """Create a text progress bar."""
         return self.service_adapter.create_progress_bar(percentage=percentage, width=width)
 
     async def __aenter__(self):
-        """
-        Async context manager entry - initialize resources.
+        """Async context manager entry - initialize resources.
 
         This implements MCP best practice for lifespan management, ensuring
         proper resource initialization before the server starts handling requests.
@@ -190,8 +186,7 @@ class SemanticModulatorServer:
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        """
-        Async context manager exit - cleanup resources.
+        """Async context manager exit - cleanup resources.
 
         This implements MCP best practice for graceful shutdown, ensuring
         all state is persisted before the server terminates.
@@ -205,7 +200,7 @@ class SemanticModulatorServer:
         )
 
     async def run(self):
-        """Run the MCP server"""
+        """Run the MCP server."""
         if self.http_settings is not None:
             await serve_mcp_http(self.server, self.http_settings)
             return
@@ -222,7 +217,7 @@ async def async_main():
 
 
 def main():
-    """Entry point"""
+    """Entry point."""
     bootstrap_main()
 
 

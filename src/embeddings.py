@@ -1,5 +1,4 @@
-"""
-Shared access to the embedding models.
+"""Shared access to the embedding models.
 
 EmbeddingManager is a singleton that loads each model once and caches embeddings. It has three
 tiers: SentenceTransformer models (STANDARD), quantized ONNX models (ONNX) and scikit-learn TF-IDF
@@ -122,8 +121,7 @@ class _EmbeddingManagerAdapter:
 
 
 class EmbeddingTier(Enum):
-    """
-    Embedding backends, ordered by quality and memory use.
+    """Embedding backends, ordered by quality and memory use.
 
     When a tier fails, STANDARD or ONNX takes its place. TF-IDF vectors depend on the encoded
     texts, so TFIDF is used only when it is selected.
@@ -150,8 +148,7 @@ def _tier_from_env(default: EmbeddingTier = EmbeddingTier.STANDARD) -> Embedding
 
 
 class EmbeddingManager:
-    """
-    Singleton that loads and caches the embedding models.
+    """Singleton that loads and caches the embedding models.
 
     All components share one instance, so each model is in memory only once. Loading is
     thread-safe.
@@ -173,8 +170,7 @@ class EmbeddingManager:
     _lru_cache: Optional[LRUEmbeddingCache]
 
     def __new__(cls, tier: EmbeddingTier | None = None, enable_cache: bool = True):
-        """
-        Return the shared instance and create it on the first call.
+        """Return the shared instance and create it on the first call.
 
         Args:
             tier: Embedding tier to use. When omitted, reads ``EMBEDDING_TIER``
@@ -245,8 +241,7 @@ class EmbeddingManager:
         tier: Optional[EmbeddingTier] = None,
         normalize: bool = True,
     ) -> np.ndarray:
-        """
-        Encode one or more texts.
+        """Encode one or more texts.
 
         Args:
             texts: Single text or list of texts to encode
@@ -363,8 +358,7 @@ class EmbeddingManager:
     def _encode_with_fallback(
         self, texts: List[str], tier: EmbeddingTier, normalize: bool
     ) -> np.ndarray:
-        """
-        Encode with another tier after the requested one failed.
+        """Encode with another tier after the requested one failed.
 
         STANDARD and ONNX are tried first. TF-IDF is used only when it was requested, because its
         vectors cannot be compared with those of a neural model.
@@ -416,8 +410,7 @@ class EmbeddingManager:
         raise RuntimeError("All embedding tiers failed. Cannot encode texts.")
 
     def get_text_embedder(self, model_name: str = DEFAULT_TEXT_MODEL):
-        """
-        Return the text embedding model and load it if necessary.
+        """Return the text embedding model and load it if necessary.
 
         With the ONNX tier, or without sentence-transformers, returns an adapter that
         encodes with ONNX Runtime and the default model.
@@ -438,8 +431,7 @@ class EmbeddingManager:
             return _EmbeddingManagerAdapter(self)
 
     def get_code_embedder(self, model_name: str = DEFAULT_CODE_MODEL) -> SentenceTransformer:
-        """
-        Return the code embedding model and load it if necessary.
+        """Return the code embedding model and load it if necessary.
 
         Args:
             model_name: Name of the SentenceTransformer model
@@ -457,8 +449,7 @@ class EmbeddingManager:
             return self.get_text_embedder(DEFAULT_TEXT_MODEL)
 
     def get_image_embedder(self, model_name: str = DEFAULT_IMAGE_MODEL) -> SentenceTransformer:
-        """
-        Return the CLIP model, which embeds texts and images, and load it if necessary.
+        """Return the CLIP model, which embeds texts and images, and load it if necessary.
 
         Args:
             model_name: Name of the CLIP model
@@ -469,8 +460,7 @@ class EmbeddingManager:
         return self._get_or_create_model(model_name, "image")
 
     def _get_or_create_model(self, model_name: str, model_type: str) -> SentenceTransformer:
-        """
-        Return a cached model or load it.
+        """Return a cached model or load it.
 
         Args:
             model_name: Name of the SentenceTransformer model
@@ -511,8 +501,7 @@ class EmbeddingManager:
             return model
 
     def clear_cache(self) -> None:
-        """
-        Release all loaded models and cached embeddings.
+        """Release all loaded models and cached embeddings.
 
         The next request loads its model again. Threads that still use a model keep it until they
         finish.
@@ -526,8 +515,7 @@ class EmbeddingManager:
             logger.info(f"Cleared embedding cache ({num_models} models released)")
 
     def set_tier(self, tier: EmbeddingTier):
-        """
-        Switch embedding tier.
+        """Switch embedding tier.
 
         Args:
             tier: New tier to use
@@ -544,8 +532,7 @@ class EmbeddingManager:
         return self._tier
 
     def get_cache_stats(self) -> Dict[str, Any]:
-        """
-        Return statistics about the loaded models and the caches.
+        """Return statistics about the loaded models and the caches.
 
         Returns:
             Dictionary with cache statistics:
@@ -604,8 +591,7 @@ class EmbeddingManager:
 
 
 def get_embedding_manager() -> EmbeddingManager:
-    """
-    Get the singleton EmbeddingManager instance.
+    """Get the singleton EmbeddingManager instance.
 
     Returns:
         The singleton EmbeddingManager instance

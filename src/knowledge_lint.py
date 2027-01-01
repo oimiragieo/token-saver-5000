@@ -1,5 +1,4 @@
-"""
-Knowledge lint — quality checks on stored memories and compiled articles.
+"""Knowledge lint — quality checks on stored memories and compiled articles.
 
 Detects orphan memories, staleness, near-duplicates, contradictions, and
 ACE bullet decay.  Surfaces results via MCP tool or CLI.

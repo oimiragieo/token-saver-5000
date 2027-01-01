@@ -79,10 +79,9 @@ class PathValidator:
         allowed_base_dirs: Optional[List[str]] = None,
         is_refused: Optional[Callable[[str], bool]] = None,
     ):
-        """
-        Args:
-            allowed_base_dirs: Allowed directories (default: current working directory)
-            is_refused: Test that refuses a resolved path inside those directories
+        """Args:
+        allowed_base_dirs: Allowed directories (default: current working directory)
+        is_refused: Test that refuses a resolved path inside those directories.
         """
         self._is_refused = is_refused
         if allowed_base_dirs is None:

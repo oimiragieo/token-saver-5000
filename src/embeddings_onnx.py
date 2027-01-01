@@ -38,8 +38,7 @@ class ONNXEmbeddingManager:
         cache_dir: Optional[str] = None,
         quantized: bool = True,
     ):
-        """
-        Prepare the manager. The model is loaded on the first use.
+        """Prepare the manager. The model is loaded on the first use.
 
         Args:
             model_name: Hugging Face model identifier
@@ -165,8 +164,7 @@ class ONNXEmbeddingManager:
         batch_size: int = 32,
         normalize: bool = True,
     ) -> np.ndarray:
-        """
-        Return the embeddings of one or more texts.
+        """Return the embeddings of one or more texts.
 
         Args:
             texts: Single text or list of texts to encode
@@ -356,8 +354,7 @@ class ONNXEmbeddingManager:
         return self._encode_batched(list(texts), batch_size, self._encode_raw_batch)
 
     def _cls_pooling(self, token_embeddings):
-        """
-        Return the embedding of the first token, [CLS], for each text.
+        """Return the embedding of the first token, [CLS], for each text.
 
         Args:
             token_embeddings: Tensor of shape (batch, seq_len, hidden_size)
@@ -368,8 +365,7 @@ class ONNXEmbeddingManager:
         return token_embeddings[:, 0, :]
 
     def _mean_pooling(self, token_embeddings, attention_mask):
-        """
-        Return the mean of the token embeddings of each text, without the padding.
+        """Return the mean of the token embeddings of each text, without the padding.
 
         Args:
             token_embeddings: Tensor of shape (batch, seq_len, hidden_size)
@@ -388,9 +384,7 @@ class ONNXEmbeddingManager:
         return sum_embeddings / sum_mask
 
     def get_embedding_dim(self) -> int:
-        """
-        Return the embedding dimension of the model.
-        """
+        """Return the embedding dimension of the model."""
         self._initialize()
 
         if hasattr(self._tokenizer, "model_max_length"):
@@ -401,9 +395,7 @@ class ONNXEmbeddingManager:
         return dummy_embedding.shape[1]
 
     def get_memory_usage(self) -> dict:
-        """
-        Return the memory use of the process in MB and in percent of the system memory.
-        """
+        """Return the memory use of the process in MB and in percent of the system memory."""
         import psutil
         import sys
 
@@ -427,8 +419,7 @@ def get_onnx_embedding_manager(
     cache_dir: Optional[str] = None,
     quantized: bool = True,
 ) -> ONNXEmbeddingManager:
-    """
-    Return the shared manager of the process. The arguments have an effect on the first call only.
+    """Return the shared manager of the process. The arguments have an effect on the first call only.
 
     Args:
         model_name: Hugging Face model identifier

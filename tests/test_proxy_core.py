@@ -161,7 +161,7 @@ class TestResponseInterceptor:
             assert processed["name"] == original["name"]
 
     def test_intercept_tool_descriptions_preserves_input_schema(self) -> None:
-        """inputSchema must not be modified by description compression."""
+        """InputSchema must not be modified by description compression."""
         interceptor = ResponseInterceptor()
         result = interceptor.intercept_tool_descriptions(SAMPLE_TOOLS)
         for original, processed in zip(SAMPLE_TOOLS, result):

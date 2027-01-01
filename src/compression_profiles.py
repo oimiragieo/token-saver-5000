@@ -1,5 +1,4 @@
-"""
-Named compression profile presets for Semantic Modulator.
+"""Named compression profile presets for Semantic Modulator.
 
 Profiles bundle skeleton_ratio, fidelity level, and chunk size into a single
 named choice. Explicit per-call parameters always override profile defaults.

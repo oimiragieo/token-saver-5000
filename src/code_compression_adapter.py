@@ -90,14 +90,13 @@ class CodeCompressionAdapter:
         similarity_threshold: float = 0.75,
         skeleton_ratio: Union[float, str] = 0.2,
     ):
-        """
-        Args:
-            text_model: Embedding model for text
-            code_model: Embedding model for code
-            preload_code_model: If True, load the code model immediately
-            similarity_threshold: Minimum similarity for graph edges
-            skeleton_ratio: Fraction of nodes to include in the skeleton, or ``"auto"`` to let
-                ``compute_adaptive_ratio`` choose it from the size of the document
+        """Args:
+        text_model: Embedding model for text
+        code_model: Embedding model for code
+        preload_code_model: If True, load the code model immediately
+        similarity_threshold: Minimum similarity for graph edges
+        skeleton_ratio: Fraction of nodes to include in the skeleton, or ``"auto"`` to let
+            ``compute_adaptive_ratio`` choose it from the size of the document.
         """
         self._text_compressor = SemanticCompressor(
             model_name=text_model,

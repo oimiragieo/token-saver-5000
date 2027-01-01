@@ -9,7 +9,7 @@ import time
 
 
 class TestSaveGraphDataSafe:
-    """Tests for PersistenceManager._save_graph_data_safe"""
+    """Tests for PersistenceManager._save_graph_data_safe."""
 
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
@@ -64,7 +64,7 @@ class TestSaveGraphDataSafe:
 
 
 class TestLoadGraphDataSafe:
-    """Tests for PersistenceManager._load_graph_data_safe"""
+    """Tests for PersistenceManager._load_graph_data_safe."""
 
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
@@ -322,7 +322,7 @@ class TestAfmHistory:
 
 
 class TestClearAll:
-    """Tests for PersistenceManager.clear_all"""
+    """Tests for PersistenceManager.clear_all."""
 
     def _make_manager(self, tmp_path):
         with patch("src.persistence.CHROMADB_AVAILABLE", False):

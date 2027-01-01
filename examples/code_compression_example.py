@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Structural compression of Python source code.
+"""Structural compression of Python source code.
 
 The example ingests a module, prints its skeleton (imports, signatures and docstrings), searches
 it by meaning, retrieves one function and compares token counts.

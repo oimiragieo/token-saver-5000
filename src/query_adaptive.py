@@ -1,5 +1,4 @@
-"""
-Query-adaptive compression ratios.
+"""Query-adaptive compression ratios.
 
 Based on KVzip (2025) and LazyLLM (ICLR 2025) — dynamically adjusts
 compression ratio per section based on query relevance. Sections matching

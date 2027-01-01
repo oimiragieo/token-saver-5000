@@ -262,8 +262,7 @@ CODE_LIKE_EXTENSIONS = {
 def is_binary_content(
     file_path: str, sniff_size: int = BINARY_SNIFF_SIZE
 ) -> Tuple[bool, Optional[str]]:
-    """
-    Return whether the start of a file looks like binary content.
+    """Return whether the start of a file looks like binary content.
 
     A file counts as binary when more than 1% of the sampled bytes are null bytes.
 
@@ -288,8 +287,7 @@ def is_binary_content(
 
 
 async def handle_check_resource_health(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle check_resource_health tool call.
+    """Handle check_resource_health tool call.
 
     Args:
         context: Server context containing resource_manager
@@ -360,8 +358,7 @@ async def handle_check_resource_health(context: HandlerContext, args: Dict[str, 
 
 
 def create_progress_bar(percentage: float, width: int = 40) -> str:
-    """
-    Return a progress bar in ASCII characters with a status label.
+    """Return a progress bar in ASCII characters with a status label.
 
     Args:
         percentage: Usage percentage (0-100)
@@ -395,8 +392,7 @@ def create_progress_bar(percentage: float, width: int = 40) -> str:
 
 
 async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the check_environment tool.
+    """Handle the check_environment tool.
 
     Args:
         context: Server context with the compressor, the sync manager and the tool profile
@@ -662,8 +658,7 @@ def _assumed_compression_ratio(tokens: int) -> float:
 
 
 async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the should_compress tool.
+    """Handle the should_compress tool.
 
     The estimate uses the file size. Only the start of a file with an unknown extension is read,
     to detect binary content.

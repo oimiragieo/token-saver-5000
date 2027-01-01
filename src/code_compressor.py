@@ -1,5 +1,4 @@
-"""
-Semantic compression of source code.
+"""Semantic compression of source code.
 
 Python is split into functions and classes with the ``ast`` module, JavaScript and TypeScript with
 regular expressions. Other languages are split into blocks of lines. The graph of a file connects
@@ -139,8 +138,7 @@ class CodeChunk:
 
 
 class CodeSemanticCompressor:
-    """
-    Semantic compressor for source code.
+    """Semantic compressor for source code.
 
     Chunks are functions and classes instead of paragraphs. The graph contains dependencies in
     addition to semantic similarity.
@@ -151,10 +149,9 @@ class CodeSemanticCompressor:
         model_name: str = "microsoft/codebert-base",
         similarity_threshold: float = 0.70,
     ):
-        """
-        Args:
-            model_name: Embedding model, for example "microsoft/codebert-base"
-            similarity_threshold: Minimum similarity for edges
+        """Args:
+        model_name: Embedding model, for example "microsoft/codebert-base"
+        similarity_threshold: Minimum similarity for edges.
         """
         # EmbeddingManager shares loaded models. Without sentence-transformers the adapter uses
         # the ONNX or TF-IDF embeddings of the manager.
@@ -196,8 +193,7 @@ class CodeSemanticCompressor:
         return CodeLanguage.UNKNOWN
 
     def chunk_python_code(self, code: str, file_id: str) -> List[CodeChunk]:
-        """
-        Split Python code into chunks with the ``ast`` module.
+        """Split Python code into chunks with the ``ast`` module.
 
         The chunks are the import statements (as one chunk) and every function, method and class.
         Other statements at module level are not part of a chunk. Code that cannot be parsed is
@@ -315,8 +311,7 @@ class CodeSemanticCompressor:
         return _with_unique_ids(chunks + _remaining_blocks(code, covered, file_id))
 
     def chunk_javascript_code(self, code: str, file_id: str) -> List[CodeChunk]:
-        """
-        Split JavaScript or TypeScript code into chunks with regular expressions.
+        """Split JavaScript or TypeScript code into chunks with regular expressions.
 
         The chunks are the import statements (as one chunk), the outermost functions and the
         lines between them. A class is part of these lines.
@@ -576,8 +571,7 @@ class CodeSemanticCompressor:
         filepath: Optional[str] = None,
         metadata: Optional[Dict] = None,
     ) -> Dict:
-        """
-        Split a source file into chunks and create its graph.
+        """Split a source file into chunks and create its graph.
 
         Args:
             code: Source code content
@@ -701,8 +695,7 @@ class CodeSemanticCompressor:
         budget_tokens: Optional[int] = None,
         query: str = "",
     ) -> str:
-        """
-        Generate an overview of a source file.
+        """Generate an overview of a source file.
 
         The overview lists the imports and the most important functions and classes with their
         signatures, the first line of their documentation and their line numbers.
@@ -811,8 +804,7 @@ class CodeSemanticCompressor:
     def search_code(
         self, query: str, file_id: Optional[str] = None, top_k: int = 5
     ) -> List[Tuple[str, float]]:
-        """
-        Search code chunks by semantic similarity.
+        """Search code chunks by semantic similarity.
 
         Args:
             query: Natural language query or code snippet
@@ -837,8 +829,7 @@ class CodeSemanticCompressor:
         return candidates[:top_k]
 
     def get_code_chunk(self, chunk_id: str, include_context: bool = False) -> str:
-        """
-        Return the code of a chunk with its documentation and dependencies.
+        """Return the code of a chunk with its documentation and dependencies.
 
         Args:
             chunk_id: Chunk identifier

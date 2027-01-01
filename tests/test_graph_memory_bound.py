@@ -1,5 +1,4 @@
-"""
-Tests for building the similarity graph in blocks.
+"""Tests for building the similarity graph in blocks.
 
 The result must equal the edges from the full similarity matrix, and the peak memory for a
 document with hundreds of chunks must stay below 2 GB instead of growing quadratically.
@@ -36,8 +35,7 @@ def _reference_edges(
     node_ids: list,
     threshold: float,
 ) -> set:
-    """
-    Edges (upper triangle) from the full similarity matrix of scikit-learn.
+    """Edges (upper triangle) from the full similarity matrix of scikit-learn.
 
     Weights are rounded to 5 decimal places, because the two calculations differ in the last
     float32 digits.
@@ -59,8 +57,7 @@ def _blockwise_edges(
     block_size: int = _SIMILARITY_BLOCK_SIZE,
     max_chunks: int = _MAX_GRAPH_CHUNKS,
 ) -> set:
-    """
-    Build the edge set with the block-wise static helper.
+    """Build the edge set with the block-wise static helper.
 
     Weights are rounded to 5 decimal places to match the reference helper.
     """
@@ -80,8 +77,7 @@ def _blockwise_edges(
 
 
 class TestBlockWiseEdgeEquivalence:
-    """
-    For a small document (N < block_size and N < max_chunks), the block-wise
+    """For a small document (N < block_size and N < max_chunks), the block-wise
     helper must produce the identical edge set as the full cosine_similarity
     reference computation.
     """
@@ -115,9 +111,7 @@ class TestBlockWiseEdgeEquivalence:
             compressor._build_similarity_edges(vectors, ["a", "b", "c"], 0.5)
 
     def test_edges_match_reference_small_doc(self):
-        """
-        30-chunk document, default threshold.  Block-wise == full-matrix.
-        """
+        """30-chunk document, default threshold.  Block-wise == full-matrix."""
         n = 30
         embeddings = _make_l2_normalised(n, dim=64, seed=1)
         node_ids = [f"doc_n{i}" for i in range(n)]
@@ -133,8 +127,7 @@ class TestBlockWiseEdgeEquivalence:
         )
 
     def test_edges_match_reference_threshold_zero(self):
-        """
-        With threshold=0 all upper-triangle pairs become edges.  The two
+        """With threshold=0 all upper-triangle pairs become edges.  The two
         methods must agree on the full upper triangle.
         """
         n = 20
@@ -148,8 +141,7 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_edges_match_reference_threshold_one(self):
-        """
-        With threshold=1.0 (above any realistic cosine similarity) no edges
+        """With threshold=1.0 (above any realistic cosine similarity) no edges
         should be added by either method.
         """
         n = 40
@@ -164,8 +156,7 @@ class TestBlockWiseEdgeEquivalence:
         assert len(bw) == 0
 
     def test_edges_match_reference_block_size_1(self):
-        """
-        Stress the block iteration path: block_size=1 forces one row per
+        """Stress the block iteration path: block_size=1 forces one row per
         iteration.  Output must still match the full-matrix reference.
         """
         n = 25
@@ -179,8 +170,7 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_edges_match_reference_block_size_larger_than_n(self):
-        """
-        When block_size > N the first (and only) block covers everything.
+        """When block_size > N the first (and only) block covers everything.
         Output must still match the full-matrix reference.
         """
         n = 15
@@ -194,8 +184,7 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_weight_precision_matches_reference(self):
-        """
-        Edge weights must match the full-matrix reference to at least 6 decimal
+        """Edge weights must match the full-matrix reference to at least 6 decimal
         places (the round() call in the helpers).
         """
         n = 10
@@ -210,8 +199,7 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_max_chunks_ceiling_limits_edges(self):
-        """
-        When max_chunks < N, edges are only built among the first max_chunks
+        """When max_chunks < N, edges are only built among the first max_chunks
         nodes.  Nodes beyond max_chunks should appear as destinations only up
         to the ceiling.
         """
@@ -242,8 +230,7 @@ class TestGraphBuildingMemoryBound:
 
     @staticmethod
     def _make_large_text(target_chunks: int = 300) -> str:
-        """
-        Build a synthetic document large enough to produce ~target_chunks
+        """Build a synthetic document large enough to produce ~target_chunks
         chunks after the compressor's chunking pass.  Each paragraph is
         ~80 words (≈110 tokens), well above the default min-chunk threshold.
         """
@@ -293,8 +280,7 @@ class TestGraphBuildingMemoryBound:
         )
 
     def test_block_wise_helper_peak_memory_scales_subquadratically(self):
-        """
-        Direct memory check on the static helper:  process 500 L2-normalised
+        """Direct memory check on the static helper:  process 500 L2-normalised
         unit vectors (dim=384, matching MiniLM output) in block_size=256 blocks.
 
         Peak tracemalloc should be dominated by the (256 × 500) float32 block

@@ -44,8 +44,7 @@ def test_enable_progress_bars_imported_from_tqdm_submodule():
 
 
 def test_enable_progress_bars_import_failure_is_swallowed():
-    """
-    The ImportError fallback must not crash the module load when
+    """The ImportError fallback must not crash the module load when
     huggingface_hub is not installed at all.
     """
     # Hide huggingface_hub entirely

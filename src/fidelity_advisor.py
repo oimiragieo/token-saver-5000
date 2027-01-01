@@ -1,5 +1,4 @@
-"""
-Recommend a fidelity level for reading nodes of a compressed document.
+"""Recommend a fidelity level for reading nodes of a compressed document.
 
 The recommendation follows fixed rules. Each use case has a default level. The token budget, the
 query complexity and the model can change it.
@@ -37,8 +36,7 @@ class FidelityRecommendation:
 
 
 class FidelityAdvisor:
-    """
-    Recommend a fidelity level from the use case, token budget, query complexity and model.
+    """Recommend a fidelity level from the use case, token budget, query complexity and model.
 
     Example:
         >>> advisor = FidelityAdvisor()
@@ -81,8 +79,7 @@ class FidelityAdvisor:
         query_complexity: str = "medium",
         model: Optional[str] = None,
     ) -> FidelityRecommendation:
-        """
-        Recommend a fidelity level.
+        """Recommend a fidelity level.
 
         Args:
             use_case: What the user wants to do with the content
@@ -265,8 +262,7 @@ class FidelityAdvisor:
         return alternatives
 
     def estimate_tokens(self, fidelity_level: FidelityLevel, num_nodes: int) -> int:
-        """
-        Estimate the tokens of a number of nodes at a fidelity level.
+        """Estimate the tokens of a number of nodes at a fidelity level.
 
         Args:
             fidelity_level: The fidelity level to use
@@ -290,8 +286,7 @@ def recommend_fidelity(
     token_budget: Optional[int] = None,
     query_complexity: str = "medium",
 ) -> Dict[str, Any]:
-    """
-    Recommend a fidelity level for the name of a use case.
+    """Recommend a fidelity level for the name of a use case.
 
     Args:
         use_case: Name of the use case, for example "question_answering". An unknown name is

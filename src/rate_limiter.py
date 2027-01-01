@@ -1,5 +1,4 @@
-"""
-Limit the rate of tool calls with token buckets.
+"""Limit the rate of tool calls with token buckets.
 
 A bucket holds up to ``capacity`` tokens and receives ``rate`` tokens per second. A call that finds
 too few tokens waits for its turn.
@@ -28,8 +27,7 @@ logger = get_logger(__name__)
 
 
 class RateLimiter:
-    """
-    Token bucket rate limiter for API-style operations.
+    """Token bucket rate limiter for API-style operations.
 
     Implements token bucket algorithm:
     - Tokens refill at constant rate
@@ -49,8 +47,7 @@ class RateLimiter:
         capacity: int,
         name: str = "unnamed",
     ):
-        """
-        Initialize token bucket rate limiter.
+        """Initialize token bucket rate limiter.
 
         Args:
             rate: Tokens per second (refill rate)
@@ -81,8 +78,7 @@ class RateLimiter:
         tokens: int = 1,
         blocking: bool = True,
     ) -> bool:
-        """
-        Acquire tokens from bucket.
+        """Acquire tokens from bucket.
 
         Args:
             tokens: Number of tokens to acquire
@@ -141,8 +137,7 @@ class RateLimiter:
         return True
 
     def get_stats(self) -> Dict[str, Any]:
-        """
-        Get rate limiter statistics.
+        """Get rate limiter statistics.
 
         Returns:
             Dictionary with:
@@ -210,8 +205,7 @@ RATE_LIMITERS: Dict[str, RateLimiter] = build_rate_limiters()
 
 
 def get_rate_limiter(operation: str) -> RateLimiter:
-    """
-    Get rate limiter for operation.
+    """Get rate limiter for operation.
 
     Args:
         operation: Operation name (e.g., "ingest", "batch_ingest")
@@ -238,8 +232,7 @@ def configure_rate_limiter(
     rate: float,
     capacity: int,
 ) -> None:
-    """
-    Configure rate limiter for operation.
+    """Configure rate limiter for operation.
 
     Args:
         operation: Operation name

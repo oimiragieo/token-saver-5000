@@ -25,8 +25,7 @@ from src.metrics import (
 
 @pytest.fixture
 def metrics():
-    """
-    Reset metrics singleton before each test.
+    """Reset metrics singleton before each test.
 
     Returns:
         MetricsCollector instance with clean state

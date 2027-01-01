@@ -286,10 +286,9 @@ class CompressionRewardCalculator:
         weights: Optional[Dict[RewardComponent, float]] = None,
         memory_budget_mb: float = 100.0,
     ):
-        """
-        Args:
-            weights: Weights by component (default: the weights of CompressionReward)
-            memory_budget_mb: Memory budget for memory discipline scoring
+        """Args:
+        weights: Weights by component (default: the weights of CompressionReward)
+        memory_budget_mb: Memory budget for memory discipline scoring.
         """
         self.weights = weights or {
             RewardComponent.SCHEMA: 0.15,
@@ -316,8 +315,7 @@ class CompressionRewardCalculator:
         eviction_efficiency: float = 1.0,
         peak_memory_mb: float = 0.0,
     ) -> CompressionReward:
-        """
-        Calculate the score of a compression.
+        """Calculate the score of a compression.
 
         Args:
             input_text: Original document text

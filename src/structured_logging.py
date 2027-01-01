@@ -130,8 +130,7 @@ class StructuredLogger:
         format: str = "json",
         debug_sample_rate: float = 0.01,
     ):
-        """
-        Configure the logger. Later instances do nothing until ``configure_structlog`` resets it.
+        """Configure the logger. Later instances do nothing until ``configure_structlog`` resets it.
 
         Args:
             name: Logger name
@@ -174,8 +173,7 @@ class StructuredLogger:
         name: str = "token-saver-5000",
         **config,
     ) -> "StructuredLogger":
-        """
-        Return the logger of the process, and create it on the first call.
+        """Return the logger of the process, and create it on the first call.
 
         Args:
             name: Logger name
@@ -186,9 +184,7 @@ class StructuredLogger:
         return cls._instance
 
     def _get_trace_context(self) -> Dict[str, str]:
-        """
-        Return trace_id and span_id of the current span, or an empty dict without OpenTelemetry.
-        """
+        """Return trace_id and span_id of the current span, or an empty dict without OpenTelemetry."""
         try:
             from opentelemetry import trace
 
@@ -208,9 +204,7 @@ class StructuredLogger:
         return {}
 
     def _get_current_context(self) -> Dict[str, Any]:
-        """
-        Return the fields of the surrounding operations. Inner operations override outer ones.
-        """
+        """Return the fields of the surrounding operations. Inner operations override outer ones."""
         context = {}
 
         try:
@@ -231,8 +225,7 @@ class StructuredLogger:
         return context
 
     def _format_context(self, **context) -> Dict[str, Any]:
-        """
-        Merge all context fields of a log entry and remove private data.
+        """Merge all context fields of a log entry and remove private data.
 
         The fields of the call override those of the operation, which override the trace fields.
         """
@@ -247,14 +240,11 @@ class StructuredLogger:
         return _redact_context(merged)
 
     def _should_sample_debug(self) -> bool:
-        """
-        Return whether to write a DEBUG entry, at random according to ``debug_sample_rate``.
-        """
+        """Return whether to write a DEBUG entry, at random according to ``debug_sample_rate``."""
         return random.random() < self.debug_sample_rate
 
     def debug(self, message: str, /, **context):
-        """
-        Log a DEBUG message. Only the fraction ``debug_sample_rate`` of the messages is written.
+        """Log a DEBUG message. Only the fraction ``debug_sample_rate`` of the messages is written.
 
         Args:
             message: Log message
@@ -270,8 +260,7 @@ class StructuredLogger:
         self.logger.debug(message, extra={"_context": ctx})
 
     def info(self, message: str, /, **context):
-        """
-        Log an INFO message.
+        """Log an INFO message.
 
         Args:
             message: Log message
@@ -284,8 +273,7 @@ class StructuredLogger:
         self.logger.info(message, extra={"_context": ctx})
 
     def warning(self, message: str, /, **context):
-        """
-        Log a WARNING message.
+        """Log a WARNING message.
 
         Args:
             message: Log message
@@ -298,8 +286,7 @@ class StructuredLogger:
         self.logger.warning(message, extra={"_context": ctx})
 
     def error(self, message: str, /, error: Optional[Exception] = None, **context):
-        """
-        Log an ERROR message.
+        """Log an ERROR message.
 
         Args:
             message: Log message
@@ -324,8 +311,7 @@ class StructuredLogger:
         self.logger.error(message, extra={"_context": ctx}, exc_info=exc_info)
 
     def critical(self, message: str, /, error: Optional[Exception] = None, **context):
-        """
-        Log a CRITICAL message.
+        """Log a CRITICAL message.
 
         Args:
             message: Log message
@@ -348,8 +334,7 @@ class StructuredLogger:
 
     @contextmanager
     def operation(self, operation_name: str, **context) -> Generator[None, None, None]:
-        """
-        Add the operation name, a request_id and the given fields to every entry in the block.
+        """Add the operation name, a request_id and the given fields to every entry in the block.
 
         Asynchronous tasks that start in the block inherit the fields.
 
@@ -384,8 +369,7 @@ def configure_structlog(
     environment: Optional[str] = None,
     debug_sample_rate: float = 0.01,
 ):
-    """
-    Replace the logger of the process with a new configuration.
+    """Replace the logger of the process with a new configuration.
 
     Args:
         log_level: Minimum log level (DEBUG/INFO/WARNING/ERROR)

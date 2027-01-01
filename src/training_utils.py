@@ -47,10 +47,9 @@ class SemanticCompressionDataset(Dataset):
     """
 
     def __init__(self, embeddings: np.ndarray, chunk_texts: Optional[List[str]] = None):
-        """
-        Args:
-            embeddings: Document embeddings [N, embedding_dim]
-            chunk_texts: Texts of the chunks, for reference
+        """Args:
+        embeddings: Document embeddings [N, embedding_dim]
+        chunk_texts: Texts of the chunks, for reference.
         """
         self.embeddings = torch.from_numpy(embeddings).float()
         self.chunk_texts = chunk_texts
@@ -74,11 +73,10 @@ class AlignmentDataset(Dataset):
         positive_embeddings: np.ndarray,
         negative_embeddings: np.ndarray,
     ):
-        """
-        Args:
-            query_embeddings: Query embeddings [N, dim]
-            positive_embeddings: Relevant document embeddings [N, dim]
-            negative_embeddings: Irrelevant document embeddings [N, dim]
+        """Args:
+        query_embeddings: Query embeddings [N, dim]
+        positive_embeddings: Relevant document embeddings [N, dim]
+        negative_embeddings: Irrelevant document embeddings [N, dim].
         """
         self.queries = torch.from_numpy(query_embeddings).float()
         self.positives = torch.from_numpy(positive_embeddings).float()
@@ -110,11 +108,10 @@ class SCARTrainer:
         config: TrainingConfig,
         model_type: str = "compressor",  # "compressor" or "alignment"
     ):
-        """
-        Args:
-            model: SCAR module to train
-            config: Training configuration
-            model_type: Type of model ("compressor" or "alignment")
+        """Args:
+        model: SCAR module to train
+        config: Training configuration
+        model_type: Type of model ("compressor" or "alignment").
         """
         self.model = model.to(config.device)
         self.config = config
@@ -152,8 +149,7 @@ class SCARTrainer:
         train_dataset: SemanticCompressionDataset,
         eval_dataset: Optional[SemanticCompressionDataset] = None,
     ) -> Dict[str, List[float]]:
-        """
-        Train the learnable semantic compressor.
+        """Train the learnable semantic compressor.
         Minimizes the preservation loss (Eq. 4).
 
         Args:
@@ -247,8 +243,7 @@ class SCARTrainer:
         train_dataset: AlignmentDataset,
         eval_dataset: Optional[AlignmentDataset] = None,
     ) -> Dict[str, List[float]]:
-        """
-        Train the semantic alignment module.
+        """Train the semantic alignment module.
         Minimizes the alignment loss (Eq. 8) of relevant documents compared with irrelevant ones.
 
         Args:

@@ -167,11 +167,11 @@ class TestTokenSavings:
     """Token savings for documents of different sizes."""
 
     def setup_method(self):
-        """Initialize compressor for each test"""
+        """Initialize compressor for each test."""
         self.compressor = SemanticCompressor(similarity_threshold=0.75, skeleton_ratio=0.2)
 
     def test_small_document_savings(self):
-        """Test token savings on small document (~100 tokens)"""
+        """Test token savings on small document (~100 tokens)."""
         result = self.compressor.ingest_file(SMALL_DOCUMENT, "small_doc")
 
         # Note: Small documents may have skeleton overhead > content, resulting in expansion
@@ -189,7 +189,7 @@ class TestTokenSavings:
         assert result.skeleton_text, "Should generate skeleton text"
 
     def test_medium_document_savings(self):
-        """Test token savings on medium document (~500 tokens)"""
+        """Test token savings on medium document (~500 tokens)."""
         result = self.compressor.ingest_file(MEDIUM_DOCUMENT, "medium_doc")
 
         # Medium docs should achieve 2-4x compression (skeleton overhead is significant)
@@ -205,7 +205,7 @@ class TestTokenSavings:
         assert savings_percent >= 50, "Should save at least 50% tokens"
 
     def test_large_document_savings(self):
-        """Test token savings on large document (~2000 tokens)"""
+        """Test token savings on large document (~2000 tokens)."""
         result = self.compressor.ingest_file(LARGE_DOCUMENT, "large_doc")
 
         # Large docs should achieve strong compression, but graph/skeleton
@@ -222,7 +222,7 @@ class TestTokenSavings:
         assert savings_percent >= 90, "Should save at least 90% tokens on large docs"
 
     def test_modulation_fidelity_token_usage(self):
-        """Test token usage at different fidelity levels"""
+        """Test token usage at different fidelity levels."""
         self.compressor.ingest_file(MEDIUM_DOCUMENT, "test_fidelity")
 
         # Get some nodes
@@ -247,7 +247,7 @@ class TestTokenSavings:
         assert fidelity_results["DETAILED"] < fidelity_results["RAW"]
 
     def test_progressive_retrieval_savings(self):
-        """Test token savings with progressive retrieval strategy"""
+        """Test token savings with progressive retrieval strategy."""
         self.compressor.ingest_file(LARGE_DOCUMENT, "progressive_doc")
 
         # Strategy 1: Retrieve everything at once (baseline)
@@ -278,7 +278,7 @@ class TestTokenSavings:
         assert progressive_savings >= 35, "Progressive retrieval should save at least 35%"
 
     def test_semantic_search_efficiency(self):
-        """Test that semantic search reduces retrieval token usage"""
+        """Test that semantic search reduces retrieval token usage."""
         self.compressor.ingest_file(LARGE_DOCUMENT, "search_doc")
 
         # Baseline: retrieve all nodes
@@ -312,10 +312,10 @@ class TestTokenSavings:
 
 
 class TestSCARTokenSavings:
-    """Test suite for SCAR-enhanced compression token savings"""
+    """Test suite for SCAR-enhanced compression token savings."""
 
     def setup_method(self):
-        """Initialize SCAR-enhanced compressor"""
+        """Initialize SCAR-enhanced compressor."""
         base = SemanticCompressor()
         self.scar = SCAREnhancedCompressor(
             base_compressor=base,
@@ -326,7 +326,7 @@ class TestSCARTokenSavings:
         self.base = base
 
     def test_embedding_compression_savings(self):
-        """Test that SCAR embedding compression achieves 4× reduction"""
+        """Test that SCAR embedding compression achieves 4× reduction."""
         # Create sample embeddings
         sample_texts = [
             "Surface codes have high error thresholds",
@@ -358,7 +358,7 @@ class TestSCARTokenSavings:
         assert memory_savings >= 70, "Should save at least 70% memory"
 
     def test_scar_alignment_improves_relevance(self):
-        """Test that SCAR alignment improves search relevance"""
+        """Test that SCAR alignment improves search relevance."""
         self.base.ingest_file(LARGE_DOCUMENT, "alignment_test")
 
         query = "What are the implementation challenges?"
@@ -388,10 +388,10 @@ class TestSCARTokenSavings:
 
 
 class TestEndToEndSavings:
-    """End-to-end tests demonstrating real-world token savings"""
+    """End-to-end tests demonstrating real-world token savings."""
 
     def test_multi_document_analysis_savings(self):
-        """Test token savings when analyzing multiple documents"""
+        """Test token savings when analyzing multiple documents."""
         compressor = SemanticCompressor()
 
         # Ingest multiple documents
@@ -421,7 +421,7 @@ class TestEndToEndSavings:
         assert overall_savings >= 80, "Should save at least 80% across multiple docs"
 
     def test_realistic_qa_workflow_savings(self):
-        """Simulate realistic Q&A workflow and measure token usage"""
+        """Simulate realistic Q&A workflow and measure token usage."""
         compressor = SemanticCompressor()
         result = compressor.ingest_file(LARGE_DOCUMENT, "qa_doc")
 

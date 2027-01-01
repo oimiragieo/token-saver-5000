@@ -21,7 +21,7 @@ from src.semantic_compressor import SemanticCompressor
 class TestHandleCheckFileSync:
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context for testing"""
+        """Create mock handler context for testing."""
         sync_manager = Mock()
         # Set file_metadata as a real dict so 'in' operator works
         sync_manager.file_metadata = {
@@ -92,7 +92,7 @@ class TestHandleCheckFileSync:
 
     @pytest.mark.asyncio
     async def test_check_file_sync_with_timestamps(self, mock_context):
-        """Test that timestamps are formatted correctly"""
+        """Test that timestamps are formatted correctly."""
         import json
 
         # Setup
@@ -114,7 +114,7 @@ class TestHandleCheckFileSync:
 
     @pytest.mark.asyncio
     async def test_check_file_sync_invalid_file_id(self, mock_context):
-        """Test validation error handling when file_id not in file_metadata"""
+        """Test validation error handling when file_id not in file_metadata."""
         # Setup - remove the test_doc from file_metadata
         mock_context["sync_manager"].file_metadata = {}
 
@@ -155,7 +155,7 @@ class TestHandleCheckFileSync:
 class TestHandleDiffCachedFile:
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context"""
+        """Create mock handler context."""
         sync_manager = Mock()
         sync_manager.file_metadata = {}
         version_manager = Mock()
@@ -173,7 +173,7 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_success(self, mock_context):
-        """Test successful diff generation"""
+        """Test successful diff generation."""
         # Setup
         file_id = "test_doc"
         mock_context["sync_manager"].file_metadata[file_id] = FileMetadata(
@@ -208,7 +208,7 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_custom_context_lines(self, mock_context):
-        """Test diff with custom context_lines parameter"""
+        """Test diff with custom context_lines parameter."""
         # Setup
         file_id = "test_doc"
         mock_context["sync_manager"].file_metadata[file_id] = FileMetadata(
@@ -231,7 +231,7 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_no_source_file(self, mock_context):
-        """Test diff when no source file is registered"""
+        """Test diff when no source file is registered."""
         # file_id has no metadata.
         file_id = "test_doc"
 
@@ -246,7 +246,7 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_no_version_history(self, mock_context):
-        """Test diff when version manager returns nothing"""
+        """Test diff when version manager returns nothing."""
         # Setup
         file_id = "test_doc"
         mock_context["sync_manager"].file_metadata[file_id] = FileMetadata(
@@ -290,7 +290,7 @@ class TestHandleDiffCachedFile:
 class TestHandleRefreshDocument:
     @pytest.fixture
     def temp_file(self):
-        """Create temporary file for testing"""
+        """Create temporary file for testing."""
         fd, path = tempfile.mkstemp(suffix=".txt")
         os.write(fd, b"Test content v1\n")
         os.close(fd)
@@ -301,7 +301,7 @@ class TestHandleRefreshDocument:
 
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context with isolated managers"""
+        """Create mock handler context with isolated managers."""
         # Use temporary directory for test isolation
         with tempfile.TemporaryDirectory() as temp_dir:
             sync_manager = FileSyncManager()
@@ -331,7 +331,7 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_success(self, mock_context, temp_file):
-        """Test successful document refresh"""
+        """Test successful document refresh."""
         from unittest.mock import AsyncMock
 
         # Setup
@@ -363,7 +363,7 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_no_source_file(self, mock_context):
-        """Test refresh when no source file is registered"""
+        """Test refresh when no source file is registered."""
         # file_id has no metadata.
         file_id = "test_doc"
 
@@ -376,7 +376,7 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_text_only_ingestion(self, mock_context):
-        """Test refresh when document was ingested as text-only (no file_path)"""
+        """Test refresh when document was ingested as text-only (no file_path)."""
         # Setup - metadata exists but file_path is None
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
@@ -392,7 +392,7 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_file_read_error(self, mock_context):
-        """Test refresh when source file cannot be read"""
+        """Test refresh when source file cannot be read."""
         # Setup with non-existent file path (absolute path for security validation)
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
@@ -451,7 +451,7 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_ingestion_error(self, mock_context, temp_file):
-        """Test refresh when re-ingestion fails"""
+        """Test refresh when re-ingestion fails."""
         from unittest.mock import AsyncMock
 
         # Setup
@@ -508,7 +508,7 @@ class TestHandleRefreshDocument:
 class TestHandleGetVersionHistory:
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context with isolated version manager"""
+        """Create mock handler context with isolated version manager."""
         # Use temporary directory for test isolation
         with tempfile.TemporaryDirectory() as temp_dir:
             version_manager = VersionManager(storage_dir=temp_dir + "/versions")
@@ -524,7 +524,7 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_no_history(self, mock_context):
-        """Test get_version_history when no history exists"""
+        """Test get_version_history when no history exists."""
         import json
 
         # Execute
@@ -538,7 +538,7 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_single_version(self, mock_context):
-        """Test get_version_history with one version"""
+        """Test get_version_history with one version."""
         import json
 
         # Setup
@@ -617,7 +617,7 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_timestamp_formatting(self, mock_context):
-        """Test that timestamps are formatted without microseconds"""
+        """Test that timestamps are formatted without microseconds."""
         import json
 
         # Setup
@@ -676,11 +676,11 @@ class TestHandleGetVersionHistory:
 
 # Integration Tests
 class TestFileSyncHandlersIntegration:
-    """Integration tests with real components"""
+    """Integration tests with real components."""
 
     @pytest.fixture
     def temp_file(self):
-        """Create temporary file for testing"""
+        """Create temporary file for testing."""
         fd, path = tempfile.mkstemp(suffix=".txt")
         os.write(fd, b"Original content\n")
         os.close(fd)
@@ -691,7 +691,7 @@ class TestFileSyncHandlersIntegration:
 
     @pytest.fixture
     def integrated_context(self, temp_file):
-        """Create integrated handler context with real managers"""
+        """Create integrated handler context with real managers."""
         from src.embeddings import EmbeddingManager
 
         # Use temporary directory for test isolation
@@ -719,7 +719,7 @@ class TestFileSyncHandlersIntegration:
 
     @pytest.mark.asyncio
     async def test_full_refresh_workflow(self, integrated_context, temp_file):
-        """Test complete refresh workflow: check -> refresh -> check -> diff -> history"""
+        """Test complete refresh workflow: check -> refresh -> check -> diff -> history."""
         import json
         from unittest.mock import AsyncMock
 

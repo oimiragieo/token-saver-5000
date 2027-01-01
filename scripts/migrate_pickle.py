@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Convert pickle files written before version 0.8.0 to the current storage format.
+"""Convert pickle files written before version 0.8.0 to the current storage format.
 
 The server refuses to read pickle files because unpickling can execute code. This script reads
 them with an allow-list of the classes the old versions stored, writes each document or dialogue

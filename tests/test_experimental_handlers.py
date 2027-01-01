@@ -1,5 +1,4 @@
-"""
-Tests for experimental handlers.
+"""Tests for experimental handlers.
 
 These tests verify:
 1. All experimental tools return "experimental": true flag

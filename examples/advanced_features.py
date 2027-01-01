@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Budget-aware skeletons.
+"""Budget-aware skeletons.
 
 The example ingests a technical specification and renders it in two ways that depend on the
 number of tokens still available in the model context:

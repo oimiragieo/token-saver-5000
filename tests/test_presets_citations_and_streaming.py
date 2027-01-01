@@ -191,7 +191,7 @@ class TestCompressionPresets:
         assert preset.fidelity == "DETAILED"
 
     def test_chat_preset(self):
-        """chat preset: balanced compression for conversation."""
+        """Chat preset: balanced compression for conversation."""
         from src.compression_presets import get_preset
 
         preset = get_preset("chat")
@@ -199,7 +199,7 @@ class TestCompressionPresets:
         assert preset.fidelity == "OUTLINE"
 
     def test_research_preset(self):
-        """research preset: preserve detail, moderate compression."""
+        """Research preset: preserve detail, moderate compression."""
         from src.compression_presets import get_preset
 
         preset = get_preset("research")
@@ -207,7 +207,7 @@ class TestCompressionPresets:
         assert preset.fidelity in ("STRUCTURE", "DETAILED")
 
     def test_aggressive_preset(self):
-        """aggressive preset: maximum compression."""
+        """Aggressive preset: maximum compression."""
         from src.compression_presets import get_preset
 
         preset = get_preset("aggressive")

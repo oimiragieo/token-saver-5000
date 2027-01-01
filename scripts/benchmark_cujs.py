@@ -101,7 +101,7 @@ def _count_tokens(text: str) -> int:
 
 
 def run_cuj_1_solo_dev_codebase(verbose: bool = False) -> CUJResult:
-    """CUJ 1: Search and compress a codebase"""
+    """CUJ 1: Search and compress a codebase."""
     result = CUJResult(
         journey_id=1,
         name="Codebase search and compression",
@@ -172,7 +172,7 @@ def run_cuj_1_solo_dev_codebase(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_2_long_document(verbose: bool = False) -> CUJResult:
-    """CUJ 2: Compress a long document"""
+    """CUJ 2: Compress a long document."""
     result = CUJResult(
         journey_id=2,
         name="Long document compression",
@@ -236,7 +236,7 @@ def run_cuj_2_long_document(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
-    """CUJ 3: Filter command output"""
+    """CUJ 3: Filter command output."""
     result = CUJResult(
         journey_id=3,
         name="Command output filtering",
@@ -305,7 +305,7 @@ def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
-    """CUJ 4: Compare context strategies for a question about code"""
+    """CUJ 4: Compare context strategies for a question about code."""
     result = CUJResult(
         journey_id=4,
         name="Question about a codebase",
@@ -387,7 +387,7 @@ def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
-    """CUJ 5: Recover a session after compaction"""
+    """CUJ 5: Recover a session after compaction."""
     result = CUJResult(
         journey_id=5,
         invented_input=True,
@@ -489,7 +489,7 @@ def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_6_savings_report(verbose: bool = False) -> CUJResult:
-    """CUJ 6: Report the savings of a session"""
+    """CUJ 6: Report the savings of a session."""
     result = CUJResult(
         journey_id=6,
         invented_input=True,
@@ -621,7 +621,7 @@ _SCHEMA_TOOLS_FIXTURE = [
 
 
 def run_cuj_7_schema_compression(verbose: bool = False) -> CUJResult:
-    """CUJ 7: Replace tool schemas with meta-tools"""
+    """CUJ 7: Replace tool schemas with meta-tools."""
     result = CUJResult(
         journey_id=7,
         name="Tool schema compression",
@@ -680,7 +680,7 @@ def run_cuj_7_schema_compression(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_8_code_compression(verbose: bool = False) -> CUJResult:
-    """CUJ 8: Compress Python source files"""
+    """CUJ 8: Compress Python source files."""
     result = CUJResult(
         journey_id=8,
         name="Source file compression",
@@ -742,7 +742,7 @@ def run_cuj_8_code_compression(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
-    """CUJ 9: Fit a dialogue into a token budget (AFM)"""
+    """CUJ 9: Fit a dialogue into a token budget (AFM)."""
     result = CUJResult(
         journey_id=9,
         name="Dialogue memory",
@@ -887,7 +887,7 @@ def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
-    """CUJ 10: Monitor token budgets"""
+    """CUJ 10: Monitor token budgets."""
     result = CUJResult(
         journey_id=10,
         invented_input=True,
@@ -970,7 +970,7 @@ def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_11_tee_recovery(verbose: bool = False) -> CUJResult:
-    """CUJ 11: Recover filtered command output"""
+    """CUJ 11: Recover filtered command output."""
     result = CUJResult(
         journey_id=11,
         name="Original output recovery",
@@ -1059,7 +1059,7 @@ def run_cuj_11_tee_recovery(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
-    """CUJ 12: Export team statistics"""
+    """CUJ 12: Export team statistics."""
     result = CUJResult(
         journey_id=12,
         invented_input=True,
@@ -1148,7 +1148,7 @@ def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
-    """CUJ 13: Compile and search team knowledge"""
+    """CUJ 13: Compile and search team knowledge."""
     result = CUJResult(
         journey_id=13,
         name="Knowledge compilation",

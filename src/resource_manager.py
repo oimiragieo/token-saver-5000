@@ -45,16 +45,14 @@ class ResourceLimits:
 
 
 class ResourceManager:
-    """
-    Track the size of the stored documents and reject documents that exceed a limit.
+    """Track the size of the stored documents and reject documents that exceed a limit.
 
     An ingestion reserves capacity first, then commits or releases it. The methods are
     thread-safe.
     """
 
     def __init__(self, limits: Optional[ResourceLimits] = None):
-        """
-        Initialize resource manager.
+        """Initialize resource manager.
 
         Args:
             limits: The limits, or None for the default values
@@ -73,8 +71,7 @@ class ResourceManager:
         logger.info(f"Resource manager initialized: {self.limits}")
 
     def check_document_size(self, file_id: str, size_bytes: int) -> tuple[bool, Optional[str]]:
-        """
-        Check whether a document fits within the limits, without reserving capacity.
+        """Check whether a document fits within the limits, without reserving capacity.
 
         When the document already exists, its old size does not count towards the total.
 
@@ -132,8 +129,7 @@ class ResourceManager:
     def reserve_document(
         self, file_id: str, size_bytes: int
     ) -> tuple[Optional[ReservationToken], Optional[str]]:
-        """
-        Check the limits and reserve capacity for the ingestion of a document.
+        """Check the limits and reserve capacity for the ingestion of a document.
 
         Both happen under one lock, and open reservations count towards the limits. Concurrent
         ingestions can therefore not exceed a limit together.
@@ -195,8 +191,7 @@ class ResourceManager:
             return token, None
 
     def commit_document(self, token: ReservationToken) -> bool:
-        """
-        Turn a reservation into the registered size of the document after the ingestion.
+        """Turn a reservation into the registered size of the document after the ingestion.
 
         Args:
             token: ReservationToken returned by reserve_document
@@ -217,8 +212,7 @@ class ResourceManager:
             return True
 
     def release_document(self, token: ReservationToken) -> bool:
-        """
-        Give up a reservation after a failed or cancelled ingestion.
+        """Give up a reservation after a failed or cancelled ingestion.
 
         Args:
             token: ReservationToken returned by reserve_document
@@ -249,8 +243,7 @@ class ResourceManager:
         return self.release_document(token)
 
     def register_document(self, file_id: str, size_bytes: int):
-        """
-        Record the size of a stored document without a reservation.
+        """Record the size of a stored document without a reservation.
 
         Args:
             file_id: Document identifier
@@ -262,8 +255,7 @@ class ResourceManager:
         logger.info(f"Registered document {file_id}: {size_mb:.2f}MB")
 
     def unregister_document(self, file_id: str):
-        """
-        Remove a deleted document from the totals.
+        """Remove a deleted document from the totals.
 
         Args:
             file_id: Document identifier
@@ -274,8 +266,7 @@ class ResourceManager:
                 logger.info(f"Unregistered document {file_id}: {size_mb:.2f}MB")
 
     def check_health(self) -> Dict[str, Any]:
-        """
-        Compare storage, document count and process memory with the limits.
+        """Compare storage, document count and process memory with the limits.
 
         Returns:
             Dictionary with health status:
@@ -346,17 +337,14 @@ class ResourceManager:
         }
 
     async def check_health_async(self) -> Dict[str, Any]:
-        """
-        Run ``check_health`` in a worker thread. Reading the memory use can take some time.
-        """
+        """Run ``check_health`` in a worker thread. Reading the memory use can take some time."""
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._executor, self.check_health)
 
     async def check_document_size_async(
         self, file_id: str, size_bytes: int
     ) -> tuple[bool, Optional[str]]:
-        """
-        Run ``check_document_size`` in a worker thread.
+        """Run ``check_document_size`` in a worker thread.
 
         Args:
             file_id: Document identifier
@@ -371,8 +359,7 @@ class ResourceManager:
         )
 
     async def register_document_async(self, file_id: str, size_bytes: int) -> None:
-        """
-        Run ``register_document`` in a worker thread.
+        """Run ``register_document`` in a worker thread.
 
         Args:
             file_id: Document identifier
@@ -384,8 +371,7 @@ class ResourceManager:
         )
 
     async def unregister_document_async(self, file_id: str) -> None:
-        """
-        Run ``unregister_document`` in a worker thread.
+        """Run ``unregister_document`` in a worker thread.
 
         Args:
             file_id: Document identifier
@@ -448,9 +434,7 @@ class ResourceManager:
         )
 
     def get_usage_summary(self) -> str:
-        """
-        Return the current resource use, warnings and recommendations as text.
-        """
+        """Return the current resource use, warnings and recommendations as text."""
         health = self.check_health()
         metrics = health["metrics"]
 
@@ -491,9 +475,7 @@ class ResourceManager:
         return "\n".join(lines)
 
     def get_memory_usage(self) -> Dict[str, float]:
-        """
-        Return the size of the stored documents and, with psutil, the memory use in MB.
-        """
+        """Return the size of the stored documents and, with psutil, the memory use in MB."""
         stats = {
             "documents_count": len(self.document_sizes),
             "total_documents_mb": sum(self.document_sizes.values()),
@@ -522,8 +504,7 @@ class ResourceManager:
         return stats
 
     def check_memory_health(self) -> tuple[bool, Optional[str]]:
-        """
-        Check whether document storage and process memory are within their limits.
+        """Check whether document storage and process memory are within their limits.
 
         Returns:
             (healthy, message). The message can also be a warning when healthy is True.
@@ -558,9 +539,7 @@ class ResourceManager:
         return True, None
 
     def get_stats(self) -> Dict[str, any]:
-        """
-        Return the memory use, the limits, the documents and the health status.
-        """
+        """Return the memory use, the limits, the documents and the health status."""
         stats = self.get_memory_usage()
 
         stats.update(
@@ -587,8 +566,7 @@ class ResourceManager:
         return stats
 
     def suggest_cleanup(self) -> Optional[str]:
-        """
-        Name the largest documents when storage use is above the warning threshold.
+        """Name the largest documents when storage use is above the warning threshold.
 
         Returns:
             The suggestion, or None below the threshold

@@ -1,7 +1,8 @@
 """Select the nodes that are most similar to a query.
 
 The idea comes from AttentionRAG (arXiv:2503.10720). This module uses the similarity of embeddings,
-not the attention of a language model."""
+not the attention of a language model.
+"""
 
 import math
 from typing import Dict, List

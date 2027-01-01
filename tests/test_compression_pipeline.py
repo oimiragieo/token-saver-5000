@@ -132,7 +132,7 @@ def test_auto_mode_resolves_to_evidence_aware_for_structured_doc():
 
 
 def test_auto_mode_resolves_to_baseline_for_plain_prose():
-    """auto mode falls back to baseline for plain prose docs."""
+    """Auto mode falls back to baseline for plain prose docs."""
     compressor = _make_compressor_for_auto([_skeleton("baseline")])
 
     result = run_read_skeleton_pipeline(
@@ -151,7 +151,7 @@ def test_auto_mode_resolves_to_baseline_for_plain_prose():
 
 
 def test_auto_mode_resolves_to_baseline_when_raw_text_is_none():
-    """auto mode with no raw_text falls back to baseline without error."""
+    """Auto mode with no raw_text falls back to baseline without error."""
     compressor = _make_compressor_for_auto([_skeleton("baseline")])
 
     result = run_read_skeleton_pipeline(

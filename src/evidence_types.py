@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 
 class ContractStatus(Enum):
-    """Status of a contract check"""
+    """Status of a contract check."""
 
     PASSED = "passed"
     FAILED = "failed"
@@ -19,7 +19,7 @@ class ContractStatus(Enum):
 
 @dataclass
 class ContractCheck:
-    """Individual contract check result"""
+    """Individual contract check result."""
 
     name: str
     status: ContractStatus
@@ -46,8 +46,7 @@ class ContractCheck:
 
 @dataclass
 class ContractResult:
-    """
-    Result of contract verification (preconditions or postconditions).
+    """Result of contract verification (preconditions or postconditions).
 
     Attributes:
         checks: List of individual check results
@@ -60,14 +59,14 @@ class ContractResult:
     timestamp: float = field(default_factory=time.time)
 
     def add_check(self, name: str, passed: bool, message: Optional[str] = None) -> None:
-        """Add a check result"""
+        """Add a check result."""
         status = ContractStatus.PASSED if passed else ContractStatus.FAILED
         self.checks.append(ContractCheck(name=name, status=status, message=message))
         if not passed:
             self.overall_passed = False
 
     def add_error(self, name: str, error: str) -> None:
-        """Add an error check"""
+        """Add an error check."""
         self.checks.append(ContractCheck(name=name, status=ContractStatus.ERROR, message=error))
         self.overall_passed = False
 
@@ -97,8 +96,7 @@ class ContractResult:
 
 @dataclass
 class QualityMetrics:
-    """
-    Quality metrics for compression operation.
+    """Quality metrics for compression operation.
 
     Tracks multiple dimensions of compression quality:
     - ssim_score: Semantic SSIM (structure preservation)

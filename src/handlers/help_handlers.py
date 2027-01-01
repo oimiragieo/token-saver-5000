@@ -145,8 +145,7 @@ def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
 
 
 async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Return the help of one tool, or the list of all tools without ``tool_name``.
+    """Return the help of one tool, or the list of all tools without ``tool_name``.
 
     Args:
         context: Server context (unused for help)

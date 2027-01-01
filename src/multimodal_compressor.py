@@ -1,5 +1,4 @@
-"""
-Experimental graph of text, code and image items with similarity search.
+"""Experimental graph of text, code and image items with similarity search.
 
 Each item becomes a node with an embedding. Edges connect similar nodes, and PageRank calculates
 the importance of a node. Image items need the CLIP model and Pillow.
@@ -47,8 +46,7 @@ class MultiModalNode:
 
 
 class MultiModalCompressor:
-    """
-    Store text, code and image items of projects and search them by similarity.
+    """Store text, code and image items of projects and search them by similarity.
 
     The data is kept in memory. Similarity is only defined between embeddings of the same size, so
     the text, code and image models must produce embeddings of the same size to be used together.
@@ -59,8 +57,7 @@ class MultiModalCompressor:
         use_clip_for_images: bool = True,
         use_codebert_for_code: bool = False,
     ):
-        """
-        Load the embedding models.
+        """Load the embedding models.
 
         Args:
             use_clip_for_images: Load CLIP. Without it, image items are skipped
@@ -96,8 +93,7 @@ class MultiModalCompressor:
         return self.code_encoder.encode([code], show_progress_bar=True)[0]
 
     def _encode_image(self, image_data: bytes) -> Optional[np.ndarray]:
-        """
-        Return the CLIP embedding of an image.
+        """Return the CLIP embedding of an image.
 
         Args:
             image_data: Content of an image file, such as PNG or JPEG
@@ -133,8 +129,7 @@ class MultiModalCompressor:
         project_id: str | List[Dict],
         similarity_threshold: float = 0.70,
     ) -> Dict:
-        """
-        Build the graph of a project from text, code and image items.
+        """Build the graph of a project from text, code and image items.
 
         The first two arguments can be passed in either order.
 
@@ -266,8 +261,7 @@ class MultiModalCompressor:
         top_k: int = 5,
         filter_modality: Optional[str] = None,
     ) -> List[Tuple[str, float, str]]:
-        """
-        Search the nodes by similarity to a query.
+        """Search the nodes by similarity to a query.
 
         Args:
             query: Text or code, or the bytes of an image
@@ -314,8 +308,7 @@ class MultiModalCompressor:
         return candidates[:top_k]
 
     def get_node_content(self, node_id: str) -> Dict:
-        """
-        Return the content, type, importance and metadata of a node.
+        """Return the content, type, importance and metadata of a node.
 
         The content of an image is encoded as base64. An unknown ID returns a dictionary with the
         key "error".
@@ -341,8 +334,7 @@ class MultiModalCompressor:
         return result
 
     def generate_multimodal_summary(self, project_id: str) -> str:
-        """
-        Return a text with the most important nodes of each type in a project.
+        """Return a text with the most important nodes of each type in a project.
 
         The text also lists the strongest connections between nodes of different types.
         """

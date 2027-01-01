@@ -1,5 +1,4 @@
-"""
-Tests for Experience Synthesis Module
+"""Tests for Experience Synthesis Module.
 
 Tests for:
 - SyntheticDocument generation
@@ -19,10 +18,10 @@ from src.experience_synthesis import (
 
 
 class TestSyntheticDocument:
-    """Tests for SyntheticDocument dataclass"""
+    """Tests for SyntheticDocument dataclass."""
 
     def test_basic_creation(self):
-        """Test creating a synthetic document"""
+        """Test creating a synthetic document."""
         doc = SyntheticDocument(
             content="This is test content",
             category=TestCategory.BOUNDARY,
@@ -36,7 +35,7 @@ class TestSyntheticDocument:
         assert doc.name == "test_doc"
 
     def test_token_estimate(self):
-        """Test token count estimation"""
+        """Test token count estimation."""
         doc = SyntheticDocument(
             content="One two three four five",
             category=TestCategory.BOUNDARY,
@@ -48,7 +47,7 @@ class TestSyntheticDocument:
         assert doc.token_estimate == 5
 
     def test_empty_content(self):
-        """Test empty content token estimate"""
+        """Test empty content token estimate."""
         doc = SyntheticDocument(
             content="",
             category=TestCategory.BOUNDARY,
@@ -60,7 +59,7 @@ class TestSyntheticDocument:
         assert doc.token_estimate == 0
 
     def test_metadata(self):
-        """Test metadata field"""
+        """Test metadata field."""
         doc = SyntheticDocument(
             content="test",
             category=TestCategory.ADVERSARIAL,
@@ -74,10 +73,10 @@ class TestSyntheticDocument:
 
 
 class TestStressTestResult:
-    """Tests for StressTestResult dataclass"""
+    """Tests for StressTestResult dataclass."""
 
     def test_basic_creation(self):
-        """Test creating a stress test result"""
+        """Test creating a stress test result."""
         result = StressTestResult(
             test_name="compression_test",
             passed=True,
@@ -117,7 +116,7 @@ class TestStressTestResult:
         assert result.metrics["avg_compression_ratio"] == 5.5
 
     def test_to_dict(self):
-        """Test serialization"""
+        """Test serialization."""
         result = StressTestResult(
             test_name="test",
             passed=True,
@@ -135,10 +134,10 @@ class TestStressTestResult:
 
 
 class TestExperienceSynthesizerDocuments:
-    """Tests for document generation"""
+    """Tests for document generation."""
 
     def test_generate_boundary_cases(self):
-        """Test boundary case generation"""
+        """Test boundary case generation."""
         synth = ExperienceSynthesizer(seed=42)
         docs = synth.generate_boundary_cases()
 
@@ -146,7 +145,7 @@ class TestExperienceSynthesizerDocuments:
         assert all(isinstance(d, SyntheticDocument) for d in docs)
 
     def test_empty_document(self):
-        """Test empty document is included"""
+        """Test empty document is included."""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 
@@ -163,7 +162,7 @@ class TestExperienceSynthesizerDocuments:
         assert single_token[0].token_estimate <= 2
 
     def test_max_token_document(self):
-        """Test large document generation"""
+        """Test large document generation."""
         synth = ExperienceSynthesizer(seed=42)
         docs = synth.generate_boundary_cases()
 
@@ -198,7 +197,7 @@ class TestExperienceSynthesizerDocuments:
         assert "def " in code_docs[0].content or "class " in code_docs[0].content
 
     def test_deterministic_with_seed(self):
-        """Test that seed produces deterministic output"""
+        """Test that seed produces deterministic output."""
         synth1 = ExperienceSynthesizer(seed=42)
         synth2 = ExperienceSynthesizer(seed=42)
 
@@ -212,10 +211,10 @@ class TestExperienceSynthesizerDocuments:
 
 
 class TestExperienceSynthesizerDialogues:
-    """Tests for dialogue generation"""
+    """Tests for dialogue generation."""
 
     def test_generate_dialogue_cases(self):
-        """Test dialogue case generation"""
+        """Test dialogue case generation."""
         synth = ExperienceSynthesizer()
         dialogues = synth.generate_dialogue_cases()
 
@@ -223,7 +222,7 @@ class TestExperienceSynthesizerDialogues:
         assert all(isinstance(d, list) for d in dialogues)
 
     def test_empty_dialogue(self):
-        """Test empty dialogue is included"""
+        """Test empty dialogue is included."""
         synth = ExperienceSynthesizer()
         dialogues = synth.generate_dialogue_cases()
 
@@ -239,7 +238,7 @@ class TestExperienceSynthesizerDialogues:
         assert single[0][0]["role"] == "user"
 
     def test_long_dialogue(self):
-        """Test long dialogue generation"""
+        """Test long dialogue generation."""
         synth = ExperienceSynthesizer()
         dialogues = synth.generate_dialogue_cases()
 
@@ -247,7 +246,7 @@ class TestExperienceSynthesizerDialogues:
         assert len(long_dialogues) >= 1
 
     def test_safety_critical_dialogue(self):
-        """Test safety-critical dialogue includes allergy info"""
+        """Test safety-critical dialogue includes allergy info."""
         synth = ExperienceSynthesizer()
         dialogues = synth.generate_dialogue_cases()
 
@@ -258,7 +257,7 @@ class TestExperienceSynthesizerDialogues:
         assert len(safety_dialogues) >= 1
 
     def test_dialogue_structure(self):
-        """Test dialogue structure (role, content)"""
+        """Test dialogue structure (role, content)."""
         synth = ExperienceSynthesizer()
         dialogues = synth.generate_dialogue_cases()
 
@@ -270,10 +269,10 @@ class TestExperienceSynthesizerDialogues:
 
 
 class TestExperienceSynthesizerACE:
-    """Tests for ACE context generation"""
+    """Tests for ACE context generation."""
 
     def test_generate_ace_cases(self):
-        """Test ACE case generation"""
+        """Test ACE case generation."""
         synth = ExperienceSynthesizer()
         cases = synth.generate_ace_cases()
 
@@ -312,7 +311,7 @@ class TestExperienceSynthesizerACE:
         assert len(max_case[0]["bullets"]) >= 50
 
     def test_case_has_expected_field(self):
-        """Test each case has expected behavior field"""
+        """Test each case has expected behavior field."""
         synth = ExperienceSynthesizer()
         cases = synth.generate_ace_cases()
 
@@ -321,10 +320,10 @@ class TestExperienceSynthesizerACE:
 
 
 class TestBoundaryTestSuite:
-    """Tests for BoundaryTestSuite"""
+    """Tests for BoundaryTestSuite."""
 
     def test_generate_full_suite(self):
-        """Test full suite generation"""
+        """Test full suite generation."""
         synth = ExperienceSynthesizer()
         suite = synth.generate_full_test_suite()
 
@@ -334,7 +333,7 @@ class TestBoundaryTestSuite:
         assert len(suite.ace_contexts) > 0
 
     def test_suite_coverage(self):
-        """Test suite covers all categories"""
+        """Test suite covers all categories."""
         synth = ExperienceSynthesizer()
         suite = synth.generate_full_test_suite()
 
@@ -344,7 +343,7 @@ class TestBoundaryTestSuite:
 
 
 class TestRandomGeneration:
-    """Tests for random generation utilities"""
+    """Tests for random generation utilities."""
 
     def test_generate_paragraph(self):
         synth = ExperienceSynthesizer(seed=42)
@@ -367,7 +366,7 @@ class TestRandomGeneration:
 
 
 class TestTestCategories:
-    """Tests for TestCategory enum"""
+    """Tests for TestCategory enum."""
 
     def test_all_categories_exist(self):
         assert hasattr(TestCategory, "BOUNDARY")
@@ -382,10 +381,10 @@ class TestTestCategories:
 
 
 class TestStressTestInfrastructure:
-    """Tests for stress testing infrastructure (without actual compressor)"""
+    """Tests for stress testing infrastructure (without actual compressor)."""
 
     def test_stress_test_result_defaults(self):
-        """Test StressTestResult defaults"""
+        """Test StressTestResult defaults."""
         result = StressTestResult(
             test_name="test",
             passed=True,
@@ -397,7 +396,7 @@ class TestStressTestInfrastructure:
         assert result.metrics == {}
 
     def test_stress_test_result_serialization(self):
-        """Test full serialization"""
+        """Test full serialization."""
         result = StressTestResult(
             test_name="compression_stress_test",
             passed=False,
@@ -424,7 +423,7 @@ class TestStressTestInfrastructure:
 
 class TestMixedLanguageDocument:
     def test_contains_multiple_languages(self):
-        """Test mixed language doc has multiple scripts"""
+        """Test mixed language doc has multiple scripts."""
         synth = ExperienceSynthesizer()
         docs = synth.generate_boundary_cases()
 
@@ -441,7 +440,7 @@ class TestMixedLanguageDocument:
 
 
 class TestDeepNestedStructure:
-    """Tests for deeply nested document"""
+    """Tests for deeply nested document."""
 
     def test_has_multiple_heading_levels(self):
         synth = ExperienceSynthesizer()

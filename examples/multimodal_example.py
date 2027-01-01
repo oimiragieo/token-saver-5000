@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-One semantic graph for documentation and source code.
+"""One semantic graph for documentation and source code.
 
 The example ingests two Markdown documents and two Python files into a single project, prints
 the project summary and searches across content types: documentation to code and code to

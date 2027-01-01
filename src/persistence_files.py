@@ -117,8 +117,7 @@ class ConfinedFiles:
             np.savez(stream, **arrays)
 
     def _save_graph_data_safe(self, file_id: str, graph_data: Dict[str, Any]) -> bool:
-        """
-        Save the graph structure as JSON and the vectors as a NumPy file.
+        """Save the graph structure as JSON and the vectors as a NumPy file.
 
         Args:
             file_id: Document identifier
@@ -182,8 +181,7 @@ class ConfinedFiles:
             return False
 
     def _load_graph_data_safe(self, file_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Load a graph that was saved by ``_save_graph_data_safe``.
+        """Load a graph that was saved by ``_save_graph_data_safe``.
 
         Args:
             file_id: Document identifier

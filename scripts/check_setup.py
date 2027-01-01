@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Verify a source installation.
+"""Verify a source installation.
 
 Checks the Python version, the installed packages, the module imports, the embedding model and
 one compression round trip. The model is downloaded if it is not cached.

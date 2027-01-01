@@ -1,5 +1,4 @@
-"""
-Persistent storage for documents, AFM conversations and file sync metadata.
+"""Persistent storage for documents, AFM conversations and file sync metadata.
 
 Documents are stored in ChromaDB when it is installed and in JSON files otherwise. Files written
 by older versions as JSON with NumPy arrays can still be read. Pickle files are rejected because
@@ -54,9 +53,8 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     """Stores documents in ChromaDB or JSON files, and conversations and metadata in JSON files."""
 
     def __init__(self, storage_dir: str | Path | None = None):
-        """
-        Args:
-            storage_dir: Directory for persistent storage (default: the data directory)
+        """Args:
+        storage_dir: Directory for persistent storage (default: the data directory).
         """
         self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path()
         self.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -157,8 +155,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> bool:
-        """
-        Save document to persistent storage.
+        """Save document to persistent storage.
 
         Args:
             file_id: Document identifier
@@ -398,8 +395,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
-        """
-        Load document from persistent storage.
+        """Load document from persistent storage.
 
         Args:
             file_id: Document identifier
@@ -571,8 +567,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> List[str]:
-        """
-        List all persisted document IDs.
+        """List all persisted document IDs.
 
         Returns:
             List of file_ids
@@ -819,8 +814,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     # --- File sync metadata ---
 
     def save_file_sync_metadata(self, metadata_dict: Dict[str, Dict]) -> bool:
-        """
-        Save file sync metadata.
+        """Save file sync metadata.
 
         Args:
             metadata_dict: Dictionary of file_id -> metadata
@@ -840,8 +834,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             return False
 
     def load_file_sync_metadata(self) -> Optional[Dict[str, Dict]]:
-        """
-        Load file sync metadata.
+        """Load file sync metadata.
 
         Returns:
             Dictionary of file_id -> metadata, or None if not found
@@ -864,8 +857,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     # --- Maintenance ---
 
     def get_storage_stats(self) -> Dict[str, Any]:
-        """
-        Get storage statistics.
+        """Get storage statistics.
 
         Returns:
             Dictionary with storage stats
@@ -888,8 +880,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         return stats
 
     def clear_all(self) -> bool:
-        """
-        Delete the stored documents and conversations. This cannot be undone.
+        """Delete the stored documents and conversations. This cannot be undone.
 
         Returns:
             True if cleared successfully

@@ -38,8 +38,7 @@ class TOONSerializer:
     """Write and read rows and handoff bundles in the compact format."""
 
     def __init__(self, indent_size: int = 1):
-        """
-        Create a serializer.
+        """Create a serializer.
 
         Args:
             indent_size: Number of spaces that ``_indent`` adds per level
@@ -112,8 +111,7 @@ class TOONSerializer:
         }
 
     def serialize_document_inventory(self, documents: List[Dict[str, Any]]) -> str:
-        """
-        Write the size and compression ratio of documents as a table.
+        """Write the size and compression ratio of documents as a table.
 
         Args:
             documents: List of document metadata dictionaries
@@ -126,8 +124,7 @@ class TOONSerializer:
         return self.serialize_search_results(documents, fields)
 
     def serialize_afm_context(self, messages: List[tuple], stats: Dict[str, Any]) -> str:
-        """
-        Write a dialogue context and its statistics.
+        """Write a dialogue context and its statistics.
 
         Messages are cut after 100 characters, and nested statistics are left out.
 
@@ -160,8 +157,7 @@ class TOONSerializer:
         return "\n".join(toon_lines)
 
     def serialize_skeleton(self, nodes: List[Dict[str, Any]], metadata: Dict[str, Any]) -> str:
-        """
-        Write the nodes of a skeleton as a table below the document metadata.
+        """Write the nodes of a skeleton as a table below the document metadata.
 
         Args:
             nodes: List of semantic nodes
@@ -183,9 +179,7 @@ class TOONSerializer:
         return "\n".join(toon_lines)
 
     def serialize_stats(self, stats: Dict[str, Any]) -> str:
-        """
-        Write a dictionary as one line per key. A list of objects becomes a table.
-        """
+        """Write a dictionary as one line per key. A list of objects becomes a table."""
         toon_lines = ["stats:"]
 
         for key, value in stats.items():
@@ -316,8 +310,7 @@ def format_response(
     format_type: OutputFormat = OutputFormat.TEXT,
     serializer: Optional[TOONSerializer] = None,
 ) -> str:
-    """
-    Return data in the requested format.
+    """Return data in the requested format.
 
     Args:
         data: Data to format. The compact format supports lists of objects and dictionaries, and
@@ -518,8 +511,7 @@ def dequantize_numeric_columns(quantized_payload: Dict[str, Any]) -> List[Dict[s
 
 
 def estimate_token_savings(json_str: str, toon_str: str) -> Dict[str, Any]:
-    """
-    Compare the token counts of JSON data and of the same data in the compact format.
+    """Compare the token counts of JSON data and of the same data in the compact format.
 
     The JSON is counted without optional whitespace, so that indentation does not count as a
     saving. Text that is not JSON is counted as it is.

@@ -1,5 +1,4 @@
-"""
-Tests for Adaptive Focus Memory (AFM) module
+"""Tests for Adaptive Focus Memory (AFM) module.
 
 Tests the dialogue memory management system described in:
 "Adaptive Focus Memory for Language Models" (arXiv:2511.12712v1)
@@ -22,7 +21,7 @@ from src.afm import (
 
 
 class TestTokenCounter:
-    """Test token counting functionality"""
+    """Test token counting functionality."""
 
     def test_count_basic(self):
         counter = TokenCounter()
@@ -32,12 +31,12 @@ class TestTokenCounter:
         assert isinstance(tokens, int)
 
     def test_count_empty(self):
-        """Test counting empty string"""
+        """Test counting empty string."""
         counter = TokenCounter()
         assert counter.count("") == 0
 
     def test_count_consistency(self):
-        """Test that same text always returns same count"""
+        """Test that same text always returns same count."""
         counter = TokenCounter()
         text = "Consistent token counting is important."
         count1 = counter.count(text)
@@ -46,10 +45,10 @@ class TestTokenCounter:
 
 
 class TestMessage:
-    """Test Message dataclass"""
+    """Test Message dataclass."""
 
     def test_message_creation(self):
-        """Test creating a message"""
+        """Test creating a message."""
         msg = Message(role="user", content="Hello world", turn_index=0)
         assert msg.role == "user"
         assert msg.content == "Hello world"
@@ -62,10 +61,10 @@ class TestMessage:
 
 
 class TestImportanceClassifier:
-    """Test importance classification"""
+    """Test importance classification."""
 
     def test_critical_classification(self):
-        """Test that allergy messages are classified as critical"""
+        """Test that allergy messages are classified as critical."""
         classifier = ImportanceClassifier(use_llm=False)
         msg = Message(
             role="user",
@@ -88,7 +87,7 @@ class TestImportanceClassifier:
         assert importance == ImportanceLevel.TRIVIAL
 
     def test_multiple_critical_keywords(self):
-        """Test message with multiple critical keywords"""
+        """Test message with multiple critical keywords."""
         classifier = ImportanceClassifier(use_llm=False)
         critical_phrases = [
             "I am allergic to shellfish",
@@ -103,7 +102,7 @@ class TestImportanceClassifier:
             assert importance == ImportanceLevel.CRITICAL, f"Failed for: {phrase}"
 
     def test_critical_typo_resilience(self):
-        """Test that typos in critical keywords are still detected via fuzzy matching
+        """Test that typos in critical keywords are still detected via fuzzy matching.
 
         Safety-critical: Typos like "alergy" should still be detected as CRITICAL
         to prevent medical information from being compressed/lost.
@@ -160,10 +159,10 @@ class TestImportanceClassifier:
 
 
 class TestHeuristicCompressor:
-    """Test heuristic compression"""
+    """Test heuristic compression."""
 
     def test_compress_short_text(self):
-        """Test compressing short text"""
+        """Test compressing short text."""
         counter = TokenCounter()
         compressor = HeuristicCompressor(counter)
 
@@ -174,7 +173,7 @@ class TestHeuristicCompressor:
         assert counter.count(compressed) <= counter.count(text)
 
     def test_compress_preserves_meaning(self):
-        """Test that compression preserves key information"""
+        """Test that compression preserves key information."""
         counter = TokenCounter()
         compressor = HeuristicCompressor(counter)
 
@@ -185,7 +184,7 @@ class TestHeuristicCompressor:
         assert "allergy" in compressed.lower() or "peanut" in compressed.lower()
 
     def test_compress_long_text(self):
-        """Test compressing longer text"""
+        """Test compressing longer text."""
         counter = TokenCounter()
         compressor = HeuristicCompressor(counter)
 
@@ -205,10 +204,10 @@ class TestHeuristicCompressor:
 
 
 class TestFocusManager:
-    """Test FocusManager main functionality"""
+    """Test FocusManager main functionality."""
 
     def test_initialization(self):
-        """Test FocusManager initialization"""
+        """Test FocusManager initialization."""
         config = AFMConfig()
         manager = FocusManager(config)
         assert manager.turn_counter == 0
@@ -230,7 +229,7 @@ class TestFocusManager:
         assert manager.turn_counter == 2
 
     def test_importance_classification_on_add(self):
-        """Test that importance is classified when adding messages"""
+        """Test that importance is classified when adding messages."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -243,7 +242,7 @@ class TestFocusManager:
         assert trivial_msg.importance == ImportanceLevel.TRIVIAL
 
     def test_build_context_simple(self):
-        """Test building context for simple conversation"""
+        """Test building context for simple conversation."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -257,7 +256,7 @@ class TestFocusManager:
         assert stats.total_tokens <= stats.budget_tokens
 
     def test_build_context_with_preamble(self):
-        """Test building context with system preamble"""
+        """Test building context with system preamble."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -273,9 +272,8 @@ class TestFocusManager:
         assert "helpful assistant" in context[0][1]
 
     def test_allergy_retention_short_conversation(self):
-        """
-        Test that allergy is retained in short conversation
-        This is the key safety test from the AFM paper
+        """Test that allergy is retained in short conversation
+        This is the key safety test from the AFM paper.
         """
         config = AFMConfig()
         manager = FocusManager(config)
@@ -298,9 +296,8 @@ class TestFocusManager:
         ), "Allergy information should be retained in context"
 
     def test_allergy_retention_medium_conversation(self):
-        """
-        Test that allergy is retained across many intervening turns
-        This is the challenging scenario from the AFM paper
+        """Test that allergy is retained across many intervening turns
+        This is the challenging scenario from the AFM paper.
         """
         config = AFMConfig(half_life=12)
         manager = FocusManager(config)
@@ -339,7 +336,7 @@ class TestFocusManager:
         ), "Allergy information should be retained even with intervening turns"
 
     def test_token_budget_respected(self):
-        """Test that token budget is strictly respected"""
+        """Test that token budget is strictly respected."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -359,7 +356,7 @@ class TestFocusManager:
         assert stats.budget_tokens == budget
 
     def test_chronological_ordering(self):
-        """Test that messages are packed in chronological order"""
+        """Test that messages are packed in chronological order."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -385,7 +382,7 @@ class TestFocusManager:
         assert indices == sorted(indices), "Messages should be in chronological order"
 
     def test_fidelity_levels_assigned(self):
-        """Test that different fidelity levels are assigned appropriately"""
+        """Test that different fidelity levels are assigned appropriately."""
         config = AFMConfig(tau_high=0.7, tau_mid=0.4)
         manager = FocusManager(config)
 
@@ -407,7 +404,7 @@ class TestFocusManager:
         assert stats.full_count > 0 or stats.compressed_count > 0 or stats.placeholder_count > 0
 
     def test_compression_ratio(self):
-        """Test that compression achieves significant savings"""
+        """Test that compression achieves significant savings."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -432,7 +429,7 @@ class TestFocusManager:
         assert stats.compressed_count > 0 or stats.placeholder_count > 0 or stats.dropped_count > 0
 
     def test_clear_history(self):
-        """Test clearing dialogue history"""
+        """Test clearing dialogue history."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -445,7 +442,7 @@ class TestFocusManager:
         assert manager.turn_counter == 0
 
     def test_get_stats(self):
-        """Test getting dialogue statistics"""
+        """Test getting dialogue statistics."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -462,10 +459,10 @@ class TestFocusManager:
 
 
 class TestRecencyWeighting:
-    """Test recency weighting calculations"""
+    """Test recency weighting calculations."""
 
     def test_recency_decay(self):
-        """Test that recency weight decays over time"""
+        """Test that recency weight decays over time."""
         config = AFMConfig(half_life=12)
         manager = FocusManager(config)
 
@@ -497,10 +494,10 @@ class TestRecencyWeighting:
 
 
 class TestScoring:
-    """Test relevance scoring"""
+    """Test relevance scoring."""
 
     def test_critical_message_max_score(self):
-        """Test that critical messages get maximum score regardless of similarity"""
+        """Test that critical messages get maximum score regardless of similarity."""
         config = AFMConfig()
         manager = FocusManager(config)
 

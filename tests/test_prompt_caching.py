@@ -171,7 +171,8 @@ class TestACEHandlersCacheOptimized:
 
     def test_filter_serialize_excludes_volatile(self, ace_context_with_data):
         """_filter_and_serialize_bullets exposes bullet_id (for MCP refinement usability)
-        but strips high-churn timestamp fields for cache-friendliness."""
+        but strips high-churn timestamp fields for cache-friendliness.
+        """
         from src.handlers.ace_handlers import _filter_and_serialize_bullets
 
         bullets = _filter_and_serialize_bullets(
