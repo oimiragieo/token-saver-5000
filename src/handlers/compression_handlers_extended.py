@@ -10,6 +10,7 @@ from .compression_handlers_common import (
     _scope_filtered_duplicates,
 )
 from .compression_handlers_common import *  # noqa: F403, F401
+from ..path_patterns import DEFAULT_EXCLUDES, find_files
 from .ingest_state import (
     ingest_batch,
     replacement_capacity,
@@ -258,16 +259,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     # Extract arguments with defaults
     directory = args.get("directory", "")
     patterns = args.get("patterns", ["*.py", "*.js", "*.ts"])
-    exclude_patterns = args.get(
-        "exclude_patterns",
-        [
-            "**/node_modules/**",
-            "**/__pycache__/**",
-            "**/venv/**",
-            "**/.venv/**",
-            "**/.git/**",
-        ],
-    )
+    exclude_patterns = args.get("exclude_patterns", DEFAULT_EXCLUDES)
     max_files = args.get("max_files", 50)
     max_concurrent = args.get("max_concurrent", 4)
 
@@ -310,32 +302,13 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
 
     dir_path = Path(validated_dir)
 
-    def is_excluded(path: Path) -> bool:
-        for exclude in exclude_patterns:
-            try:
-                if path.match(exclude):
-                    return True
-            except ValueError:
-                logger.warning(f"Invalid exclude pattern: {exclude}")
-        return False
-
     def prepare_files():
-        matched = {
-            path
-            for pattern in patterns
-            for path in dir_path.rglob(pattern.replace("**/", ""))
-            if path.is_file()
-        }
+        included, excluded_count = find_files(dir_path, patterns, exclude_patterns)
         documents = []
         skipped = []
-        included = 0
-        # End discovery in a stable order before applying the cap.
-        for path in sorted(matched, key=Path.as_posix):
-            if is_excluded(path):
-                continue
-            included += 1
+        for path in included:
             if len(documents) + len(skipped) >= max_files:
-                continue
+                break
             try:
                 file_path = Path(path_validator.validate(str(path)))
             except ValueError:
@@ -362,9 +335,9 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
             except Exception as e:
                 logger.warning(f"Failed to read {file_path}: {e}")
                 skipped.append({"path": str(file_path), "error": str(e)})
-        return len(matched), included, documents, skipped
+        return len(included), excluded_count, documents, skipped
 
-    matched_count, included_count, batch_documents, skipped_files = await asyncio.to_thread(
+    included_count, excluded_count, batch_documents, skipped_files = await asyncio.to_thread(
         prepare_files
     )
     if not batch_documents and not skipped_files:
@@ -433,7 +406,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         "status": "complete",
         "directory": validated_dir,
         "patterns": patterns,
-        "total_files_found": matched_count,
+        "total_files_found": included_count + excluded_count,
         "files_after_exclusion": included_count,
         "files_ingested": len(batch_documents),
         "successful": successful,

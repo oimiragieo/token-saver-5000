@@ -259,18 +259,16 @@ class VersionManager:
 
         Args:
             doc_id: Document identifier
-            version_id: Version number (1-indexed)
+            version_id: Version number, starting at 1
 
         Returns:
             DocumentVersion or None if not found
         """
-        if doc_id not in self.versions:
-            return None
-
-        if version_id < 1 or version_id > len(self.versions[doc_id]):
-            return None
-
-        return self.versions[doc_id][version_id - 1]
+        # Old versions are removed, so the number is not the position in the list.
+        for version in self.versions.get(doc_id, []):
+            if version.version_id == version_id:
+                return version
+        return None
 
     def get_latest_version(self, doc_id: str) -> Optional[DocumentVersion]:
         """
@@ -403,10 +401,11 @@ class VersionManager:
         if cached_version_id:
             cached = self.get_version(doc_id, cached_version_id)
             if not cached:
+                available = ", ".join(str(v.version_id) for v in self.versions.get(doc_id, []))
                 return (
                     f"[DIFF ERROR] Version {cached_version_id} not found for '{doc_id}'\n"
                     f"\n"
-                    f"Available versions: {len(self.versions.get(doc_id, []))}\n"
+                    f"Available versions: {available or 'none'}\n"
                     f"Tip: Use get_version_history('{doc_id}') to see available versions"
                 )
         else:

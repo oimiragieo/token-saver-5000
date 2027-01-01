@@ -1,37 +1,16 @@
-"""
-TOON Serializer for Token Saver 5000
+"""Compact text formats for rows of data and handoff bundles.
 
-[WARN] EXPERIMENTAL FEATURE - Exposed via MCP tools since v0.10.0
+Rows use a table: a header with the number of rows and the field names, then one line for each
+row. This follows the idea of TOON (https://github.com/toon-format/toon), but uses its own rules
+for escaping, so other TOON parsers can't read it.
 
-Status: Exposed via toon_encode/toon_decode MCP tools (experimental flag)
-Coverage: Basic encoding/decoding tests via experimental handlers
-Production Ready: NO - API may change, format optimized for LLM consumption
-Dependencies: None (pure Python)
+    results[2]{node_id,importance,summary}:
+     doc_n0,0.87,First row
+     doc_n5,0.72,Second row
 
-MCP Tools (v0.10.0):
-- toon_encode: Encode data to TOON format (~40% smaller than JSON)
-- toon_decode: Decode TOON format back to structured data (lossy)
-
-Remaining TODO for production:
-- [ ] Benchmark actual token savings vs JSON
-- [ ] Validate LLM parsing accuracy improvements
-- [ ] Add streaming support for large datasets
-
-Integrates TOON (Token-Oriented Object Notation) format to achieve
-additional ~40% token savings on top of semantic compression.
-
-TOON is optimal for:
-- Uniform arrays (search results, node lists, metadata)
-- Mixed nested + tabular structures
-- Cost-sensitive LLM applications
-
-Background:
-TOON achieves 39.6% fewer tokens than JSON while improving LLM parsing
-accuracy from 69.7% to 73.9% across retrieval benchmarks.
-
-References:
-- TOON Spec: https://github.com/toon-format/toon
-- Paper: Token-Oriented Object Notation (arXiv)
+Each cell is empty (the row doesn't have the field), ``null``, ``true``, ``false``, a number,
+JSON (objects, lists, and text that would read as another value) or plain text. A backslash
+escapes commas, line breaks and backslashes.
 """
 
 from contextlib import contextmanager
@@ -40,7 +19,11 @@ import decimal
 from typing import Any, Dict, List, Optional
 import json
 import math
+import re
 from enum import Enum
+
+# The start of everything that json.loads accepts, so that plain text isn't parsed
+_JSON_START = re.compile(r'[-\d"{\[tfnNI]')
 
 
 class OutputFormat(Enum):
@@ -52,21 +35,7 @@ class OutputFormat(Enum):
 
 
 class TOONSerializer:
-    """
-    Serializes Token Saver data structures into TOON format.
-
-    TOON Benefits:
-    - ~40% fewer tokens than JSON
-    - Better LLM parsing accuracy
-    - Preserves semantic fidelity
-    - Lossless round-trip conversion
-
-    Use Cases:
-    - Search results (uniform node lists)
-    - Document inventory (metadata tables)
-    - AFM context building (message arrays)
-    - Statistics and metrics
-    """
+    """Write and read rows and handoff bundles in the compact format."""
 
     def __init__(self, indent_size: int = 1):
         """
@@ -81,58 +50,66 @@ class TOONSerializer:
         """Generate indentation string"""
         return " " * (level * self.indent_size)
 
+    def serialize_rows(
+        self,
+        rows: List[Dict[str, Any]],
+        fields: Optional[List[str]] = None,
+        decimals: Optional[int] = None,
+    ) -> str:
+        """Write a list of objects as a table.
+
+        Args:
+            rows: The objects.
+            fields: The fields to write, by default those of all rows in order of appearance.
+            decimals: The number of decimals for fractions, by default all of them.
+
+        Raises:
+            ValueError: If ``rows`` isn't a list of objects.
+        """
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("The data must be an object or a list of objects")
+        if fields is None:
+            fields = list(dict.fromkeys(field for row in rows for field in row))
+        header = ",".join(self._encode_text(str(field)) for field in fields)
+        lines = [f"results[{len(rows)}]{{{header}}}" + (":" if rows else "")]
+        for row in rows:
+            cells = (
+                self._encode_cell(row[name], decimals) if name in row else "" for name in fields
+            )
+            lines.append(" " + ",".join(cells))
+        return "\n".join(lines)
+
     def serialize_search_results(
         self, results: List[Dict[str, Any]], fields: Optional[List[str]] = None
     ) -> str:
+        """Write results as a table with fractions rounded to three decimals."""
+        return self.serialize_rows(results, fields, decimals=3)
+
+    def parse_rows(self, text: str) -> List[Dict[str, Any]]:
+        """Read the output of ``serialize_rows``.
+
+        Raises:
+            ValueError: If the text isn't a complete table.
         """
-        Serialize search results to TOON tabular format.
+        lines = text.strip("\n").split("\n")
+        header = re.fullmatch(r"\s*results\[(\d+)\]\{(.*)\}:?\s*", lines[0])
+        if header is None:
+            raise ValueError("The first line must be a header such as results[2]{id,name}:")
+        count, rows = int(header[1]), lines[1:]
+        fields = self._split_cells(header[2]) if header[2] or count else []
+        if len(rows) != count:
+            raise ValueError(f"The header announces {count} rows, but the text has {len(rows)}")
+        return [self._parse_row(row, fields) for row in rows]
 
-        Example Input:
-        [
-            {"node_id": "doc1_n0", "importance": 0.87, "summary": "Quantum..."},
-            {"node_id": "doc1_n5", "importance": 0.72, "summary": "Error..."}
-        ]
-
-        Example Output (TOON):
-        results[2]{node_id,importance,summary}:
-         doc1_n0,0.87,Quantum...
-         doc1_n5,0.72,Error...
-
-        Args:
-            results: List of result dictionaries
-            fields: Optional field ordering (auto-detected if not provided)
-
-        Returns:
-            TOON-formatted string
-        """
-        if not results:
-            return "results[0]{}"
-
-        # Auto-detect fields from first result
-        if fields is None:
-            fields = list(results[0].keys())
-
-        # Build TOON header
-        toon_lines = [f"results[{len(results)}]{{{','.join(fields)}}}:"]
-
-        # Build rows
-        for result in results:
-            row_values = []
-            for field in fields:
-                value = result.get(field, "")
-                # Format value based on type
-                if isinstance(value, str):
-                    # Escape commas and newlines in strings
-                    value = value.replace(",", "\\,").replace("\n", "\\n")
-                elif isinstance(value, float):
-                    value = f"{value:.3f}"
-                elif value is None:
-                    value = ""
-                row_values.append(str(value))
-
-            toon_lines.append(" " + ",".join(row_values))
-
-        return "\n".join(toon_lines)
+    def _parse_row(self, row: str, fields: List[str]) -> Dict[str, Any]:
+        cells = self._split_cells(row.strip())
+        if len(cells) != len(fields):
+            raise ValueError(f"A row needs {len(fields)} values, but has {len(cells)}: {row!r}")
+        return {
+            self._decode_text(field): self._decode_cell(cell)
+            for field, cell in zip(fields, cells)
+            if cell
+        }
 
     def serialize_document_inventory(self, documents: List[Dict[str, Any]]) -> str:
         """
@@ -264,14 +241,14 @@ class TOONSerializer:
             f" bundle_id: {artifact.get('bundle_id', '')}",
             f" doc_id: {artifact.get('doc_id', '')}",
             f" created_at: {artifact.get('created_at', '')}",
-            f" query: {self._escape_text(str(artifact.get('query') or ''))}",
-            f" summary: {self._escape_text(str(artifact.get('summary') or ''))}",
-            f" skeleton_text: {self._escape_text(str(skeleton.get('text') or ''))}",
+            f" query: {self._encode_text(str(artifact.get('query') or ''))}",
+            f" summary: {self._encode_text(str(artifact.get('summary') or ''))}",
+            f" skeleton_text: {self._encode_text(str(skeleton.get('text') or ''))}",
             f" skeleton_total_nodes: {skeleton.get('total_nodes', 0)}",
             f" skeleton_tokens: {skeleton.get('skeleton_tokens', 0)}",
             f" compression_ratio: {skeleton.get('compression_ratio', 0)}",
-            f" context_summary: {self._escape_text(str(context_block.get('summary') or ''))}",
-            f" replay_text: {self._escape_text(str(artifact.get('replay_text') or ''))}",
+            f" context_summary: {self._encode_text(str(context_block.get('summary') or ''))}",
+            f" replay_text: {self._encode_text(str(artifact.get('replay_text') or ''))}",
         ]
         if search_results:
             lines.append(" search_results:")
@@ -288,126 +265,75 @@ class TOONSerializer:
         return "\n".join(lines)
 
     def deserialize_handoff_bundle(self, toon_str: str) -> Dict[str, Any]:
-        """Parse the compact handoff bundle format produced by serialize_handoff_bundle."""
+        """Read the output of ``serialize_handoff_bundle``."""
         artifact: Dict[str, Any] = {"skeleton": {}, "search_results": []}
-        lines = toon_str.splitlines()
-        if not lines or lines[0].strip() != "handoff_bundle:":
+        lines = toon_str.split("\n")
+        if lines[0].strip() != "handoff_bundle:":
             raise ValueError("Invalid handoff bundle TOON payload")
 
-        index = 1
-        while index < len(lines):
-            line = lines[index]
-            stripped = line.strip()
-            if not stripped:
-                index += 1
-                continue
-            if stripped == "search_results:":
-                index += 1
-                if index >= len(lines):
-                    break
-                stripped = lines[index].strip()
-            if stripped.startswith("results["):
-                count_part = stripped.split("[", 1)[1].split("]", 1)[0]
-                if count_part == "0":
-                    break
-                header = stripped.split("{", 1)[1].split("}", 1)[0]
-                fields = header.split(",") if header else []
-                index += 1
-                while index < len(lines) and lines[index].startswith(" "):
-                    row = lines[index].strip()
-                    if row.startswith("results["):
-                        index += 1
-                        continue
-                    if not row:
-                        index += 1
-                        continue
-                    values = self._split_escaped_csv(row)
-                    entry = {
-                        field: self._parse_scalar(self._unescape_text(value))
-                        for field, value in zip(fields, values)
-                    }
-                    artifact["search_results"].append(entry)
-                    index += 1
-                continue
-            key, _, value = stripped.partition(": ")
-            value = self._unescape_text(value)
-            if key == "bundle_id":
-                artifact["bundle_id"] = value
-            elif key == "doc_id":
-                artifact["doc_id"] = value
-            elif key == "created_at":
-                artifact["created_at"] = value
-            elif key == "query":
-                artifact["query"] = value
-            elif key == "summary":
-                artifact["summary"] = value
-            elif key == "replay_text":
-                artifact["replay_text"] = value
+        for index, line in enumerate(lines[1:], start=1):
+            key, _, value = line[1:].partition(": ")
+            if line == " search_results:":
+                artifact["search_results"] = self.parse_rows("\n".join(lines[index + 1 :]))
+                break
+            if key in ("bundle_id", "doc_id", "created_at"):
+                artifact[key] = value
+            elif key in ("query", "summary", "replay_text"):
+                artifact[key] = self._decode_text(value)
             elif key == "context_summary":
-                artifact.setdefault("context_block", {})["summary"] = value
+                artifact["context_block"] = {"summary": self._decode_text(value)}
             elif key == "skeleton_text":
-                artifact["skeleton"]["text"] = value
-            elif key == "skeleton_total_nodes":
-                artifact["skeleton"]["total_nodes"] = self._parse_scalar(value)
-            elif key == "skeleton_tokens":
-                artifact["skeleton"]["skeleton_tokens"] = self._parse_scalar(value)
-            elif key == "compression_ratio":
-                artifact["skeleton"]["compression_ratio"] = self._parse_scalar(value)
-            index += 1
+                artifact["skeleton"]["text"] = self._decode_text(value)
+            elif key in ("skeleton_total_nodes", "skeleton_tokens", "compression_ratio"):
+                name = key.replace("skeleton_total", "total")
+                artifact["skeleton"][name] = self._decode_cell(value)
         return artifact
 
-    def _escape_text(self, value: str) -> str:
-        return value.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,")
+    @staticmethod
+    def _escape(text: str) -> str:
+        return text.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,")
 
-    def _unescape_text(self, value: str) -> str:
-        return value.replace("\\n", "\n").replace("\\,", ",").replace("\\\\", "\\")
+    @staticmethod
+    def _unescape(text: str) -> str:
+        return re.sub(r"\\(.)", lambda found: {"n": "\n"}.get(found[1], found[1]), text)
 
-    def _split_escaped_csv(self, row: str) -> List[str]:
-        values: List[str] = []
-        current: List[str] = []
-        escaped = False
-        for char in row:
-            if escaped:
-                current.append(char)
-                escaped = False
-                continue
-            if char == "\\":
-                escaped = True
-                continue
-            if char == ",":
-                values.append("".join(current))
-                current = []
-                continue
-            current.append(char)
-        values.append("".join(current))
-        return values
+    def _encode_text(self, text: str) -> str:
+        """Escape text, or write it as a JSON string if spaces or quotes at its ends matter."""
+        if text != text.strip() or text.startswith('"') or not text:
+            text = json.dumps(text)
+        return self._escape(text)
 
-    def _parse_scalar(self, value: str) -> Any:
-        if value == "":
-            return ""
+    def _decode_text(self, cell: str) -> str:
+        text = self._unescape(cell)
+        return json.loads(text) if text.startswith('"') else text
+
+    def _encode_cell(self, value: Any, decimals: Optional[int]) -> str:
+        if isinstance(value, str):
+            plain = self._decode_value(value) == value and value == value.strip()
+            return self._escape(value if value and plain else json.dumps(value))
+        if isinstance(value, float) and decimals is not None and math.isfinite(value):
+            return f"{value:.{decimals}f}"
+        return self._escape(
+            json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+        )
+
+    def _decode_cell(self, cell: str) -> Any:
+        return self._decode_value(self._unescape(cell))
+
+    @staticmethod
+    def _decode_value(text: str) -> Any:
+        """Read JSON, or return the text itself if it isn't JSON."""
+        if not _JSON_START.match(text):
+            return text
         try:
-            if "." in value:
-                return float(value)
-            return int(value)
-        except ValueError:
-            return value
+            return json.loads(text)
+        except (ValueError, RecursionError):
+            return text
 
-    def to_json(self, toon_str: str) -> str:
-        """
-        Convert TOON back to JSON (for compatibility).
-
-        Note: This is a simplified conversion. For production use,
-        integrate the official TOON parser from github.com/toon-format/toon
-
-        Args:
-            toon_str: TOON-formatted string
-
-        Returns:
-            JSON string
-        """
-        # This is a placeholder for demonstration
-        # Production implementation should use official TOON parser
-        return json.dumps({"note": "Use official TOON parser for conversion"})
+    @staticmethod
+    def _split_cells(row: str) -> List[str]:
+        """Split a row at commas without a backslash and keep the escapes."""
+        return re.sub(r"(?s)(\\.)|,", lambda found: found[1] or "\n", row).split("\n")
 
 
 def format_response(

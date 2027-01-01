@@ -1,7 +1,4 @@
-"""graph visualizer — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the graph visualizer."""
 
 import json
 from unittest.mock import MagicMock, Mock, patch
@@ -85,7 +82,7 @@ class TestHandleVisualizeGraphHtml:
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_visualize_graph_html
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.visualize_html.return_value = (
                 "Generated interactive visualization: out.html (5 nodes)"
@@ -113,21 +110,15 @@ class TestHandleVisualizeGraphHtml:
     async def test_no_graph_found_raises(self):
         from src.handlers.visualization_handlers import handle_visualize_graph_html
 
-        ctx = {"compressor": Mock()}
-        with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
-            MockViz.return_value.visualize_html.side_effect = ValueError(
-                "No graph found for file_id: doc1"
-            )
-            with pytest.raises(Exception):
-                await handle_visualize_graph_html(
-                    ctx, {"file_id": "doc1", "output_path": "out.html"}
-                )
+        ctx = {"compressor": Mock(graphs={})}
+        with pytest.raises(ValueError, match="'doc1' not found"):
+            await handle_visualize_graph_html(ctx, {"file_id": "doc1", "output_path": "out"})
 
     @pytest.mark.asyncio
     async def test_import_error_pyvis(self):
         from src.handlers.visualization_handlers import handle_visualize_graph_html
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.visualize_html.side_effect = ImportError("pyvis")
             with pytest.raises(ValueError, match="pyvis"):
@@ -139,7 +130,7 @@ class TestHandleVisualizeGraphHtml:
     async def test_generic_error_logged(self):
         from src.handlers.visualization_handlers import handle_visualize_graph_html
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.visualize_html.side_effect = RuntimeError("boom")
             with pytest.raises(RuntimeError, match="boom"):
@@ -155,7 +146,7 @@ class TestHandleExportGraphGraphml:
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_export_graph_graphml
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.export_graphml.return_value = (
                 "Exported graph to out.graphml (5 nodes, 3 edges)"
@@ -185,7 +176,7 @@ class TestHandleExportGraphGraphml:
     async def test_no_graph_found(self):
         from src.handlers.visualization_handlers import handle_export_graph_graphml
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.export_graphml.side_effect = ValueError("No graph found")
             with pytest.raises(Exception):
@@ -197,7 +188,7 @@ class TestHandleExportGraphGraphml:
     async def test_generic_error_logged(self):
         from src.handlers.visualization_handlers import handle_export_graph_graphml
 
-        ctx = {"compressor": Mock()}
+        ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.export_graphml.side_effect = RuntimeError("disk full")
             with pytest.raises(RuntimeError):

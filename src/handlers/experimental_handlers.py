@@ -93,151 +93,61 @@ def _get_scar_compressor(context: "HandlerContext"):
 
 
 async def handle_toon_encode(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Encode data to TOON format (~40% smaller than JSON).
+    """Write an object or a list of objects as a compact table.
 
-    TOON = Token-Oriented Object Notation
-    Pure Python implementation, always available.
-
-    Args:
-        context: Handler context (unused for TOON)
-        args: {"data": dict|list} - Data to encode
-
-    Returns:
-        JSON string with toon_output, original_chars, toon_chars,
-        original_tokens, toon_tokens, savings_percent (TOKEN savings against a
-        COMPACT-JSON baseline), char_savings_percent, baseline, experimental flag
+    The savings compare the table with JSON without spaces, because that is the shortest JSON
+    form of the same data. ``savings_percent`` counts tokens, ``char_savings_percent`` characters.
     """
     data = args.get("data")
     if data is None:
         return json.dumps({"error": "Missing required argument: data", "experimental": True})
 
+    if isinstance(data, dict):
+        rows = data["results"] if isinstance(data.get("results"), list) else [data]
+    else:
+        rows = data
+
     try:
-        serializer = _get_toon_serializer()
+        toon_output = _get_toon_serializer().serialize_rows(rows)
+    except ValueError as exc:
+        return json.dumps({"error": f"TOON encoding failed: {exc}", "experimental": True})
 
-        # TOON's serialize_search_results expects List[Dict[str, Any]]
-        # Convert data to the expected format
-        if isinstance(data, dict) and "results" in data:
-            # Extract the results list from dict with "results" key
-            results_list = data["results"]
-        elif isinstance(data, list):
-            # Already a list, use directly
-            results_list = data
-        else:
-            # Single dict item, wrap in list
-            results_list = [data]
+    from src.token_estimation import TokenEstimator
 
-        toon_output = serializer.serialize_search_results(results_list)
+    estimator = TokenEstimator()
+    original_json = json.dumps(data, separators=(",", ":"))
+    original_tokens = estimator.count_tokens(original_json)
+    toon_tokens = estimator.count_tokens(toon_output)
 
-        # Baseline is COMPACT JSON, not indent=2. Two defects compounded here,
-        # both inflating a number that IS the product's claim. Measured
-        # 2026-08-22 on a 12-row search-result payload (chars: pretty 1,938 /
-        # compact 1,505 / TOON 1,030; tokens via the canonical count_tokens:
-        # compact 410 / TOON 313):
-        #
-        #   old reported (pretty CHARS)      46.9%
-        #   chars vs a compact baseline      31.6%   <- baseline fix, 15.3pp
-        #   tokens vs a compact baseline     23.7%   <- char->token fix, 7.9pp
-        #
-        # i.e. a 23.2pp overstatement. Nobody sends an LLM indent=2 JSON to
-        # save tokens, so the old baseline measured our own formatting choice
-        # rather than TOON.
-        #
-        # The estimator method is load-bearing and nearly cost this comment its
-        # own correctness: a first pass used the estimate_json HEURISTIC, which
-        # put char-vs-token at 0.1pp and would have shipped a comment declaring
-        # that half of the bug irrelevant. The canonical tiktoken count_tokens
-        # — the one this handler now ships — says 7.9pp. Measure with the
-        # instrument you are shipping, not a neighbouring one.
-        original_json = json.dumps(data, separators=(",", ":"))
-        original_chars = len(original_json)
-        toon_chars = len(toon_output)
+    def _pct(before: int, after: int) -> float:
+        return round(((before - after) / before * 100), 1) if before > 0 else 0.0
 
-        # Tokens are what the customer is billed for; report them as the
-        # headline and keep the character counts beside them so the two can
-        # never be silently conflated again.
-        from src.token_estimation import TokenEstimator
-
-        estimator = TokenEstimator()
-        original_tokens = estimator.count_tokens(original_json)
-        toon_tokens = estimator.count_tokens(toon_output)
-
-        def _pct(before: int, after: int) -> float:
-            return round(((before - after) / before * 100), 1) if before > 0 else 0.0
-
-        return json.dumps(
-            {
-                "toon_output": toon_output,
-                "original_chars": original_chars,
-                "toon_chars": toon_chars,
-                "original_tokens": original_tokens,
-                "toon_tokens": toon_tokens,
-                # savings_percent is TOKEN savings vs compact JSON — the thing
-                # a caller is actually billed on.
-                "savings_percent": _pct(original_tokens, toon_tokens),
-                "char_savings_percent": _pct(original_chars, toon_chars),
-                "baseline": "compact JSON (json.dumps separators=(',',':'))",
-                "experimental": True,
-                "note": "TOON format is experimental - NOT production-ready",
-            }
-        )
-
-    except Exception as e:
-        logger.error(f"TOON encode failed: {e}")
-        return json.dumps({"error": f"TOON encoding failed: {str(e)}", "experimental": True})
+    return json.dumps(
+        {
+            "toon_output": toon_output,
+            "original_chars": len(original_json),
+            "toon_chars": len(toon_output),
+            "original_tokens": original_tokens,
+            "toon_tokens": toon_tokens,
+            "savings_percent": _pct(original_tokens, toon_tokens),
+            "char_savings_percent": _pct(len(original_json), len(toon_output)),
+            "baseline": "compact JSON (json.dumps separators=(',',':'))",
+            "experimental": True,
+        }
+    )
 
 
 async def handle_toon_decode(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Decode TOON format back to structured data.
-
-    Note: TOON is a lossy format optimized for LLM consumption.
-    Decoding reconstructs approximate structure, not exact original.
-
-    Args:
-        context: Handler context (unused for TOON)
-        args: {"toon_input": str} - TOON-formatted string
-
-    Returns:
-        JSON string with data and experimental flag
-    """
+    """Return the objects in the output of toon_encode."""
     toon_input = args.get("toon_input")
     if not toon_input:
         return json.dumps({"error": "Missing required argument: toon_input", "experimental": True})
 
     try:
-        # TOON is designed for LLM consumption, not round-trip serialization
-        # Basic parsing of the TOON format
-        lines = toon_input.strip().split("\n")
-        results = []
-        current_item = {}
-
-        for line in lines:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("- "):
-                if current_item:
-                    results.append(current_item)
-                current_item = {"raw": line[2:]}
-            elif ":" in line and current_item:
-                key, _, value = line.partition(":")
-                current_item[key.strip()] = value.strip()
-
-        if current_item:
-            results.append(current_item)
-
-        return json.dumps(
-            {
-                "data": results if len(results) > 1 else (results[0] if results else {}),
-                "experimental": True,
-                "note": "TOON decode is approximate - format optimized for LLM consumption",
-            }
-        )
-
-    except Exception as e:
-        logger.error(f"TOON decode failed: {e}")
-        return json.dumps({"error": f"TOON decoding failed: {str(e)}", "experimental": True})
+        rows = _get_toon_serializer().parse_rows(toon_input)
+    except ValueError as exc:
+        return json.dumps({"error": f"TOON decoding failed: {exc}", "experimental": True})
+    return json.dumps({"data": rows, "experimental": True})
 
 
 # =============================================================================

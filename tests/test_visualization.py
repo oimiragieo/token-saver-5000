@@ -14,9 +14,11 @@ Test Categories:
 - Edge cases and error handling
 """
 
+import asyncio
 import json
 import os
 import tempfile
+import networkx as nx
 import pytest
 from src.identity_scope import compose_scoped_file_id
 from src.graph_visualizer import GraphVisualizer, VisualizationConfig
@@ -397,3 +399,39 @@ class TestMCPToolIntegration:
 
         data = json.loads(result)
         assert data["file_id"] == "test_doc"
+
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("export_graph_json", {}),
+        ("visualize_graph_html", {"output_path": "graph.html"}),
+        ("export_graph_graphml", {"output_path": "graph.graphml"}),
+        ("explain_compression_decision", {"node_id": "report_n0"}),
+    ],
+)
+def test_unknown_document_is_reported_with_a_suggestion(tool, arguments, handler_context):
+    from src.handlers import visualization_handlers
+
+    compressor = handler_context["compressor"]
+    compressor.graphs = {"report": nx.Graph(), "scope__s=other__f=reports": nx.Graph()}
+    handler = getattr(visualization_handlers, f"handle_{tool}")
+    with pytest.raises(ValueError, match="reprot.*not found") as error:
+        asyncio.run(handler(handler_context, {"file_id": "reprot", **arguments}))
+    assert "report" in str(error.value)
+    assert "reports" not in str(error.value)
+
+
+def test_invalid_graph_options_are_not_reported_as_a_missing_document(handler_context, monkeypatch):
+    from src.handlers import visualization_handlers
+
+    handler_context["compressor"].graphs = {"report": nx.Graph()}
+
+    def fail(*_):
+        raise ValueError("max_nodes must be positive")
+
+    monkeypatch.setattr(visualization_handlers.GraphVisualizer, "export_json", fail)
+    with pytest.raises(ValueError, match="max_nodes must be positive"):
+        asyncio.run(
+            visualization_handlers.handle_export_graph_json(handler_context, {"file_id": "report"})
+        )

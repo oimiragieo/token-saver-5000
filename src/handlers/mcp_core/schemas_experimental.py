@@ -12,16 +12,17 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="toon_encode",
         description=(
-            "[EXPERIMENTAL] Encode data to TOON format (~40% smaller than JSON). "
-            "TOON = Token-Oriented Object Notation. Pure Python, always available. "
-            "NOT production-ready. Returns experimental flag."
+            "[EXPERIMENTAL] Write an object or a list of objects as a table with one line for "
+            "each object. This saves tokens when the objects have the same fields. "
+            "The result reports the savings compared with compact JSON."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "data": {
-                    "type": "object",
-                    "description": "Data to encode (dict or list)",
+                    "type": ["object", "array"],
+                    "items": {"type": "object"},
+                    "description": "An object or a list of objects",
                 },
             },
             "required": ["data"],
@@ -30,16 +31,15 @@ EXPERIMENTAL_TOOLS: list = [
     Tool(
         name="toon_decode",
         description=(
-            "[EXPERIMENTAL] Decode TOON format back to structured data. "
-            "TOON is lossy - optimized for LLM consumption, not round-trip serialization. "
-            "NOT production-ready. Returns experimental flag."
+            "[EXPERIMENTAL] Return the objects in a table that toon_encode wrote. "
+            "Tables of other TOON tools can use rules that this tool does not support."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "toon_input": {
                     "type": "string",
-                    "description": "TOON-formatted string to decode",
+                    "description": "The toon_output of toon_encode",
                 },
             },
             "required": ["toon_input"],

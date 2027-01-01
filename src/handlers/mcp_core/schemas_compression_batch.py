@@ -2,6 +2,7 @@
 
 from mcp.types import Tool
 
+from ...path_patterns import DEFAULT_EXCLUDES
 from ._constants import SCOPE_PROPERTIES
 
 COMPRESSION_BATCH_TOOLS: list = [
@@ -54,11 +55,10 @@ COMPRESSION_BATCH_TOOLS: list = [
     Tool(
         name="ingest_directory",
         description=(
-            "[DIR] Bulk ingest code files from a directory using glob patterns. "
-            "Scans a directory for matching files and ingests them in parallel. "
-            "Uses PathValidator for security (prevents path traversal). "
-            "Ideal for quickly ingesting an entire codebase or project directory. "
-            "Default patterns: *.py, *.js, *.ts. Default exclusions: node_modules, __pycache__, venv."
+            "Ingest the files in a directory that match glob patterns, in parallel. "
+            "The directory must be inside an allowed directory. "
+            "By default, this includes *.py, *.js and *.ts files and leaves out dependencies, "
+            "virtual environments, caches and the .git directory."
         ),
         inputSchema={
             "type": "object",
@@ -76,8 +76,11 @@ COMPRESSION_BATCH_TOOLS: list = [
                 "exclude_patterns": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Patterns to exclude (default: ['**/node_modules/**', '**/__pycache__/**', '**/venv/**'])",
-                    "default": ["**/node_modules/**", "**/__pycache__/**", "**/venv/**"],
+                    "description": (
+                        "Patterns for files and directories to leave out. ** matches any number "
+                        "of directories. Default: " + ", ".join(DEFAULT_EXCLUDES)
+                    ),
+                    "default": list(DEFAULT_EXCLUDES),
                 },
                 "max_files": {
                     "type": "integer",

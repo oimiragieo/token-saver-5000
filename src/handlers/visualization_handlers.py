@@ -17,6 +17,7 @@ from ..graph_visualizer import GraphVisualizer, VisualizationConfig
 from ..error_helpers import SmartError
 from ..export_paths import reserved_export_path
 from ..identity_scope import compose_scoped_file_id
+from .compression_handlers_common import validate_file_id
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,8 @@ async def handle_export_graph_json(context: Dict[str, Any], args: Dict[str, Any]
     if not file_id or not isinstance(file_id, str) or not file_id.strip():
         raise SmartError.missing_required_field("file_id", "export_graph_json")
 
+    validate_file_id(scoped_file_id, context, args=args)
+
     # Create visualizer
     visualizer = GraphVisualizer(context["compressor"])
 
@@ -61,7 +64,7 @@ async def handle_export_graph_json(context: Dict[str, Any], args: Dict[str, Any]
         parsed["file_id"] = file_id
         return json.dumps(parsed)
     except ValueError:
-        raise SmartError.document_not_found(file_id)
+        raise
     except Exception as e:
         logger.error(f"export_graph_json error: {e}")
         raise
@@ -82,6 +85,8 @@ async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, A
     if not output_path or not isinstance(output_path, str) or not output_path.strip():
         raise SmartError.missing_required_field("output_path", "visualize_graph_html")
 
+    validate_file_id(scoped_file_id, context, args=args)
+
     # Create visualizer
     visualizer = GraphVisualizer(context["compressor"])
 
@@ -97,9 +102,7 @@ async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, A
     try:
         with reserved_export_path(output_path, ".html") as safe_path:
             return visualizer.visualize_html(scoped_file_id, safe_path, config)
-    except ValueError as e:
-        if "No graph found" in str(e):
-            raise SmartError.document_not_found(file_id)
+    except ValueError:
         raise
     except ImportError:
         raise ValueError(
@@ -124,6 +127,8 @@ async def handle_export_graph_graphml(context: Dict[str, Any], args: Dict[str, A
     if not output_path or not isinstance(output_path, str) or not output_path.strip():
         raise SmartError.missing_required_field("output_path", "export_graph_graphml")
 
+    validate_file_id(scoped_file_id, context, args=args)
+
     # Create visualizer
     visualizer = GraphVisualizer(context["compressor"])
 
@@ -131,9 +136,7 @@ async def handle_export_graph_graphml(context: Dict[str, Any], args: Dict[str, A
     try:
         with reserved_export_path(output_path, ".graphml") as safe_path:
             return visualizer.export_graphml(scoped_file_id, safe_path)
-    except ValueError as e:
-        if "No graph found" in str(e):
-            raise SmartError.document_not_found(file_id)
+    except ValueError:
         raise
     except Exception as e:
         logger.error(f"export_graph_graphml error: {e}")
@@ -154,6 +157,8 @@ async def handle_explain_compression_decision(context: Dict[str, Any], args: Dic
     if not node_id or not isinstance(node_id, str) or not node_id.strip():
         raise SmartError.missing_required_field("node_id", "explain_compression_decision")
 
+    validate_file_id(scoped_file_id, context, args=args)
+
     # Create visualizer
     visualizer = GraphVisualizer(context["compressor"])
 
@@ -163,10 +168,7 @@ async def handle_explain_compression_decision(context: Dict[str, Any], args: Dic
             visualizer.explain_compression_decision, scoped_file_id, node_id
         )
     except ValueError as e:
-        error_msg = str(e)
-        if "No graph found" in error_msg:
-            raise SmartError.document_not_found(file_id)
-        elif "not found in chunks" in error_msg:
+        if "not found in chunks" in str(e):
             raise ValueError(
                 f"Node '{node_id}' not found in document '{file_id}'. "
                 f"Check available nodes with export_graph_json."

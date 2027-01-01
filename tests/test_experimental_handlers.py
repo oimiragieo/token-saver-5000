@@ -146,32 +146,14 @@ class TestTOONDecode:
         assert result.get("experimental") is True
 
     @pytest.mark.asyncio
-    async def test_decode_simple_toon(self, mock_handler_context):
-        """Test decoding simple TOON format."""
+    async def test_decode_returns_the_rows(self, mock_handler_context):
         from src.handlers.experimental_handlers import handle_toon_decode
 
-        toon_input = """- first item
-- second item
-"""
-        result_str = await handle_toon_decode(mock_handler_context, {"toon_input": toon_input})
-        result = json.loads(result_str)
-
-        assert "data" in result
-        assert result.get("experimental") is True
-
-    @pytest.mark.asyncio
-    async def test_decode_with_properties(self, mock_handler_context):
-        """Test decoding TOON with key-value properties."""
-        from src.handlers.experimental_handlers import handle_toon_decode
-
-        toon_input = """- item
-name: test
-value: 42
-"""
-        result_str = await handle_toon_decode(mock_handler_context, {"toon_input": toon_input})
-        result = json.loads(result_str)
-
-        assert "data" in result
+        toon_input = "results[2]{name,value}:\n first,42\n second,"
+        result = json.loads(
+            await handle_toon_decode(mock_handler_context, {"toon_input": toon_input})
+        )
+        assert result["data"] == [{"name": "first", "value": 42}, {"name": "second"}]
         assert result.get("experimental") is True
 
 
