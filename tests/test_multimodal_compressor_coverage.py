@@ -116,3 +116,50 @@ def test_search_image_query_returns_empty_when_encoder_absent(monkeypatch):
     )
     result = compressor.search_cross_modal(b"img", query_type="image", project_id="proj")
     assert result == []
+
+
+def _compressor(monkeypatch) -> MultiModalCompressor:
+    monkeypatch.setattr(mm, "EmbeddingManager", _DummyManager)
+    return MultiModalCompressor(use_clip_for_images=False, use_codebert_for_code=False)
+
+
+def test_image_can_be_passed_as_a_path(monkeypatch, tmp_path):
+    compressor = _compressor(monkeypatch)
+    monkeypatch.setattr(compressor, "_encode_image", lambda _image: np.ones(4))
+    image = tmp_path / "diagram.png"
+    image.write_bytes(b"png")
+
+    compressor.ingest_mixed_content([{"type": "image", "path": str(image)}], "docs")
+
+    assert compressor.nodes["docs_n0"].content == b"png"
+
+
+def test_projects_with_similar_ids_stay_separate(monkeypatch):
+    compressor = _compressor(monkeypatch)
+    compressor.ingest_mixed_content([{"type": "text", "content": "first"}], "app")
+    compressor.ingest_mixed_content([{"type": "text", "content": "second"}], "app2")
+
+    results = compressor.search_cross_modal("first", project_id="app")
+
+    assert [node_id for node_id, _, _ in results] == ["app_n0"]
+
+
+def test_embeddings_of_different_sizes_are_not_compared(monkeypatch):
+    compressor = _compressor(monkeypatch)
+    monkeypatch.setattr(compressor, "_encode_image", lambda _image: np.ones(6))
+    items = [
+        {"type": "text", "content": "same"},
+        {"type": "text", "content": "same"},
+        {"type": "image", "content": b"png"},
+    ]
+
+    compressor.ingest_mixed_content(items, "mixed")
+
+    assert list(compressor.graphs["mixed"].edges) == [("mixed_n0", "mixed_n1")]
+    assert len(compressor.search_cross_modal("same", project_id="mixed")) == 2
+
+
+def test_a_project_without_items_is_empty(monkeypatch):
+    compressor = _compressor(monkeypatch)
+    compressor.ingest_mixed_content([], "empty")
+    assert len(compressor.graphs["empty"]) == 0

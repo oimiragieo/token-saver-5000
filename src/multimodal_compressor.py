@@ -120,6 +120,13 @@ class MultiModalCompressor:
             logger.warning("The image cannot be encoded: %s", e)
             return None
 
+    @staticmethod
+    def _similarity(first: np.ndarray, second: np.ndarray) -> float:
+        """Return the cosine similarity, or 0 if the models have different vector sizes."""
+        if len(first) != len(second):
+            return 0.0
+        return float(cosine_similarity([first], [second])[0][0])
+
     def ingest_mixed_content(
         self,
         content_items: List[Dict] | str,
@@ -135,6 +142,7 @@ class MultiModalCompressor:
             content_items: List of dicts with:
                 - 'type': 'text', 'code' or 'image'. Other types are treated as text
                 - 'content': str for text and code, bytes for images
+                - 'path': Path of an image, instead of 'content'
                 - 'metadata': Optional metadata
             project_id: Unique ID of the project
             similarity_threshold: Similarity above which two nodes are connected
@@ -158,11 +166,10 @@ class MultiModalCompressor:
         logger.info("Ingesting mixed content for project: %s", project_id)
 
         nodes = []
-        embeddings = []
 
         for i, item in enumerate(content_items):
             content_type = item.get("type", "text")
-            content = item["content"]
+            content = item.get("content", "")
             metadata = item.get("metadata", {})
 
             if content_type == "text":
@@ -173,7 +180,7 @@ class MultiModalCompressor:
                 embedding = self._encode_code(content)
             elif content_type == "image":
                 modality = ModalityType.IMAGE
-                if "content" not in item and item.get("path"):
+                if not content and item.get("path"):
                     with open(item["path"], "rb") as image_file:
                         content = image_file.read()
                 embedding = self._encode_image(content)
@@ -198,20 +205,16 @@ class MultiModalCompressor:
             )
 
             nodes.append(node)
-            embeddings.append(embedding)
             self.nodes[node.node_id] = node
 
         graph = nx.Graph()
-
-        embeddings_array = np.array(embeddings)
-        similarity_matrix = cosine_similarity(embeddings_array)
 
         for i, node_i in enumerate(nodes):
             graph.add_node(node_i.node_id, modality=node_i.modality.value)
 
             for j in range(i + 1, len(nodes)):
                 node_j = nodes[j]
-                similarity = similarity_matrix[i][j]
+                similarity = self._similarity(node_i.embedding, node_j.embedding)
 
                 if similarity > similarity_threshold:
                     graph.add_edge(
@@ -269,7 +272,7 @@ class MultiModalCompressor:
         Args:
             query: Text or code, or the bytes of an image
             query_type: 'text', 'code' or 'image'. Other types are treated as text
-            project_id: Search only nodes whose ID starts with this project ID
+            project_id: Search only this project
             top_k: Maximum number of results
             filter_modality: Return only nodes of this type
 
@@ -292,15 +295,18 @@ class MultiModalCompressor:
             logger.warning("Unknown query type %r is treated as text", query_type)
             query_embedding = self._encode_text(str(query))
 
+        project_nodes = self.graphs.get(project_id, ()) if project_id else None
         candidates = []
         for node_id, node in self.nodes.items():
-            if project_id and not node_id.startswith(project_id):
+            if project_nodes is not None and node_id not in project_nodes:
                 continue
 
             if filter_modality and node.modality.value != filter_modality:
                 continue
 
-            similarity = cosine_similarity([query_embedding], [node.embedding])[0][0]
+            if len(query_embedding) != len(node.embedding):
+                continue
+            similarity = self._similarity(query_embedding, node.embedding)
 
             candidates.append((node_id, float(similarity), node.modality.value))
 
@@ -344,9 +350,7 @@ class MultiModalCompressor:
         if not graph:
             return f"Project {project_id} not found"
 
-        project_nodes = [
-            (nid, self.nodes[nid]) for nid in graph.nodes() if nid.startswith(project_id)
-        ]
+        project_nodes = [(nid, self.nodes[nid]) for nid in graph.nodes()]
 
         text_nodes = [(nid, n) for nid, n in project_nodes if n.modality == ModalityType.TEXT]
         code_nodes = [(nid, n) for nid, n in project_nodes if n.modality == ModalityType.CODE]
