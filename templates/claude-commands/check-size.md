@@ -1,26 +1,14 @@
-Check if a file needs compression WITHOUT reading its content.
+Estimate the token count of a file without reading its content.
 
-This tool estimates token count from file size, saving tokens by not
-reading large files just to decide if they should be compressed.
+1. Call `mcp__token-saver__should_compress` with the path as `file_path`.
+2. Report `estimated_tokens`, `recommendation` and `reason` from the result.
+3. Suggest the next step:
+   - `SKIP` or `DIRECT_READ`: read the file directly.
+   - `COMPRESS`: use `/compress` with the path.
+   - `CONVERT_THEN_COMPRESS`: convert the file to text with the tool named in `conversion_tool`, then use `/compress`.
 
-Steps:
-1. Use `mcp__token-saver__should_compress` with the file path
-2. Report the estimated token count and recommendation
-3. Based on result:
-   - NO_COMPRESS: File is small, read directly
-   - RECOMMEND_COMPRESS: Consider using ingest_context
-   - STRONGLY_RECOMMEND: Should definitely compress first
-   - MUST_COMPRESS: File is too large, must compress
+If the server refuses access to the path, report the directories that it allows.
 
-Example output:
-```
-File: /path/to/document.md
-Size: 45,000 bytes
-Estimated tokens: ~11,800
-Recommendation: MUST_COMPRESS
-Potential savings: ~10,000 tokens with compression
+The count is an estimate from the file size. Do not present it as an exact value.
 
-Suggested action: Use /compress with this file content.
-```
-
-File to check: $ARGUMENTS
+File: $ARGUMENTS

@@ -1,11 +1,13 @@
 #!/usr/bin/env python
-"""Token Saver 5000 Benchmark: Compare token usage with and without compression.
+"""Compare the token use of command-line assistants with and without compression.
 
-Runs identical tasks through Claude Code and/or Gemini CLI, measuring real API
-token consumption. Compares raw context vs Token Saver-compressed context.
+Sends the same task with the complete and with the compressed context to each installed client
+and records the token counts that the client reports. Every call is billed to the signed-in
+account. ``--dry-run`` and ``--mode search_compress`` make no calls.
 
 Usage:
     python scripts/benchmark_token_savings.py --dry-run
+    python scripts/benchmark_token_savings.py --mode search_compress
     python scripts/benchmark_token_savings.py --mode skill --sizes small --providers claude
     python scripts/benchmark_token_savings.py --mode both --output results.json --verbose
 """
@@ -16,7 +18,6 @@ import argparse
 import sys
 from pathlib import Path
 
-# Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.cli_benchmark.runner import run_benchmark, run_search_compress_benchmark
@@ -53,15 +54,15 @@ def _print_search_compress_table(results: list) -> str:
     rows.append(sep)
     rows.append("")
     rows.append(
-        "Methodology: 'vs Naive' = search+compress vs uncompressed all files. "
-        "'vs CmpAll' = vs compress-all baseline."
+        "vs Naive: compared with sending all files uncompressed. "
+        "vs CmpAll: compared with compressing all files."
     )
     return "\n".join(rows)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Token Saver 5000 Benchmark: measure real token savings",
+        description="Compare the token use of assistants with and without compression",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
@@ -107,7 +108,7 @@ def main() -> int:
     providers = None if "all" in args.providers else args.providers
 
     if args.verbose:
-        print("Token Saver 5000 Benchmark")
+        print("Token use benchmark")
         print(f"  Mode: {args.mode}")
         if args.mode != "search_compress":
             print(f"  Sizes: {sizes or 'all'}")
@@ -115,7 +116,6 @@ def main() -> int:
             print(f"  Dry run: {args.dry_run}")
         print()
 
-    # search_compress mode: purely local measurement, no CLI providers needed
     if args.mode == "search_compress":
         corpus_dir = Path(__file__).resolve().parent.parent / "benchmarks"
         sc_results = run_search_compress_benchmark(
@@ -123,7 +123,7 @@ def main() -> int:
             verbose=args.verbose,
         )
         print()
-        print("Search-Then-Compress Pipeline Benchmark")
+        print("Search and compression benchmark")
         print(_print_search_compress_table(sc_results))
         return 0
 
@@ -140,11 +140,9 @@ def main() -> int:
         verbose=args.verbose,
     )
 
-    # Print table
     print()
     print(report.to_table())
 
-    # Save JSON if requested
     if args.output:
         report.to_json(args.output)
         if args.verbose:

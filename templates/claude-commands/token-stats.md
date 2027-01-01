@@ -1,30 +1,13 @@
-Show comprehensive token savings statistics across all compressed documents.
+Show compression, dialogue memory and resource statistics.
 
-Steps:
-1. Use `mcp__token-saver__list_documents` to get all documents
-2. Use `mcp__token-saver__get_stats` for detailed compression metrics
-3. Use `mcp__token-saver__get_resource_usage` for memory stats
-4. Use `mcp__token-saver__afm_get_stats` for dialogue memory stats
+1. Call `mcp__token-saver__list_documents`.
+2. Call `mcp__token-saver__get_stats` with the `file_id` of each document for its token counts and compression ratio.
+3. Call `mcp__token-saver__afm_get_stats` for the dialogue memory.
+4. Call `mcp__token-saver__check_resource_health` for storage, memory and document limits.
 
-Report Format:
+Report only values that the tools returned:
 
-## Document Compression Stats
-| Document | Original | Compressed | Ratio | Savings |
-|----------|----------|------------|-------|---------|
-| (per doc)|          |            |       |         |
-| **Total**|          |            |       |         |
+| Document | Original tokens | Outline tokens | Ratio |
+| --- | ---: | ---: | ---: |
 
-## Dialogue Memory Stats
-- Messages stored: X
-- Critical (full fidelity): X
-- Compressed: X
-- Token usage: X
-
-## Resource Usage
-- Memory: X MB / 1 GB limit
-- Documents: X / 1000 limit
-- Cache hit rate: X%
-
-## Recommendations
-- Suggest pruning stale documents if approaching limits
-- Suggest compression opportunities if large docs uncompressed
+Then list the dialogue message counts by importance, the resource usage with its limits, and any warnings from the health check.

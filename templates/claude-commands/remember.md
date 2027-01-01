@@ -1,23 +1,7 @@
-Store critical information in dialogue memory for future reference.
+Add a statement to the dialogue memory.
 
-This command uses Adaptive Focus Memory (AFM) to ensure important information
-is retained throughout our conversation and never forgotten.
+1. Call `mcp__token-saver__afm_add_message` with `role` `user` and the statement as `content`.
+2. Report the importance that the tool assigned: `CRITICAL`, `RELEVANT` or `TRIVIAL`. The server sets it from the text. An allergy, for example, is `CRITICAL`.
+3. Explain that `mcp__token-saver__afm_build_context` selects stored messages for a question within a token budget and keeps critical messages in preference to others.
 
-Steps:
-1. Analyze the information to determine priority:
-   - CRITICAL: Safety info (allergies, medical), hard constraints
-   - HIGH: Strong preferences, important context
-   - NORMAL: General information
-
-2. Use `mcp__token-saver__afm_add_message` with:
-   - role: "user"
-   - content: The information to remember
-
-3. Confirm storage with priority level
-
-4. Explain retention behavior:
-   - CRITICAL items are NEVER compressed
-   - HIGH items are preserved with high fidelity
-   - All items can be retrieved with `mcp__token-saver__afm_build_context`
-
-Information to remember: $ARGUMENTS
+Statement: $ARGUMENTS

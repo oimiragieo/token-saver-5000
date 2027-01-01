@@ -1,66 +1,36 @@
-# Token Saver 5000 - Claude Code Templates
+# Claude Code command templates
 
-Ready-to-use templates for integrating Token Saver 5000 with Claude Code.
+These Markdown files add slash commands that call Token Saver tools. [Connect Claude Code](../docs/guides/CLAUDE_CODE_SETUP.md) to the server first. The commands assume the server key `token-saver` and the `full` tool profile, which are the defaults.
 
-## Quick Install
+## Install
 
-Copy all templates to your project:
-
-```bash
-# From your project root
-cp -r /path/to/token-saver-5000/templates/claude-commands .claude/commands/
-```
-
-Or copy individual commands:
+Copy the files into the `.claude/commands` directory of your project:
 
 ```bash
 mkdir -p .claude/commands
-cp /path/to/token-saver-5000/templates/claude-commands/compress.md .claude/commands/
+cp /path/to/token-saver-5000/templates/claude-commands/*.md .claude/commands/
 ```
 
-## Available Slash Commands
+## Commands
 
-| Command | Description |
-|---------|-------------|
-| `/check-size` | **Check if file needs compression WITHOUT reading** |
-| `/compress` | Compress a document and show stats |
-| `/search-docs` | Search compressed documents semantically |
-| `/expand` | Expand a specific section to full detail |
-| `/analyze` | Full document analysis workflow |
-| `/remember` | Store critical info in dialogue memory |
-| `/token-stats` | View comprehensive token savings stats |
+| Command | Action | Example |
+| --- | --- | --- |
+| [`/check-size`](claude-commands/check-size.md) | Estimates the token count of a file without reading it into the conversation | `/check-size docs/specification.md` |
+| [`/compress`](claude-commands/compress.md) | Ingests a document and shows its outline | `/compress docs/specification.md` |
+| [`/search-docs`](claude-commands/search-docs.md) | Searches the ingested documents | `/search-docs token expiry` |
+| [`/expand`](claude-commands/expand.md) | Shows the original text of a section | `/expand specification_n3` |
+| [`/analyze`](claude-commands/analyze.md) | Ingests a document and writes a summary with sources | `/analyze docs/specification.md` |
+| [`/remember`](claude-commands/remember.md) | Adds a statement to the dialogue memory | `/remember I have a peanut allergy` |
+| [`/token-stats`](claude-commands/token-stats.md) | Shows compression and resource statistics | `/token-stats` |
 
-## Usage Examples
+## Project instructions
 
-```
-/check-size /path/to/large-file.md
-
-/compress [paste your document here]
-
-/search-docs authentication best practices
-
-/expand paper_n3
-
-/analyze [paste research paper]
-
-/remember I have a severe peanut allergy
-
-/token-stats
-```
-
-## CLAUDE.md Integration
-
-Add this to your project's `CLAUDE.md` for automatic Token Saver usage:
+To have Claude Code use the tools without a command, add a section such as this one to the `CLAUDE.md` file of your project:
 
 ```markdown
-## Token Compression Rules
-- Use `mcp__token-saver__ingest_context` for any document >500 tokens
-- Use `mcp__token-saver__search_semantic` to find relevant sections
-- Use `mcp__token-saver__check_blind_spots` after answering document questions
-- Start with ABSTRACT fidelity, expand only as needed
-- Target 80%+ token reduction on all large documents
+## Large documents
+- Call `mcp__token-saver__should_compress` with the path before you read a large file.
+- If it recommends compression, pass the text and a short `file_id` to `mcp__token-saver__ingest_context`.
+- Find passages with `mcp__token-saver__search_semantic` and read them with
+  `mcp__token-saver__modulate_region` at `RAW` fidelity before you quote them.
 ```
-
-## Full Documentation
-
-See [CLAUDE_CODE_SETUP.md](../docs/guides/CLAUDE_CODE_SETUP.md) for complete setup instructions.

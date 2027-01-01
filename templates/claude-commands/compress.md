@@ -1,20 +1,9 @@
-Compress the following document for efficient token usage.
+Ingest a document and show its outline.
 
-Steps:
-1. Use `mcp__token-saver__ingest_context` with:
-   - text: The document content below
-   - file_id: Generate a short descriptive ID based on the content
-2. Use `mcp__token-saver__read_skeleton` to show the compressed structure
-3. Report compression stats:
-   - Original tokens
-   - Compressed tokens
-   - Compression ratio
-   - Token savings percentage
+1. Call `mcp__token-saver__ingest_context` with the document as `text` and a short, descriptive `file_id`. If the argument is a path, read the file first and also pass it as `file_path`. If it is an HTTPS URL, pass it as `file_url` instead of `text`. Leave `file_path` out if the server refuses access to the path.
+2. Call `mcp__token-saver__read_skeleton` with the `file_id` and show the outline.
+3. Report the original token count, the outline token count and the compression ratio that the tools returned. If the outline is longer than the original, say so.
 
-After compression, offer to:
-- Search for specific topics with `/search-docs`
-- Expand any section with `/expand`
-- Analyze the full document with `/analyze`
+Mention that `/search-docs` finds passages and `/expand` shows the original text of a section.
 
-Document to compress:
-$ARGUMENTS
+Document: $ARGUMENTS
