@@ -17,7 +17,7 @@ from mcp.types import (
 )
 
 from ...handlers.help_handlers import handle_tool_help
-from ...mcp_install import SERVER_KEY, WORKSPACE_FOLDER_VAR, inspect_mcp_installation
+from ...mcp_install import SERVER_KEY, inspect_mcp_installation
 
 
 def _prompt_catalog() -> list[dict[str, object]]:
@@ -331,18 +331,17 @@ async def read_resource(
             [
                 "# Token Saver MCP install modes",
                 "",
-                "- `token-saver-setup`: guided setup command that recommends and applies the best install target.",
-                "- `token-saver-setup --auto`: apply the recommended target for the current workspace.",
-                "- `token-saver-setup --uninstall --desktop|--project|--portable-project`: remove a specific config target.",
-                "- `token-saver-setup --uninstall-all`: remove Token Saver from both desktop and current project configs.",
-                "- `token-saver-install-mcp`: install Claude Desktop config.",
-                "- `token-saver-install-mcp --project-config`: write project-scoped `.claude/.mcp.json` for the current working directory unless `--project-root` is provided.",
-                f"- `token-saver-install-mcp --portable-project-config`: write project-scoped `.claude/.mcp.json` using `{WORKSPACE_FOLDER_VAR}` for the current working directory unless `--project-root` is provided.",
-                "- `token-saver-install-mcp --uninstall`: remove Token Saver from Claude Desktop config.",
-                "- `token-saver-install-mcp --project-config --uninstall`: remove Token Saver from project config.",
-                "- `token-saver-install-mcp --print-config`: print raw JSON instead of writing files.",
-                "- `token-saver-install-mcp --doctor`: inspect command and config health.",
-                "- `token-saver-install-mcp --doctor --human`: print a concise setup summary with a recommended next command.",
+                "- `token-saver-setup`: show the current setup and the recommended next command.",
+                "- `token-saver-setup --auto`: apply the recommended setup to the current project.",
+                "- `token-saver-setup --uninstall --desktop|--project|--portable-project`: remove one entry.",
+                "- `token-saver-setup --uninstall-all`: remove the Claude Desktop and project entries.",
+                "- `token-saver-install-mcp`: add the server to Claude Desktop.",
+                "- `token-saver-install-mcp --project-config`: add it to `.mcp.json` in the current directory, or in `--project-root`.",
+                "- `token-saver-install-mcp --portable-project-config`: the same, without paths of this machine.",
+                "- `token-saver-install-mcp --uninstall`: remove it from Claude Desktop.",
+                "- `token-saver-install-mcp --project-config --uninstall`: remove it from the project file.",
+                "- `token-saver-install-mcp --print-config`: print the JSON and write nothing.",
+                "- `token-saver-install-mcp --doctor [--human]`: check the command and both entries.",
             ]
         )
         return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]

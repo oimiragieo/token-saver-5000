@@ -8,8 +8,6 @@ from packaging.version import Version
 
 from src.mcp_install import (
     SERVER_KEY,
-    WORKSPACE_FOLDER_VAR,
-    build_server_config,
     build_status_report,
     detect_project_mcp_config_path,
     inspect_mcp_installation,
@@ -217,26 +215,10 @@ def test_uninstall_mcp_removes_token_saver_and_preserves_other_servers(tmp_path:
     assert data["mcpServers"]["other"]["command"] == "npx"
 
 
-def test_build_server_config_sets_pythonpath(tmp_path: Path):
-    config = build_server_config(tmp_path)
-
-    assert config["cwd"] == str(tmp_path.resolve())
-    assert config["env"]["PYTHONPATH"] == str(tmp_path.resolve())
-
-
-def test_build_server_config_portable_uses_workspace_folder():
-    config = build_server_config(portable=True)
-
-    assert config["command"] == "python"
-    assert config["args"] == ["-m", "src.server"]
-    assert config["cwd"] == WORKSPACE_FOLDER_VAR
-    assert config["env"]["PYTHONPATH"] == WORKSPACE_FOLDER_VAR
-
-
-def test_detect_project_mcp_config_path_uses_dot_claude(tmp_path: Path):
+def test_project_config_is_in_the_project_root(tmp_path: Path):
     path = detect_project_mcp_config_path(tmp_path)
 
-    assert path == tmp_path / ".claude" / ".mcp.json"
+    assert path == tmp_path / ".mcp.json"
 
 
 def test_render_mcp_config_returns_full_mcp_payload(tmp_path: Path):
@@ -254,16 +236,15 @@ def test_render_mcp_config_supports_custom_server_key(tmp_path: Path):
     assert SERVER_KEY not in data["mcpServers"]
 
 
-def test_render_mcp_config_portable_uses_workspace_folder():
+def test_render_mcp_config_portable_contains_no_paths():
     data = render_mcp_config(portable=True)
 
-    assert data["mcpServers"][SERVER_KEY]["cwd"] == WORKSPACE_FOLDER_VAR
-    assert data["mcpServers"][SERVER_KEY]["command"] == "python"
+    assert data == {"mcpServers": {SERVER_KEY: {"command": "token-saver-mcp", "args": []}}}
 
 
 def test_install_project_mcp_writes_repo_scoped_config(tmp_path: Path):
     root = tmp_path / "repo"
-    config_path = root / ".claude" / ".mcp.json"
+    config_path = root / ".mcp.json"
 
     written = install_project_mcp(root=root)
     data = json.loads(written.read_text(encoding="utf-8"))
@@ -286,7 +267,7 @@ def test_uninstall_project_mcp_deletes_empty_config_file(tmp_path: Path):
 
 def test_install_project_mcp_preserves_existing_servers(tmp_path: Path):
     root = tmp_path / "repo"
-    config_path = root / ".claude" / ".mcp.json"
+    config_path = root / ".mcp.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(
         json.dumps({"mcpServers": {"repo": {"command": "npx", "args": ["x"]}}}, indent=2),
@@ -301,19 +282,9 @@ def test_install_project_mcp_preserves_existing_servers(tmp_path: Path):
     assert data["mcpServers"][SERVER_KEY]["cwd"] == str(root.resolve())
 
 
-def test_install_portable_project_mcp_uses_workspace_folder(tmp_path: Path):
-    root = tmp_path / "repo"
-
-    written = install_portable_project_mcp(root=root)
-    data = json.loads(written.read_text(encoding="utf-8"))
-
-    assert data["mcpServers"][SERVER_KEY]["cwd"] == WORKSPACE_FOLDER_VAR
-    assert data["mcpServers"][SERVER_KEY]["env"]["PYTHONPATH"] == WORKSPACE_FOLDER_VAR
-
-
 def test_install_portable_project_mcp_preserves_existing_servers(tmp_path: Path):
     root = tmp_path / "repo"
-    config_path = root / ".claude" / ".mcp.json"
+    config_path = root / ".mcp.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(
         json.dumps({"mcpServers": {"repo": {"command": "npx", "args": ["x"]}}}, indent=2),
@@ -325,7 +296,7 @@ def test_install_portable_project_mcp_preserves_existing_servers(tmp_path: Path)
 
     assert written == config_path
     assert data["mcpServers"]["repo"]["command"] == "npx"
-    assert data["mcpServers"][SERVER_KEY]["cwd"] == WORKSPACE_FOLDER_VAR
+    assert data["mcpServers"][SERVER_KEY] == {"command": "token-saver-mcp", "args": []}
 
 
 def test_inspect_mcp_installation_reports_missing_configs(tmp_path: Path, monkeypatch):
@@ -388,7 +359,7 @@ def test_build_status_report_recommends_follow_up_command():
             "project": {
                 "configured": False,
                 "portable": False,
-                "path": ".claude/.mcp.json",
+                "path": ".mcp.json",
             },
         },
         recommended_target="portable-project",

@@ -8,6 +8,7 @@ from pathlib import Path
 from .mcp_install import (
     AGENT_CONFIGS,
     build_status_report,
+    codex_registration,
     inspect_mcp_installation,
     install_agent_config,
     install_mcp,
@@ -31,12 +32,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--project",
         action="store_true",
-        help="Write .claude/.mcp.json for the current workspace using absolute paths.",
+        help="Add the server to .mcp.json in the project root, with absolute paths.",
     )
     parser.add_argument(
         "--portable-project",
         action="store_true",
-        help="Write portable .claude/.mcp.json for the current workspace using ${workspaceFolder}.",
+        help="Add the server to .mcp.json in the project root, without paths of this machine.",
     )
     parser.add_argument(
         "--agent",
@@ -107,7 +108,13 @@ def _remove_target(target: str, project_root: Path) -> str:
 
 
 def main() -> None:
-    args = build_arg_parser().parse_args()
+    try:
+        _run(build_arg_parser().parse_args())
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+
+
+def _run(args: argparse.Namespace) -> None:
     project_root = resolve_project_root_for_cli(args.project_root)
     if args.uninstall_all:
         print(_remove_target("desktop", project_root))
@@ -126,6 +133,9 @@ def main() -> None:
         else:
             path = install_agent_config(args.agent, root=project_root)
             print(f"Installed Token Saver config for {desc} at: {path}")
+            if args.agent == "codex":
+                print("\nTo start the server with Codex, add this to ~/.codex/config.toml:\n")
+                print(codex_registration())
         print("")
         status = inspect_mcp_installation(project_root)
         print(build_status_report(status, recommend_setup_target(project_root)))

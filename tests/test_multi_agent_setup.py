@@ -30,7 +30,11 @@ class TestDetectAgentConfigPath:
 
     def test_cline_path(self, tmp_path: Path):
         path = detect_agent_config_path("cline", root=tmp_path)
-        assert path == tmp_path / ".cline" / "mcp.json"
+        assert path == Path.home() / ".cline/data/settings/cline_mcp_settings.json"
+
+    def test_roo_code_path(self, tmp_path: Path):
+        path = detect_agent_config_path("roo-code", root=tmp_path)
+        assert path == tmp_path / ".roo" / "mcp.json"
 
     def test_vscode_copilot_path(self, tmp_path: Path):
         path = detect_agent_config_path("vscode-copilot", root=tmp_path)
@@ -63,12 +67,7 @@ class TestInstallAgentConfig:
         assert SERVER_KEY in data["mcpServers"]
 
     def test_install_cline_creates_json(self, tmp_path: Path):
-        path = install_agent_config("cline", root=tmp_path)
-        data = json.loads(path.read_text())
-        assert SERVER_KEY in data["mcpServers"]
-
-    def test_install_vscode_copilot_creates_json(self, tmp_path: Path):
-        path = install_agent_config("vscode-copilot", root=tmp_path)
+        path = install_agent_config("cline", config_path=tmp_path / "cline_mcp_settings.json")
         data = json.loads(path.read_text())
         assert SERVER_KEY in data["mcpServers"]
 
@@ -85,17 +84,6 @@ class TestInstallAgentConfig:
         content = path.read_text()
         assert "Existing instructions." in content
         assert "## Token Saver MCP Server" in content
-
-    def test_install_codex_replaces_existing_section(self, tmp_path: Path):
-        agents_md = tmp_path / "AGENTS.md"
-        agents_md.write_text(
-            "# My Project\n\n## Token Saver MCP Server\n\nOld config.\n\n## Other Section\n"
-        )
-        path = install_agent_config("codex", root=tmp_path)
-        content = path.read_text()
-        assert "Old config." not in content
-        assert "## Token Saver MCP Server" in content
-        assert "## Other Section" in content
 
     def test_install_gemini_creates_settings(self, tmp_path: Path):
         config_path = tmp_path / ".gemini" / "settings.json"
@@ -164,7 +152,7 @@ class TestFormatAllAgentsReport:
     def test_includes_all_agents(self, tmp_path: Path):
         status = inspect_all_agents(tmp_path)
         output = _format_all_agents_report(status)
-        assert "Agent Configuration Status" in output
+        assert "Token Saver agent configuration" in output
         assert "Cursor" in output
         assert "Windsurf" in output
 

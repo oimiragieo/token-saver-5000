@@ -5,13 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 SERVER_KEY = "token-saver"
-WORKSPACE_FOLDER_VAR = "${workspaceFolder}"
+SERVER_COMMAND = "token-saver-mcp"
 
 # Agent config file locations (relative to project root unless noted)
 AGENT_CONFIGS: dict[str, dict[str, Any]] = {
@@ -23,7 +25,7 @@ AGENT_CONFIGS: dict[str, dict[str, Any]] = {
     "claude-project": {
         "description": "Claude Code (project-scoped)",
         "format": "mcp_json",
-        "path_relative": ".claude/.mcp.json",
+        "path_relative": ".mcp.json",
     },
     "cursor": {
         "description": "Cursor",
@@ -36,13 +38,18 @@ AGENT_CONFIGS: dict[str, dict[str, Any]] = {
         "path_relative": ".windsurf/mcp.json",
     },
     "cline": {
-        "description": "Cline / Roo Code",
+        "description": "Cline",
         "format": "mcp_json",
-        "path_relative": ".cline/mcp.json",
+        "path_global": ".cline/data/settings/cline_mcp_settings.json",
+    },
+    "roo-code": {
+        "description": "Roo Code",
+        "format": "mcp_json",
+        "path_relative": ".roo/mcp.json",
     },
     "vscode-copilot": {
         "description": "VS Code Copilot",
-        "format": "mcp_json",
+        "format": "vscode_json",
         "path_relative": ".vscode/mcp.json",
     },
     "codex": {
@@ -52,7 +59,7 @@ AGENT_CONFIGS: dict[str, dict[str, Any]] = {
     },
     "gemini": {
         "description": "Gemini CLI",
-        "format": "gemini_json",
+        "format": "mcp_json",
         "path_global": ".gemini/settings.json",
     },
 }
@@ -81,14 +88,20 @@ def detect_claude_config_path() -> Path:
 
 def detect_project_mcp_config_path(root: Path | None = None) -> Path:
     project_root = (root or repo_root()).resolve()
-    return project_root / ".claude" / ".mcp.json"
+    return project_root / ".mcp.json"
+
+
+def _earlier_project_config_path(root: Path) -> Path:
+    """Return the file that releases before 0.12.0 wrote and Claude Code doesn't read."""
+    return root.resolve() / ".claude" / ".mcp.json"
 
 
 def detect_server_command() -> tuple[str, list[str]]:
-    launcher = shutil.which("token-saver-mcp")
+    launcher = shutil.which(SERVER_COMMAND)
     if launcher:
         return launcher, []
-    return sys.executable, ["-m", "src.server"]
+    # -P keeps the working directory off the import path: a project may have its own "src".
+    return sys.executable, ["-P", "-m", "src.server"]
 
 
 def resolve_project_root_for_cli(project_root: Path | None) -> Path:
@@ -129,28 +142,14 @@ def build_status_report(status: dict[str, Any], recommended_target: str | None =
 
 def build_server_config(root: Path | None = None, portable: bool = False) -> dict[str, Any]:
     if portable:
-        # Portable mode uses generic "python" command because it cannot know the
-        # target machine's interpreter path. This requires Python to be on PATH.
-        # For deterministic resolution, use the non-portable (desktop) install instead,
-        # which discovers the installed token-saver-mcp launcher.
-        return {
-            "command": "python",
-            "args": ["-m", "src.server"],
-            "cwd": WORKSPACE_FOLDER_VAR,
-            "env": {
-                "PYTHONPATH": WORKSPACE_FOLDER_VAR,
-            },
-        }
+        # The file is shared with other machines, so it only names the installed command.
+        return {"command": SERVER_COMMAND, "args": []}
     project_root = (root or repo_root()).resolve()
     command, args = detect_server_command()
-    return {
-        "command": command,
-        "args": args,
-        "cwd": str(project_root),
-        "env": {
-            "PYTHONPATH": str(project_root),
-        },
-    }
+    config: dict[str, Any] = {"command": command, "args": args, "cwd": str(project_root)}
+    if args:
+        config["env"] = {"PYTHONPATH": str(repo_root())}
+    return config
 
 
 def render_mcp_config(
@@ -160,49 +159,78 @@ def render_mcp_config(
 
 
 def merge_mcp_server(
-    config: dict[str, Any], server_key: str, server_config: dict[str, Any]
+    config: dict[str, Any],
+    server_key: str,
+    server_config: dict[str, Any],
+    servers_field: str = "mcpServers",
 ) -> dict[str, Any]:
-    merged = dict(config)
-    existing_servers = merged.get("mcpServers")
-    if existing_servers is None:
-        merged["mcpServers"] = {server_key: server_config}
-        return merged
+    existing_servers = config.get(servers_field) or {}
     if not isinstance(existing_servers, dict):
-        raise ValueError("Existing Claude Desktop config has a non-object 'mcpServers' field.")
-    merged["mcpServers"] = dict(existing_servers)
-    merged["mcpServers"][server_key] = server_config
-    return merged
+        raise ValueError(f"The existing configuration has a non-object '{servers_field}' field.")
+    return {**config, servers_field: {**existing_servers, server_key: server_config}}
 
 
-def remove_mcp_server(config: dict[str, Any], server_key: str) -> dict[str, Any]:
+def remove_mcp_server(
+    config: dict[str, Any], server_key: str, servers_field: str = "mcpServers"
+) -> dict[str, Any]:
     updated = dict(config)
-    existing_servers = updated.get("mcpServers")
+    existing_servers = updated.get(servers_field)
     if not isinstance(existing_servers, dict) or server_key not in existing_servers:
         return updated
 
     remaining_servers = dict(existing_servers)
     del remaining_servers[server_key]
     if remaining_servers:
-        updated["mcpServers"] = remaining_servers
+        updated[servers_field] = remaining_servers
     else:
-        updated.pop("mcpServers", None)
+        updated.pop(servers_field, None)
     return updated
 
 
 def load_existing_config(config_path: Path) -> dict[str, Any]:
     if not config_path.exists():
         return {}
+    content = config_path.read_text(encoding="utf-8-sig")
+    if not content.strip():
+        return {}
     try:
-        return json.loads(config_path.read_text(encoding="utf-8"))
+        config = json.loads(content)
     except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON in Claude Desktop config: {config_path}") from exc
+        raise ValueError(f"Invalid JSON in {config_path}: {exc}") from exc
+    if not isinstance(config, dict):
+        raise ValueError(f"{config_path} must contain a JSON object.")
+    return config
+
+
+def _write_text(path: Path, content: str) -> None:
+    """Replace a file in one step, so an interrupted write can't damage it."""
+    target = path.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+        if target.exists():
+            shutil.copymode(target, name)
+        else:
+            umask = os.umask(0)
+            os.umask(umask)
+            os.chmod(name, 0o666 & ~umask)
+        os.replace(name, target)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+
+
+def _write_config(path: Path, config: dict[str, Any]) -> None:
+    _write_text(path, json.dumps(config, indent=2, ensure_ascii=False) + "\n")
 
 
 def inspect_mcp_installation(root: Path | None = None) -> dict[str, Any]:
     project_root = (root or repo_root()).resolve()
     desktop_path = detect_claude_config_path()
     project_path = detect_project_mcp_config_path(project_root)
-    launcher = shutil.which("token-saver-mcp")
+    launcher = shutil.which(SERVER_COMMAND)
 
     desktop_config = load_existing_config(desktop_path) if desktop_path.exists() else {}
     project_config = load_existing_config(project_path) if project_path.exists() else {}
@@ -212,11 +240,7 @@ def inspect_mcp_installation(root: Path | None = None) -> dict[str, Any]:
 
     desktop_ok = isinstance(desktop_server, dict)
     project_ok = isinstance(project_server, dict)
-    project_portable = (
-        project_ok
-        and project_server.get("cwd") == WORKSPACE_FOLDER_VAR
-        and project_server.get("env", {}).get("PYTHONPATH") == WORKSPACE_FOLDER_VAR
-    )
+    project_portable = project_ok and project_server.get("command") == SERVER_COMMAND
 
     return {
         "server_key": SERVER_KEY,
@@ -242,31 +266,35 @@ def write_merged_mcp_config(
     server_key: str = SERVER_KEY,
     portable: bool = False,
 ) -> Path:
-    resolved_config = config_path
-    resolved_config.parent.mkdir(parents=True, exist_ok=True)
     merged = merge_mcp_server(
-        load_existing_config(resolved_config),
+        load_existing_config(config_path),
         server_key,
         build_server_config(root, portable=portable),
     )
-    resolved_config.write_text(json.dumps(merged, indent=2), encoding="utf-8")
-    return resolved_config
+    _write_config(config_path, merged)
+    return config_path
 
 
-def remove_mcp_server_from_file(config_path: Path, server_key: str = SERVER_KEY) -> bool:
+def remove_mcp_server_from_file(
+    config_path: Path, server_key: str = SERVER_KEY, servers_field: str = "mcpServers"
+) -> bool:
     existing = load_existing_config(config_path)
-    updated = remove_mcp_server(existing, server_key)
+    updated = remove_mcp_server(existing, server_key, servers_field)
     if updated == existing:
         return False
     if updated:
-        config_path.write_text(json.dumps(updated, indent=2), encoding="utf-8")
+        _write_config(config_path, updated)
     else:
         config_path.unlink(missing_ok=True)
     return True
 
 
-def install_mcp(config_path: Path | None = None, root: Path | None = None) -> Path:
-    return write_merged_mcp_config(config_path or detect_claude_config_path(), root)
+def install_mcp(
+    config_path: Path | None = None,
+    root: Path | None = None,
+    server_key: str = SERVER_KEY,
+) -> Path:
+    return write_merged_mcp_config(config_path or detect_claude_config_path(), root, server_key)
 
 
 def uninstall_mcp(config_path: Path | None = None, server_key: str = SERVER_KEY) -> bool:
@@ -276,11 +304,25 @@ def uninstall_mcp(config_path: Path | None = None, server_key: str = SERVER_KEY)
     return remove_mcp_server_from_file(resolved_config, server_key)
 
 
-def install_project_mcp(config_path: Path | None = None, root: Path | None = None) -> Path:
+def install_project_mcp(
+    config_path: Path | None = None,
+    root: Path | None = None,
+    server_key: str = SERVER_KEY,
+    portable: bool = False,
+) -> Path:
+    """Add the server to the project file, and take it out of the file used earlier."""
     project_root = root or repo_root()
-    return write_merged_mcp_config(
-        config_path or detect_project_mcp_config_path(project_root), project_root
+    written = write_merged_mcp_config(
+        config_path or detect_project_mcp_config_path(project_root),
+        project_root,
+        server_key,
+        portable=portable,
     )
+    if config_path is None:
+        earlier = _earlier_project_config_path(project_root)
+        if earlier.exists():
+            remove_mcp_server_from_file(earlier, server_key)
+    return written
 
 
 def uninstall_project_mcp(
@@ -289,19 +331,22 @@ def uninstall_project_mcp(
     server_key: str = SERVER_KEY,
 ) -> bool:
     project_root = root or repo_root()
-    resolved_config = config_path or detect_project_mcp_config_path(project_root)
-    if not resolved_config.exists():
-        return False
-    return remove_mcp_server_from_file(resolved_config, server_key)
-
-
-def install_portable_project_mcp(config_path: Path | None = None, root: Path | None = None) -> Path:
-    project_root = root or repo_root()
-    return write_merged_mcp_config(
-        config_path or detect_project_mcp_config_path(project_root),
-        project_root,
-        portable=True,
+    paths = (
+        [config_path]
+        if config_path
+        else [
+            detect_project_mcp_config_path(project_root),
+            _earlier_project_config_path(project_root),
+        ]
     )
+    removed = [remove_mcp_server_from_file(path, server_key) for path in paths if path.exists()]
+    return any(removed)
+
+
+def install_portable_project_mcp(
+    config_path: Path | None = None, root: Path | None = None, server_key: str = SERVER_KEY
+) -> Path:
+    return install_project_mcp(config_path, root, server_key, portable=True)
 
 
 def detect_agent_config_path(agent: str, root: Path | None = None) -> Path:
@@ -319,20 +364,95 @@ def detect_agent_config_path(agent: str, root: Path | None = None) -> Path:
     raise ValueError(f"No path defined for agent: {agent}")
 
 
-def _build_agents_md_section(root: Path | None = None) -> str:
-    """Generate an AGENTS.md section for Codex/Jules."""
-    project_root = (root or repo_root()).resolve()
-    command, args = detect_server_command()
-    args_str = " ".join(args) if args else ""
+AGENTS_MD_TOOLS = {
+    "ingest_context": "stores a document and returns a short version of it",
+    "read_skeleton": "returns the short version of a stored document",
+    "search_semantic": "finds passages in stored documents",
+    "modulate_region": "returns the full text of a passage",
+    "filter_cli_output": "shortens the output of a command",
+}
+_AGENTS_MD_HEADING = "## Token Saver MCP Server"
+_AGENTS_MD_BEGIN = "<!-- token-saver:begin. This section is replaced by token-saver-setup. -->"
+_AGENTS_MD_END = "<!-- token-saver:end -->"
+_BLANK_LINE_BEFORE = r"(?:(?<=\n)\r?\n)?"
+_AGENTS_MD_SECTIONS = (
+    re.compile(
+        _BLANK_LINE_BEFORE + r"^<!-- token-saver:begin\b(?:(?!<!-- token-saver:begin\b).)*?"
+        r"^<!-- token-saver:end -->\r?\n?",
+        re.MULTILINE | re.DOTALL,
+    ),
+    # The section written by releases before 0.12.0, which had no markers.
+    re.compile(
+        _BLANK_LINE_BEFORE + r"^## Token Saver MCP Server\r?\n\r?\n"
+        r"This project uses Token Saver for semantic compression of AI context\.\r?\n\r?\n"
+        r"- \*\*Command:\*\*[^\n]*\n- \*\*Working directory:\*\*[^\n]*\n"
+        r"- \*\*Protocol:\*\*[^\n]*\n\r?\nKey tools:[^\n]*\n?",
+        re.MULTILINE,
+    ),
+)
+
+
+def _build_agents_md_section() -> str:
+    """Return the AGENTS.md section that tells an agent when to use the tools."""
+    tools = "\n".join(f"- `{name}` {purpose}." for name, purpose in AGENTS_MD_TOOLS.items())
     return (
-        "\n## Token Saver MCP Server\n\n"
-        "This project uses Token Saver for semantic compression of AI context.\n\n"
-        f"- **Command:** `{command} {args_str}`\n"
-        f"- **Working directory:** `{project_root}`\n"
-        "- **Protocol:** MCP (stdio)\n\n"
-        "Key tools: `ingest_context`, `query_context`, `compress_text`, "
-        "`filter_cli_output`, `get_savings_report`\n"
+        f"{_AGENTS_MD_BEGIN}\n{_AGENTS_MD_HEADING}\n\n"
+        "Use these tools for long documents and command output when the server is connected:\n\n"
+        f"{tools}\n{_AGENTS_MD_END}\n"
     )
+
+
+def _find_agents_md_section(path: Path, content: str) -> re.Match[str] | None:
+    for pattern in _AGENTS_MD_SECTIONS:
+        match = pattern.search(content)
+        if match:
+            return match
+    if re.search(rf"^(?:{_AGENTS_MD_HEADING}|<!-- token-saver:)", content, re.MULTILINE):
+        raise ValueError(
+            f"The Token Saver section in {path} was edited, so its end can't be determined. "
+            "Remove the section by hand and run the command again."
+        )
+    return None
+
+
+def _read_agents_md(path: Path) -> str:
+    with path.open(encoding="utf-8", newline="") as stream:
+        return stream.read()
+
+
+def _install_agents_md(path: Path) -> None:
+    content = _read_agents_md(path) if path.exists() else "# AI Agent Instructions\n"
+    line_end = "\r\n" if "\r\n" in content else "\n"
+    section = ("\n" + _build_agents_md_section()).replace("\n", line_end)
+    match = _find_agents_md_section(path, content)
+    if match:
+        content = content[: match.start()] + section + content[match.end() :]
+    else:
+        content += "" if content.endswith("\n") or not content else line_end
+        content += section
+    _write_text(path, content)
+
+
+def _uninstall_agents_md(path: Path) -> bool:
+    content = _read_agents_md(path)
+    match = _find_agents_md_section(path, content)
+    if match is None:
+        return False
+    _write_text(path, content[: match.start()] + content[match.end() :])
+    return True
+
+
+def codex_registration() -> str:
+    """Return the Codex configuration that starts the server."""
+    command, args = detect_server_command()
+    lines = [
+        f"[mcp_servers.{SERVER_KEY}]",
+        f"command = {json.dumps(command)}",
+        f"args = {json.dumps(args)}",
+    ]
+    if args:
+        lines.append(f"env = {{ PYTHONPATH = {json.dumps(str(repo_root()))} }}")
+    return "\n".join(lines)
 
 
 def install_agent_config(
@@ -341,54 +461,26 @@ def install_agent_config(
     config_path: Path | None = None,
     portable: bool = False,
 ) -> Path:
-    """Install Token Saver MCP config for the specified agent.
+    """Install Token Saver for the specified agent and return the changed file.
 
-    For MCP-JSON agents (Cursor, Windsurf, Cline, VS Code Copilot, Gemini):
-      Merges server config into the agent's JSON config file.
-    For AGENTS.md agents (Codex):
-      Appends a section to the project's AGENTS.md file.
+    Codex gets a section in the project's AGENTS.md; ``codex_registration`` returns the
+    entry for its ``config.toml``. Every other client gets an entry in its JSON file.
     """
     project_root = (root or repo_root()).resolve()
-    cfg = AGENT_CONFIGS.get(agent)
-    if not cfg:
-        raise ValueError(f"Unknown agent: {agent}. Known: {', '.join(AGENT_CONFIGS.keys())}")
-
     target_path = config_path or detect_agent_config_path(agent, project_root)
-
-    fmt = cfg["format"]
-    if fmt == "mcp_json":
-        return write_merged_mcp_config(target_path, project_root, portable=portable)
-
-    if fmt == "gemini_json":
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        existing = load_existing_config(target_path)
-        mcp_block = existing.get("mcpServers", {})
-        mcp_block[SERVER_KEY] = build_server_config(project_root)
-        existing["mcpServers"] = mcp_block
-        target_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-        return target_path
-
+    fmt = AGENT_CONFIGS[agent]["format"]
     if fmt == "agents_md":
-        section = _build_agents_md_section(project_root)
-        marker = "## Token Saver MCP Server"
-        if target_path.exists():
-            content = target_path.read_text(encoding="utf-8")
-            if marker in content:
-                # Replace existing section
-                before = content.split(marker)[0].rstrip()
-                remaining = content.split(marker, 1)[1]
-                after_parts = remaining.split("\n## ", 1)
-                after = ("\n## " + after_parts[1]) if len(after_parts) > 1 else ""
-                content = before + section + after
-            else:
-                content = content.rstrip() + "\n" + section
-        else:
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            content = f"# AI Agent Instructions\n{section}"
-        target_path.write_text(content, encoding="utf-8")
-        return target_path
-
-    raise ValueError(f"Unsupported format: {fmt}")
+        _install_agents_md(target_path)
+    elif fmt == "vscode_json":
+        # Releases before 0.12.0 used "mcpServers", which VS Code ignores.
+        config = remove_mcp_server(load_existing_config(target_path), SERVER_KEY)
+        entry = {"type": "stdio", **build_server_config(project_root, portable=portable)}
+        _write_config(target_path, merge_mcp_server(config, SERVER_KEY, entry, "servers"))
+    elif agent == "claude-project":
+        install_project_mcp(config_path, project_root, portable=portable)
+    else:
+        write_merged_mcp_config(target_path, project_root, portable=portable)
+    return target_path
 
 
 def uninstall_agent_config(
@@ -396,35 +488,23 @@ def uninstall_agent_config(
     root: Path | None = None,
     config_path: Path | None = None,
 ) -> bool:
-    """Remove Token Saver config from the specified agent."""
+    """Remove Token Saver from the specified agent."""
     project_root = (root or repo_root()).resolve()
-    cfg = AGENT_CONFIGS.get(agent)
-    if not cfg:
-        raise ValueError(f"Unknown agent: {agent}")
-
     target_path = config_path or detect_agent_config_path(agent, project_root)
-
-    fmt = cfg["format"]
-    if fmt in ("mcp_json", "gemini_json"):
-        if not target_path.exists():
-            return False
-        return remove_mcp_server_from_file(target_path, SERVER_KEY)
-
+    if agent == "claude-project":
+        return uninstall_project_mcp(config_path, project_root)
+    if not target_path.exists():
+        return False
+    fmt = AGENT_CONFIGS[agent]["format"]
     if fmt == "agents_md":
-        if not target_path.exists():
-            return False
-        content = target_path.read_text(encoding="utf-8")
-        marker = "## Token Saver MCP Server"
-        if marker not in content:
-            return False
-        before = content.split(marker)[0].rstrip()
-        remaining = content.split(marker, 1)[1]
-        after_parts = remaining.split("\n## ", 1)
-        after = ("\n## " + after_parts[1]) if len(after_parts) > 1 else ""
-        target_path.write_text((before + after).strip() + "\n", encoding="utf-8")
-        return True
-
-    return False
+        return _uninstall_agents_md(target_path)
+    if fmt == "vscode_json":
+        removed = [
+            target_path.exists() and remove_mcp_server_from_file(target_path, SERVER_KEY, field)
+            for field in ("servers", "mcpServers")
+        ]
+        return any(removed)
+    return remove_mcp_server_from_file(target_path)
 
 
 def inspect_all_agents(root: Path | None = None) -> dict[str, dict[str, Any]]:
@@ -438,12 +518,12 @@ def inspect_all_agents(root: Path | None = None) -> dict[str, dict[str, Any]]:
             configured = False
             if exists:
                 fmt = cfg["format"]
-                if fmt in ("mcp_json", "gemini_json"):
-                    data = load_existing_config(path)
-                    configured = SERVER_KEY in data.get("mcpServers", {})
+                if fmt in ("mcp_json", "vscode_json"):
+                    field = "servers" if fmt == "vscode_json" else "mcpServers"
+                    configured = SERVER_KEY in load_existing_config(path).get(field, {})
                 elif fmt == "agents_md":
                     content = path.read_text(encoding="utf-8")
-                    configured = "## Token Saver MCP Server" in content
+                    configured = _AGENTS_MD_HEADING in content
             results[agent] = {
                 "description": cfg["description"],
                 "path": str(path),
@@ -472,12 +552,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--project-config",
         action="store_true",
-        help="Write merged config to .claude/.mcp.json in the project root.",
+        help="Add the server to .mcp.json in the project root.",
     )
     parser.add_argument(
         "--portable-project-config",
         action="store_true",
-        help="Write merged config to .claude/.mcp.json using ${workspaceFolder}.",
+        help="Add the server to .mcp.json without paths of this machine.",
     )
     parser.add_argument(
         "--uninstall",
@@ -524,17 +604,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def _format_all_agents_report(status: dict[str, dict[str, Any]]) -> str:
     """Format multi-agent doctor report as human-readable text."""
-    lines = ["Token Saver — Agent Configuration Status", "=" * 45]
+    lines = ["Token Saver agent configuration", "-" * 31]
     for agent, info in status.items():
-        check = "✓" if info["configured"] else "✗"
-        lines.append(f"  [{check}] {info['description']:<25} {info['path']}")
+        state = "configured" if info["configured"] else "not configured"
+        lines.append(f"  {info['description']:<30} {state:<15} {info['path']}")
     configured = sum(1 for v in status.values() if v["configured"])
     lines.append(f"\n{configured}/{len(status)} agents configured.")
     return "\n".join(lines)
 
 
 def main() -> None:
-    args = build_arg_parser().parse_args()
+    try:
+        _run(build_arg_parser().parse_args())
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+
+
+def _run(args: argparse.Namespace) -> None:
     if args.print_config:
         print(json.dumps(render_mcp_config(args.project_root, args.server_key), indent=2))
         return
@@ -568,16 +654,19 @@ def main() -> None:
             path = install_agent_config(args.agent, root=project_root)
             desc = AGENT_CONFIGS[args.agent]["description"]
             print(f"Installed Token Saver config for {desc} at: {path}")
+            if args.agent == "codex":
+                print("\nTo start the server with Codex, add this to ~/.codex/config.toml:\n")
+                print(codex_registration())
         return
 
     if args.project_config:
         project_root = resolve_project_root_for_cli(args.project_root)
         if args.uninstall:
-            changed = uninstall_project_mcp(config_path=args.config_path, root=project_root)
+            changed = uninstall_project_mcp(args.config_path, project_root, args.server_key)
             message = "Removed" if changed else "Did not find"
             print(f"{message} Token Saver project MCP config entry.")
         else:
-            path = install_project_mcp(config_path=args.config_path, root=project_root)
+            path = install_project_mcp(args.config_path, project_root, args.server_key)
             print(f"Installed Token Saver project MCP config at: {path}")
             print("Restart Claude Code or reload project MCP config to load 'token-saver'.")
         return
@@ -585,11 +674,11 @@ def main() -> None:
     if args.portable_project_config:
         project_root = resolve_project_root_for_cli(args.project_root)
         if args.uninstall:
-            changed = uninstall_project_mcp(config_path=args.config_path, root=project_root)
+            changed = uninstall_project_mcp(args.config_path, project_root, args.server_key)
             message = "Removed" if changed else "Did not find"
             print(f"{message} Token Saver portable project MCP config entry.")
         else:
-            path = install_portable_project_mcp(config_path=args.config_path, root=project_root)
+            path = install_portable_project_mcp(args.config_path, project_root, args.server_key)
             print(f"Installed portable Token Saver project MCP config at: {path}")
             print("Restart Claude Code or reload project MCP config to load 'token-saver'.")
         return
@@ -600,7 +689,7 @@ def main() -> None:
         print(f"{message} Token Saver Claude Desktop MCP config entry.")
         return
 
-    path = install_mcp(config_path=args.config_path, root=args.project_root)
+    path = install_mcp(args.config_path, args.project_root, args.server_key)
     print(f"Installed Token Saver MCP config at: {path}")
     print("Restart Claude Desktop to load the 'token-saver' MCP server.")
 
