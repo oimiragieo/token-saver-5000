@@ -461,8 +461,7 @@ class TestLoadPersistedDocuments:
             # Trigger __aenter__ to call _load_persisted_documents
             await server.__aenter__()
 
-            # Should log "No persisted documents found"
-            # Verify list_documents was called
+            # The server asks for the stored documents and loads none.
             assert mock_persistence.list_documents.called
             assert mock_persistence.load_document.call_count == 0
 

@@ -1,4 +1,4 @@
-"""App-layer persistence/sync orchestration service for server lifecycle."""
+"""Loading of stored documents, and loading and saving of the file sync metadata."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from src.semantic_modulator.app.contract_validation import (
 
 
 class LoadPersistedRequest(TypedDict):
-    """Persisted document loading request envelope."""
+    """Arguments of ``load_persisted_documents``."""
 
     compressor: Any
     persistence: Any
@@ -21,7 +21,7 @@ class LoadPersistedRequest(TypedDict):
 
 
 class LoadSyncRequest(TypedDict):
-    """File sync metadata load request envelope."""
+    """Arguments of ``load_file_sync_metadata``."""
 
     persistence: Any
     sync_manager: Any
@@ -29,7 +29,7 @@ class LoadSyncRequest(TypedDict):
 
 
 class SaveSyncRequest(TypedDict):
-    """File sync metadata save request envelope."""
+    """Arguments of ``save_file_sync_metadata``."""
 
     sync_manager: Any
     persistence: Any
@@ -37,7 +37,10 @@ class SaveSyncRequest(TypedDict):
 
 
 class PersistenceOrchestrationService:
-    """Handles persisted document restore and file-sync metadata load/save flows."""
+    """Move documents and file sync metadata between memory and storage.
+
+    Errors are logged and not raised, so that the server can start and stop without stored data.
+    """
 
     LOAD_PERSISTED_REQUEST_KEYS: frozenset[str] = frozenset(
         LoadPersistedRequest.__annotations__.keys()
@@ -99,6 +102,10 @@ class PersistenceOrchestrationService:
     def load_persisted_documents(
         cls, *, compressor: Any, persistence: Any, resource_manager: Any, logger
     ) -> None:
+        """Load all stored documents and register their sizes with the resource manager.
+
+        A document that cannot be loaded is logged and skipped.
+        """
         request = cls.validate_load_persisted_request_map(
             {
                 "compressor": compressor,
@@ -120,7 +127,7 @@ class PersistenceOrchestrationService:
                 file_ids = persistence.list_documents()
             if not file_ids:
                 logger.info(
-                    "persistence_load", status="empty", detail="No persisted documents found"
+                    "persistence_load", status="empty", detail="The storage contains no documents"
                 )
                 return
 
@@ -142,8 +149,8 @@ class PersistenceOrchestrationService:
                             compressor.graphs[file_id] = data["graph_data"]
                             compressor.file_metadata[file_id] = data["metadata"]
 
-                        # Chunk boundaries can drop separators or overlap. Charge the
-                        # original bytes when available, including non-ASCII input.
+                        # Chunks can omit separators or overlap, so their size can differ from the
+                        # size of the document. Use the original size if the graph contains it.
                         total_size = data["graph_data"].get("graph", {}).get("source_bytes")
                         if not isinstance(total_size, int) or total_size < 0:
                             total_size = sum(
@@ -170,6 +177,7 @@ class PersistenceOrchestrationService:
 
     @classmethod
     def load_file_sync_metadata(cls, *, persistence: Any, sync_manager: Any, logger) -> None:
+        """Load the file sync metadata into the sync manager."""
         request = cls.validate_load_sync_request_map(
             {"persistence": persistence, "sync_manager": sync_manager, "logger": logger}
         )
@@ -182,7 +190,7 @@ class PersistenceOrchestrationService:
                 logger.info(
                     "file_sync_load",
                     status="empty",
-                    detail="No file sync metadata found (first run or no tracked files)",
+                    detail="The storage contains no file sync metadata",
                 )
                 return
 
@@ -194,6 +202,7 @@ class PersistenceOrchestrationService:
 
     @classmethod
     def save_file_sync_metadata(cls, *, sync_manager: Any, persistence: Any, logger) -> None:
+        """Save the file sync metadata of the sync manager."""
         request = cls.validate_save_sync_request_map(
             {"sync_manager": sync_manager, "persistence": persistence, "logger": logger}
         )

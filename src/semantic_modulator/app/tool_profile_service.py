@@ -1,4 +1,4 @@
-"""App-layer tool profile bootstrap and diagnostics service."""
+"""Selection of the tool profile when the server starts."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from src.semantic_modulator.app.contract_validation import (
 
 
 class BootstrapRequest(TypedDict):
-    """Tool profile bootstrap request envelope."""
+    """Arguments of ``ToolProfileBootstrapService.bootstrap``."""
 
     configured_profile: str
     tooling: Any
@@ -19,7 +19,7 @@ class BootstrapRequest(TypedDict):
 
 
 class ToolProfileBootstrapService:
-    """Resolves active MCP tool profile and emits startup diagnostics."""
+    """Select the tool profile and log the result."""
 
     BOOTSTRAP_REQUEST_KEYS: frozenset[str] = frozenset(BootstrapRequest.__annotations__.keys())
 
@@ -57,6 +57,10 @@ class ToolProfileBootstrapService:
 
     @classmethod
     def bootstrap(cls, *, configured_profile: str, tooling: Any, logger) -> tuple[str, list[str]]:
+        """Return the active profile and the names of its tools.
+
+        An unknown profile is logged as a warning and replaced with "full".
+        """
         request = cls.validate_bootstrap_request_map(
             {
                 "configured_profile": configured_profile,

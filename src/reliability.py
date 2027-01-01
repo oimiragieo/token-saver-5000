@@ -25,44 +25,30 @@ logger = get_logger(__name__)
 
 
 class TimeoutManager:
-    """Configurable timeout enforcement for all async operations.
+    """Time limits for asynchronous operations, by type of operation."""
 
-    Prevents server hangs by wrapping async operations with timeouts.
-    Timeouts are configurable per operation type (embedding, compression, etc.).
-
-    Example:
-        result = await TimeoutManager.with_timeout(
-            slow_async_operation(),
-            operation="embedding_generation"
-        )
-    """
-
-    # Timeout configuration (seconds)
+    # Time limits in seconds. "default" applies to operations that are not listed.
     TIMEOUT_CONFIG: Dict[str, float] = {
-        "embedding_generation": 30.0,  # 30s per embedding batch
-        "graph_construction": 60.0,  # 1m for large documents
-        "compression": 120.0,  # 2m for complex graphs
-        "persistence": 10.0,  # 10s for disk I/O
-        "file_sync": 5.0,  # 5s for file stat operations
-        "default": 30.0,  # Default timeout for unknown operations
+        "embedding_generation": 30.0,
+        "graph_construction": 60.0,
+        "compression": 120.0,
+        "persistence": 10.0,
+        "file_sync": 5.0,
+        "default": 30.0,
     }
 
     @staticmethod
     async def with_timeout(coro, operation: str, timeout: Optional[float] = None) -> Any:
-        """Wrap async operation with configured timeout.
+        """Wait for a coroutine and return its result. Cancel it at the time limit.
 
         Args:
-            coro: Async coroutine to execute
-            operation: Operation type (used to lookup timeout)
-            timeout: Optional explicit timeout (overrides configured value)
-
-        Returns:
-            Result of coroutine execution
+            coro: Coroutine or other awaitable
+            operation: Key of ``TIMEOUT_CONFIG``, also used in log entries and in the error
+            timeout: Time limit in seconds that replaces the configured one
 
         Raises:
-            OperationTimeoutError: If operation exceeds timeout
+            OperationTimeoutError: If the operation exceeds the time limit
         """
-        # Get timeout from config or use explicit value
         if timeout is None:
             timeout = TimeoutManager.TIMEOUT_CONFIG.get(
                 operation, TimeoutManager.TIMEOUT_CONFIG["default"]
@@ -88,11 +74,7 @@ class TimeoutManager:
 
     @staticmethod
     def configure_timeout(operation: str, timeout: float) -> None:
-        """Configure timeout for specific operation type.
-
-        Args:
-            operation: Operation type to configure
-            timeout: Timeout in seconds
+        """Set the time limit in seconds for a type of operation in the whole process.
 
         Example:
             TimeoutManager.configure_timeout("embedding_generation", 45.0)
@@ -106,16 +88,13 @@ class TimeoutManager:
 
 
 class CircuitBreaker:
-    """Prevent cascading failures with circuit breaker pattern.
+    """Reject calls for some time after an operation failed repeatedly.
 
     States:
-    - CLOSED: Normal operation, requests pass through
-    - OPEN: Too many failures, reject all requests (fail fast)
-    - HALF_OPEN: Test if service recovered, allow one request
-
-    Example:
-        breaker = CircuitBreaker(failure_threshold=5, timeout=60.0)
-        result = await breaker.call(external_service_call, arg1, arg2)
+    - CLOSED: All calls run.
+    - OPEN: All calls are rejected until ``timeout`` seconds have passed since the last failure.
+    - HALF_OPEN: A limited number of calls run. A success closes the circuit, and a failure opens it
+      again.
     """
 
     def __init__(
@@ -124,12 +103,13 @@ class CircuitBreaker:
         timeout: float = 60.0,
         half_open_max_calls: int = 1,
     ):
-        """Initialize circuit breaker.
+        """Create a closed circuit breaker.
 
         Args:
-            failure_threshold: Number of consecutive failures before opening
-            timeout: Seconds to wait before transitioning from OPEN to HALF_OPEN
-            half_open_max_calls: Max calls allowed in HALF_OPEN state
+            failure_threshold: Number of failures after which the circuit opens. A successful call
+                in the CLOSED state does not reset the number.
+            timeout: Seconds after the last failure until the state changes from OPEN to HALF_OPEN
+            half_open_max_calls: Number of calls that run in the HALF_OPEN state
         """
         self.failure_threshold = failure_threshold
         self.timeout = timeout
@@ -138,7 +118,7 @@ class CircuitBreaker:
         self.failure_count = 0
         self.success_count = 0
         self.last_failure_time: Optional[float] = None
-        self.state = "CLOSED"  # CLOSED, OPEN, HALF_OPEN
+        self.state = "CLOSED"
         self.half_open_calls = 0
 
         logger.info(
@@ -148,23 +128,15 @@ class CircuitBreaker:
         )
 
     async def call(self, func: Callable, *args, **kwargs) -> Any:
-        """Execute function with circuit breaker protection.
+        """Call an asynchronous function and return its result.
 
-        Args:
-            func: Async function to execute
-            *args: Positional arguments for function
-            **kwargs: Keyword arguments for function
-
-        Returns:
-            Result of function execution
+        An exception of the function counts as a failure and is raised again.
 
         Raises:
-            CircuitBreakerOpenError: If circuit breaker is OPEN
-            Original exception: If function fails
+            CircuitBreakerOpenError: If the circuit is OPEN, or if it is HALF_OPEN and the limit of
+                calls is reached
         """
-        # Check circuit breaker state
         if self.state == "OPEN":
-            # Check if timeout has elapsed
             if time.time() - self.last_failure_time < self.timeout:
                 logger.warning(
                     "circuit_breaker_blocked",
@@ -176,7 +148,6 @@ class CircuitBreaker:
                     failure_count=self.failure_count,
                 )
 
-            # Transition to HALF_OPEN
             self.state = "HALF_OPEN"
             self.half_open_calls = 0
             logger.info(
@@ -185,7 +156,6 @@ class CircuitBreaker:
                 new_state="HALF_OPEN",
             )
 
-        # HALF_OPEN: Limit concurrent calls
         if self.state == "HALF_OPEN":
             if self.half_open_calls >= self.half_open_max_calls:
                 logger.warning(
@@ -200,10 +170,8 @@ class CircuitBreaker:
             self.half_open_calls += 1
 
         try:
-            # Execute function
             result = await func(*args, **kwargs)
 
-            # Success: Update state
             if self.state == "HALF_OPEN":
                 self.state = "CLOSED"
                 self.failure_count = 0
@@ -220,7 +188,6 @@ class CircuitBreaker:
             return result
 
         except Exception as e:
-            # Failure: Update state
             self.failure_count += 1
             self.last_failure_time = time.time()
 
@@ -245,11 +212,7 @@ class CircuitBreaker:
             raise
 
     def get_state(self) -> Dict[str, Any]:
-        """Get current circuit breaker state.
-
-        Returns:
-            Dictionary with state, failure_count, success_count
-        """
+        """Return the state, the counters and the Unix time of the last failure."""
         return {
             "state": self.state,
             "failure_count": self.failure_count,
@@ -258,7 +221,7 @@ class CircuitBreaker:
         }
 
     def reset(self) -> None:
-        """Reset circuit breaker to CLOSED state."""
+        """Close the circuit and set the counters to zero."""
         self.state = "CLOSED"
         self.failure_count = 0
         self.success_count = 0
@@ -266,26 +229,18 @@ class CircuitBreaker:
         logger.info("circuit_breaker_reset")
 
 
-# Transient errors that should trigger retry
+# Errors that RetryPolicy retries by default. OSError includes TimeoutError and ConnectionError.
+# asyncio.TimeoutError is a separate class in Python 3.10.
 TRANSIENT_ERRORS = (
-    OSError,  # Disk I/O errors (disk full, permissions)
-    TimeoutError,  # Network timeouts
-    asyncio.TimeoutError,  # Async timeouts
-    ConnectionError,  # Network connection errors
-    # Add more transient errors as needed
+    OSError,
+    TimeoutError,
+    asyncio.TimeoutError,
+    ConnectionError,
 )
 
 
 class RetryPolicy:
-    """Configurable retry with exponential backoff.
-
-    Handles transient errors by retrying with increasing delays.
-    Uses exponential backoff to avoid overwhelming failing services.
-
-    Example:
-        policy = RetryPolicy(max_retries=3, base_delay=1.0)
-        result = await policy.execute(flaky_function, arg1, arg2)
-    """
+    """Repeat an operation after a temporary error, with a longer delay after each attempt."""
 
     def __init__(
         self,
@@ -295,14 +250,14 @@ class RetryPolicy:
         backoff_factor: float = 2.0,
         retryable_exceptions: Optional[Tuple[type, ...]] = None,
     ):
-        """Initialize retry policy.
+        """Store the settings of the policy.
 
         Args:
-            max_retries: Maximum number of retry attempts
-            base_delay: Initial delay before first retry (seconds)
-            max_delay: Maximum delay between retries (seconds)
-            backoff_factor: Multiplier for exponential backoff
-            retryable_exceptions: Tuple of exceptions to retry (default: TRANSIENT_ERRORS)
+            max_retries: Number of attempts after the first one
+            base_delay: Delay before the first retry in seconds
+            max_delay: Longest delay in seconds
+            backoff_factor: Factor by which the delay grows after each retry
+            retryable_exceptions: Exceptions that cause a retry (default: TRANSIENT_ERRORS)
         """
         self.max_retries = max_retries
         self.base_delay = base_delay
@@ -319,28 +274,19 @@ class RetryPolicy:
         )
 
     async def execute(self, func: Callable, *args, **kwargs) -> Any:
-        """Execute function with retry logic.
+        """Call an asynchronous function and return its result.
 
-        Args:
-            func: Async function to execute
-            *args: Positional arguments for function
-            **kwargs: Keyword arguments for function
-
-        Returns:
-            Result of function execution
+        An exception that is not in ``retryable_exceptions`` is raised without a retry.
 
         Raises:
-            RetryExhaustedError: If all retries exhausted
-            Original exception: If non-retryable exception occurs
+            RetryExhaustedError: If the last attempt also fails
         """
         last_exception = None
 
         for attempt in range(self.max_retries + 1):
             try:
-                # Execute function
                 result = await func(*args, **kwargs)
 
-                # Success: Log if retried
                 if attempt > 0:
                     logger.info(
                         "retry_success",
@@ -354,9 +300,7 @@ class RetryPolicy:
             except self.retryable_exceptions as e:
                 last_exception = e
 
-                # Check if we should retry
                 if attempt < self.max_retries:
-                    # Calculate delay with exponential backoff
                     delay = min(
                         self.base_delay * (self.backoff_factor**attempt),
                         self.max_delay,
@@ -374,7 +318,6 @@ class RetryPolicy:
 
                     await asyncio.sleep(delay)
                 else:
-                    # All retries exhausted
                     logger.error(
                         "retry_exhausted",
                         function=func.__name__,
@@ -389,7 +332,6 @@ class RetryPolicy:
                     )
 
             except Exception as e:
-                # Non-retryable exception, fail immediately
                 logger.error(
                     "non_retryable_error",
                     function=func.__name__,
@@ -398,7 +340,7 @@ class RetryPolicy:
                 )
                 raise
 
-        # Should never reach here
+        # This line runs only when max_retries is negative.
         raise RetryExhaustedError(
             operation=func.__name__,
             max_retries=self.max_retries,
@@ -406,7 +348,7 @@ class RetryPolicy:
         )
 
 
-# Pre-configured retry policies for common operations
+# Retry policies by type of operation.
 RETRY_POLICIES: Dict[str, RetryPolicy] = {
     "embedding_generation": RetryPolicy(max_retries=2, base_delay=1.0),
     "persistence": RetryPolicy(max_retries=3, base_delay=0.5),

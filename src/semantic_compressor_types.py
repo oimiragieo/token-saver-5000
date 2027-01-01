@@ -131,7 +131,7 @@ class CompressorState:
         self._executor = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4))
 
     def model_for_file(self, file_id: str) -> _TextEncoder:
-        """Text documents use the compressor's configured encoder."""
+        """Return the encoder for the vectors of a document. All text documents share one encoder."""
         return self.model
 
     def note_vector_model(self, file_id: str) -> None:
@@ -189,7 +189,7 @@ class CompressorState:
         return refreshed
 
     async def _encode_async(self, texts: List[str]) -> np.ndarray:
-        """Run model inference on the compressor's bounded worker pool."""
+        """Encode texts in the thread pool of the compressor, so that the event loop is not blocked."""
         return await asyncio.get_running_loop().run_in_executor(
             self._executor,
             self._embedding_manager.encode_for_ingest,
@@ -229,7 +229,7 @@ class EvidenceResult:
 
 @dataclass
 class DiffReingestionResult:
-    """Result of incremental diff-based re-ingestion."""
+    """Number of chunks that an update of a document kept, replaced, added and removed."""
 
     file_id: str
     chunks_unchanged: int

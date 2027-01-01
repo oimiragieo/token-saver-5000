@@ -1,4 +1,4 @@
-"""ACE context storage with per-account LRU eviction semantics."""
+"""In-memory storage of ACE contexts with a limit for each account."""
 
 from __future__ import annotations
 
@@ -14,7 +14,11 @@ logger = get_logger("semantic-modulator")
 
 
 class _LRUContextStore(OrderedDict):
-    """Per-account LRU OrderedDict with bounded eviction."""
+    """Contexts of one account.
+
+    Reading or writing a context makes it the most recent one. Above ``max_contexts``, the context
+    that was not used for the longest time is removed. 0 means no limit.
+    """
 
     def __init__(self, max_contexts: int = MAX_ACE_CONTEXTS):
         super().__init__()
@@ -40,7 +44,11 @@ class _LRUContextStore(OrderedDict):
 
 
 class ACEContextManager(MutableMapping):
-    """Account-isolated LRU-enabled ACE context storage with automatic eviction."""
+    """Mapping from context IDs to ACE contexts.
+
+    Each account sees only its own contexts and can store up to ``max_contexts`` of them. 0 means no
+    limit.
+    """
 
     def __init__(self, max_contexts: int = MAX_ACE_CONTEXTS):
         self.max_contexts = max_contexts
@@ -71,6 +79,10 @@ class ACEContextManager(MutableMapping):
         return len(self._stores)
 
     def get_stats(self) -> dict[str, Any]:
+        """Return the number, the limit and the IDs of the contexts of the current account.
+
+        ``approaching_limit`` is True when more than 90% of the limit is used.
+        """
         keys = list(self._stores.keys())
         count = len(keys)
         return {

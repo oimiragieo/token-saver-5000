@@ -1,4 +1,4 @@
-"""Temporal fact graph for lifecycle-aware retrieval and invalidation."""
+"""History of the facts in documents, with the time at which each version became valid or invalid."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import sys
 from datetime import datetime, timezone
 
-# datetime.UTC added in Python 3.11; fall back to timezone.utc for 3.10
+# datetime.UTC requires Python 3.11.
 if sys.version_info >= (3, 11):
     from datetime import UTC
 else:
@@ -18,7 +18,15 @@ from typing import Any
 
 
 def coerce_timestamp(value: float | int | str | None = None) -> float:
-    """Normalize unix/ISO timestamps into unix seconds."""
+    """Return a time as Unix seconds.
+
+    Args:
+        value: Unix seconds, ISO 8601 text or a date such as "20260131". A text without a time
+            zone is in UTC. None means the current time.
+
+    Raises:
+        ValueError: If the text has another format
+    """
     if value is None:
         return time.time()
     if isinstance(value, (int, float)):
@@ -39,13 +47,13 @@ def coerce_timestamp(value: float | int | str | None = None) -> float:
 
 
 def format_timestamp(value: float) -> str:
-    """Format unix seconds as canonical UTC ISO-8601."""
+    """Return Unix seconds as ISO 8601 text in UTC with the suffix Z."""
     return datetime.fromtimestamp(value, UTC).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
 class TemporalFactVersion:
-    """One observed version of a fact over time."""
+    """One version of a fact and the time in which it is valid."""
 
     fact_id: str
     doc_id: str
@@ -57,6 +65,7 @@ class TemporalFactVersion:
     invalidation_reason: str | None = None
 
     def is_active(self, as_of: float | None = None) -> bool:
+        """Return whether the version is valid at a time, by default now."""
         reference = time.time() if as_of is None else as_of
         return self.observed_at <= reference and (
             self.invalidated_at is None or self.invalidated_at > reference
@@ -82,7 +91,7 @@ class TemporalFactVersion:
 
 @dataclass
 class TemporalEvent:
-    """A timestamped lifecycle event."""
+    """An event in the history of a document or fact."""
 
     event_id: int
     event_type: str
@@ -106,7 +115,10 @@ class TemporalEvent:
 
 
 class TemporalGraph:
-    """Tracks observed facts, invalidations, and lifecycle timeline events."""
+    """Store the versions of the facts and a timeline of events in memory.
+
+    Times can have any format that ``coerce_timestamp`` accepts. Several threads can use a graph.
+    """
 
     def __init__(self):
         self._lock = RLock()
@@ -116,7 +128,7 @@ class TemporalGraph:
         self._next_event_id = 1
 
     def forget_document(self, doc_id: str) -> None:
-        """Drop both current facts and earlier versions no longer in the live document."""
+        """Remove the events of a document and all versions of its facts."""
         with self._lock:
             self._doc_fact_ids.pop(doc_id, None)
             for fact_id, history in list(self._fact_history.items()):
@@ -134,6 +146,7 @@ class TemporalGraph:
         metadata: dict[str, Any] | None = None,
         timestamp: float | int | str | None = None,
     ) -> dict[str, Any]:
+        """Add an event to the timeline and return it."""
         with self._lock:
             event = self._append_event(
                 event_type=event_type,
@@ -153,7 +166,19 @@ class TemporalGraph:
         metadata: dict[str, Any] | None = None,
         timestamp: float | int | str | None = None,
     ) -> dict[str, Any]:
-        """Capture a document snapshot as temporal facts."""
+        """Record all facts of a document at a time.
+
+        A changed fact gets a new version. A fact that is missing from ``facts`` becomes invalid.
+
+        Args:
+            doc_id: Document identifier
+            facts: Dictionaries with ``fact_id``, ``content`` and optionally ``metadata``
+            metadata: Additional fields for the event of the document
+            timestamp: Time of the observation, by default now
+
+        Raises:
+            ValueError: If a fact belongs to another document
+        """
         observed_at = coerce_timestamp(timestamp)
         with self._lock:
             current_fact_ids: set[str] = set()
@@ -169,7 +194,7 @@ class TemporalGraph:
                 active_version = self._latest_version_before(history, observed_at, active_only=True)
                 if active_version is not None and active_version.doc_id != doc_id:
                     raise ValueError(
-                        f"Fact '{fact_id}' is already associated with document '{active_version.doc_id}'"
+                        f"Fact '{fact_id}' already belongs to document '{active_version.doc_id}'"
                     )
 
                 if (
@@ -250,6 +275,7 @@ class TemporalGraph:
         metadata: dict[str, Any] | None = None,
         timestamp: float | int | str | None = None,
     ) -> dict[str, Any]:
+        """Add an event of the type ``access_type`` for a document and return it."""
         return self.record_event(
             access_type,
             doc_id=doc_id,
@@ -266,6 +292,11 @@ class TemporalGraph:
         metadata: dict[str, Any] | None = None,
         timestamp: float | int | str | None = None,
     ) -> dict[str, Any]:
+        """Mark the valid version of a fact as invalid and return it.
+
+        Raises:
+            ValueError: If the fact has no valid version at the time
+        """
         with self._lock:
             version = self._invalidate_active_fact_locked(
                 fact_id,
@@ -283,6 +314,14 @@ class TemporalGraph:
         include_invalidated: bool = True,
         as_of: float | int | str | None = None,
     ) -> list[dict[str, Any]]:
+        """Return the versions of the facts, newest first.
+
+        Args:
+            doc_id: Return only the facts of this document
+            fact_id: Return only the versions of this fact
+            include_invalidated: Whether to return versions that are not valid
+            as_of: Leave out versions after this time and use it to decide what is valid
+        """
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
             fact_ids = [fact_id] if fact_id is not None else sorted(self._fact_history)
@@ -309,6 +348,11 @@ class TemporalGraph:
         as_of: float | int | str | None = None,
         include_invalidated: bool = False,
     ) -> list[dict[str, Any]]:
+        """Return the latest version of each fact in the last recorded state of a document.
+
+        Versions that are not valid at the time ``as_of`` are left out unless
+        ``include_invalidated`` is set.
+        """
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
             active: list[dict[str, Any]] = []
@@ -328,6 +372,7 @@ class TemporalGraph:
             return active
 
     def is_fact_active(self, fact_id: str, *, as_of: float | int | str | None = None) -> bool:
+        """Return whether a fact is valid at a time. The result is True for an unknown fact."""
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
             version = self._latest_version_before(self._fact_history.get(fact_id, []), reference)
@@ -336,6 +381,7 @@ class TemporalGraph:
     def get_invalidated_fact_ids(
         self, doc_id: str, *, as_of: float | int | str | None = None
     ) -> set[str]:
+        """Return the facts in the last recorded state of a document that are not valid."""
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
             invalidated: set[str] = set()
@@ -359,6 +405,18 @@ class TemporalGraph:
         include_invalidated: bool = True,
         limit: int | None = 50,
     ) -> list[dict[str, Any]]:
+        """Return the events that match all given filters, last recorded first.
+
+        Args:
+            query: Text that the event must contain. Case is ignored.
+            doc_id: Document of the event
+            fact_id: Fact of the event
+            event_types: Allowed event types
+            since: Earliest time
+            until: Latest time
+            include_invalidated: Whether to return ``fact_invalidated`` and ``fact_superseded``
+            limit: Maximum number of events, or None for all
+        """
         query_text = (query or "").strip().lower()
         since_ts = None if since is None else coerce_timestamp(since)
         until_ts = None if until is None else coerce_timestamp(until)
@@ -433,7 +491,9 @@ class TemporalGraph:
         history = self._fact_history.get(fact_id, [])
         active_version = self._latest_version_before(history, timestamp, active_only=True)
         if active_version is None:
-            raise ValueError(f"Fact '{fact_id}' has no active version to invalidate")
+            raise ValueError(
+                f"Fact '{fact_id}' has no active version, so it cannot be invalidated."
+            )
 
         active_version.invalidated_at = timestamp
         active_version.invalidation_reason = reason

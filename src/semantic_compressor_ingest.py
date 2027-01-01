@@ -26,6 +26,8 @@ from .semantic_compressor_types import (
 
 
 class SemanticCompressorIngestMixin(CompressorState):
+    """Ingestion and skeleton methods of ``SemanticCompressor``."""
+
     async def ingest_file_async(
         self,
         text: str,
@@ -67,7 +69,7 @@ class SemanticCompressorIngestMixin(CompressorState):
 
         if loop is not None and loop.is_running():
             raise RuntimeError(
-                "ingest_file() cannot be called from async context. "
+                "ingest_file() cannot run in a thread with an active event loop. "
                 "Use await ingest_file_async() instead."
             )
 
@@ -126,11 +128,13 @@ class SemanticCompressorIngestMixin(CompressorState):
 
             if incremental:
                 if file_id not in self.graphs:
-                    raise ValueError(f"File {file_id} not found for diff re-ingestion")
+                    raise ValueError(
+                        f"File {file_id} not found. Ingest the document before you update it."
+                    )
                 metadata = self.file_metadata.get(file_id)
             logger.info(f"Ingesting file: {file_id}")
 
-            # The entries of the previous version are no longer needed.
+            # Remove the PageRank scores of the previous version.
             self._clear_cache_for_doc(file_id)
 
             total_tokens = self._count_tokens(text)
@@ -292,7 +296,10 @@ class SemanticCompressorIngestMixin(CompressorState):
         except RuntimeError:
             pass
         else:
-            raise RuntimeError("Use await diff_reingest_async() from an async context")
+            raise RuntimeError(
+                "diff_reingest() cannot run in a thread with an active event loop. "
+                "Use await diff_reingest_async() instead."
+            )
         with self._sync_lock:
             _, counts = asyncio.run(
                 self._ingest_file_impl(new_text, file_id, use_async_lock=False, incremental=True)
@@ -523,10 +530,9 @@ class SemanticCompressorIngestMixin(CompressorState):
         The other documents keep their own ratio or the default of the compressor.
 
         Args:
-            file_id: Document identifier the override applies to.
-            ratio: A float in (0.0, 1.0], the string ``"auto"``, or ``None`` to
-                clear any existing override for this document (falls back to
-                the instance default).
+            file_id: Document identifier.
+            ratio: A number above 0.0 and up to 1.0, ``"auto"``, or None to use the default of the
+                compressor again.
         """
         if ratio is None:
             self._file_skeleton_ratio_overrides.pop(file_id, None)
@@ -636,7 +642,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             priorities = {node_id: r for (node_id, _), r in zip(file_nodes, ratios)}
             return priorities, max(num_skeleton, sum(1 for r in ratios if r >= ratio))
         except Exception as exc:
-            logger.warning(f"Query-adaptive ratio computation failed for '{file_id}': {exc}")
+            logger.warning(f"Query-dependent ratios failed for '{file_id}': {exc}")
             return None, num_skeleton
 
     def _render_skeleton(
@@ -647,7 +653,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         ratio: float,
         query: Optional[str],
     ) -> SkeletonResponse:
-        """Write the selected nodes as anchors and the others as hidden nodes."""
+        """Write the skeleton text with the selected nodes as anchors and the others as hidden."""
         # Count the anchors that the skeleton shows. The relevance filter can remove nodes after
         # the number of anchors was calculated.
         shown = len(anchors & {node_id for node_id, _ in file_nodes})

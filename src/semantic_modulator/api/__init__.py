@@ -1,1 +1,1 @@
-"""Transport/API layer namespace."""
+"""Interfaces through which clients use the server."""

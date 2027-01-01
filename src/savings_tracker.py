@@ -23,7 +23,7 @@ _SECONDS_PER_DAY = 24 * 3600
 
 @dataclass
 class SavingsEvent:
-    """A single compression savings event."""
+    """Tokens and costs of one compression, or of one expansion, which counts as a loss."""
 
     timestamp: float
     tool_name: str
@@ -31,9 +31,9 @@ class SavingsEvent:
     compressed_tokens: int
     tokens_saved: int
     model: str
-    cost_without_compression: float  # what it would have cost raw
-    cost_with_compression: float  # what it actually costs
-    dollars_saved: float  # the difference
+    cost_without_compression: float  # Cost in US dollars of the original tokens
+    cost_with_compression: float  # Cost in US dollars of the compressed tokens
+    dollars_saved: float
     compression_ratio: float
     event_type: str = "compress"
     cached_tokens: int = 0
@@ -44,11 +44,10 @@ class SavingsEvent:
 
 @dataclass
 class SavingsReport:
-    """Cumulative savings report for a session."""
+    """Totals of the savings in a session."""
 
     session_id: str
     model: str
-    # Lifetime totals
     total_operations: int = 0
     total_original_tokens: int = 0
     total_compressed_tokens: int = 0
@@ -56,18 +55,15 @@ class SavingsReport:
     total_cost_without: float = 0.0
     total_cost_with: float = 0.0
     total_dollars_saved: float = 0.0
-    # Averages
     avg_compression_ratio: float = 0.0
     avg_savings_pct: float = 0.0
-    # None when the recorded period is too short for a projection
+    # Savings in 30 days. None when the events cover less than a day.
     monthly_projected_savings: float | None = None
     roi_vs_pro_plan: float | None = None  # Projection divided by the plan price
-    # Operations whose savings cover the plan price, None without savings
+    # Number of operations whose savings cover the plan price. None without savings.
     breakeven_operations: int | None = None
-    # Time range
     first_event_time: float | None = None
     last_event_time: float | None = None
-    # Per-tool breakdown
     by_tool: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -79,10 +75,10 @@ def project_month(dollars: float, first: float | None, last: float | None) -> fl
 
 
 class SavingsTracker:
-    """Tracks token savings across compression operations.
+    """Record the savings of a session in memory and in its ``SessionJournal``.
 
-    Persists events to SessionJournal and provides real-time reports.
-    Degrades gracefully if the journal fails to initialize or write.
+    If the journal cannot be opened, read or written, the tracker logs a warning and continues with
+    the events in memory.
     """
 
     PRO_PLAN_PRICE = PRO_PLAN_PRICE
@@ -102,7 +98,7 @@ class SavingsTracker:
         self._load_from_journal()
 
     def _init_journal(self) -> None:
-        """Initialize the SessionJournal, failing gracefully on error."""
+        """Open the journal of the session, or log a warning if this fails."""
         try:
             from .session_journal import SessionJournal, default_journal_dir
 
@@ -113,11 +109,13 @@ class SavingsTracker:
                 storage_dir = base_dir / "accounts" / account_digest(owner)
             self._journal = SessionJournal(self._session_id, storage_dir=storage_dir)
         except Exception as exc:
-            logger.warning(f"SavingsTracker: could not initialize SessionJournal: {exc}")
+            logger.warning(
+                f"The savings journal cannot be opened. Savings are kept in memory only: {exc}"
+            )
             self._journal = None
 
     def _load_from_journal(self) -> None:
-        """Load prior savings events and expansion debits from the session journal."""
+        """Load the events of the session from the journal."""
         if self._journal is None:
             return
         try:
@@ -138,7 +136,7 @@ class SavingsTracker:
                     )
                 )
         except Exception as exc:
-            logger.warning(f"SavingsTracker: could not load events from journal: {exc}")
+            logger.warning(f"The events of the savings journal cannot be loaded: {exc}")
 
     @staticmethod
     def _make_event(
@@ -151,7 +149,7 @@ class SavingsTracker:
         *,
         debit: bool = False,
     ) -> SavingsEvent:
-        """Use the same pricing and rounding for live and replayed calls."""
+        """Create an event with its costs, for a new call or for an entry of the journal."""
         rate = get_model_rates(model)["input"]
         cost_without = original_tokens * rate / 1_000_000
         cost_with = compressed_tokens * rate / 1_000_000
@@ -183,10 +181,7 @@ class SavingsTracker:
         model: str | None = None,
         file_id: str | None = None,
     ) -> SavingsEvent:
-        """Record a compression savings event.
-
-        Call this after any compression operation to track savings.
-        """
+        """Record the token counts of a compression and return the event."""
         event = self._make_event(
             time.time(),
             tool_name,
@@ -197,7 +192,6 @@ class SavingsTracker:
         )
         self._events.append(event)
 
-        # Persist to journal, degrading gracefully on failure
         if self._journal is not None:
             try:
                 payload: dict[str, Any] = {
@@ -214,7 +208,7 @@ class SavingsTracker:
                     payload["file_id"] = file_id
                 self._journal.write_event("savings", payload, timestamp=event.timestamp)
             except Exception as exc:
-                logger.warning(f"SavingsTracker: failed to persist savings event: {exc}")
+                logger.warning(f"A savings event was not written to the journal: {exc}")
 
         return event
 
@@ -247,12 +241,12 @@ class SavingsTracker:
                     timestamp=event.timestamp,
                 )
             except Exception as exc:
-                logger.warning(f"SavingsTracker: failed to persist expansion debit: {exc}")
+                logger.warning(f"An expansion event was not written to the journal: {exc}")
 
         return event
 
     def get_report(self) -> SavingsReport:
-        """Generate a cumulative savings report."""
+        """Return the totals of the session."""
         report = SavingsReport(
             session_id=self._session_id,
             model=self._model,
@@ -293,7 +287,6 @@ class SavingsTracker:
                 self.PRO_PLAN_PRICE * report.total_operations / report.total_dollars_saved
             )
 
-        # Per-tool breakdown
         by_tool: dict[str, dict[str, Any]] = {}
         for e in self._events:
             if e.tool_name not in by_tool:

@@ -29,7 +29,7 @@ class CompressionStats:
     compressed_dim: int
     compression_ratio: float
     reconstruction_loss: float
-    semantic_preservation: float  # 0-1, higher is better
+    semantic_preservation: float  # From 0 to 1. A higher value is better.
 
 
 class LearnableSemanticCompressor(nn.Module):

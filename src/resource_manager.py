@@ -31,7 +31,7 @@ class ReservationToken:
 
 @dataclass
 class ResourceLimits:
-    """Limits that the resource manager enforces or warns about."""
+    """Limits that the resource manager enforces, or that only cause a warning."""
 
     max_document_size_mb: float = 100.0
     max_total_storage_mb: float = 1024.0  # Sum of all documents
@@ -52,7 +52,7 @@ class ResourceManager:
     """
 
     def __init__(self, limits: Optional[ResourceLimits] = None):
-        """Initialize resource manager.
+        """Create a manager without documents.
 
         Args:
             limits: The limits, or None for the default values

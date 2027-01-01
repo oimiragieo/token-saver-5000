@@ -45,10 +45,6 @@ class VersionManager:
     """Keeps the version history of all documents in memory and on disk.
 
     When a document has more than max_versions versions, add_version removes the oldest ones.
-
-    Args:
-        storage_dir: Directory for the version history
-        max_versions: Number of versions to keep for each document (0 = unlimited)
     """
 
     def __init__(
@@ -56,10 +52,15 @@ class VersionManager:
         storage_dir: str | Path | None = None,
         max_versions: int = DEFAULT_VERSION_RETENTION,
     ):
-        """Args:
-        storage_dir: Directory for the version history (default: "versions" in the data
-            directory)
-        max_versions: Number of versions to keep for each document (0 = unlimited).
+        """Create the directory if necessary and load the version histories in it.
+
+        Args:
+            storage_dir: Directory for the version history (default: "versions" in the data
+                directory)
+            max_versions: Number of versions to keep for each document (0 = unlimited)
+
+        Raises:
+            ValueError: If the directory or one of its parents is a symbolic link
         """
         self.storage_dir = Path(storage_dir) if storage_dir is not None else data_path("versions")
         self._assert_safe_storage_dir()
@@ -182,15 +183,7 @@ class VersionManager:
         )
 
     def get_version(self, doc_id: str, version_id: int) -> Optional[DocumentVersion]:
-        """Get a specific version of a document.
-
-        Args:
-            doc_id: Document identifier
-            version_id: Version number, starting at 1
-
-        Returns:
-            DocumentVersion or None if not found
-        """
+        """Return a version of a document, or None if it does not exist."""
         # Old versions are removed, so the number is not the position in the list.
         for version in self.versions.get(doc_id, []):
             if version.version_id == version_id:
@@ -198,40 +191,19 @@ class VersionManager:
         return None
 
     def get_latest_version(self, doc_id: str) -> Optional[DocumentVersion]:
-        """Get the most recent version of a document.
-
-        Args:
-            doc_id: Document identifier
-
-        Returns:
-            Latest DocumentVersion or None
-        """
+        """Return the most recent version of a document, or None without versions."""
         if doc_id not in self.versions or not self.versions[doc_id]:
             return None
 
         return self.versions[doc_id][-1]
 
     def get_latest_content(self, doc_id: str) -> Optional[str]:
-        """Get the content of the most recent version of a document.
-
-        Args:
-            doc_id: Document identifier
-
-        Returns:
-            Content of the latest version, or None if no versions exist
-        """
+        """Return the content of the most recent version of a document, or None without versions."""
         latest = self.get_latest_version(doc_id)
         return latest.content if latest else None
 
     def get_version_history(self, doc_id: str) -> List[Dict]:
-        """Get the version history of a document without the content.
-
-        Args:
-            doc_id: Document identifier
-
-        Returns:
-            List of version summaries
-        """
+        """Return the versions of a document without their content, oldest first."""
         with self._lock:
             if doc_id not in self.versions:
                 return []
@@ -256,16 +228,13 @@ class VersionManager:
     def diff_versions(
         self, doc_id: str, from_version: int, to_version: int, context_lines: int = 3
     ) -> Optional[str]:
-        """Generate diff between two versions.
+        """Return a unified diff between two versions, or None if one of them does not exist.
 
         Args:
             doc_id: Document identifier
-            from_version: Starting version
-            to_version: Ending version
-            context_lines: Lines of context
-
-        Returns:
-            Unified diff string or None
+            from_version: Number of the first version
+            to_version: Number of the second version
+            context_lines: Number of unchanged lines around each change
         """
         v1 = self.get_version(doc_id, from_version)
         v2 = self.get_version(doc_id, to_version)
@@ -291,7 +260,7 @@ class VersionManager:
         Args:
             doc_id: Document identifier
             cached_version_id: Version to compare (default: latest)
-            context_lines: Lines of context
+            context_lines: Number of unchanged lines around each change
 
         Returns:
             A unified diff, or a message that explains why there is no diff
@@ -398,11 +367,7 @@ class VersionManager:
         return list(self.versions.keys())
 
     def delete_versions(self, doc_id: str):
-        """Delete all versions of a document. Its version numbers start at 1 again.
-
-        Args:
-            doc_id: Document identifier
-        """
+        """Delete all versions of a document. Its version numbers start at 1 again."""
         with self._lock:
             removed_any = False
             version_file = self._version_file_path(doc_id)
@@ -466,7 +431,7 @@ class VersionManager:
 
                 logger.info(
                     f"Removed {pruned_count} old versions for {current_doc_id} "
-                    f"({version_count} → {len(versions_to_keep)} versions)"
+                    f"(had {version_count}, kept {len(versions_to_keep)})"
                 )
 
         total_pruned = sum(pruned_counts.values())
@@ -549,17 +514,17 @@ class VersionManager:
         return self._confine_version_relpath(Path(f"{storage_key}.json"))
 
     def _unhashed_version_file(self, doc_id: str) -> Optional[Path]:
-        """History file of a scoped document that is named after the full canonical ID."""
+        """Return the path of a history file that is named after the complete scoped document ID.
+
+        Such a file is read. The next change of the document replaces it with a file that is named
+        after a hash of the ID.
+        """
         if not doc_id.startswith(SCOPE_PREFIX) or len(doc_id) > 255 - len(".json"):
             return None
         return self._confine_version_relpath(Path(f"{doc_id}.json"))
 
     def _save_all_versions(self, doc_id: str):
-        """Write all versions of a document to its history file.
-
-        Args:
-            doc_id: Document identifier
-        """
+        """Write all versions of a document to its history file."""
         if doc_id not in self.versions:
             return
 

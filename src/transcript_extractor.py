@@ -13,14 +13,11 @@ from typing import Any
 from .memory_api import MemoryAPI
 from .memory_classifier import classify_insight, ClassificationResult
 
-# ---------------------------------------------------------------------------
-# Insight extraction heuristics
-# ---------------------------------------------------------------------------
-
-# Sentence-boundary splitter (handles '. ', '! ', '? ', newlines)
+# A passage ends after a period, exclamation mark or question mark before whitespace, or at an empty
+# line. A single line break alone does not end it.
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n{2,}")
 
-# Signal phrases that indicate an insight worth extracting
+# Words that mark a passage as an insight, by type of signal.
 _SIGNAL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "decision",
@@ -46,13 +43,13 @@ _SIGNAL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
-_MIN_INSIGHT_LENGTH = 20  # Ignore very short fragments
-_MAX_INSIGHT_LENGTH = 500  # Truncate overly long fragments
+_MIN_INSIGHT_LENGTH = 20  # Passages with fewer characters are ignored.
+_MAX_INSIGHT_LENGTH = 500  # Longer passages are cut.
 
 
 @dataclass
 class ExtractionResult:
-    """Result of extracting insights from a transcript."""
+    """Stored memories and the number of passages in each step."""
 
     insights: list[dict[str, Any]] = field(default_factory=list)
     total_sentences: int = 0
@@ -62,18 +59,18 @@ class ExtractionResult:
 
 
 def _split_sentences(text: str) -> list[str]:
-    """Split text into sentence-like chunks."""
+    """Split a text into passages, mostly sentences."""
     raw = _SENTENCE_RE.split(text.strip())
     return [s.strip() for s in raw if s and s.strip()]
 
 
 def _has_signal(sentence: str) -> bool:
-    """Return True if the sentence contains at least one insight signal phrase."""
+    """Return whether the passage contains a signal of any type."""
     return any(pat.search(sentence) for _, pat in _SIGNAL_PATTERNS)
 
 
 def _strip_role_prefix(sentence: str) -> str:
-    """Remove common role prefixes like '[user]', '[assistant]', 'Human:', etc."""
+    """Remove the speaker at the start of a passage, such as ``[user]`` or ``Human:``."""
     return re.sub(
         r"^\s*(?:\[\s*(?:user|assistant|human|ai|system)\s*\]\s*:?"
         r"|(?:user|assistant|human|ai|system)\s*:)\s*",
@@ -88,16 +85,15 @@ def extract_insights(
     *,
     mode: str = "all",
 ) -> list[tuple[str, ClassificationResult]]:
-    """Extract candidate insights from a transcript.
+    """Return the passages that contain a signal, each with its category.
+
+    A passage that occurs several times is returned once. Case is ignored.
 
     Args:
-        text: Raw transcript text.
-        mode: Extraction mode — ``"all"`` extracts every sentence that
-              contains a signal phrase; ``"decisions"`` limits to decision
-              signals; ``"patterns"`` limits to pattern/gotcha signals.
-
-    Returns:
-        List of ``(cleaned_text, ClassificationResult)`` tuples.
+        text: Text of the transcript.
+        mode: Signals that are searched: ``"all"``, ``"decisions"`` for decisions and planned
+            actions, or ``"patterns"`` for patterns, warnings and preferences. Any other value has
+            the effect of ``"all"``.
     """
     sentences = _split_sentences(text)
     allowed_signals: set[str] | None = None
@@ -116,7 +112,6 @@ def extract_insights(
         if len(cleaned) > _MAX_INSIGHT_LENGTH:
             cleaned = cleaned[:_MAX_INSIGHT_LENGTH]
 
-        # Check signal phrases
         if allowed_signals is not None:
             matched = any(
                 pat.search(cleaned)
@@ -129,7 +124,6 @@ def extract_insights(
         if not matched:
             continue
 
-        # Deduplicate by lowercased text
         key = cleaned.lower()
         if key in seen:
             continue
@@ -152,17 +146,17 @@ def ingest_transcript(
     session_id: str | None = None,
     memory_api: MemoryAPI | None = None,
 ) -> ExtractionResult:
-    """End-to-end pipeline: extract insights from *text* and store them.
+    """Extract the insights of a transcript and store each of them as a memory.
 
     Args:
-        text: Raw conversation transcript.
-        mode: ``"all"``, ``"decisions"``, or ``"patterns"``.
-        source: Source tag for stored memories (default ``"transcript"``).
-        workspace_id / user_id / agent_id / session_id: Scope fields.
-        memory_api: Optional pre-existing MemoryAPI instance.
-
-    Returns:
-        ExtractionResult with stored insights and counts.
+        text: Text of the transcript.
+        mode: Signals that are searched, as in ``extract_insights``.
+        source: Value of the field ``source`` of the memories.
+        workspace_id: Workspace of the memories.
+        user_id: User of the memories.
+        agent_id: Agent of the memories.
+        session_id: Session of the memories.
+        memory_api: Storage for the memories, by default the one of the process.
     """
     api = memory_api or MemoryAPI.get_api()
     sentences = _split_sentences(text)

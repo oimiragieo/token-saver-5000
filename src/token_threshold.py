@@ -28,11 +28,8 @@ def check_context_budget(
     context_limit.
 
     Args:
-        current_tokens: Current token usage
-        context_limit: Maximum context window size
-
-    Returns:
-        ContextBudgetResult with status and recommendation
+        current_tokens: Number of tokens in the context window
+        context_limit: Size of the context window in tokens
     """
     usage_pct = (current_tokens / context_limit * 100) if context_limit > 0 else 100.0
 
@@ -41,26 +38,25 @@ def check_context_budget(
         should_compress = True
         recommendation = (
             f"Context is {usage_pct:.0f}% full ({current_tokens:,}/{context_limit:,} tokens). "
-            "Compress immediately using aggressive preset or adapt_to_context_window."
+            'Use adapt_to_context_window or the compression preset "aggressive" before you add content.'
         )
     elif usage_pct >= 60:
         status = "urgent"
         should_compress = True
         recommendation = (
-            f"Context is {usage_pct:.0f}% full. "
-            "Strongly recommend compressing large documents with ingest_context."
+            f"Context is {usage_pct:.0f}% full. Compress large documents with ingest_context."
         )
     elif usage_pct >= 40:
         status = "warning"
         should_compress = True
         recommendation = (
             f"Context is {usage_pct:.0f}% full. "
-            "Consider compressing documents to preserve headroom."
+            "Compress documents before you add them, to keep space for later content."
         )
     else:
         status = "ok"
         should_compress = False
-        recommendation = f"Context usage is healthy at {usage_pct:.0f}%."
+        recommendation = f"Context is {usage_pct:.0f}% full. No compression is needed."
 
     return ContextBudgetResult(
         current_tokens=current_tokens,

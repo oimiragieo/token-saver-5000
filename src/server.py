@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Semantic Modulator MCP Server.
+"""MCP server that compresses documents and returns them at a requested level of detail.
 
-Exposes adaptive semantic fidelity tools to AI agents via MCP protocol.
-
-Architecture:
-- Local semantic compression (no external API calls)
-- Graph-based structure preservation
-- Adaptive fidelity levels
-- Blind spot detection for self-correction
+``SemanticModulatorServer`` connects the compression engine, the storage and the tool handlers. It
+serves one client over standard input and output, or several clients over HTTP when
+``McpHttpSettings`` is configured.
 """
 
 import os
@@ -19,7 +15,8 @@ from mcp.types import TextContent
 
 from . import __version__
 
-# Compatibility imports for unit-test patch targets.
+# build_server_class_overrides() reads the classes that are marked with noqa from this module. Tests
+# replace them here.
 from .ace_framework import ACEFramework  # noqa: F401
 from .adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder  # noqa: F401
 from .afm import AFMConfig, FocusManager  # noqa: F401
@@ -40,16 +37,15 @@ from .semantic_modulator.app.server_aliases import build_server_class_overrides
 from .semantic_modulator.app.server_factory_service import ServerFactoryService
 from .semantic_modulator.app.tooling import MCPToolingGateway  # noqa: F401
 from .structured_logging import configure_structlog, get_logger
-from .types import HandlerContext  # TypedDict for handler context
+from .types import HandlerContext
 from .version_manager import VersionManager  # noqa: F401
 
-# Configure structured logging
 configure_structlog(log_level="INFO")
 logger = get_logger("semantic-modulator")
 
 
 class SemanticModulatorServer:
-    """MCP Server for Semantic Modulation."""
+    """MCP server with its compression engine, storage and tool handlers."""
 
     def __init__(self):
         self.http_settings = McpHttpSettings.from_env()
@@ -75,13 +71,10 @@ class SemanticModulatorServer:
             logger=logger,
         )
 
-        # NOTE: Auto-load moved to __aenter__ for proper lifespan management
-        # This ensures clean startup/shutdown sequencing
-
         self._setup_handlers()
 
     def _load_persisted_documents(self):
-        """Load previously persisted documents on server start."""
+        """Load the stored documents."""
         self.service_adapter.load_persisted_documents(
             compressor=self.compressor,
             persistence=self.persistence,
@@ -89,25 +82,21 @@ class SemanticModulatorServer:
         )
 
     def _load_file_sync_metadata(self):
-        """Load file sync metadata on server start."""
+        """Load the file sync metadata from storage."""
         self.service_adapter.load_file_sync_metadata(
             persistence=self.persistence,
             sync_manager=self.sync_manager,
         )
 
     def _save_file_sync_metadata(self):
-        """Save file sync metadata to persistent storage."""
+        """Save the file sync metadata to storage."""
         self.service_adapter.save_file_sync_metadata(
             sync_manager=self.sync_manager,
             persistence=self.persistence,
         )
 
     def _build_context(self) -> HandlerContext:
-        """Build context dictionary for handlers.
-
-        Returns:
-            HandlerContext TypedDict containing all components needed by handlers
-        """
+        """Return the objects and functions that the tool handlers use."""
         return self.service_adapter.build_context(
             compressor=self.compressor,
             blind_spot_detector=self.blind_spot_detector,
@@ -132,7 +121,7 @@ class SemanticModulatorServer:
         )
 
     def _setup_handlers(self):
-        """Register MCP tool handlers using centralized routing."""
+        """Register the tool, prompt and resource handlers with the MCP server."""
         bind_mcp_handlers(
             server=self.server,
             tooling=self.tooling,
@@ -143,14 +132,15 @@ class SemanticModulatorServer:
         )
 
     def _extract_file_id_from_node(self, node_id: str) -> str:
-        """Extract file_id from a node_id, handling both patterns:
-        - Text pattern: 'doc_n0', 'doc_n1' -> 'doc'
-        - Code pattern: 'file.py::ClassName', 'file.py::func_name' -> 'file.py'.
+        """Return the document identifier of a node.
+
+        Nodes of text documents have identifiers such as ``doc_n0``, which belongs to ``doc``. Nodes
+        of source files have identifiers such as ``file.py::name``, which belongs to ``file.py``.
         """
         return self.service_adapter.extract_file_id_from_node(node_id)
 
     def _validate_file_id(self, file_id: str, must_exist: bool = True) -> None:
-        """Validate file_id and provide helpful error messages."""
+        """Raise ValueError if ``file_id`` is empty or, with ``must_exist``, unknown."""
         self.service_adapter.validate_file_id(
             compressor=self.compressor,
             file_id=file_id,
@@ -158,26 +148,22 @@ class SemanticModulatorServer:
         )
 
     def _validate_node_ids(self, node_ids: List[str]) -> None:
-        """Validate node_ids and provide helpful suggestions."""
+        """Raise ValueError if the list is empty or contains an unknown node ID."""
         self.service_adapter.validate_node_ids(compressor=self.compressor, node_ids=node_ids)
 
     def _validate_token_count(self, available_tokens: int, max_tokens: int = None) -> None:
-        """Validate token counts."""
+        """Raise ValueError unless ``available_tokens`` is between 1 and ``max_tokens``."""
         self.service_adapter.validate_token_count(
             available_tokens=available_tokens,
             max_tokens=max_tokens,
         )
 
     def _create_progress_bar(self, percentage: float, width: int = 40) -> str:
-        """Create a text progress bar."""
+        """Return a progress bar as text."""
         return self.service_adapter.create_progress_bar(percentage=percentage, width=width)
 
     async def __aenter__(self):
-        """Async context manager entry - initialize resources.
-
-        This implements MCP best practice for lifespan management, ensuring
-        proper resource initialization before the server starts handling requests.
-        """
+        """Load the stored documents and the file sync metadata before the first request."""
         self.lifecycle_service.startup(
             load_persisted_documents=self._load_persisted_documents,
             load_file_sync_metadata=self._load_file_sync_metadata,
@@ -186,21 +172,14 @@ class SemanticModulatorServer:
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        """Async context manager exit - cleanup resources.
-
-        This implements MCP best practice for graceful shutdown, ensuring
-        all state is persisted before the server terminates.
-
-        Returns:
-            False to not suppress exceptions
-        """
+        """Save the file sync metadata. An exception of the server is not suppressed."""
         return self.lifecycle_service.shutdown(
             save_file_sync_metadata=self._save_file_sync_metadata,
             logger=logger,
         )
 
     async def run(self):
-        """Run the MCP server."""
+        """Serve requests over HTTP if it is configured, otherwise over standard input and output."""
         if self.http_settings is not None:
             await serve_mcp_http(self.server, self.http_settings)
             return
@@ -212,12 +191,12 @@ class SemanticModulatorServer:
 
 
 async def async_main():
-    """Async entry point with lifespan management."""
+    """Create the server and run it until the client disconnects or a signal arrives."""
     await bootstrap_async_main()
 
 
 def main():
-    """Entry point."""
+    """Start the server process."""
     bootstrap_main()
 
 

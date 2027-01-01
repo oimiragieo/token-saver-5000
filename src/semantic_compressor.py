@@ -130,12 +130,8 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         Python's hash() differs between processes, so this uses SHA-1. The weights are
         included because a new version of a document can keep the same edges with other weights.
 
-        Args:
-            graph: NetworkX graph
-            doc_id: Document identifier
-
         Returns:
-            16-character hex hash string
+            16 hexadecimal digits
         """
         edge_data = sorted(
             (u, v, round(graph[u][v].get("weight", 1.0), 4)) for u, v in graph.edges()
@@ -144,8 +140,9 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:16]
 
     def _clear_cache_for_doc(self, file_id: str) -> int:
-        """Remove this document's entries, keeping siblings such as doc_old."""
-        # The final component is the graph hash. The document ID may contain underscores.
+        """Remove the PageRank scores of a document from the cache and return their number."""
+        # Compare the whole key without the graph hash, so that the scores of "doc_old" stay when
+        # "doc" is cleared.
         cache_id = f"pagerank_{file_id}"
         keys_to_remove = [k for k in self._pagerank_cache if k.rpartition("_")[0] == cache_id]
         for k in keys_to_remove:
@@ -155,7 +152,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         return len(keys_to_remove)
 
     def purge_document_caches(self, file_id: str) -> None:
-        """Purge all baseline skeleton and PageRank caches for a deleted file_id."""
+        """Remove the cached skeleton and PageRank scores of a deleted document."""
         if hasattr(self, "_baseline_skeleton_cache"):
             self._baseline_skeleton_cache.pop(file_id, None)
         if hasattr(self, "_baseline_skeleton_stats"):
@@ -168,11 +165,11 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         A change to the graph changes the hash in the cache key, so the scores are computed again.
 
         Args:
-            graph: NetworkX graph to compute PageRank on
-            doc_id: Document identifier for cache keying
+            graph: Graph of the document
+            doc_id: Document identifier, which is part of the cache key
 
         Returns:
-            Dictionary mapping node_id -> importance score (0.0-1.0)
+            Importance from 0.0 to 1.0 for each node ID
         """
         graph_hash = self._compute_graph_hash(graph, doc_id)
         cache_key = f"pagerank_{doc_id}_{graph_hash}"

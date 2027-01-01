@@ -1,4 +1,4 @@
-"""App-layer service for handler context assembly and input validation."""
+"""Creation of the handler context and checks of tool arguments."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from src.types import HandlerContext
 
 
 class ServerContextService:
-    """Builds handler context and performs server-side validation helpers."""
+    """Create the context of the tool handlers and check tool arguments."""
 
     CONTEXT_MAP_KEYS: frozenset[str] = frozenset(
         {
@@ -47,7 +47,7 @@ class ServerContextService:
         missing: list[str],
         extra: list[str],
     ) -> str:
-        """Build canonical contract drift message for context payloads."""
+        """Return the error message for missing and unexpected keys."""
         return _contract_key_mismatch_message(
             contract_name=contract_name, missing=missing, extra=extra
         )
@@ -60,14 +60,14 @@ class ServerContextService:
         payload: dict[str, Any],
         expected_keys: frozenset[str],
     ) -> None:
-        """Fail fast when a context payload keyset drifts from expected contract."""
+        """Raise ValueError unless ``payload`` has exactly the expected keys."""
         _validate_contract_keys(
             contract_name=contract_name, payload=payload, expected_keys=expected_keys
         )
 
     @classmethod
     def validate_context_map(cls, context: dict[str, Any]) -> HandlerContext:
-        """Fail fast when built handler context drifts from expected key contract."""
+        """Raise ValueError unless the context has exactly the keys in ``CONTEXT_MAP_KEYS``."""
         cls.validate_contract_keys(
             contract_name="context_map",
             payload=context,
@@ -129,6 +129,7 @@ class ServerContextService:
         )
 
     def validate_file_id(self, *, compressor: Any, file_id: str, must_exist: bool = True) -> None:
+        """Raise ValueError if ``file_id`` is empty or, with ``must_exist``, unknown."""
         if not file_id:
             raise ValueError("file_id cannot be empty")
 
@@ -139,10 +140,14 @@ class ServerContextService:
             raise ValueError(
                 f"Document '{file_id}' not found. "
                 f"Available documents: {available if available else '(none)'}\n"
-                f"Tip: Use ingest_context() to add documents first."
+                f"Add the document with ingest_context() first."
             )
 
     def validate_node_ids(self, *, compressor: Any, node_ids: list[str]) -> None:
+        """Raise ValueError if the list is empty or contains an unknown node ID.
+
+        The message lists valid node IDs of the document to which the first ID belongs.
+        """
         if not node_ids:
             raise ValueError("node_ids list cannot be empty")
 
@@ -156,25 +161,26 @@ class ServerContextService:
             ]
             raise ValueError(
                 f"Invalid node IDs: {invalid_nodes[:3]}\n"
-                f"Tip: Use read_skeleton('{file_id}') to see valid node IDs.\n"
-                f"   Valid nodes for '{file_id}': {valid_nodes[:5]}..."
+                f"Use read_skeleton('{file_id}') to see the valid node IDs.\n"
+                f"Valid nodes for '{file_id}': {valid_nodes[:5]}..."
                 if valid_nodes
-                else f"   No nodes found for '{file_id}'. Document may not be ingested."
+                else f"No nodes found for '{file_id}'. The document may not be ingested."
             )
 
     @staticmethod
     def validate_token_count(*, available_tokens: int, max_tokens: int | None = None) -> None:
+        """Raise ValueError unless ``available_tokens`` is between 1 and ``max_tokens``."""
         if available_tokens < 0:
             raise ValueError(f"available_tokens must be non-negative, got {available_tokens}")
 
         if available_tokens == 0:
             raise ValueError(
-                "available_tokens is 0 - no space for content!\n"
-                "Tip: Provide a positive number (e.g., 10000 for 10k tokens available)"
+                "available_tokens is 0, so there is no space for content.\n"
+                "Provide a positive number, for example 10000."
             )
 
         if max_tokens is not None and available_tokens > max_tokens:
             raise ValueError(
                 f"available_tokens ({available_tokens}) exceeds max_tokens ({max_tokens})\n"
-                "Tip: available_tokens should be ≤ max_tokens"
+                "available_tokens should be ≤ max_tokens."
             )

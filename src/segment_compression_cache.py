@@ -1,4 +1,4 @@
-"""Reusable cache for segment-level compression artifacts."""
+"""Cache for the results of compressing text segments."""
 
 from __future__ import annotations
 
@@ -11,7 +11,10 @@ def _hash_value(value: str) -> str:
 
 
 class SegmentCompressionCache:
-    """Small in-memory cache keyed by segment text, method, and query."""
+    """In-memory cache of compression results by text, method and query.
+
+    The cache has no size limit.
+    """
 
     def __init__(self) -> None:
         self._entries: dict[str, Any] = {}
