@@ -1,9 +1,4 @@
-"""Token budget monitoring with configurable limits and alerts.
-
-Extends the existing context budget checker with per-session,
-per-day, and per-month budget limits. Tracks cumulative usage
-and projects end-of-period usage.
-"""
+"""Compare the token usage with limits for the session, the day and the month."""
 
 from __future__ import annotations
 
@@ -18,7 +13,7 @@ from .constants import MAX_SAVINGS_TRACKERS
 
 @dataclass
 class BudgetLimit:
-    """A single budget limit with threshold alerts."""
+    """A limit and the tokens used so far."""
 
     name: str  # "session", "daily", "monthly"
     max_tokens: int
@@ -37,7 +32,7 @@ class BudgetLimit:
 
     @property
     def alert_level(self) -> str:
-        """Return alert level based on usage vs thresholds."""
+        """Return "ok", "info", "warning" or "critical", depending on the thresholds."""
         ratio = self.current_tokens / self.max_tokens if self.max_tokens > 0 else 0
         if ratio >= self.alert_thresholds[-1]:
             return "critical"
@@ -60,7 +55,7 @@ class BudgetLimit:
 
 @dataclass
 class BudgetCheckResult:
-    """Result of a budget check across all limits."""
+    """Usage of all limits and the projected usage."""
 
     limits: List[BudgetLimit]
     overall_status: str = "ok"
@@ -77,7 +72,7 @@ class BudgetCheckResult:
 
 
 class TokenBudgetMonitor:
-    """Monitors token usage against configurable budget limits."""
+    """Records token usage and compares it with the limits."""
 
     def __init__(
         self,
@@ -116,7 +111,7 @@ class TokenBudgetMonitor:
         daily_limit: int | None = None,
         monthly_limit: int | None = None,
     ) -> None:
-        """Change only supplied limits without discarding usage for a period."""
+        """Change the limits that are passed and keep the recorded usage."""
         for limit, maximum in zip(
             self._limits_for(session_id), (session_limit, daily_limit, monthly_limit)
         ):
@@ -126,7 +121,10 @@ class TokenBudgetMonitor:
     def record_usage(
         self, tokens: int, tool_name: str = "", *, session_id: str = "default"
     ) -> None:
-        """Record usage even when a limit is configured later in the period."""
+        """Add tokens to the session, the day and the month.
+
+        Usage is also recorded without a limit, because a limit can be set later.
+        """
         if tokens < 0:
             raise ValueError("Token usage cannot be negative")
         for limit in self._limits_for(session_id):
@@ -134,7 +132,7 @@ class TokenBudgetMonitor:
         self._total_tokens += tokens
 
     def check_budget(self, *, session_id: str = "default") -> BudgetCheckResult:
-        """Return a snapshot of active limits for one session and its shared periods."""
+        """Return the active limits of a session, the day and the month with their usage."""
         limits = [replace(limit) for limit in self._limits_for(session_id) if limit.max_tokens > 0]
         statuses = [lim.alert_level for lim in limits]
 
@@ -147,11 +145,11 @@ class TokenBudgetMonitor:
         else:
             overall = "ok"
 
-        # Project usage
+        # The projection assumes 8 working hours per day and 22 working days per month.
         elapsed = time.time() - self._start_time
         if elapsed > 60:
             rate = self._total_tokens / (elapsed / 3600)  # tokens per hour
-            projected_daily = int(rate * 8)  # 8 working hours
+            projected_daily = int(rate * 8)
             projected_monthly = projected_daily * 22
         else:
             projected_daily = 0
@@ -179,7 +177,7 @@ class TokenBudgetMonitor:
         return [limit.name for limit in self._limits_for("default") if limit.max_tokens > 0]
 
     def reset(self, name: Optional[str] = None) -> None:
-        """Reset all tracked sessions or a named limit."""
+        """Reset the usage of one limit, or of all limits if no name is passed."""
         if name is None or name == "session":
             for limit in self._sessions.values():
                 limit.current_tokens = 0
@@ -192,7 +190,7 @@ class TokenBudgetMonitor:
 
 
 def create_budget_monitor() -> TokenBudgetMonitor:
-    """Create a budget monitor from environment variables."""
+    """Create a monitor with the limits from the TOKEN_BUDGET_* environment variables."""
     return TokenBudgetMonitor(
         session_limit=int(os.getenv("TOKEN_BUDGET_SESSION", "0")),
         daily_limit=int(os.getenv("TOKEN_BUDGET_DAILY", "0")),

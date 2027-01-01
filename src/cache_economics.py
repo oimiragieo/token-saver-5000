@@ -1,9 +1,7 @@
-"""Prompt-cache economics contracts and CAPC (Cache-Aware Prompt Compression) math.
+"""Calculate the cost of prompts with the prices that providers charge for prompt caching.
 
-Models provider-specific prompt-cache pricing (write multiplier ``alpha``,
-read multiplier ``beta``, and persistent-tier minimum token threshold ``T``),
-crossover hit rates, tier-preserving max compression ratios, and turn-by-turn
-longest-common-prefix billing.
+A provider profile contains the price factor for writing to the cache (``alpha``), the factor
+for reading from it (``beta``), and the minimum number of tokens that the provider caches.
 """
 
 from __future__ import annotations
@@ -89,7 +87,7 @@ def get_provider_cache_profile(name: str) -> ProviderCacheProfile:
 
 @dataclass(frozen=True)
 class ExplainAnalyzeTrace:
-    """Structured explanation of a cache-aware compression decision."""
+    """A decision about compression with its reason."""
 
     decision: str
     reason: str
@@ -173,7 +171,7 @@ def _count_tokens(text: str) -> int:
 
 
 def compute_crossover_hit_rate(r: float, alpha: float, beta: float) -> float:
-    """Return the CAPC crossover cache-hit rate ``h*``.
+    """Return the cache hit rate from which the uncompressed prefix is cheaper.
 
     Formula: ``(alpha - 1.0 / r) / (alpha - beta)``, clamped to ``[0.0, 1.0]``.
     Returns ``1.0`` when ``r <= 1.0`` or ``alpha <= beta``.
@@ -185,7 +183,7 @@ def compute_crossover_hit_rate(r: float, alpha: float, beta: float) -> float:
 
 
 def compute_tier_preserving_max_ratio(doc_tokens: int, tier_tokens: int = 3500) -> int:
-    """Return max integer compression ratio that keeps ``doc_tokens / r >= tier_tokens``."""
+    """Return the highest integer ratio at which the document stays long enough for caching."""
     if tier_tokens <= 0 or doc_tokens < tier_tokens:
         return 1
     return max(1, doc_tokens // tier_tokens)
@@ -196,7 +194,11 @@ def bill_prefix_turn(
     curr_segments: list[str],
     profile: ProviderCacheProfile,
 ) -> dict[str, float | int]:
-    """Bill a turn using longest-common-token-prefix cache reads vs fresh writes."""
+    """Calculate the cost of a turn with prompt caching.
+
+    The prefix that is shared with the previous turn is charged as a cache read if it is long
+    enough for caching. All other tokens are charged as cache writes.
+    """
     prefix_segments = 0
     for prev_seg, curr_seg in zip(prev_segments, curr_segments):
         if prev_seg == curr_seg:

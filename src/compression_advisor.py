@@ -1,27 +1,6 @@
-"""
-Compression Size Preview and Estimation
+"""Estimate the compressed size of a document before it is compressed.
 
-This module provides size estimation for documents BEFORE actual compression.
-Helps users understand expected token savings without expensive embedding operations.
-
-**Why This Matters:**
-- Compression takes time (~1-3 seconds for medium docs)
-- Users want to know if compression is worth it before committing
-- Provides realistic expectations based on document characteristics
-
-**How It Works:**
-1. Analyze document length, structure, repetition
-2. Apply heuristic formulas based on proven compression ratios
-3. Return estimated ranges (best/expected/worst case)
-
-**Proven Baseline (demo_proof.py):**
-- 485-token quantum paper → 61 tokens (7.9× compression, 87.4% reduction)
-- Small docs (<100 tokens): 2-4× (may expand due to skeleton overhead)
-- Medium docs (500 tokens): 5-10×
-- Large docs (5000+ tokens): 15-20×
-
-Version: 0.4.1
-Author: Token Saver 5000 Team
+The estimate uses the size of the document and repeated text. It needs no embeddings.
 """
 
 import re
@@ -43,7 +22,7 @@ from .token_estimation import encode_document_text
 
 @dataclass
 class CompressionEstimate:
-    """Estimated compression results"""
+    """Estimated result of a compression."""
 
     original_tokens: int
     estimated_compressed: int
@@ -57,152 +36,99 @@ class CompressionEstimate:
 
 
 class CompressionAdvisor:
-    """
-    Estimates compression performance before actual compression.
-
-    Uses heuristic analysis of document characteristics to predict
-    token savings without expensive embedding operations.
+    """Estimates the result of a compression and recommends whether to compress.
 
     Example:
         >>> advisor = CompressionAdvisor()
-        >>> text = "..." # 500-token document
         >>> estimate = advisor.estimate_compression(text)
-        >>> print(f"Estimated: {estimate.compression_ratio:.1f}×")
-        Estimated: 1.4×
+        >>> print(f"Estimated: {estimate.compression_ratio:.1f}x")
     """
 
     def __init__(self, encoding_name: str = "cl100k_base"):
-        """
-        Initialize compression advisor.
-
-        Args:
-            encoding_name: Tokenizer encoding (default: cl100k_base for GPT-4)
-        """
+        """Create an advisor that counts tokens with the given tiktoken encoding."""
         self.encoder = tiktoken.get_encoding(encoding_name)
 
     def estimate_compression(
         self, text: str, skeleton_ratio: float = 0.2, model: Optional[str] = None
     ) -> CompressionEstimate:
-        """
-        Estimate compression results for document.
+        """Estimate the result of compressing a document.
 
         Args:
             text: The document text to analyze
-            skeleton_ratio: Target skeleton ratio (default: 0.2 = 20%)
+            skeleton_ratio: Fraction of the nodes that the skeleton shows as anchors
+            model: Optional model whose prices are used for ``cost_telemetry``
 
         Returns:
-            CompressionEstimate with predictions and reasoning
-
-        Example:
-            >>> advisor = CompressionAdvisor()
-            >>> text = "Quantum computing..." * 100  # ~500 tokens
-            >>> est = advisor.estimate_compression(text)
-            >>> print(est.reasoning)
-            Medium document (500 tokens) with moderate redundancy...
+            CompressionEstimate with the estimated size and the reasoning
         """
-        # Step 1: Count tokens
         original_tokens = len(encode_document_text(self.encoder, text))
 
-        # Step 2: Analyze document characteristics
         redundancy_score = self._estimate_redundancy(text)
 
-        # Step 3: Apply size-based heuristics.
-        #
-        # Recalibrated 2026-06-12 (#92). The old bands here (7-9x at <500
-        # tokens, 15-20x at 2K+) predicted ratios the adaptive engine NEVER
-        # produces on those sizes — a live dogfood response carried
-        # estimated_ratio=7.08 next to an ACTUAL compression_ratio of 1.17 on
-        # the same document. The engine's real curve
-        # (semantic_compressor.compute_adaptive_ratio) keeps ~80% of nodes
-        # below 8K tokens (faithful-by-design), 50% to 32K, 20% to 100K, 10%
-        # above. Outcomes within a band still swing hard with redundancy
-        # (measured anchors: 1.17x on a dense ~500-token structured doc vs
-        # 9.54x on a highly redundant ~2.3K-token benchmark doc), so these
-        # estimates anchor on the CONSERVATIVE end and say so — a user who
-        # beats the estimate is delighted; the reverse reads as a broken
-        # promise.
+        # The size bands are those of compute_adaptive_ratio. The ratios are at the low end,
+        # because results within a band vary with the redundancy of the text.
         if original_tokens < 200:
             base_ratio = 1.0
             confidence = "high"
             reasoning = (
-                f"Tiny document ({original_tokens} tokens) - the skeleton's fixed "
-                "overhead (~50 tokens) typically cancels or exceeds any savings. "
-                "Send it as-is; compression is not worthwhile below ~200 tokens."
+                f"Very small document ({original_tokens} tokens). The fixed overhead of the "
+                "skeleton usually cancels the savings. Send the text as-is."
             )
         elif original_tokens < 8_000:
-            base_ratio = 1.2 + (redundancy_score * 0.8)  # ~1.2-2.0x conservative
+            base_ratio = 1.2 + (redundancy_score * 0.8)
             confidence = "low"
             reasoning = (
-                f"Small/medium document ({original_tokens} tokens) - the adaptive "
-                "engine keeps ~80% of nodes at this size (faithful-by-design), so "
-                "expect modest savings: ~1.2x measured on a dense structured doc. "
-                "Highly redundant prose can land far above this estimate "
-                "(9.54x benchmark on a redundant doc of similar size), but the "
-                "estimate anchors on the conservative end."
+                f"Small document ({original_tokens} tokens). The skeleton keeps about 80% of "
+                "the nodes at this size, so expect small savings. Redundant text can compress "
+                "more than estimated."
             )
         elif original_tokens < 32_000:
-            base_ratio = 2.0 + (redundancy_score * 1.0)  # ~2-3x
+            base_ratio = 2.0 + (redundancy_score * 1.0)
             confidence = "medium"
             reasoning = (
-                f"Medium-large document ({original_tokens:,} tokens) - the adaptive "
-                "engine keeps ~50% of nodes at this size. Conservative estimate "
-                f"{2.0 + (redundancy_score * 1.0):.1f}x; redundant content can exceed it."
+                f"Medium document ({original_tokens:,} tokens). The skeleton keeps about 50% "
+                f"of the nodes at this size. Estimate: {2.0 + (redundancy_score * 1.0):.1f}x. "
+                "Redundant text can compress more than estimated."
             )
         elif original_tokens < 100_000:
-            base_ratio = 4.0 + (redundancy_score * 2.0)  # ~4-6x
+            base_ratio = 4.0 + (redundancy_score * 2.0)
             confidence = "medium"
             reasoning = (
-                f"Large document ({original_tokens:,} tokens) - the adaptive engine "
-                "keeps ~20% of nodes at this size; compression starts paying "
-                "substantially here."
+                f"Large document ({original_tokens:,} tokens). The skeleton keeps about 20% of "
+                "the nodes at this size."
             )
         else:
-            base_ratio = 6.0 + (redundancy_score * 4.0)  # ~6-10x
+            base_ratio = 6.0 + (redundancy_score * 4.0)
             confidence = "medium"
             reasoning = (
-                f"Very large document ({original_tokens:,} tokens) - the adaptive "
-                "engine keeps ~10% of nodes; this is the strongest-compression "
-                f"regime. Expected ~{6.0 + (redundancy_score * 4.0):.1f}x with "
-                f"{skeleton_ratio * 100:.0f}% skeleton ratio."
+                f"Very large document ({original_tokens:,} tokens). The skeleton keeps about "
+                f"10% of the nodes at this size. Estimate: "
+                f"{6.0 + (redundancy_score * 4.0):.1f}x with a skeleton ratio of "
+                f"{skeleton_ratio * 100:.0f}%."
             )
 
-        # Step 4: Adjust for skeleton ratio
-        # Skeleton ratio = % of nodes shown as anchors
-        # Lower skeleton ratio = more compression
-        # Boost the ratio for LOW skeleton ratios (aggressive mode); clamp to [1.0, 2.0]
-        # so a HIGH skeleton_ratio (small/medium docs get ~0.5-0.8 from
-        # compute_adaptive_ratio) never DRAGS the estimate below base_ratio. That
-        # downward drag was doubly wrong: (#142) it went negative for skeleton_ratio>0.4
-        # (a 213-token doc returned estimated_ratio -2.45) or zero at 0.4
-        # (ZeroDivisionError below); and (#277) it made a 6182-token doc that ACTUALLY
-        # compresses 4.15x estimate 0.65x -- predicting EXPANSION, telling a connected
-        # agent "not worth it" when the engine compresses via per-node [HIDDEN]
-        # content-hiding regardless of how many nodes are kept. Never below 1.0 keeps
-        # the estimate conservative-but-positive (the #92 intent: anchor low, delight
-        # when beaten -- but never predict expansion for a doc that compresses).
+        # A low skeleton ratio increases the estimate. A high one does not reduce it, because
+        # hidden nodes are shortened whatever the number of anchors.
         ratio_adjustment = max(1.0, min(2.0, 1.0 + (0.2 - skeleton_ratio) * 5))
         adjusted_ratio = base_ratio * ratio_adjustment
 
-        # Step 5: Calculate estimates
         estimated_compressed = int(original_tokens / adjusted_ratio)
 
-        # Ensure minimum size (skeleton has overhead)
-        min_size = max(30, int(original_tokens * 0.05))  # At least 5% or 30 tokens
+        # The structure of the skeleton sets a lower limit for its size.
+        min_size = max(30, int(original_tokens * 0.05))
         estimated_compressed = max(estimated_compressed, min_size)
 
-        # Calculate savings
         token_savings_pct = (1 - estimated_compressed / original_tokens) * 100
 
-        # Step 6: Generate best/worst case scenarios
-        best_ratio = adjusted_ratio * 1.3  # 30% better
-        worst_ratio = adjusted_ratio * 0.7  # 30% worse
+        best_ratio = adjusted_ratio * 1.3
+        worst_ratio = adjusted_ratio * 0.7
 
         best_case = {
             "compressed_tokens": max(min_size, int(original_tokens / best_ratio)),
             "ratio": best_ratio,
             "savings_pct": (1 - max(min_size, int(original_tokens / best_ratio)) / original_tokens)
             * 100,
-            "scenario": "High semantic redundancy, clear structure, optimal chunking",
+            "scenario": "High redundancy and clear structure",
         }
 
         worst_case = {
@@ -210,7 +136,7 @@ class CompressionAdvisor:
             "ratio": worst_ratio,
             "savings_pct": (1 - max(min_size, int(original_tokens / worst_ratio)) / original_tokens)
             * 100,
-            "scenario": "Low redundancy, dense unique facts, suboptimal structure",
+            "scenario": "Low redundancy and weak structure",
         }
 
         return CompressionEstimate(
@@ -234,33 +160,24 @@ class CompressionAdvisor:
         )
 
     def _estimate_redundancy(self, text: str) -> float:
-        """
-        Estimate semantic redundancy (0.0-1.0).
-
-        Higher redundancy = better compression potential.
-        Uses heuristics like repeated phrases, similar sentences.
-        """
-        # Heuristic 1: Repeated n-grams (phrases)
+        """Estimate the redundancy from 0.0 to 1.0 by repeated phrases and words."""
         words = text.lower().split()
         if len(words) < 10:
             return 0.0
 
-        # Count 3-word phrases
         trigrams = [" ".join(words[i : i + 3]) for i in range(len(words) - 2)]
         unique_trigrams = len(set(trigrams))
         total_trigrams = len(trigrams)
         repetition_rate = 1 - (unique_trigrams / max(total_trigrams, 1))
 
-        # Heuristic 2: Sentence similarity (simple character overlap)
         sentences = re.split(r"[.!?]+", text)
         if len(sentences) < 3:
             return repetition_rate
 
-        # Sample first 5 sentences vs last 5 sentences for thematic overlap
+        # The first and last sentences share many words if the text stays on one topic.
         start_text = " ".join(sentences[:5]).lower()
         end_text = " ".join(sentences[-5:]).lower()
 
-        # Simple Jaccard similarity on words
         start_words = set(start_text.split())
         end_words = set(end_text.split())
         if not start_words or not end_words:
@@ -268,24 +185,17 @@ class CompressionAdvisor:
 
         overlap = len(start_words & end_words) / len(start_words | end_words)
 
-        # Combine metrics
         redundancy = (repetition_rate * 0.7) + (overlap * 0.3)
         return min(redundancy, 1.0)
 
     def _estimate_structure(self, text: str) -> float:
-        """
-        Estimate structural quality (0.0-1.0).
-
-        Higher structure = better graph representation = better compression.
-        Looks for headers, paragraphs, lists, logical flow.
-        """
+        """Estimate the structure from 0.0 to 1.0 by headers, paragraphs, lists and sentences."""
         score = 0.0
 
-        # Heuristic 1: Headers and sections
         header_patterns = [
-            r"^#{1,6}\s+",  # Markdown headers
-            r"^[A-Z][A-Za-z\s]+:$",  # Title Case Headers:
-            r"^\d+\.\s+[A-Z]",  # 1. Numbered sections
+            r"^#{1,6}\s+",  # Markdown header
+            r"^[A-Z][A-Za-z\s]+:$",  # Title followed by a colon
+            r"^\d+\.\s+[A-Z]",  # Numbered section
         ]
         header_count = sum(
             len(re.findall(pattern, text, re.MULTILINE)) for pattern in header_patterns
@@ -293,39 +203,28 @@ class CompressionAdvisor:
         if header_count > 0:
             score += 0.3
 
-        # Heuristic 2: Paragraphs (double newlines)
         paragraphs = text.split("\n\n")
         if len(paragraphs) >= 3:
             score += 0.2
 
-        # Heuristic 3: Lists and bullet points
         list_markers = len(re.findall(r"^[ \t]*[-*•]\s+", text, re.MULTILINE))
         if list_markers > 0:
             score += 0.2
 
-        # Heuristic 4: Consistent sentence length (indicates organized writing)
+        # A similar length of all sentences indicates edited text.
         sentences = re.split(r"[.!?]+", text)
         if len(sentences) >= 5:
             sentence_lengths = [len(s.split()) for s in sentences if s.strip()]
             if sentence_lengths:
                 avg_len = sum(sentence_lengths) / len(sentence_lengths)
                 variance = sum((x - avg_len) ** 2 for x in sentence_lengths) / len(sentence_lengths)
-                # Low variance = consistent writing style
-                if variance < 100:  # Threshold for "consistent"
+                if variance < 100:
                     score += 0.3
 
         return min(score, 1.0)
 
     def format_estimate(self, estimate: CompressionEstimate) -> str:
-        """
-        Format estimate as human-readable string.
-
-        Args:
-            estimate: The CompressionEstimate to format
-
-        Returns:
-            Formatted multi-line string with all estimate details
-        """
+        """Format an estimate as text with several lines."""
         lines = [
             "[COMPRESSION ESTIMATE]",
             "-" * 60,
@@ -350,19 +249,16 @@ class CompressionAdvisor:
             "-" * 60,
         ]
 
-        # Add recommendation
         if estimate.original_tokens < 100:
-            lines.append(
-                "[WARN] Recommendation: Document may be too small for effective compression."
-            )
-            lines.append("   Consider ingesting larger documents or combining multiple small ones.")
+            lines.append("Recommendation: Document may be too small for effective compression.")
+            lines.append("   Consider larger documents, or combine several small ones.")
         elif estimate.token_savings_pct > 80:
-            lines.append("[OK] Recommendation: Excellent candidate for compression!")
+            lines.append("Recommendation: Very good candidate for compression.")
             lines.append(
                 f"   Expected to save ~{int(estimate.original_tokens - estimate.estimated_compressed):,} tokens."
             )
         else:
-            lines.append("[OK] Recommendation: Good candidate for compression.")
+            lines.append("Recommendation: Good candidate for compression.")
             lines.append(
                 f"   Expected to save ~{int(estimate.original_tokens - estimate.estimated_compressed):,} tokens."
             )
@@ -376,7 +272,11 @@ class CompressionAdvisor:
         expected_hit_rate: float = 0.5,
         skeleton_ratio: float = 0.2,
     ) -> ExplainAnalyzeTrace:
-        """Advise compression ratio with CAPC crossover and persistent-tier guards."""
+        """Recommend whether to compress a text that the provider can also keep in its cache.
+
+        Compression can cost more than it saves: a cached prefix is cheaper to read, and a
+        compressed prefix can become too short for the cache.
+        """
         prof = (
             profile
             if isinstance(profile, ProviderCacheProfile)
@@ -385,7 +285,7 @@ class CompressionAdvisor:
         if not text or not text.strip():
             return ExplainAnalyzeTrace(
                 decision="abstain",
-                reason="Empty document (0 tokens) is too small for net-positive compression.",
+                reason="The document is empty.",
                 recommended_ratio=1.0,
                 crossover_hit_rate=1.0,
                 tier_preserving_max_ratio=1,
@@ -400,7 +300,7 @@ class CompressionAdvisor:
         if doc_tokens < 200 or r_est <= 1.0:
             return ExplainAnalyzeTrace(
                 decision="abstain",
-                reason=f"Document ({doc_tokens} tokens) is too small for net-positive compression.",
+                reason=f"The document ({doc_tokens} tokens) is too small to save tokens.",
                 recommended_ratio=1.0,
                 crossover_hit_rate=1.0,
                 tier_preserving_max_ratio=r_max_safe,
@@ -416,8 +316,8 @@ class CompressionAdvisor:
                 return ExplainAnalyzeTrace(
                     decision="abstain",
                     reason=(
-                        f"Compressing {doc_tokens} tokens at {r_est:.2f}x would drop prefix below "
-                        f"persistent cache tier ({tier_tokens} tokens)."
+                        f"Compressing {doc_tokens} tokens at {r_est:.2f}x would shorten the prefix "
+                        f"to less than the minimum for caching ({tier_tokens} tokens)."
                     ),
                     recommended_ratio=1.0,
                     crossover_hit_rate=round(crossover, 4),
@@ -432,8 +332,8 @@ class CompressionAdvisor:
                 return ExplainAnalyzeTrace(
                     decision="abstain",
                     reason=(
-                        f"Expected cache hit rate ({expected_hit_rate:.2f}) >= CAPC crossover "
-                        f"({crossover:.2f}); keeping raw cached prefix is cheaper."
+                        f"The expected cache hit rate ({expected_hit_rate:.2f}) is at least the "
+                        f"break-even rate ({crossover:.2f}), so the uncompressed prefix is cheaper."
                     ),
                     recommended_ratio=1.0,
                     crossover_hit_rate=round(crossover, 4),
@@ -449,8 +349,8 @@ class CompressionAdvisor:
             return ExplainAnalyzeTrace(
                 decision="cap",
                 reason=(
-                    f"Capped ratio from {r_est:.2f}x to {recommended_ratio:.1f}x to keep prefix "
-                    f">= persistent tier ({tier_tokens} tokens)."
+                    f"The ratio was limited from {r_est:.2f}x to {recommended_ratio:.1f}x to keep "
+                    f"the prefix above the minimum for caching ({tier_tokens} tokens)."
                 ),
                 recommended_ratio=recommended_ratio,
                 crossover_hit_rate=round(crossover, 4),
@@ -463,8 +363,8 @@ class CompressionAdvisor:
             return ExplainAnalyzeTrace(
                 decision="abstain",
                 reason=(
-                    f"Expected cache hit rate ({expected_hit_rate:.2f}) >= CAPC crossover "
-                    f"({crossover:.2f}); keeping raw cached prefix is cheaper."
+                    f"The expected cache hit rate ({expected_hit_rate:.2f}) is at least the "
+                    f"break-even rate ({crossover:.2f}), so the uncompressed prefix is cheaper."
                 ),
                 recommended_ratio=1.0,
                 crossover_hit_rate=round(crossover, 4),
@@ -478,8 +378,8 @@ class CompressionAdvisor:
         return ExplainAnalyzeTrace(
             decision="compress",
             reason=(
-                f"Compression at {r_est:.2f}x is cache-safe (tier max {r_max_safe}x, "
-                f"crossover hit rate {crossover:.2f})."
+                f"Compression at {r_est:.2f}x is recommended "
+                f"(maximum ratio for caching: {r_max_safe}x, break-even hit rate: {crossover:.2f})."
             ),
             recommended_ratio=round(r_est, 4),
             crossover_hit_rate=round(crossover, 4),
@@ -495,23 +395,8 @@ class CompressionAdvisor:
         return round(100.0 * (1.0 - (1.0 / ratio) / denom), 2)
 
 
-# Convenience function for backward compatibility
 def estimate_compression_size(text: str, skeleton_ratio: float = 0.2) -> Dict[str, Any]:
-    """
-    Functional interface to compression estimation.
-
-    Args:
-        text: Document text to analyze
-        skeleton_ratio: Target skeleton ratio (default: 0.2)
-
-    Returns:
-        Dictionary with estimate details
-
-    Example:
-        >>> result = estimate_compression_size("Long document text...")
-        >>> print(result['compression_ratio'])
-        7.5
-    """
+    """Estimate the compression of a text and return the estimate as a dictionary."""
     advisor = CompressionAdvisor()
     est = advisor.estimate_compression(text, skeleton_ratio)
 

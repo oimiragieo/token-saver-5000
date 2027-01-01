@@ -1,32 +1,25 @@
-"""
-CLIOutputOptimizer — RTK-inspired CLI output filtering for Token Saver 5000.
+"""Filter the output of command-line programs before it enters the context window.
 
-Auto-detects command type from raw CLI output and applies the appropriate
-filtering strategy to reduce token usage before the output enters the MCP
-context window.
+The optimizer detects the type of the output and applies a strategy for it:
 
-Supported strategies:
-    git_diff        → summary stats (files, insertions, deletions)
-    git_status      → grouped by modification type
-    test_output     → failures only + summary line
-    install_output  → drops progress, keeps summary + warnings
-    lint_output     → groups by rule code with occurrence counts
-    json_output     → top-level key/type map with array previews
-    ansi_output     → strips ANSI escape codes and carriage returns
-    progress_output → removes %, spinner, and ellipsis lines
-    tree_output     → collapses common path prefixes
-    log_output      → deduplicates consecutive identical lines
-    generic         → conservative fallback for unclassified verbose output
-                      (progress-strip, consecutive exact/masked dedup below
-                      a 2000-char length ceiling, stack-frame elision,
-                      blank-run + timestamp-only line collapse); only
-                      applied when detection lands "unknown" AND the caller
-                      opts in via ``filter(..., fallback_strategy="generic")``
-    unknown         → passthrough (no change) unless ``fallback_strategy`` opts in
+    git_diff        summary per file with insertions and deletions
+    git_status      files grouped by type of change
+    test_output     failures and the summary line
+    install_output  warnings and the summary, without progress lines
+    lint_output     issues grouped by rule code, with counts
+    json_output     keys and types, with a preview of arrays
+    ansi_output     text without ANSI escape codes and carriage returns
+    progress_output text without percentage, spinner and ellipsis lines
+    tree_output     files grouped by directory
+    log_output      consecutive identical lines collapsed into one
+    docker_output   containers or images in compact form
+    generic         conservative rules for output of unknown type, applied only
+                    with ``filter(..., fallback_strategy="generic")``
+    unknown         no change, unless ``fallback_strategy`` is set
 
-RTK fallback: if ``shutil.which("rtk")`` finds a binary and the text exceeds
-500 characters, the optimizer tries ``rtk --json`` via subprocess first.
-If RTK fails or is absent, the pure-Python implementation is used.
+If the optional external program ``rtk`` is installed, texts of more than
+500 characters are first passed to ``rtk --json``. The strategies above apply
+when the program is missing or fails.
 """
 
 from __future__ import annotations
@@ -48,10 +41,6 @@ if TYPE_CHECKING:
     from .extractive_lora_adapter import ExtractiveLoRAAdapter
     from .tee_recovery import TeeStore
 
-# ---------------------------------------------------------------------------
-# Public data structures
-# ---------------------------------------------------------------------------
-
 
 @dataclass
 class FilterResult:
@@ -66,7 +55,7 @@ class FilterResult:
         strategy_applied: Name of the strategy method that was applied,
                           or ``"passthrough"`` when no strategy was needed.
         compression_pct: ``(1 - filtered_lines / original_lines) * 100``.
-                         0.0 when *original_lines* == 0.
+                         0.0 when *original_lines* is 0.
     """
 
     original_text: str
@@ -85,15 +74,13 @@ class FilterResult:
             self.compression_pct = 0.0
 
 
-# ---------------------------------------------------------------------------
-# Minimum text length before any strategy is attempted
-# ---------------------------------------------------------------------------
+# Shorter texts are not filtered unless the caller gives a command hint.
 _MIN_FILTER_CHARS = 50
 
-# RTK: try the external binary when text is longer than this.
+# The external program receives only texts that are longer than this.
 _RTK_MIN_CHARS = 500
 
-# Strategy dispatch map: command-type → strategy method name
+# Command type -> name of the strategy method
 STRATEGY_MAP: dict[str, str] = {
     "git_diff": "_git_diff_stats",
     "git_status": "_git_status_compact",
@@ -109,13 +96,10 @@ STRATEGY_MAP: dict[str, str] = {
     "generic": "_generic_conservative",
 }
 
-# ANSI escape-code regex (includes all terminating letters)
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 
-# Spinner characters used by many CLI progress bars
 _SPINNER_CHARS = set("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
-# Precompiled hot-path regexes for command detection and strategy filters
 _DETECT_DOCKER_RE = re.compile(r"CONTAINER\s+ID|IMAGE\s+COMMAND|REPOSITORY\s+TAG")
 # The last line of pytest, for example "=== 12 passed, 1 warning in 0.34s ==="
 _PYTEST_SUMMARY_RE = re.compile(
@@ -161,7 +145,7 @@ _LINT_LINE_RE = re.compile(r"^(\S+):(\d+):(\d+):\s+([A-Z]\d+)\s+(.*)", re.MULTIL
 _PROGRESS_PCT_LINE_RE = re.compile(r"^\s*\d+%\s*$")
 _PROGRESS_DOTS_LINE_RE = re.compile(r"^\s*[.·]+\s*$")
 
-# Bounded, thread-safe TTL cache for shutil.which("rtk")
+# Results of shutil.which("rtk") by search path, kept for a limited time
 _RTK_WHICH_LOCK = threading.Lock()
 _RTK_WHICH_CACHE: OrderedDict[tuple[str, str, int], tuple[object, Optional[str], float]] = (
     OrderedDict()
@@ -173,7 +157,7 @@ _REAL_SHUTIL_WHICH = shutil.which
 
 
 def _cached_which_rtk() -> Optional[str]:
-    """Resolve ``rtk`` binary path with thread-safe TTL + PATH/PATHEXT/monkeypatch invalidation."""
+    """Return the path of ``rtk``, cached until it expires or the search path changes."""
     which_fn = shutil.which
     key = (os.environ.get("PATH", ""), os.environ.get("PATHEXT", ""), id(which_fn))
     now = time.monotonic()
@@ -200,116 +184,70 @@ def _cached_which_rtk() -> Optional[str]:
     return resolved
 
 
-# ---------------------------------------------------------------------------
-# #137 — generic conservative fallback (unclassified "unknown" output).
-#
-# Every rule below is CONSECUTIVE-RUN-SCOPED and always annotates what it
-# removed. This is deliberately more cautious than the type-specific
-# strategies above: no global/non-adjacent dedup (that eats distinct data
-# rows — measured 99.1% loss on unique prose during the design audit), no
-# silent timestamp-prefix stripping on message-bearing lines, no frame
-# elision on short (<=8) blocks, no blank-line collapse to zero.
-# ---------------------------------------------------------------------------
+# Rules of the generic strategy. They compare only consecutive lines, because distant
+# duplicates in output of unknown type can be distinct records.
 
-# Only lines with this many stripped chars (and at least one alnum char) are
-# eligible for dedup/collapse — protects short structural syntax lines (a
-# JSON "}," or a YAML "- name:") from being treated as repeated noise even
-# when they repeat exactly or near-identically.
+# Shorter lines are never collapsed. This protects structural lines such as a JSON "},"
+# or a YAML "- name:", which repeat without being noise.
 _MIN_COLLAPSIBLE_CONTENT_CHARS = 8
 
-# Masked near-duplicate runs need at least this many CONSECUTIVE lines
-# sharing a mask before they are eligible for first+last+elision collapse.
+# Lines that differ only in their timestamps collapse from this run length on.
 _MASKED_RUN_MIN_LEN = 5
 
-# Stack-frame block elision never fires on a block this size or smaller.
+# Blocks with this many stack frames or fewer stay complete.
 _STACK_FRAME_BLOCK_MIN_LEN = 8
 _STACK_FRAME_KEEP_TOP = 5
 _STACK_FRAME_KEEP_BOTTOM = 2
 
-# #137c — when the caller opted in (fallback_strategy="generic") and the
-# log_output strategy (_log_dedup, consecutive-EXACT-only) yields LESS than
-# this CHAR-savings %, ALSO run the generic pipeline (frame-elision +
-# timestamp-mask) and keep whichever output is smaller. _log_dedup returns
-# ~98% when it works vs ~0% when it fails (a stack trace / timestamp-cycling
-# log), so 5% cleanly separates the "fell flat, try generic" case.
+# If the log_output strategy saves less than this percentage of the characters, and the
+# caller allows the generic fallback, the generic strategy is tried as well.
 _LOG_FALLBACK_MAX_SAVINGS_PCT = 5.0
 
 
 def _char_savings_pct(before: str, after: str) -> float:
-    """Char-based savings %. Distinct from ``FilterResult.compression_pct``
-    (line-based): a single collapse annotation can shrink the line count while
-    chars barely move, so the #137c fallback trigger must measure CHARS."""
+    """Return the percentage of characters saved.
+
+    ``FilterResult.compression_pct`` counts lines. It can be high although hardly any
+    characters were removed.
+    """
     return (1.0 - len(after) / len(before)) * 100.0 if before else 0.0
 
 
-# Timestamp-shape regex reused by both the near-dup masker and the
-# timestamp-only-line dropper: ISO-8601-ish ("2026-07-21T10:00:00.123Z" /
-# "...+02:00") or a bare "HH:MM:SS(.ms)" clock reading.
+# ISO 8601 timestamps ("2026-07-21T10:00:00.123Z", "...+02:00") and times ("HH:MM:SS.ms")
 _TIMESTAMP_SHAPE_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
     r"|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?"
 )
-# Full UUIDs — a distinctive NON-pure-digit shape (8-4-4-4-12 hex groups
-# joined by hyphens; hyphens can never appear in a plain integer/hash).
 _MASK_UUID_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE
 )
-# codex adversarial-gate finding 1, round 2 (2026-07-21): plain integers/
-# decimals are DELIBERATELY NOT masked — see `_mask_line` docstring. The
-# old `_MASK_NUMBER_RE = re.compile(r"\b\d+\b")` masked EVERY standalone
-# number, which silently collapsed distinct numeric data (`processed batch
-# 1..50`, dollar amounts, ports, ids) into first+last — worse than 0%
-# savings.
-#
-# codex adversarial-gate finding 1, round 3 (2026-07-22): hex-masking was
-# ALSO removed entirely (the prior `_MASK_HEX_RE = re.compile(r"\b0x[0-9a-
-# fA-F]+\b|\b[0-9a-f]{8,}\b")`). Digits 0-9 are ALL valid hex characters, so
-# an 8+ digit run like a batch id ("batch 12345678") matched that pattern
-# just as readily as a real hex hash — `batch 12345678` and `batch
-# 12345679` masked IDENTICALLY and could collapse as if they were the same
-# noisy line, even though they are genuinely distinct numeric data. A hash
-# that VARIES per line is exactly this kind of distinct data and must
-# never collapse; a hash that REPEATS IDENTICALLY is already handled by
-# exact-dup collapse (no masking needed there at all). So hex-masking only
-# added collision risk with zero compensating value — dropped. Only
-# TIMESTAMP-shaped and UUID-shaped tokens are masked now: both have
-# distinctive NON-pure-digit shapes (a timestamp carries "-"/":"/"T"/"Z";
-# a UUID is 8-4-4-4-12 hex groups joined by hyphens) that a plain integer
-# can never coincidentally match.
+# Integers and hexadecimal strings are not masked. They can be counters, amounts or
+# identifiers, and lines that differ in them are distinct data.
 
-# "Distinct identifier" detectors used ONLY to EXEMPT a masked near-dup run
-# from collapse — a run containing one of these looks like distinct DATA,
-# not repeated noisy log lines, even if the surrounding text lines up.
+# A run with one of these identifiers is treated as distinct data and not collapsed.
 _DISTINCT_URL_RE = re.compile(r"https?://\S+")
 _DISTINCT_UUID_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE
 )
-# Mirrors identifier_preservation.py's ReDoS-hardened file_path_loc shape
-# (bounded {1,20}/{1,8} quantifiers — no unbounded nested repetition).
+# The bounded quantifiers prevent excessive backtracking.
 _DISTINCT_FILE_PATH_RE = re.compile(
     r"(?<![\w.\-])(?:[\w.\-]+/){1,20}[\w.\-]*[\w\-]\.\w{1,8}(?::\d+(?::\d+)?)?"
 )
-# ALL-CAPS runs of 3+ chars (letters/digits/underscore after the first
-# letter) — matches genuine error codes (ECONNREFUSED, TS2724, E501) as well
-# as common log-level tags (WARN, ERROR, INFO); the latter are excluded via
-# _LOG_LEVEL_WORDS below so a repetitive log storm's level tag never forces
-# a false exemption.
+# Upper-case error codes such as ECONNREFUSED, TS2724 or E501. Log levels have the same
+# shape and are excluded with _LOG_LEVEL_WORDS.
 _DISTINCT_ERROR_CODE_RE = re.compile(r"\b[A-Z][A-Z_0-9]{2,}(?:Error|Exception|Warning)?\b")
 _LOG_LEVEL_WORDS = frozenset(
     {"DEBUG", "INFO", "WARN", "WARNING", "ERROR", "CRITICAL", "TRACE", "FATAL", "NOTICE"}
 )
 
-# Stack-frame header shapes: Python's "File "x.py", line N, in func" and the
-# JS/Java/Node "at name (file:line:col)" / "at file:line:col" single-line form.
+# Frame headers: 'File "x.py", line N' in Python, "at name (file:line:col)" in JavaScript
+# and Java.
 _PY_TRACEBACK_FRAME_RE = re.compile(r'^\s*File\s+"[^"]+",\s+line\s+\d+')
 _JS_JAVA_FRAME_RE = re.compile(r"^\s*at\s+\S.*:\d+(?::\d+)?\)?\s*$")
-# These always start a NEW block — never merged with frames on either side.
+# These lines separate two blocks of frames.
 _BLOCK_BOUNDARY_RE = re.compile(r"^\s*(?:Caused by:|During handling of the above exception)")
 
-# A full line that is ENTIRELY a timestamp + log level with no message —
-# never matches a message-bearing line (the trailing "$" requires nothing
-# else on the line), so a timestamp PREFIX on a real message is never
-# stripped, only whole timestamp+level-only lines are dropped.
+# A line that contains only a timestamp and a log level, without a message
 _TIMESTAMP_LEVEL_ONLY_RE = re.compile(
     r"^\s*(?:" + _TIMESTAMP_SHAPE_RE.pattern + r")"
     r"\s*[\[\(]?\s*(?:DEBUG|INFO|WARN(?:ING)?|ERROR|CRITICAL|TRACE|FATAL|NOTICE)\s*[\]\)]?\s*$",
@@ -317,41 +255,20 @@ _TIMESTAMP_LEVEL_ONLY_RE = re.compile(
 )
 
 
-# ---------------------------------------------------------------------------
-# codex adversarial-gate finding 2 (2026-07-21, narrowed 2026-07-22):
-# structured-content bypass.
-#
-# The >=8-char collapsibility guard does NOT protect JSON/YAML record lines
-# (a JSON object or YAML list item is easily >=8 chars). Collapsing repeated
-# or near-duplicate structured lines corrupts syntax (mismatched brackets)
-# AND silently deletes array/list cardinality — a real 50-element JSONL
-# block would misreport as fewer records. A structured line BYPASSES
-# generic dedup/collapse entirely (verbatim), regardless of length.
-#
-# codex adversarial-gate finding 2, round 3 (2026-07-22): the original
-# `json.loads` fallback was capped at `_STRUCTURED_LINE_MAX_CHARS` (2000)
-# for performance/ReDoS-adjacent caution — but that meant a long JSONL
-# record or array element (a big single-line object with many fields, or
-# a large embedded string) LOST its structured-content protection past
-# that length. Fixed with an O(1) SHAPE check (`_looks_like_json_value_shape`
-# — just the first/last character after stripping an optional trailing
-# comma, never a full parse) that fires regardless of length, so a
-# multi-kilobyte JSON object/array/string line is still recognized and
-# protected without paying (or risking) a full `json.loads` on it.
-# ---------------------------------------------------------------------------
+# Structured lines (JSON, JSONL, YAML list items) are never collapsed: that would break the
+# syntax and hide the number of records.
 _JSON_STRUCTURAL_ONLY_RE = re.compile(r"^[\{\}\[\],]+,?$")
 _JSON_KEY_VALUE_RE = re.compile(r'^"[^"]*"\s*:\s*.+?,?$')
 _YAML_LIST_ITEM_RE = re.compile(r"^-\s+\S")
-# Only used to bound the (optional, short-value-only) full `json.loads`
-# fallback below — NOT used to gate the shape check, which is length-free.
+# Longer lines are checked only by shape and not parsed.
 _STRUCTURED_LINE_MAX_CHARS = 2000
 
 
 def _looks_like_json_value_shape(stripped: str) -> bool:
-    """Cheap O(1) shape check (first/last character only, no full JSON
-    parse) for a JSON object/array/string value spanning the WHOLE line —
-    works regardless of length, so a long JSONL record or array element
-    stays protected without needing (or risking) `json.loads` on it."""
+    """Return whether the first and last characters are those of a JSON object, array or string.
+
+    The check does not parse, so it also covers very long records.
+    """
     body = stripped[:-1] if stripped.endswith(",") else stripped
     if len(body) < 2:
         return False
@@ -366,10 +283,7 @@ def _looks_like_json_value_shape(stripped: str) -> bool:
 
 
 def _is_structured_line(line: str) -> bool:
-    """True when *line* is a JSON object/array-element/structural-bracket
-    line, a JSONL record, or a YAML list item — these BYPASS generic
-    dedup/collapse entirely (verbatim), never treated as noise even when
-    they repeat exactly or near-identically, and REGARDLESS OF LENGTH."""
+    """Return whether *line* is JSON, a JSONL record or a YAML list item, at any length."""
     stripped = line.strip()
     if not stripped:
         return False
@@ -383,10 +297,7 @@ def _is_structured_line(line: str) -> bool:
         return True
     if len(stripped) > _STRUCTURED_LINE_MAX_CHARS:
         return False
-    # Short-value fallback (bare number/true/false/null array elements,
-    # or anything the shape check didn't recognize) — a full JSON value on
-    # its own line. Strip one trailing comma before attempting to parse
-    # (multi-line JSON/JSONL commonly trails a comma per element).
+    # Numbers, true, false and null. Array elements can end with a comma.
     candidate = stripped[:-1] if stripped.endswith(",") else stripped
     try:
         json.loads(candidate)
@@ -395,20 +306,16 @@ def _is_structured_line(line: str) -> bool:
         return False
 
 
-# Blanket length ceiling (codex adversarial-gate round 4, 2026-07-22): NO
-# line longer than this is ever collapsed or masked, by ANY rule (exact-dup
-# or masked-near-dup) — long lines are data/structured content, not
-# repetitive short-log noise. This supersedes the need to keep perfecting
-# a JSON-primitive shape detector for arbitrarily large values: a >2000-char
-# line is simply never a collapse candidate in the first place, full stop.
+# Longer lines are never collapsed or masked, because they usually contain data.
 _MAX_COLLAPSE_LINE_CHARS = 2000
 
 
 def _is_collapsible_content_line(line: str) -> bool:
-    """Only lines with >= `_MIN_COLLAPSIBLE_CONTENT_CHARS` and
-    <= `_MAX_COLLAPSE_LINE_CHARS` stripped chars, at least one alnum char,
-    AND that are NOT structured JSON/YAML content are eligible for
-    dedup/collapse."""
+    """Return whether *line* may be collapsed.
+
+    The line must be within the length limits, contain a letter or digit, and not be
+    structured content.
+    """
     stripped = line.strip()
     if len(stripped) < _MIN_COLLAPSIBLE_CONTENT_CHARS:
         return False
@@ -419,26 +326,15 @@ def _is_collapsible_content_line(line: str) -> bool:
     return any(c.isalnum() for c in stripped)
 
 
-# ---------------------------------------------------------------------------
-# codex adversarial-gate finding 4 (2026-07-21): progress-noise OVER-DROP.
-#
-# The old rule dropped ANY line starting with a spinner glyph, even when
-# real content followed ("⠋ candidate accepted" lost its whole message).
-# Only drop a line that is ENTIRELY progress (spinner-only / dots-only /
-# bare-percentage with NO other substantive tokens); a spinner/percentage
-# followed by real content has the glyph stripped but the message kept.
-# ---------------------------------------------------------------------------
 _BARE_PERCENTAGE_RE = re.compile(r"^\d+%$")
 _DOTS_ONLY_RE = re.compile(r"^[.·]+$")
 
 
 def _strip_progress_noise_lines(lines: list[str]) -> list[str]:
-    """Drop lines that are ENTIRELY progress noise (bare "N%", spinner-only,
-    dots/ellipsis-only). A spinner-LED line has its leading glyph(s)
-    stripped and the remainder re-evaluated: if the remainder is empty (or
-    is itself a bare percentage / dots-only remnant) the whole line is
-    still pure progress and is dropped; otherwise the remainder — the real
-    message — is KEPT (e.g. "⠋ candidate accepted" -> "candidate accepted").
+    """Drop lines that contain only progress: a percentage, a spinner or dots.
+
+    If text follows a spinner, the spinner is removed and the text is kept, so
+    "⠋ candidate accepted" becomes "candidate accepted".
     """
     kept: list[str] = []
     for line in lines:
@@ -447,17 +343,16 @@ def _strip_progress_noise_lines(lines: list[str]) -> list[str]:
             kept.append(line)
             continue
 
-        # Bare percentage / dots-only line (nothing else on the line).
         if _BARE_PERCENTAGE_RE.match(stripped) or _DOTS_ONLY_RE.match(stripped):
             continue
 
         if stripped[0] in _SPINNER_CHARS:
             remainder = stripped.lstrip("".join(_SPINNER_CHARS)).strip()
             if not remainder:
-                continue  # spinner-only — nothing else on the line
+                continue
             if _BARE_PERCENTAGE_RE.match(remainder) or _DOTS_ONLY_RE.match(remainder):
-                continue  # spinner + bare percentage/dots — still pure progress
-            kept.append(remainder)  # real content after the glyph — keep it
+                continue
+            kept.append(remainder)
             continue
 
         kept.append(line)
@@ -465,11 +360,7 @@ def _strip_progress_noise_lines(lines: list[str]) -> list[str]:
 
 
 def _flush_dup_run(line: str, run: int) -> list[str]:
-    """Render one exact-duplicate run: collapse to "<line> (repeated N
-    times)" only when the line is eligible for collapse (see
-    `_is_collapsible_content_line`) — short structural lines (JSON "},",
-    YAML "- name:") are kept verbatim, every occurrence, even when they
-    repeat exactly."""
+    """Return a run of identical lines, collapsed if the line may be collapsed."""
     if run <= 1:
         return [line]
     if _is_collapsible_content_line(line):
@@ -478,9 +369,7 @@ def _flush_dup_run(line: str, run: int) -> list[str]:
 
 
 def _collapse_exact_dup_runs(lines: list[str]) -> list[str]:
-    """Collapse CONSECUTIVE exact-duplicate line runs — mirrors
-    :meth:`CLIOutputOptimizer._log_dedup`'s algorithm, scoped by the
-    collapsibility guard above."""
+    """Collapse consecutive identical lines that may be collapsed."""
     if not lines:
         return lines
     output: list[str] = []
@@ -498,37 +387,21 @@ def _collapse_exact_dup_runs(lines: list[str]) -> list[str]:
 
 
 def _mask_line(line: str) -> str:
-    """Normalize ONLY provably-volatile fields — timestamps and UUIDs — to
-    shared placeholders so structurally-identical log lines that differ
-    ONLY in those fields hash to the same mask.
+    """Replace timestamps and UUIDs with placeholders, to compare lines without them.
 
-    codex adversarial-gate finding 1, round 2 (2026-07-21): plain integers/
-    decimals are DELIBERATELY left untouched. An arbitrary number is not
-    provably noise — it might be a batch counter, a dollar amount, a port,
-    or any other MEANINGFUL distinct value, and masking it away would
-    silently collapse genuinely DISTINCT data rows to first+last (a filter
-    that silently drops signal is worse than 0% savings).
-
-    codex adversarial-gate finding 1, round 3 (2026-07-22): hex-masking is
-    ALSO removed — digits are valid hex characters, so an 8+ digit run
-    (a plain numeric id/counter) matched the old hex-blob pattern just as
-    readily as a real hash, causing the SAME collision. Only timestamp and
-    UUID shapes survive masking: both carry non-digit punctuation
-    (`-`/`:`/`T`/`Z`) that a bare integer can never coincidentally produce.
-    A run that still differs after this masking — by a plain number, a
-    hex-looking id, or any other text — is DISTINCT DATA and is never
-    grouped for collapse. Never mutates the actual output — used purely as
-    a grouping signal."""
+    Integers and hexadecimal strings stay as they are, because lines that differ in them
+    are distinct data. The result is used only to group lines and is never returned.
+    """
     masked = _TIMESTAMP_SHAPE_RE.sub("\x00TS\x00", line)
     masked = _MASK_UUID_RE.sub("\x00UUID\x00", masked)
     return masked
 
 
 def _has_distinct_identifier(line: str) -> bool:
-    """True when *line* contains a URL, UUID, file path, or a genuine
-    error-code-shaped token — marking it as likely-distinct DATA rather than
-    repeated noise. Common log-level tags (WARN/ERROR/...) are excluded so a
-    repetitive log storm's level tag never forces a false exemption."""
+    """Return whether *line* contains a URL, UUID, file path or error code.
+
+    Log levels such as WARN are not error codes.
+    """
     if _DISTINCT_URL_RE.search(line) or _DISTINCT_UUID_RE.search(line):
         return True
     if _DISTINCT_FILE_PATH_RE.search(line):
@@ -540,9 +413,11 @@ def _has_distinct_identifier(line: str) -> bool:
 
 
 def _flush_masked_run(run_lines: list[str]) -> list[str]:
-    """Render one masked-near-dup run: collapse to first+elision+last only
-    when the run is long enough, every line is collapse-eligible, and no
-    line carries a distinct identifier (URL/UUID/path/error-code)."""
+    """Return a run of similar lines, collapsed to its first and last line if possible.
+
+    The run must be long enough, every line must be collapsible, and no line may contain
+    a distinct identifier.
+    """
     if len(run_lines) < _MASKED_RUN_MIN_LEN:
         return run_lines
     if not all(_is_collapsible_content_line(ln) for ln in run_lines):
@@ -554,8 +429,7 @@ def _flush_masked_run(run_lines: list[str]) -> list[str]:
 
 
 def _collapse_masked_near_dup_runs(lines: list[str]) -> list[str]:
-    """Collapse CONSECUTIVE runs of masked near-duplicate lines (see
-    `_mask_line` / `_flush_masked_run`)."""
+    """Collapse consecutive lines that differ only in their timestamps."""
     if not lines:
         return lines
     output: list[str] = []
@@ -574,9 +448,7 @@ def _collapse_masked_near_dup_runs(lines: list[str]) -> list[str]:
 
 
 def _classify_line_kind(line: str) -> str:
-    """Classify a line for stack-frame block grouping: "boundary" (Caused
-    by / During handling — always starts a new block), "header" (a Python
-    File-line or JS/Java "at ..." frame), or "other"."""
+    """Return "boundary" ("Caused by:" and similar), "header" (stack frame) or "other"."""
     if _BLOCK_BOUNDARY_RE.match(line):
         return "boundary"
     if _PY_TRACEBACK_FRAME_RE.match(line) or _JS_JAVA_FRAME_RE.match(line):
@@ -585,11 +457,11 @@ def _classify_line_kind(line: str) -> str:
 
 
 def _group_frame_units(lines: list[str]) -> list[tuple[str, list[str]]]:
-    """Group raw lines into (kind, unit_lines) tuples, where a "frame" unit
-    is a header line plus at most one following non-header/non-boundary
-    context line (Python's "    do_something()" source-context line under a
-    "File ..." header) — so a header+context pair is elided or kept
-    together as one frame."""
+    """Group lines into (kind, lines) tuples.
+
+    A "frame" consists of a header and at most one following line, which is the source
+    line in Python. The two lines are kept or removed together.
+    """
     units: list[tuple[str, list[str]]] = []
     i = 0
     n = len(lines)
@@ -609,12 +481,10 @@ def _group_frame_units(lines: list[str]) -> list[tuple[str, list[str]]]:
 
 
 def _elide_stack_frame_blocks(lines: list[str]) -> list[str]:
-    """Elide the middle of long contiguous stack-frame blocks, keeping the
-    top `_STACK_FRAME_KEEP_TOP` + bottom `_STACK_FRAME_KEEP_BOTTOM` frames.
-    NEVER fires on a block of `_STACK_FRAME_BLOCK_MIN_LEN` or fewer frames.
-    A "Caused by:" / "During handling of the above exception" line is never
-    itself a frame, so it naturally starts a new block boundary — two frame
-    groups separated by one of these lines are never merged."""
+    """Remove the middle of long blocks of stack frames and state how many were removed.
+
+    A line such as "Caused by:" ends a block, so the frames on both sides stay separate.
+    """
     if not lines:
         return lines
     units = _group_frame_units(lines)
@@ -647,8 +517,7 @@ def _elide_stack_frame_blocks(lines: list[str]) -> list[str]:
 
 
 def _collapse_blank_runs(lines: list[str]) -> list[str]:
-    """Collapse runs of 3+ consecutive blank lines down to exactly 1 blank
-    line — NEVER 0 (a single blank line is preserved as a paragraph break)."""
+    """Collapse three or more consecutive blank lines into one."""
     if not lines:
         return lines
     output: list[str] = []
@@ -667,14 +536,12 @@ def _collapse_blank_runs(lines: list[str]) -> list[str]:
 
 
 def _drop_timestamp_only_lines(lines: list[str]) -> list[str]:
-    """Drop lines that are ENTIRELY a timestamp + log level with no message
-    content. Never strips a timestamp PREFIX off a message-bearing line —
-    only whole lines matching (nothing else on the line) are dropped."""
+    """Drop lines that contain only a timestamp and a log level. Lines with a message stay."""
     return [ln for ln in lines if not _TIMESTAMP_LEVEL_ONLY_RE.match(ln)]
 
 
 class CLIOutputOptimizer:
-    """Auto-detecting CLI output optimizer.
+    """Detects the type of command output and filters it.
 
     Usage::
 
@@ -695,7 +562,7 @@ class CLIOutputOptimizer:
 
     @staticmethod
     def _load_rule_engine() -> Optional[FilterRuleEngine]:
-        """Resolve project rules first and fall back to the user's global rules."""
+        """Load the project rules, or the global rules of the user if there are none."""
         engine = FilterRuleEngine()
         project = engine.load_project_rules(".")
         user = engine.load_user_rules()
@@ -707,33 +574,20 @@ class CLIOutputOptimizer:
         command_hint: Optional[str] = None,
         fallback_strategy: Optional[str] = None,
     ) -> FilterResult:
-        """Filter *text* by auto-detecting command type and applying a strategy.
+        """Detect the type of *text* and apply the strategy for it.
 
         Args:
             text:         Raw CLI output to filter.
             command_hint: Optional override for the detected command type.
                           May be a built-in strategy key or a command matched by a TOML rule.
-            fallback_strategy: Optional :data:`STRATEGY_MAP` key. Applied when
-                          the resolved command type is ``"unknown"`` (whether
-                          from auto-detection or an unrecognized hint), in
-                          which case ``command_detected`` stays ``"unknown"``
-                          (truthful — detection genuinely found no pattern
-                          match) and ``strategy_applied`` reflects the fallback
-                          strategy that ran. **#137c exception:** when the type
-                          is ``"log_output"`` AND ``fallback_strategy ==
-                          "generic"``, the ``_log_dedup`` result is compared to
-                          the generic pipeline and the smaller is kept IFF
-                          ``_log_dedup`` under-compressed (< ``5%`` chars) —
-                          stack traces and timestamp-cycling logs classify
-                          ``log_output`` but ``_log_dedup`` (consecutive-exact-
-                          only) no-ops on them. Every OTHER known type keeps its
-                          dedicated strategy unconditionally. :meth:`filter` is
-                          shared by the ``filter_cli_output`` MCP tool,
-                          ``/v1/filter-cli``, and the ``gotcontext wrap`` proxy
-                          — leave ``None`` (unchanged passthrough-on-unknown,
-                          no log_output fallback) unless the caller has
-                          explicitly opted in (e.g. the tool-output endpoint
-                          passing ``"generic"``).
+            fallback_strategy: Optional :data:`STRATEGY_MAP` key that is applied when the
+                          type is ``"unknown"``. ``command_detected`` stays ``"unknown"``
+                          and ``strategy_applied`` names the fallback. With ``"generic"``,
+                          ``log_output`` uses the generic strategy as well if its own
+                          strategy saves less than 5% of the characters and the generic
+                          result is smaller. Other types always use their own strategy.
+                          With ``None``, output of unknown type is not changed, unless the
+                          optimizer has an extractive adapter.
 
         Returns:
             A :class:`FilterResult` with the filtered text and metadata.
@@ -750,7 +604,6 @@ class CLIOutputOptimizer:
 
         original_lines = len(text.splitlines())
 
-        # Short texts: passthrough — unless a command_hint forces a specific strategy
         if len(text) < _MIN_FILTER_CHARS and not command_hint:
             return FilterResult(
                 original_text=text,
@@ -768,7 +621,7 @@ class CLIOutputOptimizer:
             if rule is None and command_hint and command_hint != command_type:
                 rule = self._rule_engine.find_rule(command_type)
 
-        # A matched custom rule needs the original output, before any external filtering.
+        # A custom rule needs the original output, so it excludes the external program.
         rtk_result = self._try_rtk(text) if rule is None else None
         if rtk_result is not None:
             filtered_lines = len(rtk_result.splitlines())
@@ -781,11 +634,9 @@ class CLIOutputOptimizer:
                 strategy_applied="rtk",
             )
 
-        # --- Always strip ANSI first when codes are present ---
         working_text = text
         if _ANSI_RE.search(working_text):
             working_text = self._strip_ansi(working_text)
-            # If ANSI was the *only* concern, we're done
             if command_type == "ansi_output" and rule is None:
                 filtered_lines = len(working_text.splitlines())
                 return FilterResult(
@@ -796,15 +647,11 @@ class CLIOutputOptimizer:
                     command_detected=command_type,
                     strategy_applied="_strip_ansi",
                 )
-            # Re-detect on clean text if we hadn't set a hint
+            # Without the ANSI codes another type can match.
             if command_hint is None:
                 command_type = self.detect_command(working_text)
 
-        # --- Dispatch to content strategy ---
         strategy_name = STRATEGY_MAP.get(command_type)
-        # #137: unclassified output gets a conservative fallback strategy
-        # ONLY when the caller opts in — command_detected stays "unknown"
-        # (truthful; detection still found no real pattern match).
         if command_type == "unknown" and fallback_strategy and fallback_strategy in STRATEGY_MAP:
             strategy_name = STRATEGY_MAP[fallback_strategy]
         extra_metadata: dict = {}
@@ -824,15 +671,9 @@ class CLIOutputOptimizer:
             strategy_fn = getattr(self, strategy_name)
             filtered_text = strategy_fn(working_text)
             applied = strategy_name
-            # #137c: log_output's _log_dedup collapses only CONSECUTIVE exact
-            # dups, so it returns ~0% on stack traces + timestamp-cycling logs
-            # (the two most common verbose shapes an agent pastes). When the
-            # caller opted in (fallback_strategy="generic") AND _log_dedup
-            # barely compressed, ALSO run the generic pipeline (frame-elision +
-            # timestamp-mask) on the SAME ANSI-stripped text and keep whichever
-            # output is smaller. Scoped to log_output ONLY — every other known
-            # type keeps its dedicated strategy unconditionally (locked by
-            # test_fallback_only_applies_to_log_output_not_other_known_types).
+            # _log_dedup collapses only identical consecutive lines. It has no effect on
+            # stack traces and on logs with changing timestamps, which the generic
+            # strategy handles.
             if (
                 command_type == "log_output"
                 and fallback_strategy == "generic"
@@ -840,25 +681,12 @@ class CLIOutputOptimizer:
             ):
                 generic_text = self._generic_conservative(working_text)
                 if len(generic_text) < len(filtered_text):
-                    # codex adversarial-gate (2026-07-22): a timestamp-cycling
-                    # run collapses under generic's masking, losing mid-run
-                    # reset boundaries _log_dedup kept. OVERRIDE (not a fix):
-                    # this is the shipped #137 masked-collapse contract (also on
-                    # the `unknown` path), the temporal ENVELOPE survives (first
-                    # + last line verbatim + a "similar" count annotation --
-                    # locked by test_log_output_masked_collapse_preserves_
-                    # temporal_envelope), and reset-boundary detection is the
-                    # fragile timestamp-parsing special-casing the #137-round-4
-                    # convergence guardrail forbids. This is LLM-context
-                    # compression, not log forensics; the fallback only fires
-                    # when _log_dedup already delivered <5% (near-zero).
                     filtered_text = generic_text
                     applied = "_log_dedup+_generic_conservative"
         else:
             filtered_text = working_text
             applied = "passthrough"
 
-        # --- Apply user-defined TOML filter rules (post-filter) ---
         if rule is not None:
             rule_result = rule.apply(filtered_text)
             if rule_result != filtered_text:
@@ -876,7 +704,7 @@ class CLIOutputOptimizer:
             metadata=extra_metadata,
         )
 
-        # Tee original if compression is significant
+        # Save the original output, so that it can be retrieved later.
         if self._tee_store and result.compression_pct > 0:
             tee_id = self._tee_store.store(
                 original_text=text,
@@ -902,14 +730,12 @@ class CLIOutputOptimizer:
             return "test_output"
         if any(p in text for p in ["modified:", "new file:", "deleted:", "Untracked files:"]):
             return "git_status"
-        # Docker output: ps, images, logs patterns
         if (
             "CONTAINER" in text or "IMAGE" in text or "REPOSITORY" in text
         ) and _DETECT_DOCKER_RE.search(text):
             return "docker_output"
         if ("PASSED" in text or "FAILED" in text) and _DETECT_TEST_PAIR_RE.search(text):
             return "test_output"
-        # Summary line: "N passed, M failed" or "N passed" + "M failed" in a summary
         if (
             (not text.isascii() or "passed" in text.lower() or "failed" in text.lower())
             and _DETECT_TEST_COUNT_RE.search(text)
@@ -918,11 +744,10 @@ class CLIOutputOptimizer:
             return "test_output"
         if any(p in text for p in ["added", "packages in", "Successfully installed", "up to date"]):
             return "install_output"
-        # Lint check before tree/json so that "file:line:col: CODE" lines are handled correctly.
-        # Match both "file:line:col: error/warning message" and "file:line:col: E501 message" (ruff/flake8).
+        # Lint comes before tree and JSON, because "file:line:col: CODE" lines can match those.
         if ":" in text and _DETECT_LINT_RE.search(text):
             return "lint_output"
-        # Log dedup: check before json_output because repeated lines may start with [
+        # Logs come before JSON, because repeated log lines may start with "[".
         lines = text.splitlines()
         if len(lines) > 10 and len(set(lines)) < len(lines) * 0.7:
             return "log_output"
@@ -940,10 +765,6 @@ class CLIOutputOptimizer:
             return "tree_output"
         return "unknown"
 
-    # ------------------------------------------------------------------
-    # Strategy implementations (private)
-    # ------------------------------------------------------------------
-
     def _strip_ansi(self, text: str) -> str:
         """Remove ANSI escape codes and carriage returns from *text*."""
         text = _ANSI_RE.sub("", text)
@@ -951,7 +772,7 @@ class CLIOutputOptimizer:
         return text
 
     def _git_diff_stats(self, text: str) -> str:
-        """Summarize a ``git diff`` into per-file change previews + summary."""
+        """Summarize a ``git diff`` as a preview of the changes per file."""
         files: list[dict] = []
         current_file: dict | None = None
         insertions = 0
@@ -1033,15 +854,13 @@ class CLIOutputOptimizer:
         return "\n".join(output_lines) if output_lines else text
 
     def _test_failure_focus(self, text: str) -> str:
-        """Extract structured failure info and summary from test output.
+        """Keep the failures and the summary of test output.
 
-        For pytest: parses the ``=== FAILURES ===`` section, extracts test names
-        from ``___`` delimiters, and keeps assertion lines (``E`` / ``>``).
-        Caps at 5 failures with a ``+N more`` note.
+        For pytest, the failures come from the ``FAILURES`` section: the test name and the
+        assertion lines (``E`` and ``>``). At most 5 failures are listed.
         """
         lines = text.splitlines()
 
-        # --- Try structured pytest failure extraction ---
         in_failures = False
         failures: list[dict] = []
         current_failure: dict | None = None
@@ -1049,15 +868,12 @@ class CLIOutputOptimizer:
 
         for line in lines:
             stripped = line.strip()
-            # Detect failures section header
             if _TEST_FAILURES_HEADER_RE.match(stripped):
                 in_failures = True
                 continue
-            # Detect end of failures
             if in_failures and _TEST_FAILURES_END_RE.match(stripped):
                 in_failures = False
                 continue
-            # Summary line
             if _TEST_BANNER_SUMMARY_RE.search(stripped):
                 summary_line = line
                 continue
@@ -1066,13 +882,11 @@ class CLIOutputOptimizer:
                 continue
 
             if in_failures:
-                # Test name delimiter: ___ test_name ___
                 m = _TEST_NAME_DELIM_RE.match(stripped)
                 if m:
                     current_failure = {"name": m.group(1), "assertions": []}
                     failures.append(current_failure)
                     continue
-                # Assertion lines (> or E prefix)
                 if current_failure is not None:
                     if stripped.startswith("E ") or stripped.startswith("> "):
                         if len(current_failure["assertions"]) < 5:
@@ -1091,7 +905,7 @@ class CLIOutputOptimizer:
                 result_parts.append(summary_line)
             return "\n".join(result_parts)
 
-        # --- Fallback: simple line-matching for jest/cargo/generic ---
+        # Other test runners: keep the lines that report a failure.
         failure_lines: list[str] = []
         is_pytest = any("PASSED" in ln or "FAILED" in ln for ln in lines)
         is_jest = any("✓" in ln or "✗" in ln for ln in lines)
@@ -1117,11 +931,7 @@ class CLIOutputOptimizer:
         return "\n".join(result_parts)
 
     def _install_summary(self, text: str) -> str:
-        """Keep warnings and the final summary line from package-install output.
-
-        Strips progress/download/spinner lines; keeps warnings and the
-        "added N packages" / "Successfully installed X" / "up to date" line.
-        """
+        """Keep the warnings and the summary line of a package installation."""
         lines = text.splitlines()
         kept: list[str] = []
 
@@ -1141,12 +951,10 @@ class CLIOutputOptimizer:
         return "\n".join(kept) if kept else text
 
     def _lint_group(self, text: str) -> str:
-        """Group lint output by rule code with counts and file breakdown.
+        """Group lint output by rule code, with counts per file.
 
-        Tries structured JSON first (ruff/eslint ``--format json``), then falls
-        back to regex parsing of ``file:line:col: CODE message`` lines.
+        Accepts the JSON format of ruff and ESLint and ``file:line:col: CODE message`` lines.
         """
-        # --- Tier 1: Try structured JSON input (ruff --output-format json) ---
         try:
             data = json.loads(text)
             if isinstance(data, list) and data and all(isinstance(item, dict) for item in data):
@@ -1190,7 +998,6 @@ class CLIOutputOptimizer:
         except (ValueError, TypeError, RecursionError):
             pass
 
-        # --- Tier 2: Regex parsing of file:line:col: CODE message ---
         matches = _LINT_LINE_RE.findall(text)
 
         if not matches:
@@ -1218,7 +1025,6 @@ class CLIOutputOptimizer:
         if len(file_counts) > 10:
             output_lines.append(f"  ... +{len(file_counts) - 10} more files")
 
-        # Keep non-lint summary lines
         for line in text.splitlines():
             if not _LINT_LINE_RE.match(line) and line.strip():
                 if not any(line.strip().startswith(p) for p in ["Found ", "All checks"]):
@@ -1228,7 +1034,7 @@ class CLIOutputOptimizer:
         return "\n".join(output_lines)
 
     def _log_dedup(self, text: str) -> str:
-        """Collapse consecutive or near-consecutive identical lines."""
+        """Collapse consecutive identical lines."""
         lines = text.splitlines()
         if not lines:
             return text
@@ -1248,7 +1054,6 @@ class CLIOutputOptimizer:
                 current_line = line
                 run_count = 1
 
-        # Flush last group
         if run_count > 1:
             output.append(f"{current_line} (repeated {run_count} times)")
         else:
@@ -1257,11 +1062,10 @@ class CLIOutputOptimizer:
         return "\n".join(output)
 
     def _docker_compact(self, text: str) -> str:
-        """Compact docker ps/images/logs output.
+        """Compact the output of ``docker ps``, ``docker images`` and ``docker logs``.
 
-        For ``docker ps``: shows name, image, status, ports in compact form.
-        For ``docker images``: shows repo:tag + size.
-        For logs: deduplicates repeated lines with ``(×N)`` counts.
+        Containers are listed with name, image and status, images with tag and size.
+        Repeated log lines are collapsed.
         """
         lines = text.splitlines()
         if not lines:
@@ -1275,10 +1079,8 @@ class CLIOutputOptimizer:
             for row in lines[1:]:
                 cols = row.split()
                 if len(cols) >= 7:
-                    # Last col is usually the name
                     name = cols[-1]
                     image = cols[1]
-                    # Status is typically cols[4] + cols[5]
                     status_start = row.find("Up") if "Up" in row else row.find("Exited")
                     if status_start >= 0:
                         status_end = row.find("  ", status_start + 1)
@@ -1304,14 +1106,12 @@ class CLIOutputOptimizer:
                     output_parts.append(f"  {row.strip()}")
             return "\n".join(output_parts)
 
-        # docker logs: deduplicate repeated lines
         return self._log_dedup(text)
 
     def _json_structure(self, text: str) -> str:
-        """Extract schema-like structure from JSON output.
+        """Describe JSON by its keys and types.
 
-        Shows types instead of values, truncates long strings, and previews
-        arrays with first item + count.
+        Arrays show the first item and the number of items.
         """
         try:
             data = json.loads(text)
@@ -1369,9 +1169,8 @@ class CLIOutputOptimizer:
         return _schema(data)
 
     def _tree_compress(self, text: str) -> str:
-        """Collapse common path prefixes in tree-like output."""
+        """Group the files of tree-like output by directory."""
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        # Remove tree-drawing characters
         clean_paths: list[str] = []
         for line in lines:
             path = line.lstrip("├─└│ \t")
@@ -1381,7 +1180,6 @@ class CLIOutputOptimizer:
         if not clean_paths:
             return text
 
-        # Group by directory prefix
         dir_files: dict[str, list[str]] = {}
         for path in clean_paths:
             if "/" in path:
@@ -1403,23 +1201,18 @@ class CLIOutputOptimizer:
         return "\n".join(output_lines)
 
     def _progress_strip(self, text: str) -> str:
-        """Remove progress-indicator lines (%, spinners, ellipsis)."""
+        """Remove lines with carriage returns, percentages, spinners or only dots."""
         result_lines: list[str] = []
         for line in text.splitlines():
-            # Skip lines with carriage return (in-place progress)
             if "\r" in line:
                 continue
             stripped = line.strip()
-            # Skip bare percentage lines
             if _PROGRESS_PCT_LINE_RE.match(line):
                 continue
-            # Skip spinner-only lines
             if stripped and all(c in _SPINNER_CHARS or c.isspace() for c in stripped):
                 continue
-            # Skip lines that are only spinner + short label
             if stripped and stripped[0] in _SPINNER_CHARS:
                 continue
-            # Skip lines that are only dots / ellipsis
             if _PROGRESS_DOTS_LINE_RE.match(line):
                 continue
             result_lines.append(line)
@@ -1427,44 +1220,21 @@ class CLIOutputOptimizer:
         return "\n".join(result_lines)
 
     def _generic_conservative(self, text: str) -> str:
-        """Conservative fallback strategy for unclassified verbose tool
-        output (#137). Applied ONLY when auto-detection lands ``"unknown"``
-        AND the caller opts in via ``filter(..., fallback_strategy="generic")``.
+        """Filter output of unknown type with conservative rules.
 
-        Deliberately more cautious than the type-specific strategies above:
-        every collapse rule is scoped to CONSECUTIVE runs (never a global or
-        non-adjacent dedup, which would silently eat distinct data rows),
-        NEVER touches a line longer than ``_MAX_COLLAPSE_LINE_CHARS``, and
-        always annotates what was removed. Pipeline (order matters):
+        The rules run in this order:
 
-            1. Drop spinner/percentage/dots-only progress noise.
-            2. Collapse consecutive EXACT-duplicate line runs.
-            3. Collapse consecutive MASKED near-duplicate runs (>=5 lines
-               sharing a timestamp/UUID-normalized shape) to first+last+an
-               elision annotation, unless the run contains a distinct file
-               path / URL / UUID / error code.
-            4. Elide the middle of long (>8) contiguous stack-frame blocks,
-               keeping the top 5 + bottom 2 frames per block.
-            5. Collapse blank-line runs of 3+ down to exactly 1.
-            6. Drop lines that are ENTIRELY a timestamp + log level with no
-               message content (never strips a timestamp prefix off a
-               message-bearing line).
+            1. Drop lines that contain only progress.
+            2. Collapse consecutive identical lines.
+            3. Collapse runs of 5 or more lines that differ only in their timestamps to the
+               first and last line, unless a line contains a distinct identifier.
+            4. In blocks of more than 8 stack frames, keep the first 5 and the last 2.
+            5. Collapse three or more consecutive blank lines into one.
+            6. Drop lines that contain only a timestamp and a log level.
 
-        codex adversarial-gate round 4 (2026-07-22): CR-resolution (the
-        former step 1 — collapsing a line to its final rendered segment
-        after the last ``\\r``) was REMOVED entirely, not just narrowed
-        further. It contributed ~0 measured savings (the retry-storm
-        fixture's 90% comes from timestamp-collapse + frame-elision +
-        exact-dup + progress-drop, never from CR overwrite resolution) and
-        was a signal-loss source in every prior round (r1: any lone ``\\r``
-        truncated; r2: a bare ``%``/spinner ANYWHERE in a segment
-        truncated; r3: a single real-data segment merely containing a
-        ``%`` still truncated). Per the convergence guardrail, the whole
-        heuristic CLASS is removed rather than further special-cased: a
-        line containing ``\\r`` now passes through completely unmodified
-        (only universal ``\\r\\n`` -> ``\\n`` normalization still applies,
-        since that is a deterministic encoding fix, never a heuristic
-        guess) — ``field1\\rfield2\\rfield3`` can no longer lose a field.
+        Structured lines and lines of more than ``_MAX_COLLAPSE_LINE_CHARS`` characters are
+        never collapsed. Carriage returns within a line stay, because they can separate
+        fields.
         """
         lines = text.replace("\r\n", "\n").split("\n")
         if not lines:
@@ -1477,14 +1247,10 @@ class CLIOutputOptimizer:
         lines = _drop_timestamp_only_lines(lines)
         return "\n".join(lines)
 
-    # ------------------------------------------------------------------
-    # RTK fallback (optional external binary)
-    # ------------------------------------------------------------------
-
     def _try_rtk(self, text: str) -> Optional[str]:
-        """Try the ``rtk`` binary if available and text > 500 chars.
+        """Filter *text* with the external ``rtk`` program.
 
-        Returns the filtered text string on success, ``None`` otherwise.
+        Returns ``None`` if the program is missing or fails, or if *text* is too short.
         """
         if len(text) <= _RTK_MIN_CHARS:
             return None

@@ -1,4 +1,4 @@
-"""Compression handlers: ingest, read, search, manage documents."""
+"""Handlers that ingest, read, search and delete documents."""
 
 from .. import constants
 from ..account_registry import account_scope
@@ -52,33 +52,28 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
 
     Args:
         context: Server context dict with compressor, persistence, resource_manager, etc.
-        args: Tool arguments containing text, file_id, optional file_path and metadata
+        args: Tool arguments containing file_id, either text or file_url, and optional file_path
+            and metadata
 
     Returns:
         JSON string with ingestion results including compression stats
 
     Raises:
-        ValueError: If validation fails
+        ValueError: If validation fails or the rate limit is exceeded
         RuntimeError: If ingestion fails
-        RateLimitExceededError: If rate limit exceeded (v0.7.0)
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["ingest"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError(
-            "Rate limit exceeded for document ingestion. Please retry in a moment.\n"
-            "Tip: The server allows ~10 ingestions/second to prevent resource exhaustion."
-        )
+        raise ValueError("Rate limit exceeded for document ingestion. Please retry in a moment.")
 
-    # --- Resolve text from inline 'text' or remote 'file_url' ---
     text_arg: str | None = args.get("text")
     file_url: str | None = args.get("file_url")
-    source_url: str | None = None  # stamped on response when file_url is used
+    source_url: str | None = None
 
     if text_arg is not None and file_url is not None:
         raise ValueError(
-            "'text' and 'file_url' are mutually exclusive — provide only one.\n"
+            "'text' and 'file_url' are mutually exclusive. Provide only one.\n"
             "Tip: Use 'text' for inline content or 'file_url' to fetch from a remote HTTPS URL."
         )
 
@@ -102,15 +97,10 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     text: str = text_arg
 
     file_id = args["file_id"]
-    file_path = args.get("file_path")  # Optional file path for sync tracking
+    file_path = args.get("file_path")
     metadata = args.get("metadata")
     scoped_file_id = _scoped_file_id(file_id, args)
 
-    # 2026-07-06 knob-honesty fix (architecture plan Move 5): the schema has
-    # long advertised `skeleton_ratio` but nothing ever read it — an agent
-    # asking for more compression got a silent no-op (same bug class as the
-    # activation-honesty fix). Validate it here; `set_file_skeleton_ratio`
-    # below is what actually makes it take effect.
     skeleton_ratio_arg = args.get("skeleton_ratio")
     if skeleton_ratio_arg is not None and skeleton_ratio_arg != "auto":
         _is_number = isinstance(skeleton_ratio_arg, (int, float)) and not isinstance(
@@ -122,7 +112,6 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                 "Tip: skeleton_ratio must be a number in (0.0, 1.0], or the string 'auto'."
             )
 
-    # Text content length validation (v0.7.0 security hardening)
     text_bytes = len(text.encode("utf-8"))
     if text_bytes > MAX_TEXT_LENGTH_BYTES:
         raise ValueError(
@@ -130,19 +119,17 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
             "Tip: Split large documents into smaller chunks before ingestion."
         )
 
-    # SECURITY: Validate file_path to prevent path traversal (CWE-22)
+    # An unchecked path would allow access outside the allowed directories (CWE-22).
     if file_path:
         try:
-            # PathValidator resolves .., symlinks, and validates against allowed directories
             file_path = context["path_validator"].validate(file_path)
             logger.info(f"File path validated: {file_path}")
         except ValueError as e:
             raise ValueError(
                 f"Invalid file_path: {str(e)}\n"
-                "[TIP] Security: File paths must be within allowed directories to prevent path traversal attacks"
+                "Tip: File paths must be within the allowed directories."
             ) from e
 
-    # Validation
     if not text or len(text.strip()) == 0:
         raise ValueError(
             "text cannot be empty\n"
@@ -161,11 +148,8 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         f"Ingesting document: {scoped_file_id} ({len(text)} chars, {text_bytes / 1024:.1f}KB)"
     )
 
-    # NEW v0.4.1: Provide compression estimate before actual compression
     advisor = CompressionAdvisor()
-    # 2026-07-06: mirror the real ratio the engine will use instead of always
-    # previewing at the hardcoded 0.2 — a caller-supplied skeleton_ratio (or
-    # the "auto"/unset adaptive default) now shapes the estimate too.
+    # Estimate with the ratio that the engine will use.
     _estimate_ratio = skeleton_ratio_arg
     if _estimate_ratio is None or _estimate_ratio == "auto":
         _estimate_ratio = compute_adaptive_ratio(len(text.split()))
@@ -175,14 +159,12 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         f"({estimate.original_tokens} → ~{estimate.estimated_compressed} tokens)"
     )
 
-    # Check resource limits and atomically reserve capacity BEFORE ingestion (ARCH-AUDIT-07)
+    # Reserve capacity before the ingestion, so that parallel calls cannot exceed the limits.
     reservation_token = await reserve_capacity(context, scoped_file_id, text)
     try:
         chunking_strategy, chunking_strategy_used = _resolve_chunking_strategy(args, text)
-        # Thread the (validated) caller-requested ratio through as a
-        # per-document override BEFORE ingest — the baseline skeleton cached
-        # for read_skeleton's cache_stable_prefix is generated INSIDE
-        # ingest_file_async, so the override must already be in place.
+        # ingest_file_async also generates the baseline skeleton for cache_stable_prefix,
+        # so the ratio of this document must be set first.
         context["compressor"].set_file_skeleton_ratio(scoped_file_id, skeleton_ratio_arg)
         skeleton = await context["compressor"].ingest_file_async(
             text, scoped_file_id, metadata, chunking_strategy=chunking_strategy
@@ -203,10 +185,8 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     )
     sync_persisted = await save_sync_metadata(context)
 
-    # Initialize retrieval history
     context["retrieval_history"][scoped_file_id] = []
 
-    # Compare estimate vs actual (v0.4.1+; relative-error grading 2026-07-25)
     actual_ratio = skeleton.compression_ratio
     estimate_accuracy = classify_estimate_accuracy(
         actual=actual_ratio, estimated=estimate.compression_ratio
@@ -218,11 +198,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         else 0.0
     )
 
-    # Surface the honest estimate the advisor already computed. Pre-fix reasoning/
-    # confidence were logged then dropped, so a connected MCP agent got no "is this
-    # worth it?" signal (the activation gap). isinstance guards keep the response
-    # JSON-safe when a test injects a bare Mock estimate — a real CompressionEstimate
-    # always yields str reasoning/confidence + int estimated_compressed.
+    # The type checks keep the response serializable when the advisor omits a field.
     estimate_out: Dict[str, Any] = {
         "estimated_ratio": estimate.compression_ratio,
         "accuracy": estimate_accuracy,
@@ -234,18 +210,13 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     if isinstance(getattr(estimate, "reasoning", None), str):
         estimate_out["reasoning"] = estimate.reasoning
 
-    # Small-doc honesty note (mirrors the REST path). Below ~200 tokens the skeleton
-    # overhead exceeds the savings, so a first-time evaluator sees "it got bigger" and
-    # bounces. Only set when the input is genuinely small AND no real saving landed.
     note = None
     if token_savings_percent <= 0.0 and 0 < skeleton.total_tokens < _SMALL_INPUT_TOKEN_THRESHOLD:
         note = (
-            f"Input too small to compress: at {skeleton.total_tokens} tokens the "
-            "semantic-skeleton overhead exceeds the savings. Compression pays off on "
-            "documents of ~1,000+ tokens — try a larger file to see real savings."
+            f"The input is too small to compress: at {skeleton.total_tokens} tokens the "
+            "skeleton structure adds more tokens than it removes."
         )
 
-    # Build JSON response
     response = {
         "status": "success",
         "file_id": file_id,
@@ -281,13 +252,6 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         logger.warning(f"Cost savings calculation failed for '{file_id}': {exc}")
         response["cost_savings"] = None
 
-    # F12 (2026-05-23 dogfood Sentry-MCP discovery): wire the SavingsTracker
-    # from token_optimization_handlers so `get_savings_report` /
-    # `get_savings_inline` actually see ingest activity. Pre-fix the tracker
-    # was dead infrastructure — never recorded events, so every customer's
-    # session report returned $0 even after real compression. Lazy import to
-    # avoid module-load circularity (token_optimization_handlers imports
-    # from here transitively).
     try:
         from .token_optimization_handlers import _get_tracker
 
@@ -303,7 +267,6 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     except Exception as exc:
         logger.warning(f"SavingsTracker.record failed for '{file_id}': {exc}")
 
-    # Record Prometheus metrics for observability
     try:
         metrics = get_metrics()
         fidelity_label = args.get("fidelity_level", "BALANCED")
@@ -312,7 +275,6 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     except Exception as exc:
         logger.warning(f"Metrics recording failed for '{file_id}': {exc}")
 
-    # Phase 5: Record access and compression replay for optimization
     try:
         compressor = context["compressor"]
         content_type = args.get("content_type", "general")
@@ -325,7 +287,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
 
             fidelity = 0.0
             try:
-                original_text = text  # use resolved text (may have come from file_url)
+                original_text = text
                 if original_text and skeleton.skeleton_text:
                     emb_mgr = compressor.model
                     fidelity = await asyncio.to_thread(
@@ -385,7 +347,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                 metadata={"content_type": content_type},
             )
     except Exception as exc:
-        logger.warning(f"Phase 5 replay/tracking failed for '{file_id}': {exc}")
+        logger.warning(f"Access and replay tracking failed for '{file_id}': {exc}")
 
     if file_path:
         response["file_sync_enabled"] = True
@@ -395,7 +357,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     if source_url is not None:
         response["source_url"] = source_url
 
-    # F6: optional ingest+query in one call
+    # An optional query returns a query-guided skeleton in the same call.
     inline_query = args.get("query")
     if inline_query and skeleton.total_nodes >= 3:
         try:
@@ -407,13 +369,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
                 top_k=args.get("top_k", 5),
                 min_similarity=args.get("min_similarity", 0.35),
             )
-            # F7 (2026-05-23 dogfood Sentry GOTCONTEXT-API-H): the pipeline
-            # dict contains a raw SkeletonResponse dataclass under
-            # "final_skeleton" — embedding it directly here causes json.dumps
-            # below to raise "TypeError: Object of type SkeletonResponse is
-            # not JSON serializable". Project to scalar fields (matching the
-            # handle_read_skeleton response shape) so the inline-query result
-            # is JSON-safe end-to-end.
+            # SkeletonResponse is not JSON serializable, so copy its scalar fields.
             inline_skeleton = query_skeleton_payload["final_skeleton"]
             response["query_skeleton"] = {
                 "total_nodes": inline_skeleton.total_nodes,
@@ -464,29 +420,21 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
     if selection_mode not in valid_modes:
         raise ValueError(
             f"Invalid selection_mode: '{selection_mode}'\n"
-            f"[TIP] Valid modes: {sorted(valid_modes)}"
+            f"Tip: Valid modes: {sorted(valid_modes)}"
         )
-    # query_guided and evidence_aware require an explicit query;
-    # auto resolves the query internally from doc structure when not supplied.
+    # "auto" derives a query from the document structure when none is given.
     if selection_mode in {"query_guided", "evidence_aware"} and not query:
         raise ValueError(
             f"query is required when selection_mode='{selection_mode}'\n"
-            "[TIP] Provide a natural-language query to guide anchor selection."
+            "Tip: Provide a natural-language query to guide anchor selection."
         )
 
     validate_file_id(scoped_file_id, context, must_exist=True, args=args)
 
     logger.info(f"Reading skeleton: {scoped_file_id}")
 
-    # NEW: Check file sync status before reading
-    # v1.34.20 (dogfood F2): suppress the warning when the source file is
-    # absent on this server. That branch fires for every hosted-MCP ingest
-    # that passes file_path — the customer's client-side path naturally
-    # doesn't exist on the Fly container. The staleness warning is meant
-    # for "your file changed locally, refresh" not "we never saw your file
-    # in the first place." Only emit when has_source_file=True (legitimate
-    # local-disk drift, the only case where refresh_document/diff_cached_file
-    # is the right next step).
+    # Without a source file on this machine there is nothing to refresh from, for example
+    # when a remote client sends the path of its own file. In that case there is no warning.
     staleness_warning = None
     if scoped_file_id in context["sync_manager"].file_metadata:
         status = context["sync_manager"].check_file_sync(scoped_file_id)
@@ -508,12 +456,8 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
             else set()
         )
 
-        # F3: Reconstruct raw_text for auto-mode heuristic from stored chunks.
-        # Chunks are sorted by node_id (which encodes insertion order) so the
-        # concatenated text preserves document structure well enough for heading
-        # and finding-count heuristics.
-        # Guard: compressor.chunks may be a Mock or absent in unit-test contexts;
-        # fall back to None (auto resolves to baseline) rather than raising.
+        # The stored chunks are in insertion order, so joining them restores enough of the
+        # document structure for the heuristics of "auto". Without text, "auto" uses baseline.
         raw_text_for_auto: str | None = None
         if selection_mode == "auto":
             try:
@@ -522,11 +466,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
             except (AttributeError, TypeError):
                 raw_text_for_auto = None
 
-        # A3: offload the synchronous CPU-bound pipeline (query encode + skeleton
-        # generation + MMR selection) onto a worker thread so the event loop is
-        # not blocked while one request compresses. Output is unchanged — this is
-        # the same call, just run via asyncio.to_thread (mirrors the _encode_async
-        # pattern ingest already uses).
+        # The pipeline is CPU-bound. A worker thread keeps the event loop responsive.
         pipeline = await asyncio.to_thread(
             run_read_skeleton_pipeline,
             compressor=compressor,
@@ -542,7 +482,6 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
         skeleton_response = pipeline["final_skeleton"]
         await save_refreshed_documents(context)
 
-        # Phase 5: Record access for decay tracking
         try:
             await _call_explicit_optional_method(
                 compressor,
@@ -561,51 +500,21 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
         except Exception as exc:
             logger.warning(f"Access tracking failed for '{file_id}': {exc}")
 
-        # Build JSON response
-        #
-        # N5 contract: `cache_stable_prefix`, whenever present, MUST be query-
-        # independent. It exists so a caller can build a stable KV-cache prefix
-        # across calls with different `query` values (arXiv 2607.15516) — a
-        # value that silently varies per query defeats that prefix cache and,
-        # below ~6x compression, can cost MORE than not compressing at all.
-        #
-        # `_baseline_skeleton_cache` is populated at ingest time and is purely
-        # in-process (semantic_compressor.py:1451) — a worker restart, an
-        # eviction, or an ingest that happened in a different worker are all
-        # routine ways for it to miss. On a miss we RECOMPUTE the baseline
-        # (query-free) skeleton directly from the already-ingested graph via
-        # `_generate_skeleton(file_id)` with no `query` argument (chosen over
-        # silently omitting the field — see semantic_compressor.py:1693 — this
-        # is a pure node-selection/render pass over already-embedded chunks, no
-        # network or model call, so the recompute is cheap even on a cold
-        # cache). If even that fails (e.g. the graph itself is gone), we surface
-        # `cache_stable_prefix: None` rather than hand back a plausible-looking
-        # but query-conditioned value — a consumer can `is None`-check rather
-        # than being silently handed the wrong thing.
+        # `cache_stable_prefix` must not depend on the query: callers use it as a stable
+        # prefix for prompt caching (arXiv 2607.15516). If the cached baseline is missing, for
+        # example after a restart, it is generated again from the graph. If that fails, the
+        # value is None instead of a query-dependent text.
         cache_stable_prefix = skeleton_response.skeleton_text
         if selection_mode != "baseline":
             baseline_cache = getattr(compressor, "_baseline_skeleton_cache", None)
             if isinstance(baseline_cache, dict) and scoped_file_id in baseline_cache:
                 cache_stable_prefix = baseline_cache[scoped_file_id]
             elif isinstance(baseline_cache, dict):
-                # Real cache dict present but missing this file_id — the
-                # routine miss case this fix targets. A compressor without a
-                # dict-shaped `_baseline_skeleton_cache` at all (e.g. a bare
-                # test double) doesn't support this mechanism; leave it as-is
-                # rather than forcing an extra call it never asked for.
                 try:
-                    # A3-style offload: this recompute is a synchronous,
-                    # CPU-bound pass (node selection + render over already-
-                    # embedded chunks). The main pipeline above never calls a
-                    # sync compressor method directly on the event loop for
-                    # exactly this reason (see the `asyncio.to_thread` offload
-                    # a few lines up) -- this recompute must not either, or a
-                    # routine cache miss stalls every other in-flight request.
                     baseline_response = await asyncio.to_thread(
                         compressor._generate_skeleton, scoped_file_id
                     )
                     cache_stable_prefix = baseline_response.skeleton_text
-                    # Write-through: the next miss for this file_id is now a hit.
                     if isinstance(baseline_cache, dict):
                         baseline_cache[scoped_file_id] = cache_stable_prefix
                 except Exception as exc:
@@ -655,10 +564,6 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
         if staleness_warning:
             response["staleness_warning"] = staleness_warning
 
-        # v1.34.28 (F12 class-completion): re-compression on every read_skeleton
-        # call produces real token savings (total → skeleton). Wire the tracker
-        # so agents querying get_savings_report mid-session see this activity.
-        # Same lazy-import + swallow-failure pattern as handle_ingest (v1.34.27).
         try:
             from .token_optimization_handlers import _get_tracker
 
@@ -696,11 +601,7 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
         ValueError: If validation fails
         RuntimeError: If modulation fails
     """
-    # v1.34.30 (F10): accept singular `node_id` as a convenience for the
-    # one-region case — wraps to [node_id]. Customers who try the
-    # singular intuitive call (modulate_region(node_id="x")) now succeed
-    # instead of getting "Input validation error: 'node_ids' is a
-    # required property". Canonical name remains `node_ids`.
+    # `node_id` is a convenience for one region. `node_ids` takes precedence.
     if "node_ids" in args:
         node_ids = args["node_ids"]
     elif "node_id" in args:
@@ -712,9 +613,8 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
         )
     fidelity_str = args.get("fidelity_level", "RAW")
 
-    # Enforce tenant scope on every requested node_id BEFORE existence checks
-    # so out-of-scope node IDs are rejected uniformly as not found without
-    # leaking foreign document or node identifiers.
+    # Check the tenant scope before existence, so that the error does not reveal
+    # identifiers of other tenants.
     scope_kw = _scope_kwargs(args)
     for nid in node_ids:
         nid_file_id = extract_file_id_from_node(nid)
@@ -724,10 +624,8 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
                 "Tip: Use read_skeleton() to see valid node IDs in your scope."
             )
 
-    # Validation
     validate_node_ids(node_ids, context)
 
-    # NEW: Check file sync status before modulating
     file_id = extract_file_id_from_node(node_ids[0]) if node_ids else None
     warning = ""
     if file_id and file_id in context["sync_manager"].file_metadata:
@@ -735,25 +633,23 @@ async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) 
         if not status["in_sync"]:
             visible_id = display_file_id(file_id)
             warning = f"""
-[WARN]  WARNING: Cache may be stale for '{visible_id}'!
+Warning: The cached version of '{visible_id}' may be stale.
 
 {status['reason']}
 
-[TIP] Use refresh_document('{visible_id}') to update
+Tip: Use refresh_document('{visible_id}') to update it.
 
-Proceeding with cached version...
+The cached version is used.
 ---
-
 """
 
-    # Convert string to enum with validation
     try:
         fidelity = FidelityLevel[fidelity_str]
     except KeyError:
         valid_levels = [level.name for level in FidelityLevel]
         raise ValueError(
             f"Invalid fidelity_level: '{fidelity_str}'\n"
-            f"[TIP] Valid levels: {valid_levels}\n"
+            f"Tip: Valid levels: {valid_levels}\n"
             f"   ABSTRACT: ~10 tokens (summary only)\n"
             f"   OUTLINE: ~30 tokens (summary + section markers)\n"
             f"   STRUCTURE: ~50 tokens (headers + entities)\n"
@@ -763,7 +659,7 @@ Proceeding with cached version...
 
     logger.info(f"Modulating {len(node_ids)} nodes at {fidelity_str} fidelity")
 
-    # Track retrieval for blind spot detection (guarded by the same scope check)
+    # Blind spot detection reads this history.
     for node_id in node_ids:
         file_id = extract_file_id_from_node(node_id)
         if not scope_matches(file_id, **scope_kw):
@@ -805,9 +701,9 @@ Proceeding with cached version...
 async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Handle search_semantic tool call.
 
-    v0.9.0: Now returns similarity scores alongside importance (PageRank) scores.
-    - similarity: How well the node matches the search query (cosine similarity)
-    - importance: How central the node is in the document graph (PageRank)
+    Each result has two scores:
+    - similarity: how well the node matches the query
+    - importance: how central the node is in the document graph (PageRank)
 
     Args:
         context: Server context dict
@@ -828,20 +724,14 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
         "Semantic search: %d characters in %s", len(query), scoped_file_id or "scoped files"
     )
 
-    # A3: offload the synchronous CPU-bound retrieval (query encode + cosine /
-    # RRF ranking) onto a worker thread so the event loop is not blocked while
-    # one request searches. Output is unchanged — same calls via asyncio.to_thread
-    # (mirrors the _encode_async pattern ingest already uses).
+    # The retrieval is CPU-bound. A worker thread keeps the event loop responsive.
     compressor = context["compressor"]
-    # Fallback label when the ranker doesn't surface a per-call score_type
-    # (older/stub compressor or a test Mock without the typed API): mirror the
-    # pre-Path-G behavior — Path C is RRF, everything else cosine.
+    # Label for a compressor that does not report a score type. Ranker "c" always uses
+    # reciprocal rank fusion (RRF).
     _fallback_score_type = "rrf" if _f11_ranker_path() == "c" else "cosine"
 
     def _valid_score_type(candidate: object) -> str:
-        # Value-validate rather than presence-detect: a unittest.mock.Mock
-        # auto-vivifies any attribute, so `getattr(mock, "score_type")` is a
-        # Mock, not a str — accept only the known labels, else fall back.
+        # Accept only known labels, because a compressor can return any object here.
         return candidate if candidate in ("cosine", "rrf") else _fallback_score_type
 
     if evidence_aware:
@@ -854,16 +744,11 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
             file_filter=file_filter,
         )
         search_results = _scope_filtered_results(evidence.scores, args)
-        # retrieve_evidence surfaces the per-call ranker label (Path G gate may
-        # have fused or fallen back). Read + value-validate it.
         _ranker_score_type = _valid_score_type(getattr(evidence, "score_type", None))
     else:
         evidence = None
-        # Prefer the typed ranker so Path G reports "rrf" only when the gate
-        # actually fused for THIS query, "cosine" when it fell back to dense
-        # (blocker-3 fix). The typed method returns (results, score_type); only
-        # trust it when it returns exactly that shape with a known label —
-        # otherwise (stub / Mock) use the plain call + fallback label.
+        # Ranker "g" decides for each query whether to fuse, so prefer the method that reports
+        # the score type together with the results.
         typed_fn = getattr(compressor, "search_semantic_with_scores_typed", None)
         raw_results = None
         _ranker_score_type = _fallback_score_type
@@ -890,21 +775,9 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
     search_results = _temporal_filter_search_results(context, search_results, args)[:top_k]
     await save_refreshed_documents(context)
 
-    # Council patch P2: score_type field distinguishes RRF from cosine scores.
-    # Callers must NOT treat RRF scores as cosine similarity values.
-    #
-    # Audit P2-3: the label is a function of the ACTIVE RANKER PATH only, NOT of
-    # evidence_aware. retrieve_evidence() (the evidence_aware path) goes through
-    # the typed ranker too, so under Path C its scores are RRF.
-    #
-    # Blocker-3 fix (2026-07-08 codex review): under Path G the label is
-    # PER-CALL — "rrf" iff the gate fused for THIS query, else "cosine". We now
-    # take the label from what the ranker ACTUALLY ran (typed API /
-    # EvidenceResult.score_type), never a hardcoded `== "c"` check. Path "a" and
-    # "c" labels are unchanged (typed ranker returns "cosine"/"rrf" for them).
+    # An RRF score is not a cosine similarity. The label tells callers which one they receive.
     _score_type = _ranker_score_type
 
-    # Build structured results with both similarity and importance
     results = []
     for node_id, similarity_score in search_results:
         node = context["compressor"].chunks[node_id]
@@ -912,20 +785,19 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
         results.append(
             {
                 "node_id": node_id,
-                "similarity": round(similarity_score, 3),  # Query match score
-                "score_type": _score_type,  # "cosine" (Path A) or "rrf" (Path C)
-                "importance": round(node.importance, 3),  # PageRank centrality
+                "similarity": round(similarity_score, 3),
+                "score_type": _score_type,
+                "importance": round(node.importance, 3),
                 "summary": summary,
                 "tokens": node.metadata.get("tokens", 0),
             }
         )
 
-    # Build JSON response
     response = {
         "query": query,
         "file_id": file_id,
         "evidence_aware": evidence_aware,
-        "score_type": _score_type,  # Top-level: callers can detect Path A→C fallback
+        "score_type": _score_type,
         "total_results": len(results),
         "results": results,
         "tip": "Use modulate_region() with node_ids to retrieve full content",
@@ -953,7 +825,6 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
             "message": evidence.message,
         }
 
-    # Phase 5: Record access for decay tracking
     try:
         compressor = context["compressor"]
         if hasattr(compressor, "_access_tracker"):
@@ -1063,7 +934,7 @@ async def handle_list_documents(context: HandlerContext, args: Dict[str, Any]) -
     """
     logger.info("Listing all ingested documents")
 
-    # Get all unique file_ids from chunks (supports both text and code node formats)
+    # The chunk keys cover both text and code node formats.
     file_ids = sorted(
         _scope_filtered_file_ids(list(collect_file_ids(context["compressor"].chunks.keys())), args)
     )
@@ -1074,10 +945,9 @@ async def handle_list_documents(context: HandlerContext, args: Dict[str, Any]) -
 
 No documents ingested yet.
 
-[TIP] Use ingest_context(text, file_id) to add documents.
+Tip: Use ingest_context(text, file_id) to add documents.
 """
 
-    # Build structured inventory
     documents = []
     for internal_file_id in sorted(file_ids):
         stats = context["compressor"].get_stats(internal_file_id)
@@ -1096,7 +966,6 @@ No documents ingested yet.
         }
         documents.append(doc_info)
 
-    # Format output
     result_lines = ["[DOC] Document Inventory\n"]
     result_lines.append(f"Total documents: {len(documents)}\n")
 
@@ -1111,7 +980,6 @@ No documents ingested yet.
             f"   Tokens: {doc['total_tokens']:,} → {doc['skeleton_tokens']:,} ({doc['compression_ratio']:.1f}x compression)"
         )
 
-        # Include relevant metadata
         if "author" in doc["metadata"]:
             result_lines.append(f"   Author: {doc['metadata']['author']}")
         if "date" in doc["metadata"]:
@@ -1120,9 +988,9 @@ No documents ingested yet.
             tags = ", ".join(doc["metadata"]["tags"][:3])
             result_lines.append(f"   Tags: {tags}")
 
-        result_lines.append("")  # Blank line between documents
+        result_lines.append("")
 
-    result_lines.append("[TIP] Next steps:")
+    result_lines.append("Next steps:")
     result_lines.append("  - read_skeleton(file_id) - View compressed structure")
     result_lines.append("  - search_semantic(query) - Find relevant content")
     result_lines.append("  - get_stats(file_id) - Detailed statistics")
@@ -1147,7 +1015,6 @@ async def handle_delete_document(context: HandlerContext, args: Dict[str, Any]) 
     scoped_file_id = _scoped_file_id(file_id, args)
     confirm = args.get("confirm", False)
 
-    # Validation
     validate_file_id(scoped_file_id, context, must_exist=True, args=args)
 
     if not confirm:
@@ -1157,9 +1024,9 @@ async def handle_delete_document(context: HandlerContext, args: Dict[str, Any]) 
 You are about to delete document: {file_id}
 
 This will:
-  -Remove all {len(chunks_for_file(context['compressor'].chunks, scoped_file_id))} semantic nodes from memory
-  -Delete persistent storage (cannot be undone)
-  -Clear retrieval history for this document
+  - Remove all {len(chunks_for_file(context['compressor'].chunks, scoped_file_id))} semantic nodes from memory
+  - Delete persistent storage (cannot be undone)
+  - Clear retrieval history for this document
 
 To proceed, call again with confirm=true:
   delete_document(file_id="{file_id}", confirm=true)
@@ -1169,7 +1036,6 @@ Tip: Use list_documents() to see all available documents first
 
     logger.info(f"Deleting document: {scoped_file_id}")
 
-    # Get stats before deletion
     stats = context["compressor"].get_stats(scoped_file_id)
     node_count = stats["total_nodes"]
 
@@ -1178,7 +1044,7 @@ Tip: Use list_documents() to see all available documents first
     try:
         persistence_deleted = bool(persistence.delete_document(scoped_file_id))
         if persistence_deleted:
-            logger.info(f"[OK] Deleted {file_id} from persistent storage")
+            logger.info(f"Deleted {file_id} from persistent storage")
         elif _defines(persistence, "has_persisted_document") and persistence.has_persisted_document(
             scoped_file_id
         ):
@@ -1189,22 +1055,16 @@ Tip: Use list_documents() to see all available documents first
         logger.error(f"Failed to delete {file_id} from storage: {exc}")
         return "[ERROR] DELETE failed in persistent storage. Please retry the deletion."
 
-    # IMPORTANT: compressor.chunks, compressor.graphs, and
-    # compressor.file_metadata are properties on CodeCompressionAdapter
-    # that return *copies* of the underlying dicts.  Direct del on those
-    # copies is a no-op against the real storage.  Use
-    # delete_document_from_memory when available; fall back to direct
-    # mutation only when the compressor exposes real dicts (plain
-    # SemanticCompressor).
+    # CodeCompressionAdapter exposes chunks, graphs and file_metadata as copies, so deleting
+    # from them has no effect. Use delete_document_from_memory where it exists, and change
+    # the dictionaries directly only on a plain SemanticCompressor.
     memory_error: Exception | None = None
     bundles_deleted = 0
     try:
         compressor = context["compressor"]
         if hasattr(compressor, "delete_document_from_memory"):
-            # CodeCompressionAdapter path — mutates real underlying dicts
             compressor.delete_document_from_memory(scoped_file_id)
         else:
-            # SemanticCompressor path — chunks/graphs/file_metadata are real dicts
             chunks_to_delete = [k for k, _ in chunks_for_file(compressor.chunks, scoped_file_id)]
             for chunk_id in chunks_to_delete:
                 del compressor.chunks[chunk_id]
@@ -1215,7 +1075,6 @@ Tip: Use list_documents() to see all available documents first
             if hasattr(compressor, "purge_document_caches"):
                 compressor.purge_document_caches(scoped_file_id)
 
-        # Remove retrieval history (plain dict on context — safe to mutate directly)
         context["retrieval_history"].pop(scoped_file_id, None)
         bundles = context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
         bundles_deleted = bundles.forget_document(scoped_file_id)
@@ -1225,14 +1084,12 @@ Tip: Use list_documents() to see all available documents first
                     compressor, store, "forget_document", scoped_file_id
                 )
 
-        logger.info(f"[OK] Removed {file_id} from memory ({node_count} nodes)")
+        logger.info(f"Removed {file_id} from memory ({node_count} nodes)")
 
     except Exception as e:
         logger.error(f"Failed to delete {file_id} from memory: {e}")
         memory_error = e
 
-    # Unregister from resource manager
-    # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
     resource_unregistered = False
     try:
         await context["resource_manager"].unregister_document_async(scoped_file_id)
@@ -1240,16 +1097,14 @@ Tip: Use list_documents() to see all available documents first
     except Exception as e:
         logger.warning(f"Failed to unregister {file_id} from resource manager: {e}")
 
-    # Clean up version history independently of file sync metadata
+    # Version history and sync metadata are removed independently: one can fail without the other.
     versions_deleted = False
     try:
-        # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
         await context["version_manager"].delete_versions_async(scoped_file_id)
         versions_deleted = True
     except Exception as e:
         logger.warning(f"Failed to delete version history for {file_id}: {e}")
 
-    # Clean up file sync metadata independently
     sync_saved = False
     try:
         context["sync_manager"].remove_metadata(scoped_file_id)
@@ -1260,10 +1115,10 @@ Tip: Use list_documents() to see all available documents first
             )
         )
         if sync_saved:
-            logger.info(f"[OK] Cleaned up file sync metadata for {file_id}")
+            logger.info(f"Cleaned up file sync metadata for {file_id}")
         else:
             logger.warning(
-                f"[WARN] Removed sync metadata in memory for {file_id}, but persisting updated sync metadata failed"
+                f"Removed sync metadata in memory for {file_id}, but persisting updated sync metadata failed"
             )
     except Exception as e:
         logger.warning(f"Failed to clean up file sync data for {file_id}: {e}")
@@ -1282,20 +1137,20 @@ Tip: Use list_documents() to see all available documents first
         cleared_items.append("  -Persistent storage (ChromaDB/JSON)")
     else:
         warnings.append(
-            "[WARN] Persistent storage deletion was not confirmed; document may reappear on restart."
+            "Warning: Persistent storage deletion was not confirmed; document may reappear on restart."
         )
     if resource_unregistered:
         cleared_items.append("  -Resource manager")
     else:
-        warnings.append("[WARN] Resource manager unregistration was not confirmed.")
+        warnings.append("Warning: Resource manager unregistration was not confirmed.")
     if versions_deleted:
         cleared_items.append("  -Version history")
     else:
-        warnings.append("[WARN] Version history deletion was not confirmed.")
+        warnings.append("Warning: Version history deletion was not confirmed.")
     if sync_saved:
         cleared_items.append("  -File sync metadata")
     else:
-        warnings.append("[WARN] File sync metadata persistence after deletion was not confirmed.")
+        warnings.append("Warning: File sync metadata persistence after deletion was not confirmed.")
 
     storage_summary = "Cleared from:\n" + "\n".join(cleared_items)
     if warnings:
@@ -1310,13 +1165,13 @@ Memory freed: ~{node_count * 2}KB (estimated)
 
 {storage_summary}
 
-[TIP] Remaining documents: {len(collect_file_ids(context["compressor"].chunks.keys()))}
-   Use list_documents() to see what's left.
+Remaining documents: {len(collect_file_ids(context["compressor"].chunks.keys()))}
+Tip: Use list_documents() to see them.
 """
 
 
 async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle adapt_to_context_window tool call (JSCCM-inspired).
+    """Handle adapt_to_context_window tool call.
 
     Args:
         context: Server context dict
@@ -1335,7 +1190,6 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
     max_tokens = args.get("max_tokens", 100000)
     query_priority = args.get("query_priority", 0.5)
 
-    # Validation
     validate_file_id(scoped_file_id, context, must_exist=True, args=args)
     validate_token_count(available_tokens, max_tokens)
 
@@ -1360,12 +1214,12 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
     except Exception as e:
         raise RuntimeError(
             f"Failed to adapt to context window: {str(e)}\n"
-            "Tip: This is a JSCCM-inspired feature. Check that the document exists and token counts are valid."
+            "Tip: Check that the document exists and the token counts are valid."
         ) from e
 
 
 async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle multilevel_encode tool call (JSCCM-inspired).
+    """Handle multilevel_encode tool call.
 
     Args:
         context: Server context dict
@@ -1382,7 +1236,6 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
     scoped_file_id = _scoped_file_id(file_id, args)
     available_tokens = args["available_tokens"]
 
-    # Validation
     validate_file_id(scoped_file_id, context, must_exist=True, args=args)
     validate_token_count(available_tokens)
 
@@ -1398,6 +1251,5 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
     except Exception as e:
         raise RuntimeError(
             f"Failed to generate multi-level encoding: {str(e)}\n"
-            "Tip: This JSCCM-inspired feature requires Main + Auxiliary + Detail branches.\n"
-            "   Try with at least 1000 tokens available for meaningful output."
+            "Tip: Try at least 1000 available tokens."
         ) from e

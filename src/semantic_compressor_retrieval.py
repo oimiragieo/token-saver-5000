@@ -1,4 +1,4 @@
-"""Read, search, and evidence retrieval mixin for SemanticCompressor."""
+"""Search, evidence retrieval and statistics for SemanticCompressor."""
 
 import math
 import re
@@ -39,18 +39,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         query: Optional[str] = None,
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
     ) -> str:
-        """
-        MCP Tool: read_skeleton
-
-        Returns the compressed skeleton view of a document.
-        ~80-95% token savings vs raw text.
+        """Return the skeleton of a document.
 
         Args:
             file_id: Document identifier previously ingested.
             query: Optional retrieval query for query-guided skeleton.
-            selection_strategy: Node-selection algorithm (``"auto"``,
-                ``"mig"``, or ``"pagerank"``).  Defaults to ``"auto"``
-                which preserves pre-v1.11.0 behaviour.
+            selection_strategy: Node-selection algorithm: ``"auto"``, ``"mig"`` or
+                ``"pagerank"``.
         """
         skeleton = self._generate_skeleton(
             file_id, query=query, selection_strategy=selection_strategy
@@ -66,28 +61,17 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         expansion_factor: int = 2,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> EvidenceResult:
-        """
-        Retrieve evidence with insufficiency detection.
+        """Retrieve the nodes that match a query and report whether they are sufficient.
 
-        If best similarity is below threshold, run a broader retrieval pass.
+        If the best similarity is below the threshold, more candidates are retrieved.
         """
         if not query or not query.strip():
             raise ValueError("query must be non-empty")
         if top_k <= 0:
             raise ValueError("top_k must be > 0")
 
-        # Audit re-fix (supersedes the P1-3 RRF-threshold branch): sufficiency
-        # must reflect relevance MAGNITUDE, not rank-fusion POSITION. The prior
-        # fix gated on the RRF fusion score under Path C, but RRF encodes only
-        # rank position — the rank-1 node of ANY non-empty doc has RRF
-        # >= 1/(k+1) ≈ 0.0164, so 0.0164 >= 0.015 was unconditionally True and
-        # `sufficient` was True for EVERY query, including irrelevant ones.
-        #
-        # Correct gate: threshold sufficiency on the DENSE COSINE similarity of
-        # the top-ranked candidate against the cosine bar (min_similarity),
-        # REGARDLESS of whether the RANKING method is cosine (Path A) or RRF
-        # (Path C). RRF stays as the ordering method under Path C; only the
-        # SUFFICIENCY decision uses cosine magnitude.
+        # Sufficiency depends on the cosine similarity, whichever ranker is active. An RRF
+        # score encodes only the rank, so its best value is high for irrelevant queries too.
         effective_threshold = min_similarity
 
         initial_scores, initial_score_type = self.search_semantic_with_scores_typed(
@@ -108,9 +92,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 top_k=expanded_k,
                 file_filter=file_filter,
             )
-            # Broadening top_k cannot change the document-wide max cosine, but the
-            # re-query keeps the contract (more candidates surfaced) and a fresh
-            # cosine read guards against any candidate-set drift between calls.
+            # The documents can change between the two calls, so the best value is read again.
             best_cosine = self._max_dense_cosine(query, file_id, file_filter)
             sufficient = best_cosine >= effective_threshold
 
@@ -126,9 +108,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         return EvidenceResult(
             node_ids=node_ids,
             scores=final_scores,
-            # best_score reports the cosine magnitude the sufficiency decision is
-            # made on — NOT the (Path C) RRF fusion score. final_scores still
-            # carries the ranking-method scores for callers that inspect ordering.
+            # best_score is a cosine similarity. final_scores can contain RRF scores.
             sufficient=sufficient,
             best_score=best_cosine,
             threshold=effective_threshold,
@@ -138,7 +118,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         )
 
     def _score_dense_block(self, q_arr: np.ndarray, block: Sequence[SemanticNode]) -> List[float]:
-        """Score a homogeneous-dtype <=256-row block with finite-row pre-filtering."""
+        """Score at most 256 nodes of one dtype. Nodes with non-finite values score NaN."""
         block_raw = np.asarray([node.embedding for node in block])
         if block_raw.ndim != 2 or block_raw.shape[1] != q_arr.shape[1]:
             raise ValueError("Candidate embeddings must form a 2D array")
@@ -158,7 +138,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def _batched_dense_cosine(
         self, query_embedding: Any, nodes: Sequence[SemanticNode]
     ) -> List[float]:
-        """Score nodes against query_embedding in bounded <=256-row blocks preserving input dtype."""
+        """Score nodes against query_embedding in blocks of at most 256 rows."""
         block_size = min(_MAX_DENSE_RETRIEVAL_BLOCK_SIZE, max(1, int(_SIMILARITY_BLOCK_SIZE)))
         q_raw = np.asarray(query_embedding)
         q_arr = q_raw.reshape(1, -1) if q_raw.ndim == 1 else q_raw
@@ -223,13 +203,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         file_id: Optional[str] = None,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> float:
-        """Return the max dense cosine similarity of ``query`` vs candidate nodes.
+        """Return the highest cosine similarity between ``query`` and the candidate nodes.
 
-        This is the relevance-MAGNITUDE signal the sufficiency gate thresholds on
-        (see ``retrieve_evidence``). It mirrors the dense-ranking branch of
-        ``search_semantic_with_scores`` but returns only the top cosine value, so
-        the sufficiency decision is independent of the active ranking method
-        (cosine Path A or RRF Path C).
+        The value does not depend on the active ranker.
 
         Args:
             query: Search query.
@@ -237,15 +213,14 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             file_filter: Optional test for the documents that may be ranked.
 
         Returns:
-            Max cosine similarity in [-1.0, 1.0], or 0.0 when no candidates exist.
+            Max cosine similarity in [-1.0, 1.0], or 0.0 when there are no candidates or the
+            query embedding is not finite.
         """
         candidate_nodes = [node for _, node in self._candidate_nodes(file_id, file_filter)]
         if not candidate_nodes:
             return 0.0
 
         query_embedding = self.model.encode([query])[0]
-        # Guard a degenerate (NaN/Inf) query embedding so this returns 0.0
-        # relevance instead of propagating NaN into the sufficiency gate. (#134)
         if not np.isfinite(query_embedding).all():
             return 0.0
         sims = self._batched_dense_cosine(query_embedding, candidate_nodes)
@@ -261,7 +236,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         top_k: int = 5,
         min_similarity: float = 0.35,
     ) -> str:
-        """Generate skeleton anchored by query evidence and include sufficiency diagnostics."""
+        """Generate a skeleton anchored by query evidence, with the evidence status on top."""
         evidence = self.retrieve_evidence(
             query=query,
             file_id=file_id,
@@ -289,17 +264,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def modulate_region(
         self, node_ids: List[str], fidelity_level: FidelityLevel = FidelityLevel.RAW
     ) -> str:
-        """
-        Step 3: The Modulator (Adaptive Fidelity)
+        """Return the content of nodes at the requested level of detail.
 
-        Returns content at requested fidelity level:
-        - ABSTRACT: 1-sentence summary (~10 tokens)
-        - OUTLINE: Summary + section markers (~30 tokens)
-        - STRUCTURE: Headers + key entities (~50 tokens)
-        - DETAILED: Summary + entities + key excerpts (~100 tokens)
-        - RAW: Full original text (variable, typically 200-500 tokens)
-
-        Inspired by JSCCM's adaptive modulation strategy.
+        - ABSTRACT: short summary
+        - OUTLINE: summary, position and key terms
+        - STRUCTURE: summary, entities, token count and importance
+        - DETAILED: summary, entities and the first sentences
+        - RAW: full original text
 
         Args:
             node_ids: List of node IDs to retrieve
@@ -319,15 +290,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             node = self.chunks[node_id]
 
             if fidelity_level == FidelityLevel.ABSTRACT:
-                # Level 1: Just a summary (~10 tokens)
                 summary = self._generate_summary(node.text, max_length=100)
                 output_lines.append(f"[{node_id}] Abstract:\n  {summary}\n")
 
             elif fidelity_level == FidelityLevel.OUTLINE:
-                # Level 2: Summary + position context (~30 tokens)
                 summary = self._generate_summary(node.text, max_length=120)
                 position = node.metadata.get("position", "?")
-                entities = ", ".join(node.metadata["entities"][:2])  # Top 2 entities
+                entities = ", ".join(node.metadata["entities"][:2])
 
                 output_lines.append(f"[{node_id}] Outline:")
                 output_lines.append(f"  Position: Section {position}")
@@ -337,7 +306,6 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 output_lines.append("")
 
             elif fidelity_level == FidelityLevel.STRUCTURE:
-                # Level 3: Summary + entities + metadata (~50 tokens)
                 summary = self._generate_summary(node.text, max_length=150)
                 entities = ", ".join(node.metadata["entities"])
 
@@ -348,11 +316,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 output_lines.append(f"  Importance: {node.importance:.3f}\n")
 
             elif fidelity_level == FidelityLevel.DETAILED:
-                # Level 4: Summary + entities + key excerpts (~100 tokens)
                 summary = self._generate_summary(node.text, max_length=200)
                 entities = ", ".join(node.metadata["entities"])
 
-                # Extract first 2-3 sentences as excerpt
                 sentences = re.split(r"(?<=[.!?])\s+", node.text)
                 excerpt = " ".join(sentences[: min(3, len(sentences))])
                 if len(excerpt) > 300:
@@ -367,7 +333,6 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 )
 
             else:  # FidelityLevel.RAW
-                # Level 5: Full content (variable tokens)
                 output_lines.append(f"[{node_id}] Full Content:")
                 output_lines.append("--- BEGIN ---")
                 output_lines.append(node.text)
@@ -378,39 +343,29 @@ class SemanticCompressorRetrievalMixin(CompressorState):
 
         return "\n".join(output_lines)
 
-    # ------------------------------------------------------------------
-    # F11 Path C — BM25 + Reciprocal Rank Fusion helpers
-    # ------------------------------------------------------------------
-
     def _bm25_scores_for_nodes(
         self,
         query: str,
         candidate_nodes: List[Tuple[str, "SemanticNode"]],
     ) -> List[Tuple[str, float]]:
-        """Compute BM25Okapi scores for a file_id-filtered candidate set.
+        """Compute BM25 scores for a set of candidate nodes.
 
-        IMPORTANT (council patch P1): receives the SAME file_id-filtered
-        candidate_nodes as the dense ranker — NEVER scores self.chunks globally.
-        Scoring the entire corpus would pollute IDF with documents unrelated to
-        the current file_id, degrading both BM25 precision and RRF fusion quality.
-
-        Uses raw node text (node.text) per the Phase 7c-3 lesson: compressed
-        skeleton text contains [HIDDEN] placeholders that produce near-meaningless
-        BM25 IDF vectors. Raw text is the correct scoring surface.
+        The candidates must be the same as for the dense ranking. Other documents would
+        distort the inverse document frequencies. The scores use the original text, because
+        skeletons contain placeholders for hidden nodes.
 
         Args:
             query: Search query string.
-            candidate_nodes: List of (node_id, SemanticNode) for the file_id scope.
+            candidate_nodes: List of (node_id, SemanticNode) to score.
 
         Returns:
             List of (node_id, bm25_score) sorted descending.
-            Nodes with score=0 are excluded (zero-score nodes are noise in RRF).
+            Nodes with a score of 0 are excluded.
         """
         if not candidate_nodes:
             return []
 
         node_ids = [nid for nid, _ in candidate_nodes]
-        # Use raw text (not compressed skeleton) — Phase 7c-3 lesson.
         texts = [node.text for _, node in candidate_nodes]
 
         raw_scores = _bm25_score_texts(query, texts)
@@ -428,27 +383,21 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         k: int = _RRF_K,
         top_k: int = 5,
     ) -> List[Tuple[str, float]]:
-        """Reciprocal Rank Fusion (Cormack, Clarke, Buettcher — SIGIR 2009).
+        """Combine two rankings with reciprocal rank fusion (Cormack et al., SIGIR 2009).
 
         RRF(d) = Σ_r  1 / (k + rank_r(d))
 
-        Score-agnostic: cosine and BM25 magnitudes are ignored; only rank
-        position matters. k=60 is the SOTA empirically validated default
-        (arxiv 2210.11934; BigDataBoutique 2026; original Cormack 2009 paper).
-
-        Degrades gracefully to dense-only when bm25_ranked is empty — identical
-        to current Path A behavior, zero regression risk on sparse queries.
+        Only the ranks matter, not the scores. If ``bm25_ranked`` is empty, the order of
+        the dense ranking is kept.
 
         Args:
             dense_ranked: (node_id, cosine_score) sorted descending.
             bm25_ranked:  (node_id, bm25_score) sorted descending.
-            k: RRF constant (default 60, tunable via _RRF_K env var).
+            k: RRF constant.
             top_k: Number of top results to return.
 
         Returns:
-            (node_id, rrf_score) sorted descending. rrf_score is NOT a cosine
-            value — callers must check score_type in the handler response to
-            distinguish Path A (cosine) from Path C (rrf).
+            (node_id, rrf_score) sorted descending. An RRF score is not a cosine similarity.
         """
         rrf_scores: Dict[str, float] = {}
         for rank, (node_id, _) in enumerate(dense_ranked, start=1):
@@ -457,10 +406,6 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             rrf_scores[node_id] = rrf_scores.get(node_id, 0.0) + 1.0 / (k + rank)
         fused = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
         return fused[:top_k]
-
-    # ------------------------------------------------------------------
-    # Public search interface
-    # ------------------------------------------------------------------
 
     def _candidate_nodes(
         self,
@@ -489,37 +434,27 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         top_k: int = 5,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> Tuple[List[Tuple[str, float]], str]:
-        """Ranker dispatch that ALSO reports what it actually ran.
+        """Rank nodes for a query and report which kind of score was used.
 
-        Returns ``(ranked, score_type)`` where ``score_type`` is:
-          - "cosine" — Path A (default), OR Path G when the gate stayed closed
-            (dense-only fallback);
-          - "rrf" — Path C (unconditional fusion), OR Path G when the gate
-            opened and BM25+RRF fusion was applied.
-
-        This is the single source of truth for the F11 dispatch. The public
-        ``search_semantic_with_scores`` wraps it and discards the label (its
-        return shape is UNCHANGED). ``retrieve_evidence`` uses it to surface the
-        per-call label on ``EvidenceResult.score_type`` so the MCP handler can
-        label the wire ``score_type`` from what ACTUALLY ran under Path G
-        (blocker-3 fix, 2026-07-08 codex review) instead of a hardcoded
-        ``== "c"`` check.
+        ``F11_RANKER_PATH`` selects the ranker:
+          - "a" (default): cosine similarity of the embeddings
+          - "c": cosine and BM25 rankings combined with reciprocal rank fusion (RRF)
+          - "g": like "c" if the query contains lexical signals, otherwise like "a"
 
         Args:
             query: Search query
             file_id: Optional file to search within
             top_k: Number of results to return
+            file_filter: Optional test for the documents that may be ranked
 
         Returns:
-            (ranked (node_id, score) tuples, score_type). Under a "cosine"
-            score_type the scores are cosine similarity in [-1.0, 1.0]; under
-            "rrf" they are RRF scores (NOT bounded to [0, 1]).
+            (ranked (node_id, score) tuples, score_type). ``score_type`` is "cosine" for
+            similarities in [-1.0, 1.0] or "rrf" for RRF scores.
         """
         candidate_nodes = self._candidate_nodes(file_id, file_filter)
         if not candidate_nodes:
             return [], "cosine"
 
-        # --- Dense (cosine) ranking — always computed ---
         query_embedding = self.model.encode([query])[0]
         sims = self._batched_dense_cosine(query_embedding, [node for _, node in candidate_nodes])
         dense_ranked: List[Tuple[str, float]] = [
@@ -527,47 +462,30 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         ]
         dense_ranked.sort(key=lambda x: x[1], reverse=True)
 
-        # --- Retrieval depth: pull a larger candidate POOL only when the
-        # optional cross-encoder rerank is on (#187), so it has candidates to
-        # promote; otherwise exactly top_k -> byte-identical to the pre-rerank
-        # path (RERANK_ENABLED defaults OFF). ---
+        # The reranker needs a larger pool than top_k, so that it can promote candidates.
         rerank_on = constants.RERANK_ENABLED
         pool_k = max(top_k, constants.RERANK_POOL_SIZE) if rerank_on else top_k
 
-        # --- Path dispatch (produces `ranked` + `score_type`) ---
         if _f11_ranker_path() == "c":
-            # Path C: BM25 + RRF hybrid — unconditional fusion (HOLD as of
-            # 2026-07-08; see docs/audits/2026-07-08-f11-retrieval-fusion-ideas.md).
-            # Council patch P1: BM25 receives the SAME file_id-filtered
-            # candidate_nodes, never self.chunks globally (cross-document IDF
-            # pollution prevention).
             bm25_ranked = self._bm25_scores_for_nodes(query, candidate_nodes)
             ranked = self._rrf_fuse(dense_ranked, bm25_ranked, k=_RRF_K, top_k=pool_k)
             score_type = "rrf"
         elif _f11_ranker_path() == "g" and _gate_should_fuse_g(query):
-            # Path G: gated fusion (design memo idea #1, EXPERIMENTAL) — fuse
-            # only when the query has provable lexical signal; otherwise degrade
-            # to Path A dense-only. The gate is query-shape only (#267) so it is
-            # checked BEFORE computing BM25 — a closed NL query never pays for, or
-            # can fail inside, BM25 scoring (codex 2026-07-10).
+            # The gate looks only at the query, so BM25 is not computed when it is closed.
             bm25_ranked = self._bm25_scores_for_nodes(query, candidate_nodes)
             ranked = self._rrf_fuse(dense_ranked, bm25_ranked, k=_RRF_K, top_k=pool_k)
             score_type = "rrf"
         else:
-            # Path A (default), or Path G with the gate closed: dense-only.
             ranked = dense_ranked[:pool_k]
             score_type = "cosine"
 
-        # --- Optional recall-gated cross-encoder rerank (#187, default-OFF) ---
-        # No-op unless RERANK_ENABLED; reorders the pool, then the top_k truncation
-        # below applies to either the reranked or the original order.
         if rerank_on:
             ranked = self._rerank_pool(query, ranked)
 
         return ranked[:top_k], score_type
 
     def _get_rerank_scorer(self):
-        """Lazily build + cache the ONNX cross-encoder scorer (#187, default-OFF)."""
+        """Return the cross-encoder scorer and create it on first use."""
         scorer = getattr(self, "_rerank_scorer", None)
         if scorer is None:
             from .cross_encoder_scorer import CrossEncoderScorer
@@ -577,13 +495,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         return scorer
 
     def _rerank_pool(self, query: str, ranked: List[Tuple[str, float]]) -> List[Tuple[str, float]]:
-        """Recall-gated cross-encoder reorder of the retrieved pool (#187).
+        """Reorder the retrieved candidates with the cross-encoder.
 
-        Delegates the pure gate/reorder to ``reranker_gate.rerank_candidates`` with
-        the lazily-built ONNX cross-encoder scorer. ``text_of`` pulls each node's
-        chunk text; ``score_of`` is the first-stage retrieval score (for the
-        confidence-skip). FAIL-SAFE: any failure (model load, scoring) falls back
-        to the input retrieval order — reranking must never break retrieval.
+        If the model cannot be loaded or scoring fails, the retrieval order is kept.
         """
         try:
             reordered, _did = rerank_candidates(
@@ -595,7 +509,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 config=RerankConfig(enabled=True, pool_size=constants.RERANK_POOL_SIZE),
             )
             return reordered
-        except Exception:  # pragma: no cover — rerank must never break retrieval
+        except Exception:  # pragma: no cover
             logger.warning("rerank_pool failed; using retrieval order", exc_info=True)
             return ranked
 
@@ -606,35 +520,17 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         top_k: int = 5,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> List[Tuple[str, float]]:
-        """Ranker dispatch — respects F11_RANKER_PATH env var.
-
-        Path "a" (default): dense cosine only (backward compatible).
-        Path "c": BM25 + Reciprocal Rank Fusion hybrid (F11 Path C plan; HOLD).
-        Path "g": Gated fusion (EXPERIMENTAL) — fuses BM25+RRF only when the
-            query has provable lexical signal, else Path A dense-only. See
-            docs/audits/2026-07-08-f11-retrieval-fusion-ideas.md section 2.
-
-        Thin wrapper over ``search_semantic_with_scores_typed`` — return shape is
-        UNCHANGED (list of tuples). Callers that need the score_type label call
-        the typed method directly.
-
-        New in v0.9.0: Returns similarity scores alongside node IDs.
-        New in v1.34.35 (F11 Path C): RRF hybrid when F11_RANKER_PATH=c.
-        New (F11 Path G, EXPERIMENTAL): gated hybrid when F11_RANKER_PATH=g.
+        """Rank nodes for a query, like ``search_semantic_with_scores_typed`` without the label.
 
         Args:
             query: Search query
             file_id: Optional file to search within
             top_k: Number of results to return
+            file_filter: Optional test for the documents that may be ranked
 
         Returns:
             List of (node_id, score) tuples ranked by relevance.
-            Under Path A: score is cosine similarity in [-1.0, 1.0].
-            Under Path C: score is RRF score (float, NOT bounded to [0,1]).
-                          Callers must NOT assume score is cosine similarity.
-            Under Path G: score is cosine similarity when the gate stayed
-                          closed (Path A fallback), or RRF score when the
-                          gate opened (same caveat as Path C).
+            The scores are cosine similarities or RRF scores, depending on the ranker.
         """
         ranked, _score_type = self.search_semantic_with_scores_typed(
             query, file_id, top_k, file_filter
@@ -644,10 +540,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def search_semantic(
         self, query: str, file_id: Optional[str] = None, top_k: int = 5
     ) -> List[str]:
-        """
-        Semantic search using vector similarity.
-
-        Note: Use search_semantic_with_scores() to also get similarity scores.
+        """Return the nodes that match a query, without scores.
 
         Args:
             query: Search query
@@ -657,19 +550,14 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         Returns:
             List of node IDs ranked by relevance
         """
-        # Delegate to search_semantic_with_scores and extract just the node IDs
         results = self.search_semantic_with_scores(query, file_id, top_k)
         return [node_id for node_id, _ in results]
 
     def _baseline_skeleton_metrics(self, file_id: str, total_tokens: int) -> Tuple[int, float]:
         """Return (skeleton_tokens, compression_ratio) without generating a skeleton.
 
-        Serves from the numeric cache populated at ingest (audit P2-4). Falls
-        back to counting the cached baseline skeleton TEXT if only that is
-        present, and finally — when no baseline cache exists at all (cold cache
-        after a persistence restore that rebuilt the graph but not the caches) —
-        computes a real skeleton-token estimate directly FROM the graph nodes
-        (audit P2-4 edge case). Never invokes ``_generate_skeleton``.
+        The values come from the statistics of the ingest, from the cached baseline skeleton,
+        or from an estimate based on the graph, in this order.
         """
         cached = self._baseline_skeleton_stats.get(file_id)
         if cached is not None:
@@ -679,19 +567,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         if baseline_text is not None:
             skeleton_tokens = self._count_tokens(baseline_text)
             ratio = total_tokens / max(skeleton_tokens, 1)
-            # Memoize so repeat get_stats calls stay O(1).
             self._baseline_skeleton_stats[file_id] = {
                 "skeleton_tokens": skeleton_tokens,
                 "ratio": ratio,
             }
             return skeleton_tokens, ratio
 
-        # No baseline cache (e.g. document restored from persistence without
-        # re-ingest). Audit P2-4 edge case: returning a flat (total_tokens, 1.0)
-        # reported a misleading "no compression happened" ratio. Instead compute
-        # the skeleton-token estimate from the graph's selected anchor nodes,
-        # WITHOUT regenerating the skeleton (preserves the side-effect-free
-        # property — no MIG mutation, no _generate_skeleton call).
+        # A document restored from storage has a graph but no cached skeleton.
         skeleton_tokens = self._estimate_skeleton_tokens_from_graph(file_id)
         if skeleton_tokens > 0:
             ratio = total_tokens / skeleton_tokens
@@ -701,19 +583,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             }
             return skeleton_tokens, ratio
 
-        # Truly nothing to measure (no graph / empty doc) — neutral fallback.
         return total_tokens, 1.0
 
     def _estimate_skeleton_tokens_from_graph(self, file_id: str) -> int:
-        """Estimate baseline skeleton token count from the graph nodes alone.
+        """Estimate the tokens of the baseline skeleton from the graph, without side effects.
 
-        Side-effect-free (audit P2-4): replicates ONLY the baseline (no-query)
-        node-selection math from ``_generate_skeleton`` — top ``num_skeleton``
-        nodes by importance, where ``num_skeleton = max(1, int(N * ratio))`` —
-        and sums those anchor nodes' raw token counts. Does NOT build summary
-        lines, run MIG/COMI, or mutate ``node.importance``. Returns 0 when no
-        graph or no measurable nodes exist (caller falls back to a neutral
-        ratio).
+        The estimate is the sum of the tokens of the anchor nodes, which are the most
+        important nodes within the skeleton budget. Returns 0 if there are no nodes.
         """
         graph = self.graphs.get(file_id)
         if graph is None:
@@ -728,10 +604,6 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             return 0
 
         _, num_skeleton = self._skeleton_budget(file_id, file_nodes)
-        # Baseline selection = top-N by importance (mirrors _select_skeleton_nodes
-        # with no query). Anchor nodes carry their full raw token count in the
-        # skeleton; the rest collapse to short reference lines, so summing the
-        # anchor nodes' tokens is the side-effect-free proxy for skeleton size.
         ranked = sorted(file_nodes, key=lambda item: item[1].importance, reverse=True)
         skeleton_tokens = sum(
             int(node.metadata.get("tokens", 0)) for _, node in ranked[:num_skeleton]
@@ -739,15 +611,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         return skeleton_tokens
 
     def get_stats(self, file_id: Optional[str] = None) -> Dict:
-        """Get statistics about stored documents.
+        """Return statistics about one document or about all documents.
 
-        Audit P2-4: this is a READ-ONLY introspection call. It must NOT invoke
-        ``_generate_skeleton`` — doing so had side effects (MIG mutation via the
-        skeleton path, recomputation cost) and is wholly unnecessary for stats.
-        Skeleton token counts are served from the baseline cache populated at
-        ingest; if that cache is cold (e.g. a document restored from persistence
-        without re-ingest), the counts are computed directly from the cached
-        baseline skeleton text rather than regenerating it.
+        The call is read-only and does not generate a skeleton.
         """
         if file_id:
             if file_id not in self.graphs:
@@ -772,24 +638,21 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 "metadata": self.file_metadata.get(file_id, {}),
             }
         else:
-            # Global stats
             return {
                 "total_files": len(self.graphs),
-                "total_documents": len(self.graphs),  # Alias for compatibility
+                "total_documents": len(self.graphs),
                 "total_nodes": len(self.chunks),
                 "files": list(self.graphs.keys()),
             }
 
     def get_statistics(self, file_id: Optional[str] = None) -> Dict:
-        """Alias for get_stats() - provided for API compatibility."""
+        """Alias of get_stats()."""
         return self.get_stats(file_id)
 
     async def stream_skeleton(self, file_id: str, query: Optional[str] = None):
-        """Async generator that yields skeleton text in chunks.
+        """Yield the skeleton text line by line.
 
-        Note: Not exposed as MCP tool because MCP protocol requires single
-        JSON responses (no streaming support). Available for direct use
-        via HTTP API or programmatic access.
+        This is not an MCP tool, because MCP tools return a single response.
 
         Args:
             file_id: Document file ID
@@ -833,14 +696,10 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         start_time = time.monotonic()
         for i in range(len(all_nodes)):
             nid_a, node_a = all_nodes[i]
-            # Use the canonical node-id parser, not rsplit("_", 1): a code node
-            # is "file_id::symbol" where the symbol may contain underscores, so
-            # rsplit mis-extracts the file id and two functions in the SAME file
-            # get compared as if cross-file (false-positive duplicates). (#134)
+            # Symbols in code node IDs can contain underscores, so use the node ID parser.
             file_a = extract_file_id_from_node(nid_a)
 
             for j in range(i + 1, len(all_nodes)):
-                # Check timeout every 1000 comparisons
                 if j % 1000 == 0 and time.monotonic() - start_time > timeout_seconds:
                     duplicates.append(
                         {
@@ -855,14 +714,12 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 nid_b, node_b = all_nodes[j]
                 file_b = extract_file_id_from_node(nid_b)
 
-                # Only compare across different files
                 if file_a == file_b:
                     continue
 
-                # Cosine similarity — skip nodes with missing embeddings
                 if node_a.embedding is None or node_b.embedding is None:
                     continue
-                # Guard against dimension mismatch (e.g. MiniLM 384 vs CodeBERT 768)
+                # Embedding models can differ in the number of dimensions.
                 if node_a.embedding.shape[0] != node_b.embedding.shape[0]:
                     continue
                 dot = np.dot(node_a.embedding, node_b.embedding)

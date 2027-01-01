@@ -15,7 +15,7 @@ from typing import Any
 SERVER_KEY = "token-saver"
 SERVER_COMMAND = "token-saver-mcp"
 
-# Agent config file locations (relative to project root unless noted)
+# Configuration files of the clients, relative to the project root
 AGENT_CONFIGS: dict[str, dict[str, Any]] = {
     "claude-desktop": {
         "description": "Claude Desktop (global)",
@@ -92,7 +92,7 @@ def detect_project_mcp_config_path(root: Path | None = None) -> Path:
 
 
 def _earlier_project_config_path(root: Path) -> Path:
-    """Return the file that releases before 0.12.0 wrote and Claude Code doesn't read."""
+    """Return the file that earlier releases wrote and that Claude Code does not read."""
     return root.resolve() / ".claude" / ".mcp.json"
 
 
@@ -384,7 +384,7 @@ _AGENTS_MD_SECTIONS = (
         r"^<!-- token-saver:end -->\r?\n?",
         re.MULTILINE | re.DOTALL,
     ),
-    # The section written by releases before 0.12.0, which had no markers.
+    # The section that earlier releases wrote, which had no markers.
     re.compile(
         _BLANK_LINE_BEFORE + r"^## Token Saver MCP Server\r?\n\r?\n"
         r"This project uses Token Saver for semantic compression of AI context\.\r?\n\r?\n"
@@ -475,7 +475,7 @@ def install_agent_config(
     if fmt == "agents_md":
         _install_agents_md(target_path)
     elif fmt == "vscode_json":
-        # Releases before 0.12.0 used "mcpServers", which VS Code ignores.
+        # Earlier releases used "mcpServers", which VS Code ignores.
         config = remove_mcp_server(load_existing_config(target_path), SERVER_KEY)
         entry = {"type": "stdio", **build_server_config(project_root, portable=portable)}
         _write_config(target_path, merge_mcp_server(config, SERVER_KEY, entry, "servers"))
@@ -580,7 +580,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--doctor-all",
         action="store_true",
-        help="Print MCP installation status for ALL known agents.",
+        help="Print MCP installation status for all known agents.",
     )
     parser.add_argument(
         "--human",
@@ -606,7 +606,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def _format_all_agents_report(status: dict[str, dict[str, Any]]) -> str:
-    """Format multi-agent doctor report as human-readable text."""
+    """Format the status of all agents as text."""
     lines = ["Token Saver agent configuration", "-" * 31]
     for agent, info in status.items():
         state = "configured" if info["configured"] else "not configured"

@@ -1,13 +1,7 @@
-"""
-SCAR-Inspired Learnable Semantic Compression
+"""Compress embeddings and rank search results with small neural networks.
 
-Adapts concepts from "Semantic Context Matters: Improving Conditioning for
-Autoregressive Models" (arXiv:2511.14063v1) to text/document compression.
-
-Key adaptations:
-1. Compressed Semantic Prefilling (Section 3.2) → Learnable embedding compression
-2. Semantic Alignment Guidance (Section 3.3) → Query-document alignment
-3. Adaptive fidelity based on semantic similarity
+The methods are adapted from SCAR (arXiv:2511.14063v1). The networks start with random weights.
+Train them with training_utils.py, or load trained weights, before you rely on the results.
 """
 
 import logging
@@ -29,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class CompressionStats:
-    """Statistics from SCAR compression"""
+    """Sizes and quality of an embedding compression."""
 
     original_dim: int
     compressed_dim: int
@@ -39,31 +33,24 @@ class CompressionStats:
 
 
 class LearnableSemanticCompressor(nn.Module):
-    """
-    Learnable compression module inspired by SCAR's Pk(·) from Equation 3.
+    """Network that reduces the dimension of embeddings.
 
-    SCAR compresses vision features (1024 → 256 tokens) while preserving semantics.
-    We compress text embeddings (384D → 96D or similar) while preserving semantic information.
-
-    Architecture (from SCAR Section 3.2):
-    - Parallel downsampling: Convolution + Spatial reduction
-    - Reconstruction objective: L2 loss for semantic preservation (Eq. 4)
-    - At inference: Discard upsampling module
+    Two parallel branches produce the compressed embedding (Equation 3 of the paper). A third
+    network reconstructs the original. It is needed only for training.
     """
 
     def __init__(
         self,
-        input_dim: int = 384,  # sentence-transformers dimension
-        compressed_dim: int = 96,  # 4× compression
+        input_dim: int = 384,
+        compressed_dim: int = 96,
         hidden_dim: int = 256,
     ):
-        """
-        Initialize learnable compressor.
+        """Create the network with random weights.
 
         Args:
-            input_dim: Input embedding dimension (e.g., 384 for all-MiniLM-L6-v2)
-            compressed_dim: Compressed embedding dimension
-            hidden_dim: Hidden layer dimension
+            input_dim: Dimension of the embeddings, such as 384 for all-MiniLM-L6-v2
+            compressed_dim: Dimension of the compressed embeddings
+            hidden_dim: Dimension of the hidden layers
         """
         super().__init__()
 
@@ -71,8 +58,6 @@ class LearnableSemanticCompressor(nn.Module):
         self.compressed_dim = compressed_dim
         self.compression_ratio = input_dim / compressed_dim
 
-        # Compression pathway (inspired by SCAR's Pk - Eq. 3)
-        # Parallel branches: Conv-style downsampling + Residual downsampling
         self.compress_branch1 = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
@@ -84,8 +69,7 @@ class LearnableSemanticCompressor(nn.Module):
             nn.Linear(input_dim, compressed_dim),
         )
 
-        # Reconstruction pathway (for training only, like SCAR's Uk - Eq. 4)
-        # Discarded at inference
+        # Used only for training
         self.reconstruct = nn.Sequential(
             nn.Linear(compressed_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
@@ -96,27 +80,21 @@ class LearnableSemanticCompressor(nn.Module):
     def forward(
         self, embeddings: torch.Tensor, return_reconstruction: bool = False
     ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
-        """
-        Compress embeddings using parallel branches.
-
-        SCAR Equation 3: Fc = Ck(Fs) + Rk(Fs)
+        """Compress embeddings and optionally reconstruct them.
 
         Args:
-            embeddings: Input embeddings [batch_size, input_dim] or [num_nodes, input_dim]
-            return_reconstruction: If True, return reconstructed embeddings for loss
+            embeddings: Embeddings [N, input_dim]
+            return_reconstruction: Whether to return the reconstructed embeddings for the loss
 
         Returns:
-            compressed: Compressed embeddings [batch_size, compressed_dim]
-            reconstructed: (Optional) Reconstructed embeddings for loss computation
+            Compressed embeddings [N, compressed_dim], and the reconstructed embeddings or None
         """
-        # Parallel compression (Eq. 3)
-        branch1 = self.compress_branch1(embeddings)  # Ck(Fs)
-        branch2 = self.compress_branch2(embeddings)  # Rk(Fs)
-        compressed = branch1 + branch2  # Fc = Ck(Fs) + Rk(Fs)
+        branch1 = self.compress_branch1(embeddings)
+        branch2 = self.compress_branch2(embeddings)
+        compressed = branch1 + branch2
 
         if return_reconstruction:
-            # Reconstruct for semantic preservation loss (Eq. 4)
-            reconstructed = self.reconstruct(compressed)  # Uk(Fc)
+            reconstructed = self.reconstruct(compressed)
             return compressed, reconstructed
 
         return compressed, None
@@ -124,31 +102,11 @@ class LearnableSemanticCompressor(nn.Module):
     def compute_preservation_loss(
         self, original: torch.Tensor, reconstructed: torch.Tensor
     ) -> torch.Tensor:
-        """
-        Semantic preservation loss from SCAR Equation 4:
-        L_pres = ||Fs - Uk(Fc)||^2
-
-        This ensures the compressor preserves critical semantic information.
-
-        Args:
-            original: Original embeddings [N, input_dim]
-            reconstructed: Reconstructed embeddings [N, input_dim]
-
-        Returns:
-            L2 reconstruction loss
-        """
+        """Return the mean squared difference of the original and reconstructed embeddings."""
         return F.mse_loss(reconstructed, original)
 
     def compress_batch(self, embeddings: np.ndarray) -> np.ndarray:
-        """
-        Compress a batch of embeddings (numpy interface for integration).
-
-        Args:
-            embeddings: Input embeddings [N, input_dim] as numpy array
-
-        Returns:
-            Compressed embeddings [N, compressed_dim] as numpy array
-        """
+        """Compress the embeddings [N, input_dim] in a NumPy array."""
         self.eval()
         with torch.no_grad():
             embeddings_tensor = torch.from_numpy(embeddings).float()
@@ -157,27 +115,16 @@ class LearnableSemanticCompressor(nn.Module):
 
 
 class SemanticAlignmentModule(nn.Module):
-    """
-    Semantic Alignment Guidance inspired by SCAR Section 3.3.
+    """Network that compares the embeddings of nodes and queries.
 
-    SCAR aligns AR model's hidden states with target image semantics (Eq. 8):
-    L_align = ||Hs - Pt||^2
-
-    We adapt this for text: align retrieved document nodes with query semantics.
-    This provides dense, in-context guidance for better retrieval.
+    An optional projection transforms the node embedding before the comparison.
     """
 
     def __init__(self, embedding_dim: int = 384):
-        """
-        Initialize semantic alignment module.
-
-        Args:
-            embedding_dim: Dimension of embeddings to align
-        """
+        """Create the network with random weights."""
         super().__init__()
         self.embedding_dim = embedding_dim
 
-        # Optional: Learnable alignment projection (can improve alignment quality)
         self.alignment_projection = nn.Sequential(
             nn.Linear(embedding_dim, embedding_dim),
             nn.LayerNorm(embedding_dim),
@@ -191,32 +138,24 @@ class SemanticAlignmentModule(nn.Module):
         target_embedding: torch.Tensor,
         use_projection: bool = True,
     ) -> Tuple[torch.Tensor, Dict[str, float]]:
-        """
-        Compute semantic alignment between source and target.
-
-        SCAR Equation 8: L_align = ||Hs - Pt||^2
+        """Return the alignment loss and metrics for two embeddings.
 
         Args:
-            source_embedding: Source document/node embedding [embedding_dim]
-            target_embedding: Target query embedding [embedding_dim]
-            use_projection: Apply learnable projection before alignment
+            source_embedding: Embedding of a node [embedding_dim]
+            target_embedding: Embedding of the query [embedding_dim]
+            use_projection: Whether to apply the projection
 
         Returns:
-            alignment_loss: L2 alignment loss
-            metrics: Dict with alignment quality metrics
+            Mean squared difference, and a dictionary with similarities and distances
         """
-        # Optional projection (helps adapt embeddings for alignment)
         if use_projection:
             source_projected = self.alignment_projection(source_embedding)
         else:
             source_projected = source_embedding
 
-        # Compute L2 alignment loss (Eq. 8)
         alignment_loss = F.mse_loss(source_projected, target_embedding)
 
-        # Compute alignment metrics
         with torch.no_grad():
-            # Cosine similarity (before and after projection)
             cosine_sim_original = F.cosine_similarity(
                 source_embedding.unsqueeze(0), target_embedding.unsqueeze(0)
             ).item()
@@ -228,7 +167,6 @@ class SemanticAlignmentModule(nn.Module):
             else:
                 cosine_sim_projected = cosine_sim_original
 
-            # L2 distance
             l2_distance = torch.norm(source_projected - target_embedding).item()
 
         metrics = {
@@ -246,25 +184,21 @@ class SemanticAlignmentModule(nn.Module):
         query_embedding: np.ndarray,
         use_projection: bool = False,
     ) -> np.ndarray:
-        """
-        Compute alignment scores for multiple source nodes against a query.
-
-        Higher score = better alignment = more relevant to query
+        """Return the cosine similarity of each node with a query.
 
         Args:
-            source_embeddings: Multiple document node embeddings [N, embedding_dim]
-            query_embedding: Single query embedding [embedding_dim]
-            use_projection: Apply learnable projection
+            source_embeddings: Embeddings of the nodes [N, embedding_dim]
+            query_embedding: Embedding of the query [embedding_dim]
+            use_projection: Whether to apply the projection to the nodes
 
         Returns:
-            alignment_scores: Scores for each source [N], higher is better
+            One value for each node [N]. A higher value means a better match.
         """
         self.eval()
         with torch.no_grad():
             source_tensor = torch.from_numpy(source_embeddings).float()
             query_tensor = torch.from_numpy(query_embedding).float()
 
-            # Expand query to match batch size
             query_batch = query_tensor.unsqueeze(0).expand(source_tensor.shape[0], -1)
 
             if use_projection:
@@ -272,22 +206,13 @@ class SemanticAlignmentModule(nn.Module):
             else:
                 source_projected = source_tensor
 
-            # Compute cosine similarity as alignment score
-            # (inverted L2 loss would also work, but cosine is more interpretable)
             cosine_scores = F.cosine_similarity(source_projected, query_batch)
 
             return cosine_scores.numpy()
 
 
 class SCAREnhancedCompressor:
-    """
-    Integration of SCAR concepts with existing SemanticCompressor.
-
-    Enhancements:
-    1. Learnable embedding compression (SCAR Section 3.2)
-    2. Semantic alignment guidance for retrieval (SCAR Section 3.3)
-    3. Adaptive fidelity based on alignment scores
-    """
+    """Adds embedding compression and alignment scores to a SemanticCompressor."""
 
     def __init__(
         self,
@@ -296,24 +221,21 @@ class SCAREnhancedCompressor:
         use_alignment_guidance: bool = True,
         compression_ratio: float = 4.0,
     ):
-        """
-        Initialize SCAR-enhanced compressor.
+        """Create the networks for the embedding dimension of the compressor.
 
         Args:
-            base_compressor: Existing SemanticCompressor instance
-            use_learnable_compression: Enable SCAR's learnable compression
-            use_alignment_guidance: Enable SCAR's alignment guidance
-            compression_ratio: How much to compress embeddings (default 4× like SCAR)
+            base_compressor: SemanticCompressor that holds the documents
+            use_learnable_compression: Whether to create the compression network
+            use_alignment_guidance: Whether to create the alignment network
+            compression_ratio: Factor by which the dimension of the embeddings is reduced
         """
         self.base_compressor = base_compressor
         self.use_learnable_compression = use_learnable_compression
         self.use_alignment_guidance = use_alignment_guidance
 
-        # Get embedding dimension from base compressor's model
         embedding_dim = embedding_dimension(base_compressor.model)
         compressed_dim = int(embedding_dim / compression_ratio)
 
-        # Initialize SCAR modules
         if use_learnable_compression:
             self.learnable_compressor = LearnableSemanticCompressor(
                 input_dim=embedding_dim,
@@ -327,9 +249,8 @@ class SCAREnhancedCompressor:
             global _UNTRAINED_WARNING_EMITTED
             if not _UNTRAINED_WARNING_EMITTED:
                 logger.warning(
-                    "[SCAR] Using UNTRAINED random weights for learnable compression. "
-                    "For optimal semantic preservation, train the compressor first. "
-                    "See training_utils.py for training infrastructure."
+                    "SCAR uses untrained random weights. Train the compressor with "
+                    "training_utils.py before you rely on its results."
                 )
                 _UNTRAINED_WARNING_EMITTED = True
 
@@ -337,15 +258,7 @@ class SCAREnhancedCompressor:
             self.alignment_module = SemanticAlignmentModule(embedding_dim=embedding_dim)
 
     def compress_embeddings(self, embeddings: np.ndarray) -> np.ndarray:
-        """
-        Compress embeddings using SCAR's learnable compression.
-
-        Args:
-            embeddings: Original embeddings [N, D]
-
-        Returns:
-            Compressed embeddings [N, D/k] where k is compression ratio
-        """
+        """Compress the embeddings [N, D], or return them unchanged if compression is off."""
         if not self.use_learnable_compression:
             return embeddings
 
@@ -358,45 +271,36 @@ class SCAREnhancedCompressor:
         top_k: int = 5,
         alignment_weight: float = 0.5,
     ) -> List[Tuple[str, float]]:
-        """
-        Enhanced semantic search using SCAR's alignment guidance.
-
-        Combines:
-        1. Standard cosine similarity (baseline)
-        2. Semantic alignment score (SCAR's contribution)
+        """Search by cosine similarity and alignment score.
 
         Args:
             query: Search query
-            file_id: Optional file to search within
-            top_k: Number of results
-            alignment_weight: Weight for alignment score (0-1)
-                             0 = pure cosine similarity
-                             1 = pure alignment score
+            file_id: Optional document to search
+            top_k: Maximum number of results
+            alignment_weight: Weight of the alignment score from 0 (only cosine similarity) to
+                1 (only alignment score)
 
         Returns:
-            List of (node_id, combined_score) tuples
+            Pairs of node ID and score from 0 to 1, best first
+
+        Raises:
+            ValueError: If alignment_weight is not between 0 and 1
         """
         if not 0.0 <= alignment_weight <= 1.0:
             raise ValueError(
                 f"alignment_weight must be between 0.0 and 1.0, got {alignment_weight}"
             )
 
-        # Get query embedding
         query_embedding = self.base_compressor.model.encode([query])[0]
 
-        # Get candidate nodes
         candidates = []
         for node_id, node in self.base_compressor.chunks.items():
-            # #420: boundary-safe membership -- a bare startswith collides
-            # across file_ids that share a prefix ("doc-large_n0" matches a
-            # search scoped to "doc").
+            # Node IDs of other documents can start with the same text, so compare the file ID.
             if file_id and extract_file_id_from_node(node_id) != file_id:
                 continue
 
-            # Standard cosine similarity
             cosine_sim = cosine_similarity([query_embedding], [node.embedding])[0][0]
 
-            # SCAR alignment score
             if self.use_alignment_guidance:
                 alignment_score = self.alignment_module.compute_alignment_score(
                     source_embeddings=node.embedding.reshape(1, -1),
@@ -406,15 +310,13 @@ class SCAREnhancedCompressor:
             else:
                 alignment_score = cosine_sim
 
-            # Combine scores and normalize to [0, 1] for deterministic downstream behavior.
-            # Raw cosine/alignment values are in [-1, 1], so we map via (x + 1) / 2.
+            # Both values are between -1 and 1. Map them to the range from 0 to 1.
             combined_raw = (1 - alignment_weight) * cosine_sim + alignment_weight * alignment_score
             combined_score = (combined_raw + 1.0) / 2.0
             combined_score = float(np.clip(combined_score, 0.0, 1.0))
 
             candidates.append((node_id, combined_score))
 
-        # Sort by combined score
         candidates.sort(key=lambda x: x[1], reverse=True)
 
         return candidates[:top_k]
@@ -422,33 +324,24 @@ class SCAREnhancedCompressor:
     def adaptive_modulate(
         self, query: str, file_id: str, top_k: int = 3, alignment_threshold: float = 0.7
     ) -> str:
-        """
-        Adaptive modulation with SCAR-inspired fidelity selection.
+        """Return the best matches of a query, with more detail for higher scores.
 
-        High alignment → Return RAW (full detail)
-        Medium alignment → Return STRUCTURE (moderate detail)
-        Low alignment → Return ABSTRACT (summary only)
-
-        This adapts SCAR's concept of adaptive fidelity based on semantic relevance.
+        Nodes with a score of at least alignment_threshold are returned as RAW, nodes with a
+        score of at least 0.5 as STRUCTURE, and all others as ABSTRACT.
 
         Args:
-            query: User query
+            query: Search query
             file_id: Document to search
-            top_k: Number of nodes to retrieve
-            alignment_threshold: Threshold for high-fidelity retrieval
-
-        Returns:
-            Modulated content with adaptive fidelity
+            top_k: Maximum number of nodes
+            alignment_threshold: Lowest score for RAW
         """
-        # Search with alignment
         results = self.search_with_alignment(
             query=query,
             file_id=file_id,
             top_k=top_k,
-            alignment_weight=0.5,  # Balance between similarity and alignment
+            alignment_weight=0.5,
         )
 
-        # Adaptive fidelity selection
         from .semantic_compressor import FidelityLevel
 
         output_lines = []
@@ -457,32 +350,25 @@ class SCAREnhancedCompressor:
         output_lines.append(f"Retrieved {len(results)} nodes with adaptive fidelity\n")
 
         for node_id, score in results:
-            # Determine fidelity based on alignment score
             if score >= alignment_threshold:
                 fidelity = FidelityLevel.RAW
-                marker = "[TOP]"
             elif score >= 0.5:
                 fidelity = FidelityLevel.STRUCTURE
-                marker = "[HIGH]"
             else:
                 fidelity = FidelityLevel.ABSTRACT
-                marker = "[DOC]"
 
-            # Retrieve at determined fidelity
             content = self.base_compressor.modulate_region(
                 node_ids=[node_id], fidelity_level=fidelity
             )
 
-            output_lines.append(
-                f"{marker} Alignment Score: {score:.3f} → Fidelity: {fidelity.name}"
-            )
+            output_lines.append(f"Alignment score: {score:.3f}, fidelity: {fidelity.name}")
             output_lines.append(content)
             output_lines.append("")
 
         return "\n".join(output_lines)
 
     def get_compression_stats(self) -> Dict:
-        """Get statistics about SCAR enhancements."""
+        """Return which networks are active and the dimensions of the compression."""
         stats = {
             "learnable_compression_enabled": self.use_learnable_compression,
             "alignment_guidance_enabled": self.use_alignment_guidance,

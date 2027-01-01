@@ -1,4 +1,4 @@
-"""Compression handlers: batch, directory, codebase, and extended ops."""
+"""Handlers for batches, directories and code search, and for optional analysis tools."""
 
 from .compression_handlers_common import (
     display_file_id,
@@ -31,11 +31,9 @@ def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
 
 
 async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle batch_ingest_documents MCP tool (v0.6.0, rate limiting v0.7.0).
+    """Handle batch_ingest_documents tool call.
 
-    Ingests multiple documents concurrently with bounded parallelism,
-    progress tracking, and error isolation.
+    Documents are ingested concurrently. A failed document does not stop the others.
 
     Args:
         context: Server context dict
@@ -57,25 +55,18 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         }
 
     Raises:
-        ValueError: If validation fails
-        RateLimitExceededError: If rate limit exceeded (v0.7.0)
+        ValueError: If validation fails or the rate limit is exceeded
     """
-    # Rate limiting for batch operations (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["batch_ingest"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError(
-            "Rate limit exceeded for batch ingestion. Please retry in a moment.\n"
-            "Tip: The server allows ~2 batch operations/second to prevent resource exhaustion."
-        )
+        raise ValueError("Rate limit exceeded for batch ingestion. Please retry in a moment.")
 
     from ..batch_manager import BatchDocument
 
-    # Extract arguments
     documents_list = args.get("documents", [])
     max_concurrent = args.get("max_concurrent", 4)
 
-    # Validate arguments
     if not documents_list:
         raise SmartError.missing_required_field("documents", "batch_ingest_documents")
 
@@ -88,10 +79,9 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
     if not (1 <= max_concurrent <= 8):
         raise ValueError(
             f"max_concurrent must be between 1 and 8, got {max_concurrent}\n"
-            "Tip: Use 4 for balanced performance, 1 for sequential, 8 for maximum throughput"
+            "Tip: Use 4 as a default or 1 for sequential processing"
         )
 
-    # Validate each document
     batch_documents = []
     for i, doc in enumerate(documents_list):
         if not isinstance(doc, dict):
@@ -104,7 +94,6 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         text = doc.get("text")
         metadata = doc.get("metadata", {})
 
-        # Validate file_id
         if not file_id:
             raise SmartError.missing_required_field(
                 f"documents[{i}].file_id", "batch_ingest_documents"
@@ -115,7 +104,7 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
                 f"documents[{i}].file_id must be a string, got {type(file_id).__name__}"
             )
 
-        # Validate text exists (allow empty strings for batch error isolation)
+        # An empty text fails on its own later and does not stop the batch.
         if text is None:
             raise SmartError.missing_required_field(
                 f"documents[{i}].text", "batch_ingest_documents"
@@ -124,19 +113,12 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         if not isinstance(text, str):
             raise ValueError(f"documents[{i}].text must be a string, got {type(text).__name__}")
 
-        # Scope the file_id (mirrors handle_ingest's contract, and the
-        # sibling handle_ingest_directory) so two tenants batch-ingesting the
-        # same plain file_id (e.g. "notes") don't collide on the process-wide
-        # compressor store keyed by internal scoped id. must_exist=False
-        # mirrors handle_ingest's ingest-time validation.
+        # The store is shared, so equal file IDs of two tenants need different internal IDs.
         scoped_file_id = _scoped_file_id(file_id, args)
         validate_file_id(scoped_file_id, context, must_exist=False)
 
-        # Create BatchDocument using the internal scoped id; the caller-visible
-        # display id is restored from result.file_id below via display_file_id().
         batch_documents.append(BatchDocument(file_id=scoped_file_id, text=text, metadata=metadata))
 
-    # Log batch operation
     logger.info(
         f"Starting batch ingestion: {len(batch_documents)} documents, "
         f"max_concurrent={max_concurrent}"
@@ -150,16 +132,12 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
     )
     total_time = time.time() - start_time
 
-    # Format results
     successful = sum(1 for r in results if r.success)
     failed = len(results) - successful
 
     result_list = []
     for result in results:
         entry = {
-            # result.file_id is the internal scoped id (see BatchDocument
-            # construction above) -- unscope it so the caller sees the raw
-            # file_id it passed in, never the internal tenant-scoped key.
             "file_id": display_file_id(result.file_id),
             "success": result.success,
             "processing_time": round(result.processing_time, 2),
@@ -167,7 +145,6 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
 
         if result.success:
             entry["persisted"] = result.file_id in persisted_ids
-            # Include skeleton summary
             if result.result:
                 entry["skeleton_preview"] = result.result.skeleton_text[:200] + "..."
                 entry["compression_ratio"] = result.result.compression_ratio
@@ -176,7 +153,6 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
 
         result_list.append(entry)
 
-    # Create response
     response = {
         "total": len(results),
         "successful": successful,
@@ -198,14 +174,10 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         failed_ids = [display_file_id(r.file_id) for r in results if not r.success]
         response["failed_file_ids"] = failed_ids
         response["tip"] = (
-            f"[WARN] {failed} documents failed. Check error messages for each failed document."
+            f"{failed} documents failed. Check the error message of each failed document."
         )
 
-    # v1.34.28 (F12 class-completion): batch_ingest bypasses handle_ingest by
-    # calling BatchCompressionManager.compress_batch() directly, so the F12
-    # tracker wiring on handle_ingest does NOT cover this path. Record one
-    # tracker event per successful result so per-session savings reflect bulk
-    # ingest activity. Same lazy-import + swallow pattern.
+    # Batches do not pass through handle_ingest, so their savings are recorded here.
     try:
         from .token_optimization_handlers import _get_tracker
 
@@ -230,19 +202,14 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
 
 
 async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle ingest_directory MCP tool (v0.9.0).
-
-    Bulk ingest code files from a directory using glob patterns.
-    Uses PathValidator for security (prevents path traversal attacks).
-    Leverages BatchCompressionManager for concurrent processing.
+    """Handle ingest_directory tool call, which ingests the files that match glob patterns.
 
     Args:
         context: Server context dict with path_validator and compressor
         args: Tool arguments:
             - directory: Directory path to scan
             - patterns: Glob patterns for files to include (default: ['*.py', '*.js', '*.ts'])
-            - exclude_patterns: Patterns to exclude (default: node_modules, __pycache__, venv)
+            - exclude_patterns: Patterns to exclude (default: ``DEFAULT_EXCLUDES``)
             - max_files: Maximum files to ingest (default: 50, max: 100)
             - max_concurrent: Maximum concurrent ingestions (default: 4, max: 8)
 
@@ -250,41 +217,36 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         JSON string with directory ingestion results
 
     Raises:
-        ValueError: If directory is invalid or path traversal detected
+        ValueError: If the directory is invalid or outside the allowed directories
     """
     import os
     import time
     from pathlib import Path
     from ..batch_manager import BatchDocument
 
-    # Extract arguments with defaults
     directory = args.get("directory", "")
     patterns = args.get("patterns", ["*.py", "*.js", "*.ts"])
     exclude_patterns = args.get("exclude_patterns", DEFAULT_EXCLUDES)
     max_files = args.get("max_files", 50)
     max_concurrent = args.get("max_concurrent", 4)
 
-    # Validate directory is provided
     if not directory:
         raise SmartError.missing_required_field("directory", "ingest_directory")
 
-    # Validate and normalize directory path using PathValidator (CWE-22 protection)
     path_validator = context["path_validator"]
     try:
         validated_dir = path_validator.validate(directory)
     except ValueError as e:
         raise ValueError(
             f"Invalid directory path: {e}\n"
-            "Tip: Directory must be within the current working directory or user home directory."
+            "Tip: The directory must be within the allowed directories."
         )
 
-    # Check directory exists
     if not os.path.isdir(validated_dir):
         raise ValueError(
             f"Directory not found: {validated_dir}\n" "Tip: Provide an existing directory path."
         )
 
-    # Validate parameters
     if not (1 <= max_files <= 100):
         raise ValueError(
             f"max_files must be between 1 and 100, got {max_files}\n"
@@ -294,10 +256,9 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     if not (1 <= max_concurrent <= 8):
         raise ValueError(
             f"max_concurrent must be between 1 and 8, got {max_concurrent}\n"
-            "Tip: Use 4 for balanced performance."
+            "Tip: Use 4 as a default."
         )
 
-    # Scan directory for matching files
     logger.info(f"Scanning directory: {validated_dir}")
     logger.info(f"Patterns: {patterns}, Excludes: {exclude_patterns}")
 
@@ -364,7 +325,6 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
             indent=2,
         )
 
-    # Log operation
     logger.info(
         f"Starting directory ingestion: {len(batch_documents)} files, "
         f"max_concurrent={max_concurrent}"
@@ -379,7 +339,6 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     )
     total_time = time.time() - start_time
 
-    # Format results
     successful = sum(1 for r in results if r.success)
     failed = len(results) - successful
 
@@ -402,7 +361,6 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
 
         result_list.append(entry)
 
-    # Create response
     response = {
         "status": "complete",
         "directory": validated_dir,
@@ -432,11 +390,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
         failed_ids = [r.file_id for r in results if not r.success]
         response["failed_file_ids"] = failed_ids
 
-    # v1.34.28 (F12 class-completion): ingest_directory bypasses handle_ingest
-    # (BatchCompressionManager.compress_batch() → compressor.ingest_file_async()
-    # directly), so the F12 tracker wiring on handle_ingest does NOT cover this
-    # path. Record one event per successful result so per-session savings reflect
-    # directory-scale ingest activity.
+    # Batches do not pass through handle_ingest, so their savings are recorded here.
     try:
         from .token_optimization_handlers import _get_tracker
 
@@ -460,13 +414,8 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     return json.dumps(response, indent=2)
 
 
-# =========================================================================
-# Diff Re-ingestion, Cross-doc Dedup, Preset Tools
-# =========================================================================
-
-
 async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Re-ingest a document preserving unchanged chunk embeddings."""
+    """Ingest a new version of a document and keep the embeddings of unchanged chunks."""
     file_id = args.get("file_id")
     text = args.get("text")
 
@@ -500,9 +449,9 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
                     "chunks_removed": result.chunks_removed,
                 },
             )
-            logger.info(f"[OK] Registered version for diff-reingested {file_id}")
+            logger.info(f"Registered version for diff-reingested {file_id}")
         except Exception as e:
-            logger.warning(f"[WARN] Failed to save version for diff-reingested {file_id}: {e}")
+            logger.warning(f"Failed to save version for diff-reingested {file_id}: {e}")
 
         payload: Dict[str, Any] = {
             "status": "success",
@@ -588,13 +537,8 @@ async def handle_check_context_budget(context: HandlerContext, args: Dict[str, A
     return json.dumps(result.to_dict(), indent=2)
 
 
-# =============================================================================
-# Phase 5 Handlers — Research-based features (2025 papers)
-# =============================================================================
-
-
 async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Prune document nodes by query relevance (AttentionRAG)."""
+    """Return the nodes of a document that are most relevant to a query."""
     from ..attention_pruning import prune_by_relevance
 
     doc_id = args.get("doc_id", "")
@@ -606,9 +550,7 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     if scoped_doc_id not in compressor.graphs:
         return json.dumps({"error": f"Document '{doc_id}' not found"})
 
-    # Collect node embeddings for this doc. Boundary-safe match (extract_file_id_from_node)
-    # not bare startswith — else file_ids sharing a prefix ('report' vs 'report_archive')
-    # cross-contaminate: 'report_archive_n3'.startswith('report') is True. (audit P1-5)
+    # Compare the parsed file ID. A prefix test would also match "report_archive" for "report".
     node_embeddings = {}
     for nid, node in compressor.chunks.items():
         if extract_file_id_from_node(nid) == scoped_doc_id and node.embedding is not None:
@@ -639,7 +581,7 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
 
 
 async def handle_multi_level_skeleton(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Generate 3-tier skeleton: headline, summary, full (Squeezed Attention)."""
+    """Generate a skeleton at three levels: headline, summary and full."""
     from ..multi_level_skeleton import generate_multi_level_skeleton
 
     doc_id = args.get("doc_id", "")
@@ -649,8 +591,6 @@ async def handle_multi_level_skeleton(context: HandlerContext, args: Dict[str, A
     if scoped_doc_id not in compressor.graphs:
         return json.dumps({"error": f"Document '{doc_id}' not found"})
 
-    # Build node list with importance scores. Boundary-safe match (see prune_by_relevance;
-    # bare startswith cross-contaminates prefix-sharing file_ids — audit P1-5).
     nodes = []
     for nid, node in compressor.chunks.items():
         if extract_file_id_from_node(nid) == scoped_doc_id:
@@ -673,7 +613,7 @@ async def handle_multi_level_skeleton(context: HandlerContext, args: Dict[str, A
 
 
 async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Evict stale documents based on access recency (DynamicKV/ACON)."""
+    """List the documents that were not accessed recently. Nothing is deleted."""
     max_age_hours = args.get("max_age_hours", 1.0)
     max_age_seconds = max_age_hours * 3600
 
@@ -711,7 +651,7 @@ async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> s
 
 
 async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Analyze context and recommend optimal strategy (MCP Best Practices)."""
+    """Analyze the stored documents and recommend a strategy."""
     from ..context_advisor import advise_context
 
     compressor = context["compressor"]
@@ -767,7 +707,7 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
 
 
 async def handle_get_compression_insights(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Get compression replay insights (ACON)."""
+    """Return statistics of earlier compressions."""
     from ..account_registry import account_scope
 
     with account_scope(context):
@@ -786,7 +726,7 @@ async def handle_get_compression_insights(context: HandlerContext, args: Dict[st
 
 
 async def handle_generate_rewrite_prompt(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Generate rewrite prompt for client-side LLM compression (SCOPE)."""
+    """Generate a prompt with which the client's language model can compress a text."""
     from ..generative_rewrite import generate_rewrite_prompt
 
     text = args.get("text", "")
@@ -817,37 +757,16 @@ from .compression_handlers_code_flow import (  # noqa: E402, F401
 
 
 async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle search_code tool call.
+    """Handle search_code tool call, which searches code with tensor-grep.
 
-    Fast regex or literal code search using tensor-grep trigram index.
-    Falls back gracefully if tensor-grep is not installed.
+    Without tensor-grep, the response has the status "fallback" and no matches.
     """
     from ..tensor_grep_integration import code_search, is_available
 
     pattern = args.get("pattern", "")
     directory = args.get("directory", ".")
 
-    # CWE-22 (2026-08-26 audit HIGH): confine `directory` before it reaches the
-    # tg subprocess — same guard as handle_compress_codebase / ingest_directory.
-    # FAIL CLOSED when the validator is absent (codex security review, 2026-08-29).
-    #
-    # This branch used to WARN and continue, on the reasoning that "the hosted
-    # server always injects path_validator, so a None here means a hand-rolled
-    # context". That is an invariant held by ONE set of callers, not a property
-    # of this function -- exactly the shape that breaks when the next caller
-    # appears without knowing the invariant exists. Measured: only two sites
-    # construct this context (`context_service.py`, `server_factory_service.py`)
-    # and BOTH inject the validator, so failing closed cannot break a real
-    # server path -- it can only refuse a context that was never entitled to
-    # skip confinement.
-    #
-    # It also made this function inconsistent with its own siblings: the
-    # `file_path` guard and `handle_ingest_directory` both index
-    # `context["path_validator"]` directly and therefore already fail closed.
-    #
-    # And a `logger.warning` is not a control. Nothing alerts on it, so the
-    # "observable, not silent" claim was true only in the sense that the bytes
-    # existed in a log file nobody reads.
+    # Without a validator the directory cannot be checked (CWE-22), so the search is refused.
     path_validator = context.get("path_validator")
     if path_validator is None:
         logger.error("path_validator absent from context; refusing to run unconfined (CWE-22)")
@@ -855,8 +774,8 @@ async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> s
             {
                 "status": "error",
                 "error": "path_validator missing from server context",
-                "message": "directory cannot be confined without a path validator; "
-                "refusing rather than enumerating an unconfined path.",
+                "message": "The directory cannot be checked without a path validator, "
+                "so the search was refused.",
             }
         )
     try:
@@ -866,8 +785,7 @@ async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> s
             {
                 "status": "error",
                 "error": f"Invalid directory path: {e}",
-                "message": "directory must be within the current working "
-                "directory or user home directory.",
+                "message": "The directory must be within the allowed directories.",
             }
         )
 
@@ -875,7 +793,7 @@ async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> s
         return json.dumps(
             {
                 "status": "fallback",
-                "message": "tensor-grep not installed. Install with: pip install tensor-grep",
+                "message": "tensor-grep is not installed. Install it with: pip install tensor-grep",
                 "tensor_grep_available": False,
             }
         )

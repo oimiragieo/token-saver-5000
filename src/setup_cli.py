@@ -1,4 +1,4 @@
-"""Guided setup CLI for Token Saver MCP onboarding."""
+"""Command that configures MCP clients for Token Saver."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from .mcp_install import (
 def build_arg_parser() -> argparse.ArgumentParser:
     agent_names = [k for k in AGENT_CONFIGS.keys() if k not in ("claude-desktop", "claude-project")]
     parser = argparse.ArgumentParser(
-        description="Guide Token Saver MCP setup and apply the recommended configuration."
+        description="Show and apply the recommended MCP configuration for Token Saver."
     )
     parser.add_argument("--auto", action="store_true", help="Apply the recommended setup target.")
     parser.add_argument("--desktop", action="store_true", help="Install Claude Desktop config.")

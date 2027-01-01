@@ -1,27 +1,8 @@
 """
-TF-IDF Embedding Fallback for Token Saver 5000 (v0.6.0)
+TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
 
-Provides lightweight TF-IDF vectorization as a fallback when neural embeddings
-are unavailable or memory-constrained. Uses sklearn's TfidfVectorizer for
-fast, memory-efficient document representation.
-
-Key Features:
-- Minimal memory footprint (~10MB vs ~400MB for neural models)
-- No external model downloads required
-- Fast inference (microseconds per document)
-- Adequate quality for semantic similarity (0.7-0.8 correlation with neural)
-
-Performance Characteristics:
-- Memory: ~10MB (vocabulary + IDF weights)
-- Inference: 100-1000× faster than neural models
-- Quality: 70-80% correlation with SBERT cosine similarity
-- Use case: Memory-constrained environments, rapid prototyping, fallback tier
-
-Limitations:
-- Bag-of-words approach (no semantic understanding)
-- Vocabulary-based (OOV words ignored)
-- No contextual embeddings
-- Lower quality than neural models for semantic tasks
+No model is downloaded. The vectors compare words, not meaning, and ignore words that are not in the
+fitted vocabulary. They cannot be compared with vectors of a neural model.
 """
 
 import logging
@@ -34,10 +15,9 @@ logger = logging.getLogger(__name__)
 
 class TFIDFEmbeddingManager:
     """
-    Lightweight TF-IDF-based embedding fallback for memory-constrained environments.
+    Encode texts with a TfidfVectorizer.
 
-    Uses sklearn's TfidfVectorizer with configurable parameters for
-    fast, low-memory document vectorization.
+    The vocabulary comes from the texts passed to fit, fit_transform or the first call of encode.
     """
 
     def __init__(
@@ -48,13 +28,13 @@ class TFIDFEmbeddingManager:
         max_df: float = 0.95,
     ):
         """
-        Initialize TF-IDF embedding manager.
+        Create a vectorizer that is not fitted.
 
         Args:
-            max_features: Maximum vocabulary size (default: 5000)
-            ngram_range: N-gram range for feature extraction (default: (1, 2) for unigrams + bigrams)
-            min_df: Minimum document frequency for vocabulary (default: 1)
-            max_df: Maximum document frequency for vocabulary (default: 0.95)
+            max_features: Maximum number of terms in the vocabulary
+            ngram_range: Minimum and maximum number of words in a term
+            min_df: Ignore terms that occur in fewer texts than this number
+            max_df: Ignore terms that occur in a larger fraction of the texts
         """
         self.max_features = max_features
         self.ngram_range = ngram_range
@@ -63,7 +43,6 @@ class TFIDFEmbeddingManager:
 
         from sklearn.feature_extraction.text import TfidfVectorizer
 
-        # Initialize vectorizer
         self.vectorizer = TfidfVectorizer(
             max_features=self.max_features,
             ngram_range=self.ngram_range,
@@ -72,7 +51,7 @@ class TFIDFEmbeddingManager:
             stop_words="english",
             lowercase=True,
             strip_accents="unicode",
-            norm="l2",  # L2 normalization for cosine similarity
+            norm="l2",
         )
 
         self._fitted = False
@@ -80,10 +59,10 @@ class TFIDFEmbeddingManager:
 
     def fit(self, texts: List[str]):
         """
-        Fit TF-IDF vectorizer on a corpus of texts.
+        Build the vocabulary from texts. An earlier vocabulary is replaced.
 
         Args:
-            texts: List of documents for vocabulary building
+            texts: The texts
 
         Example:
             ```python
@@ -91,18 +70,16 @@ class TFIDFEmbeddingManager:
             manager.fit(["hello world", "foo bar", "hello foo"])
             ```
         """
-        logger.info(f"Fitting TF-IDF vectorizer on {len(texts)} documents...")
+        logger.info(f"Fitting the TF-IDF vectorizer with {len(texts)} texts")
 
         self.vectorizer.fit(texts)
         self._fitted = True
-
-        # Update embedding dimension based on actual vocabulary size
         self._embedding_dim = len(self.vectorizer.vocabulary_)
 
         logger.info(
-            f"TF-IDF vectorizer fitted: "
-            f"{self._embedding_dim} features, "
-            f"{len(self.vectorizer.vocabulary_)} vocabulary size"
+            f"Fitted the TF-IDF vectorizer. "
+            f"Vector size: {self._embedding_dim}, "
+            f"terms: {len(self.vectorizer.vocabulary_)}"
         )
 
     def encode(
@@ -111,40 +88,36 @@ class TFIDFEmbeddingManager:
         normalize: bool = True,
     ) -> np.ndarray:
         """
-        Encode text(s) into TF-IDF embeddings.
+        Return the TF-IDF vectors of texts.
+
+        If the vectorizer is not fitted, it is fitted with these texts first.
 
         Args:
-            texts: Single text or list of texts to encode
-            normalize: L2 normalize embeddings (default: True, already done by vectorizer)
+            texts: One text or a list of texts
+            normalize: Ignored. The vectors always have length 1, or 0 without a known term
 
         Returns:
-            NumPy array of embeddings (shape: [num_texts, embedding_dim])
+            Array of the shape (number of texts, vocabulary size)
 
         Example:
             ```python
             manager = TFIDFEmbeddingManager()
             manager.fit(["hello world", "foo bar"])
             embeddings = manager.encode(["hello world", "new text"])
-            # Shape: (2, max_features)
             ```
-
-        Note:
-            If vectorizer not fitted, will auto-fit on provided texts.
         """
-        # Handle single text
         if isinstance(texts, str):
             texts = [texts]
 
-        # Auto-fit if not already fitted
         if not self._fitted:
-            logger.warning("TF-IDF vectorizer not fitted. Auto-fitting on provided texts...")
+            logger.warning(
+                "The TF-IDF vectorizer is not fitted. Fitting it with the texts to encode"
+            )
             self.fit(texts)
 
-        # Transform texts to TF-IDF vectors
         try:
             embeddings = self.vectorizer.transform(texts)
 
-            # Convert sparse matrix to dense numpy array
             embeddings = embeddings.toarray()
 
             return embeddings
@@ -159,48 +132,40 @@ class TFIDFEmbeddingManager:
         normalize: bool = True,
     ) -> np.ndarray:
         """
-        Fit vectorizer and transform texts in one step.
+        Build the vocabulary from texts and return their TF-IDF vectors.
 
         Args:
-            texts: List of texts to fit and encode
-            normalize: L2 normalize embeddings (default: True)
+            texts: The texts
+            normalize: Ignored. The vectors always have length 1, or 0 without a known term
 
         Returns:
-            NumPy array of embeddings (shape: [num_texts, embedding_dim])
+            Array of the shape (number of texts, vocabulary size)
         """
-        logger.info(f"Fit-transforming {len(texts)} documents...")
+        logger.info(f"Fitting the TF-IDF vectorizer and encoding {len(texts)} texts")
 
         embeddings = self.vectorizer.fit_transform(texts)
         self._fitted = True
 
-        # Update embedding dimension
         self._embedding_dim = len(self.vectorizer.vocabulary_)
 
-        # Convert to dense
         embeddings = embeddings.toarray()
 
         logger.info(
-            f"TF-IDF fit-transform complete: "
-            f"{embeddings.shape[0]} docs, {embeddings.shape[1]} features"
+            f"Encoded {embeddings.shape[0]} texts with the TF-IDF vectorizer. "
+            f"Vector size: {embeddings.shape[1]}"
         )
 
         return embeddings
 
     def get_embedding_dim(self) -> int:
         """
-        Get embedding dimension for the fitted vectorizer.
-
-        Returns:
-            Embedding dimension (vocabulary size)
+        Return the size of the vectors, or max_features before the vectorizer is fitted.
         """
         return self._embedding_dim
 
     def get_vocabulary_size(self) -> int:
         """
-        Get vocabulary size of fitted vectorizer.
-
-        Returns:
-            Number of unique terms in vocabulary
+        Return the number of terms in the vocabulary, or 0 before the vectorizer is fitted.
         """
         if not self._fitted:
             return 0
@@ -209,10 +174,9 @@ class TFIDFEmbeddingManager:
 
     def get_memory_usage(self) -> dict:
         """
-        Get current memory usage statistics.
+        Return the size in MB of the vocabulary dictionary and the IDF weights.
 
-        Returns:
-            Dict with memory usage info (in MB)
+        The size of the terms themselves is not included.
         """
         import sys
 
@@ -229,21 +193,17 @@ class TFIDFEmbeddingManager:
 
     def get_feature_names(self) -> List[str]:
         """
-        Get feature names (vocabulary terms) from fitted vectorizer.
-
-        Returns:
-            List of vocabulary terms
+        Return the terms of the vocabulary.
 
         Raises:
-            ValueError: If vectorizer not fitted
+            ValueError: If the vectorizer is not fitted
         """
         if not self._fitted:
-            raise ValueError("TF-IDF vectorizer not fitted. Call fit() first.")
+            raise ValueError("The TF-IDF vectorizer is not fitted. Call fit() first.")
 
         return self.vectorizer.get_feature_names_out().tolist()
 
 
-# Singleton instance for global access
 _tfidf_manager_instance: Optional[TFIDFEmbeddingManager] = None
 
 
@@ -254,16 +214,9 @@ def get_tfidf_embedding_manager(
     max_df: float = 0.95,
 ) -> TFIDFEmbeddingManager:
     """
-    Get or create singleton TF-IDF embedding manager.
+    Return the shared TFIDFEmbeddingManager.
 
-    Args:
-        max_features: Maximum vocabulary size (default: 5000)
-        ngram_range: N-gram range (default: (1, 2))
-        min_df: Minimum document frequency (default: 1)
-        max_df: Maximum document frequency (default: 0.95)
-
-    Returns:
-        TFIDFEmbeddingManager instance
+    The arguments are used only by the first call, which creates the instance.
     """
     global _tfidf_manager_instance
 

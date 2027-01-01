@@ -1,28 +1,8 @@
 """
-Multi-Modal Semantic Compressor
+Experimental graph of text, code and image items with similarity search.
 
-[WARN] EXPERIMENTAL FEATURE - Not used in core MCP server (v0.4.3)
-
-Status: Documented feature with working examples (examples/multimodal_example.py)
-Coverage: 0% (no tests yet)
-Production Ready: NO - requires tests and integration
-Dependencies: Pillow, optional CLIP for image embeddings
-
-TODO for production:
-- [ ] Add comprehensive tests (target: 80%+ coverage)
-- [ ] Integrate with MCP server tools
-- [ ] Benchmark image compression quality
-- [ ] Document multimodal API in server.py
-
-Handles text, code, AND images in a unified semantic graph.
-
-Uses:
-- Text: Sentence-Transformers (all-MiniLM-L6-v2)
-- Code: CodeBERT or similar
-- Images: CLIP for vision-language alignment
-
-All modalities are projected into a shared embedding space for
-cross-modal search and retrieval.
+Each item becomes a node with an embedding. Edges connect similar nodes, and PageRank calculates
+the importance of a node. Image items need the CLIP model and Pillow.
 """
 
 import base64
@@ -43,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class ModalityType(Enum):
-    """Content modality types"""
+    """Type of the content of a node."""
 
     TEXT = "text"
     CODE = "code"
@@ -52,11 +32,11 @@ class ModalityType(Enum):
 
 @dataclass
 class MultiModalNode:
-    """Node that can contain any modality"""
+    """Node with the content, embedding and importance of one item."""
 
     node_id: str
     modality: ModalityType
-    content: Union[str, bytes]  # Text/code string or image bytes
+    content: Union[str, bytes]  # bytes for images
     embedding: np.ndarray
     importance: float = 0.0
     metadata: Dict = None
@@ -68,40 +48,33 @@ class MultiModalNode:
 
 class MultiModalCompressor:
     """
-    Unified compressor for text, code, and images.
+    Store text, code and image items of projects and search them by similarity.
 
-    Features:
-    - Processes multiple content types
-    - Creates unified semantic graph
-    - Cross-modal search (e.g., "find images related to this code")
-    - Mixed-modality retrieval
+    The data is kept in memory. Similarity is only defined between embeddings of the same size, so
+    the text, code and image models must produce embeddings of the same size to be used together.
     """
 
     def __init__(
         self,
         use_clip_for_images: bool = True,
-        use_codebert_for_code: bool = False,  # Fallback to general model if False
+        use_codebert_for_code: bool = False,
     ):
         """
-        Initialize multi-modal compressor.
+        Load the embedding models.
 
         Args:
-            use_clip_for_images: Use CLIP for image embeddings
-            use_codebert_for_code: Use CodeBERT for code (otherwise use general model)
+            use_clip_for_images: Load CLIP. Without it, image items are skipped
+            use_codebert_for_code: Use CodeBERT for code instead of the text model
         """
-        # Use EmbeddingManager for shared model caching across all modalities
         embedding_manager = EmbeddingManager()
 
-        # Text encoder
         self.text_encoder = embedding_manager.get_text_embedder()
 
-        # Code encoder (optional CodeBERT)
         if use_codebert_for_code:
             self.code_encoder = embedding_manager.get_code_embedder()
         else:
             self.code_encoder = self.text_encoder
 
-        # Image encoder (optional CLIP)
         self.image_encoder = None
         if use_clip_for_images:
             try:
@@ -109,33 +82,31 @@ class MultiModalCompressor:
             except Exception as e:
                 logger.warning("Images are not supported because CLIP is not available: %s", e)
 
-        # Storage
         self.nodes: Dict[str, MultiModalNode] = {}
         self.graphs: Dict[str, nx.Graph] = {}
 
-        # Embedding dimension (should be same across modalities for cross-modal search)
         self.embedding_dim = embedding_dimension(self.text_encoder)
 
     def _encode_text(self, text: str) -> np.ndarray:
-        """Encode text to embedding"""
+        """Return the embedding of a text."""
         return self.text_encoder.encode([text], show_progress_bar=True)[0]
 
     def _encode_code(self, code: str) -> np.ndarray:
-        """Encode code to embedding"""
+        """Return the embedding of source code."""
         return self.code_encoder.encode([code], show_progress_bar=True)[0]
 
     def _encode_image(self, image_data: bytes) -> Optional[np.ndarray]:
         """
-        Encode image to embedding using CLIP.
+        Return the CLIP embedding of an image.
 
         Args:
-            image_data: Image bytes (PNG, JPEG, etc.)
+            image_data: Content of an image file, such as PNG or JPEG
 
         Returns:
-            Image embedding or None if CLIP not available
+            The embedding, or None if CLIP is not available or the image cannot be read
         """
         if self.image_encoder is None:
-            logger.warning("Image encoder not available")
+            logger.warning("The image model is not available")
             return None
 
         try:
@@ -143,11 +114,10 @@ class MultiModalCompressor:
 
             image = Image.open(BytesIO(image_data))
 
-            # CLIP expects PIL images
             embedding = self.image_encoder.encode([image], show_progress_bar=True)[0]
             return embedding
         except Exception as e:
-            logger.warning("Error encoding image: %s", e)
+            logger.warning("The image cannot be encoded: %s", e)
             return None
 
     def ingest_mixed_content(
@@ -157,18 +127,20 @@ class MultiModalCompressor:
         similarity_threshold: float = 0.70,
     ) -> Dict:
         """
-        Ingest mixed content (text, code, images) into unified graph.
+        Build the graph of a project from text, code and image items.
+
+        The first two arguments can be passed in either order.
 
         Args:
             content_items: List of dicts with:
-                - 'type': 'text' | 'code' | 'image'
-                - 'content': str (text/code) or bytes (image)
+                - 'type': 'text', 'code' or 'image'. Other types are treated as text
+                - 'content': str for text and code, bytes for images
                 - 'metadata': Optional metadata
-            project_id: Unique project identifier
-            similarity_threshold: Threshold for cross-modal connections
+            project_id: Unique ID of the project
+            similarity_threshold: Similarity above which two nodes are connected
 
         Returns:
-            Ingestion statistics
+            Dictionary with the number of nodes by type and the number of edges
 
         Example:
             content_items = [
@@ -188,13 +160,11 @@ class MultiModalCompressor:
         nodes = []
         embeddings = []
 
-        # Process each content item
         for i, item in enumerate(content_items):
             content_type = item.get("type", "text")
             content = item["content"]
             metadata = item.get("metadata", {})
 
-            # Determine modality
             if content_type == "text":
                 modality = ModalityType.TEXT
                 embedding = self._encode_text(content)
@@ -231,7 +201,6 @@ class MultiModalCompressor:
             embeddings.append(embedding)
             self.nodes[node.node_id] = node
 
-        # Build cross-modal semantic graph
         graph = nx.Graph()
 
         embeddings_array = np.array(embeddings)
@@ -252,7 +221,6 @@ class MultiModalCompressor:
                         connection_type=f"{node_i.modality.value}-{node_j.modality.value}",
                     )
 
-        # Calculate importance
         if len(graph.nodes) > 0:
             pagerank = compute_pagerank(graph)
             for node_id, score in pagerank.items():
@@ -261,7 +229,6 @@ class MultiModalCompressor:
 
         self.graphs[project_id] = graph
 
-        # Statistics
         edge_types = {}
         for u, v, data in graph.edges(data=True):
             conn_type = data.get("connection_type", "unknown")
@@ -297,29 +264,22 @@ class MultiModalCompressor:
         filter_modality: Optional[str] = None,
     ) -> List[Tuple[str, float, str]]:
         """
-        Cross-modal semantic search.
+        Search the nodes by similarity to a query.
 
         Args:
-            query: Search query (text string or image bytes)
-            query_type: 'text', 'code', or 'image'
-            project_id: Optional project to search within
-            top_k: Number of results
-            filter_modality: Optional filter to specific modality
+            query: Text or code, or the bytes of an image
+            query_type: 'text', 'code' or 'image'. Other types are treated as text
+            project_id: Search only nodes whose ID starts with this project ID
+            top_k: Maximum number of results
+            filter_modality: Return only nodes of this type
 
         Returns:
-            List of (node_id, score, modality) tuples
+            List of (node_id, score, modality) tuples with the most similar node first
 
-        Examples:
-            # Text query, find related images
-            search_cross_modal("neural network architecture", query_type='text', filter_modality='image')
-
-            # Image query, find related code
-            search_cross_modal(image_bytes, query_type='image', filter_modality='code')
-
-            # Code query, find related documentation
+        Example:
+            # Find the documentation of a function.
             search_cross_modal("def train_model():", query_type='code', filter_modality='text')
         """
-        # Encode query
         if query_type == "text":
             query_embedding = self._encode_text(query)
         elif query_type == "code":
@@ -332,7 +292,6 @@ class MultiModalCompressor:
             logger.warning("Unknown query type %r is treated as text", query_type)
             query_embedding = self._encode_text(str(query))
 
-        # Search all nodes
         candidates = []
         for node_id, node in self.nodes.items():
             if project_id and not node_id.startswith(project_id):
@@ -350,10 +309,10 @@ class MultiModalCompressor:
 
     def get_node_content(self, node_id: str) -> Dict:
         """
-        Retrieve node content with metadata.
+        Return the content, type, importance and metadata of a node.
 
-        Returns:
-            Dict with node information
+        The content of an image is encoded as base64. An unknown ID returns a dictionary with the
+        key "error".
         """
         node = self.nodes.get(node_id)
         if not node:
@@ -367,11 +326,9 @@ class MultiModalCompressor:
         }
 
         if node.modality == ModalityType.IMAGE:
-            # For images, provide base64 encoding
             result["content"] = base64.b64encode(node.content).decode("utf-8")
             result["content_type"] = "base64"
         else:
-            # For text/code, provide as string
             result["content"] = node.content
             result["content_type"] = "text"
 
@@ -379,18 +336,14 @@ class MultiModalCompressor:
 
     def generate_multimodal_summary(self, project_id: str) -> str:
         """
-        Generate summary of multi-modal project.
+        Return a text with the most important nodes of each type in a project.
 
-        Shows:
-        - Content overview by modality
-        - Top important items per modality
-        - Cross-modal connections
+        The text also lists the strongest connections between nodes of different types.
         """
         graph = self.graphs.get(project_id)
         if not graph:
             return f"Project {project_id} not found"
 
-        # Get nodes by modality
         project_nodes = [
             (nid, self.nodes[nid]) for nid in graph.nodes() if nid.startswith(project_id)
         ]
@@ -404,9 +357,8 @@ class MultiModalCompressor:
         lines.append(f"Total items: {len(project_nodes)}")
         lines.append("")
 
-        # Text summary
         if text_nodes:
-            lines.append(f"[TEXT] TEXT DOCUMENTS ({len(text_nodes)}):")
+            lines.append(f"TEXT DOCUMENTS ({len(text_nodes)}):")
             text_nodes.sort(key=lambda x: x[1].importance, reverse=True)
             for nid, node in text_nodes[:3]:
                 preview = node.content[:80].replace("\n", " ")
@@ -415,9 +367,8 @@ class MultiModalCompressor:
                 lines.append(f"  ... and {len(text_nodes) - 3} more")
             lines.append("")
 
-        # Code summary
         if code_nodes:
-            lines.append(f"[CODE] CODE FILES ({len(code_nodes)}):")
+            lines.append(f"CODE FILES ({len(code_nodes)}):")
             code_nodes.sort(key=lambda x: x[1].importance, reverse=True)
             for nid, node in code_nodes[:3]:
                 file_name = node.metadata.get("file", "unknown")
@@ -429,9 +380,8 @@ class MultiModalCompressor:
                 lines.append(f"  ... and {len(code_nodes) - 3} more")
             lines.append("")
 
-        # Image summary
         if image_nodes:
-            lines.append(f"[IMAGE] IMAGES ({len(image_nodes)}):")
+            lines.append(f"IMAGES ({len(image_nodes)}):")
             image_nodes.sort(key=lambda x: x[1].importance, reverse=True)
             for nid, node in image_nodes[:3]:
                 file_name = node.metadata.get("file", "unknown")
@@ -443,7 +393,6 @@ class MultiModalCompressor:
                 lines.append(f"  ... and {len(image_nodes) - 3} more")
             lines.append("")
 
-        # Cross-modal connections
         cross_modal = []
         for u, v, data in graph.edges(data=True):
             conn_type = data.get("connection_type", "")
@@ -452,7 +401,7 @@ class MultiModalCompressor:
 
         if cross_modal:
             cross_modal.sort(key=lambda x: x[2], reverse=True)
-            lines.append("[LINKS] TOP CROSS-MODAL CONNECTIONS:")
+            lines.append("STRONGEST CONNECTIONS BETWEEN DIFFERENT TYPES:")
             for u, v, weight in cross_modal[:5]:
                 u_mod = self.nodes[u].modality.value
                 v_mod = self.nodes[v].modality.value

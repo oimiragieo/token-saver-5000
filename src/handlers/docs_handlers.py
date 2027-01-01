@@ -1,8 +1,8 @@
-"""GotContext documentation MCP handlers.
+"""MCP handlers that search and read the product documentation.
 
-The docs index is loaded lazily on first use with an in-memory TTL cache
-(1 hour on success, 60s retry backoff on transient failure) and single-flight
-locking. Importing this module performs zero network or filesystem I/O.
+The documentation index is loaded on first use and kept in memory for ``_DOCS_CACHE_TTL_S`` seconds.
+After a failure, the next attempt starts after ``_DOCS_RETRY_BACKOFF_S`` seconds. Importing this
+module reads no file and sends no request.
 """
 
 from __future__ import annotations
@@ -75,19 +75,18 @@ def _read_bounded_bytes(stream: Any, max_bytes: int = _DOCS_MAX_BYTES) -> bytes:
     """Read at most ``max_bytes`` from a binary stream or urllib response."""
     raw = stream.read(max_bytes + 1)
     if len(raw) > max_bytes:
-        logger.warning("docs MCP: llms.txt payload exceeded %d bytes; truncating", max_bytes)
+        logger.warning("The documentation index is larger than %d bytes and was cut off", max_bytes)
         raw = raw[:max_bytes]
     return raw
 
 
 def _read_llms_txt(max_bytes: int = _DOCS_MAX_BYTES) -> str:
-    """Load llms.txt content; prefer local file, fall back to live URL fetch.
+    """Return the documentation index from the configured file, or else from its URL.
 
-    Called lazily via ``asyncio.to_thread`` from ``_ensure_docs_loaded`` so
-    importing this module performs zero network or filesystem I/O and active
-    event loops are never blocked. Uses a bounded read (``_DOCS_MAX_BYTES``)
-    and ``_DOCS_FETCH_TIMEOUT_S`` timeout, returning ``""`` on failure so
-    handlers degrade gracefully.
+    Returns ``""`` on failure. The function blocks, so ``_ensure_docs_loaded`` calls it in a thread.
+
+    Args:
+        max_bytes: Maximum number of bytes to read. The rest is cut off
     """
     local = _docs_root()
     if local is not None:
@@ -96,24 +95,26 @@ def _read_llms_txt(max_bytes: int = _DOCS_MAX_BYTES) -> str:
                 raw = _read_bounded_bytes(fh, max_bytes)
             return raw.decode("utf-8", errors="replace")
         except Exception as exc:
-            logger.warning("docs MCP: local llms.txt read failed (%s); trying live URL", exc)
+            logger.warning(
+                "The file in GOTCONTEXT_LLMS_TXT cannot be read (%s). Using the URL instead", exc
+            )
 
     import urllib.error
     import urllib.request
 
     url = os.environ.get("GOTCONTEXT_LLMS_TXT_URL", DOCS_LLMS_TXT_URL)
     if urlparse(url).scheme not in ("http", "https"):
-        logger.warning("docs MCP: refusing non-HTTP(S) llms.txt URL %r", url)
+        logger.warning("The URL of the documentation index is not an HTTP or HTTPS URL: %r", url)
         return ""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "gotcontext-mcp-docs-handler/1.0"})
         with urllib.request.urlopen(req, timeout=_DOCS_FETCH_TIMEOUT_S) as resp:
             raw = _read_bounded_bytes(resp, max_bytes)
             content = raw.decode("utf-8", errors="replace")
-            logger.info("docs MCP: loaded llms.txt from %s (%d bytes)", url, len(content))
+            logger.info("Loaded the documentation index from %s (%d characters)", url, len(content))
             return content
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
-        logger.warning("docs MCP: live llms.txt fetch from %s failed: %s", url, exc)
+        logger.warning("Loading the documentation index from %s failed: %s", url, exc)
         return ""
 
 
@@ -183,33 +184,17 @@ def _idf(term: str, tokenized_docs: list[list[str]]) -> float:
     return math.log(1 + (len(tokenized_docs) - docs_with_term + 0.5) / (docs_with_term + 0.5))
 
 
-# Minimum prefix length for stemming match. Query terms shorter than this
-# require exact match (avoids false positives on short common words).
-#
-# v1.34.33 introduced this at 6; audit P2-5 raised it to 8 (matching the shared
-# bm25_utils._BM25_PREFIX_MATCH_MIN_LEN fix) because 6 made "python" (6)
-# prefix-match "pythonic" — a different word, not a morphological variant —
-# inflating BM25 scores in the SHIPPED gc_search_docs / gc_lookup free MCP tools.
-# 8 keeps useful long-stem matches ("authentication" → "authenticate") while
-# making 6-7 char common words ("python", "import", "config", "return") require
-# exact match. "auth" (4) → exact only; "authentication" (14) → prefix matches.
+# Shorter query terms must match exactly. With a lower limit, "python" would match "pythonic".
+# bm25_utils._BM25_PREFIX_MATCH_MIN_LEN has the same value.
 _PREFIX_MATCH_MIN_LEN = 8
 
 
 def _term_freq_with_stemming(term: str, doc: list[str]) -> int:
-    """Count occurrences of `term` in `doc`, with prefix-match stemming.
+    """Count the words of ``doc`` that match ``term``.
 
-    docs MCP must match morphological variants. Pre-v1.34.33
-    `gc_search_docs(query="authentication")` returned 0 results because the
-    corpus has "authenticate" / "auth" / "auth-gated" but not the exact string
-    "authentication" — common English suffixes (-ation, -ing, -ed, etc.) made
-    the exact-match BM25 brittle.
-
-    Rule: if query term ≥ _PREFIX_MATCH_MIN_LEN (8) chars, match any doc token
-    sharing the first 8 chars as prefix (e.g., "authentication"[:8]="authenti"
-    matches "authenticate", "authenticated", "authenticating"). Short query
-    terms (< 8 chars) require exact match to avoid false positives such as
-    "python" matching "pythonic" (audit P2-5).
+    For a term of at least ``_PREFIX_MATCH_MIN_LEN`` characters, every word with the same first
+    ``_PREFIX_MATCH_MIN_LEN`` characters counts, so "authentication" also matches "authenticate".
+    Shorter terms match exactly.
     """
     exact = doc.count(term)
     if len(term) < _PREFIX_MATCH_MIN_LEN:
@@ -355,7 +340,7 @@ def _get_docs_load_lock() -> asyncio.Lock:
 
 
 def _reset_docs_cache() -> None:
-    """Reset the lazily populated docs index cache (primarily for tests)."""
+    """Clear the documentation index. Tests use this function."""
     global _LLMS_TXT, _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
     global _DOCS_MANAGED_CHUNKS, _DOCS_CACHE_EXPIRES_AT
     _LLMS_TXT = ""
@@ -367,11 +352,14 @@ def _reset_docs_cache() -> None:
 
 
 async def _ensure_docs_loaded() -> tuple[list[DocChunk], dict[str, DocChunk], dict[str, DocChunk]]:
-    """Lazily populate and TTL-cache the docs index without blocking the event loop."""
+    """Return the chunks of the documentation index with their maps by slug and URL.
+
+    The index is loaded in a thread if it is missing or expired.
+    """
     global _LLMS_TXT, _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
     global _DOCS_MANAGED_CHUNKS, _DOCS_CACHE_EXPIRES_AT
 
-    # Respect direct caller/test patching of _DOC_CHUNKS without clobbering it.
+    # Keep chunks that a caller or test assigned to _DOC_CHUNKS.
     if _DOC_CHUNKS is not _DOCS_MANAGED_CHUNKS:
         return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
 
@@ -389,7 +377,7 @@ async def _ensure_docs_loaded() -> tuple[list[DocChunk], dict[str, DocChunk], di
         try:
             content = await asyncio.to_thread(_read_llms_txt)
         except Exception as exc:
-            logger.warning("docs MCP: async llms.txt load failed: %s", exc)
+            logger.warning("Loading the documentation index failed: %s", exc)
             content = ""
 
         if content and content.strip():
@@ -402,15 +390,17 @@ async def _ensure_docs_loaded() -> tuple[list[DocChunk], dict[str, DocChunk], di
             _DOCS_MANAGED_CHUNKS = chunks
             _DOCS_CACHE_EXPIRES_AT = time.monotonic() + _DOCS_CACHE_TTL_S
         else:
-            # Transient failure or empty response: back off before retrying and
-            # preserve any previously loaded chunks across refresh failures.
+            # Keep the chunks of an earlier load and wait before the next attempt.
             _DOCS_CACHE_EXPIRES_AT = time.monotonic() + _DOCS_RETRY_BACKOFF_S
 
         return _DOC_CHUNKS, _DOC_BY_SLUG, _DOC_BY_URL
 
 
 async def handle_gc_search_docs(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Search gotcontext product and API docs."""
+    """Handle the gc_search_docs tool call, which searches the product documentation.
+
+    With ``session_id``, a page is returned only once per session.
+    """
 
     query = args.get("query", "")
     if not isinstance(query, str) or not query.strip():
@@ -448,7 +438,7 @@ async def handle_gc_search_docs(context: dict[str, Any], args: dict[str, Any]) -
 
 
 async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Read a gotcontext docs page by URL or slug."""
+    """Handle the gc_read_doc tool call, which returns a documentation page by URL or slug."""
 
     url_or_slug = args.get("url_or_slug", "")
     if not isinstance(url_or_slug, str) or not url_or_slug.strip():
@@ -487,10 +477,9 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
                     {
                         "error": "no_exact_doc",
                         "message": (
-                            f"No indexed doc matches the slug '{anchor_slug}'. It may be a "
-                            "section anchor on a larger page rather than a standalone doc. "
-                            "Call gc_search_docs(query=...) to find the right section, or "
-                            "gc_read_doc with one of the suggested slugs below."
+                            f"No documentation page has the slug '{anchor_slug}'. It may be a "
+                            "section of a longer page. Use gc_search_docs to find the section, "
+                            "or call gc_read_doc with one of the suggested slugs."
                         ),
                         "suggestions": suggestions,
                         "source_url": source_url,
@@ -507,8 +496,8 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
         # Long unbroken lines pass the token limit, so limit the characters as well.
         if len(markdown) > MAX_DOC_CHARS:
             markdown = (
-                markdown[:MAX_DOC_CHARS]
-                + f"\n\n... (truncated at {MAX_DOC_CHARS} chars; call gc_search_docs for navigation)"
+                markdown[:MAX_DOC_CHARS] + f"\n\n... (truncated after {MAX_DOC_CHARS} characters. "
+                "Use gc_search_docs to find a section)"
             )
             truncated = True
 

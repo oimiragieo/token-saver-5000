@@ -1,4 +1,4 @@
-"""Static tool help registry (examples, tips, output fields)."""
+"""Help texts that tool_help returns: parameters, output fields, examples and tips."""
 
 from typing import Any, Dict
 
@@ -31,25 +31,25 @@ from .resource_handlers import get_check_environment_output_fields
 from .temporal_handlers import get_temporal_output_fields
 
 TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
-    # === Document Compression Tools ===
     "ingest_context": {
         "category": "Document Compression",
-        "description": "Ingest and compress a document into a semantic graph for efficient retrieval.",
+        "description": "Ingest a document and return its skeleton.",
         "parameters": {
-            "text": "The raw document text to ingest (required)",
-            "file_id": "Unique identifier for this document (required)",
-            "file_path": "Optional path to source file for sync tracking",
-            "metadata": "Optional metadata dict (author, date, source, tags)",
-            "chunking_strategy": "Optional: auto (default), fixed, or semantic chunking",
+            "text": "Text of the document. Pass either text or file_url.",
+            "file_url": "HTTPS URL of the document. Pass either text or file_url.",
+            "file_id": "Unique ID for the document (required)",
+            "file_path": "Optional path of the source file, to track its changes",
+            "metadata": "Optional metadata such as author, date, source and tags",
+            "chunking_strategy": "Optional: auto (default), fixed or semantic",
         },
         "output_fields": get_ingest_context_output_fields(),
         "examples": [
             {
-                "description": "Basic text ingestion",
+                "description": "Ingest a text",
                 "args": {"text": "Your document text...", "file_id": "doc_1"},
             },
             {
-                "description": "With file path for sync tracking",
+                "description": "Ingest a text and track its source file",
                 "args": {
                     "text": "Code content...",
                     "file_id": "main.py",
@@ -58,30 +58,30 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "tips": [
-            "Use meaningful file_ids (e.g., 'auth_service.py' not 'doc1')",
-            "Provide file_path to enable staleness detection",
-            "Default chunking_strategy=auto upgrades larger structured docs to semantic chunking",
-            "Metadata is preserved and returned in read_skeleton",
+            "Use a file_id that describes the document, for example 'auth_service.py'",
+            "Pass file_path to detect later changes of the source file",
+            "chunking_strategy=auto uses fixed chunking for structured Markdown and semantic chunking otherwise",
+            "get_stats shows the metadata of a document",
         ],
         "related_tools": ["read_skeleton", "search_semantic", "modulate_region"],
     },
     "read_skeleton": {
         "category": "Document Compression",
-        "description": "Get a compressed skeleton view of an ingested document.",
+        "description": "Return the skeleton of an ingested document.",
         "parameters": {
-            "file_id": "ID of the document to read (required)",
-            "selection_mode": "Optional: baseline, query_guided, or evidence_aware (default: baseline)",
-            "query": "Optional query text. Required for query_guided and evidence_aware modes",
-            "top_k": "Optional evidence node count for evidence_aware mode (default: 5)",
-            "min_similarity": "Optional sufficiency threshold for evidence_aware mode (default: 0.35)",
-            "as_of": "Optional ISO-8601 or unix timestamp for temporal filtering",
-            "include_invalidated": "Optional: include invalidated facts in output (default: false)",
+            "file_id": "ID of the document (required)",
+            "selection_mode": "Optional: auto, baseline, query_guided or evidence_aware (default: auto)",
+            "query": "Query text. Required for the modes query_guided and evidence_aware",
+            "top_k": "Optional number of evidence nodes for the mode evidence_aware (default: 5)",
+            "min_similarity": "Optional similarity from which evidence is sufficient (default: 0.35)",
+            "as_of": "Optional time, as ISO 8601 text or Unix timestamp, at which facts must be valid",
+            "include_invalidated": "Optional: include invalidated facts (default: false)",
         },
         "output_fields": get_read_skeleton_output_fields(),
         "examples": [
             {"description": "Read document skeleton", "args": {"file_id": "my_doc"}},
             {
-                "description": "Query-guided skeleton",
+                "description": "Skeleton for a query",
                 "args": {
                     "file_id": "my_doc",
                     "selection_mode": "query_guided",
@@ -89,7 +89,7 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
                 },
             },
             {
-                "description": "Evidence-aware skeleton",
+                "description": "Skeleton with a check of the evidence",
                 "args": {
                     "file_id": "my_doc",
                     "selection_mode": "evidence_aware",
@@ -100,59 +100,59 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "tips": [
-            "Skeleton shows high-importance nodes only (~20% of content)",
-            "Node IDs in skeleton can be used with modulate_region",
-            "Use selection_mode=query_guided to bias anchors toward your task",
-            "Use selection_mode=evidence_aware to detect insufficient evidence",
-            "Returns staleness warning if source file changed",
+            "The skeleton shows summaries of important nodes and lists the other nodes",
+            "Pass node IDs from the skeleton to modulate_region to read their content",
+            "Use selection_mode=query_guided to select nodes that match your query",
+            "Use selection_mode=evidence_aware to check whether the document answers your query",
+            "The response contains a warning if the source file changed",
         ],
         "related_tools": ["ingest_context", "modulate_region", "check_file_sync"],
     },
     "modulate_region": {
         "category": "Document Compression",
-        "description": "Retrieve content at specified fidelity level for specific nodes.",
+        "description": "Return the content of nodes at the chosen level of detail.",
         "parameters": {
-            "node_ids": "List of node IDs to retrieve (required)",
-            "fidelity_level": "Detail level: ABSTRACT, OUTLINE, STRUCTURE, DETAILED, RAW",
+            "node_ids": "IDs of the nodes to return (required, unless node_id is passed)",
+            "fidelity_level": "Level of detail: ABSTRACT, OUTLINE, STRUCTURE, DETAILED or RAW (default: RAW)",
         },
         "examples": [
             {
-                "description": "Get detailed content",
+                "description": "Read two nodes in detail",
                 "args": {"node_ids": ["doc_n0", "doc_n1"], "fidelity_level": "DETAILED"},
             },
             {
-                "description": "Quick summary",
+                "description": "Read a short summary",
                 "args": {"node_ids": ["doc_n0"], "fidelity_level": "ABSTRACT"},
             },
         ],
         "tips": [
-            "Use recommend_fidelity to choose the best fidelity level",
-            "Lower fidelity = fewer tokens, higher fidelity = more detail",
-            "Combine with search_semantic to find relevant nodes first",
+            "Use recommend_fidelity to choose a level of detail",
+            "Lower levels use fewer tokens, higher levels show more detail",
+            "Use search_semantic first to find relevant nodes",
         ],
         "related_tools": ["read_skeleton", "search_semantic", "recommend_fidelity"],
     },
     "search_semantic": {
         "category": "Document Compression",
-        "description": "Find relevant content using semantic similarity search.",
+        "description": "Search the ingested documents by meaning.",
         "parameters": {
             "query": "Search query (required)",
-            "file_id": "Optional: limit search to specific document",
-            "top_k": "Number of results to return (default: 5)",
-            "evidence_aware": "Optional: enable insufficiency detection with expanded retrieval (default: false)",
-            "min_similarity": "Optional sufficiency threshold for evidence_aware mode (default: 0.35)",
-            "as_of": "Optional ISO-8601 or unix timestamp for temporal filtering",
+            "file_id": "Optional ID of the only document to search",
+            "top_k": "Maximum number of results (default: 5)",
+            "evidence_aware": "Optional: check whether the results are sufficient, and search more widely if not (default: false)",
+            "min_similarity": "Optional similarity from which evidence is sufficient (default: 0.35)",
+            "as_of": "Optional time, as ISO 8601 text or Unix timestamp, at which facts must be valid",
             "include_invalidated": "Optional: include invalidated facts in results (default: false)",
         },
         "output_fields": get_search_semantic_output_fields(),
         "examples": [
-            {"description": "Search all docs", "args": {"query": "authentication logic"}},
+            {"description": "Search all documents", "args": {"query": "authentication logic"}},
             {
-                "description": "Search specific doc",
+                "description": "Search one document",
                 "args": {"query": "error handling", "file_id": "auth.py", "top_k": 10},
             },
             {
-                "description": "Evidence-aware search",
+                "description": "Search and check the evidence",
                 "args": {
                     "query": "token refresh race condition",
                     "file_id": "auth.py",
@@ -162,22 +162,22 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "tips": [
-            "Returns both similarity (query match) and importance (PageRank) scores",
-            "Use file_id to focus search on specific documents",
-            "Set evidence_aware=true when correctness matters more than speed",
-            "Results are ranked by semantic similarity, not keyword match",
+            "Each result has a similarity to the query and an importance (PageRank) in the document",
+            "Pass file_id to search one document",
+            "Set evidence_aware=true to find out whether the results are sufficient",
+            "Results are ordered by similarity of meaning, not by keywords",
         ],
         "related_tools": ["modulate_region", "read_skeleton", "check_blind_spots"],
     },
     "ingest_directory": {
         "category": "Directory Ingestion",
-        "description": "Bulk ingest code files from a directory using glob patterns.",
+        "description": "Ingest the files of a directory that match glob patterns.",
         "parameters": {
-            "directory": "Directory path to scan (required)",
-            "patterns": "Glob patterns for files (default: ['*.py', '*.js', '*.ts'])",
-            "exclude_patterns": "Patterns to exclude (default: node_modules, __pycache__)",
-            "max_files": "Maximum files to ingest (default: 50, max: 100)",
-            "max_concurrent": "Concurrent ingestions (default: 4, max: 8)",
+            "directory": "Directory to ingest (required)",
+            "patterns": "Glob patterns of the files (default: ['*.py', '*.js', '*.ts'])",
+            "exclude_patterns": "Patterns to exclude (default: node_modules, __pycache__, virtual environments and .git)",
+            "max_files": "Maximum number of files (default: 50, maximum: 100)",
+            "max_concurrent": "Number of files to ingest at the same time (default: 4, maximum: 8)",
         },
         "examples": [
             {
@@ -185,7 +185,7 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "args": {"directory": "./src", "patterns": ["*.py"]},
             },
             {
-                "description": "Ingest with custom exclusions",
+                "description": "Exclude directories",
                 "args": {
                     "directory": "./project",
                     "patterns": ["*.py", "*.js"],
@@ -195,30 +195,29 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "tips": [
-            "Uses PathValidator for security (prevents path traversal)",
-            "Files are processed in parallel for 4x throughput",
-            "file_id is derived from relative path (e.g., 'src/main.py')",
+            "The directory must be within the allowed directories",
+            "The file_id is the relative path, for example 'src/main.py'",
         ],
         "related_tools": ["ingest_context", "batch_ingest_documents", "list_documents"],
     },
     "ingest_multimodal": {
         "category": "Multimodal",
-        "description": "Ingest production multimodal content including images, transcripts, and document bundles.",
+        "description": "Ingest text, code, images, transcripts and documents with images.",
         "parameters": {
-            "doc_id": "Logical multimodal document identifier (required)",
-            "text_content": "Optional text payload",
-            "code_content": "Optional code payload",
-            "code_language": "Optional code language label",
-            "image_paths": "Optional validated image paths",
-            "image_captions": "Optional caption text keyed by submitted image path",
-            "image_ocr_text": "Optional OCR text keyed by submitted image path",
-            "audio_items": "Optional transcript-backed audio items",
-            "document_items": "Optional document-with-images bundles",
+            "doc_id": "ID of the multimodal document (required)",
+            "text_content": "Optional text",
+            "code_content": "Optional source code",
+            "code_language": "Optional programming language of the code",
+            "image_paths": "Optional paths of images inside an allowed directory",
+            "image_captions": "Optional caption for each path in image_paths",
+            "image_ocr_text": "Optional text recognized in each image, by path",
+            "audio_items": "Optional audio recordings with their transcripts",
+            "document_items": "Optional documents that contain text and images",
         },
         "output_fields": get_multimodal_output_fields(),
         "examples": [
             {
-                "description": "Ingest a release brief with code",
+                "description": "Ingest a text with code",
                 "args": {
                     "doc_id": "release_brief",
                     "text_content": "Architecture and rollout notes",
@@ -228,44 +227,44 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Provide captions or OCR text for images when possible to improve retrieval quality",
-            "Audio support expects transcripts instead of raw speech decoding",
-            "Unsupported video assets fail explicitly rather than silently no-op",
+            "Pass captions or recognized text for images, because a search can find them",
+            "Audio recordings need a transcript. The server does not recognize speech",
+            "Videos are not supported, and requests with videos are rejected",
         ],
         "related_tools": ["search_multimodal", "multimodal_ingest"],
     },
     "search_multimodal": {
         "category": "Multimodal",
-        "description": "Search a multimodal project using text, code, or image queries.",
+        "description": "Search a multimodal document with a text, code or image query.",
         "parameters": {
-            "doc_id": "Logical multimodal document identifier (required)",
+            "doc_id": "ID of the multimodal document (required)",
             "query": "Required for text or code queries",
-            "query_type": "Optional: text, code, or image (default: text)",
+            "query_type": "Optional: text, code or image (default: text)",
             "image_query_path": "Required for image queries",
-            "top_k": "Optional number of results (default: 5)",
-            "filter_modality": "Optional result modality filter",
+            "top_k": "Optional maximum number of results (default: 5)",
+            "filter_modality": "Optional type of the results",
         },
         "output_fields": get_multimodal_output_fields(),
         "examples": [
             {
-                "description": "Search a multimodal brief",
+                "description": "Search a multimodal document",
                 "args": {"doc_id": "release_brief", "query": "deployment checklist", "top_k": 3},
             }
         ],
         "tips": [
-            "Text queries can still retrieve caption/OCR-enriched image content",
-            "Use filter_modality=image to focus on visual assets",
+            "Text queries also find images by their captions and recognized text",
+            "Use filter_modality=image to find only images",
         ],
         "related_tools": ["ingest_multimodal", "search_semantic"],
     },
     "create_handoff_bundle": {
         "category": "Handoff Bundles",
-        "description": "Create a structured, auditable handoff bundle from a compressed document.",
+        "description": "Create a handoff bundle from an ingested document.",
         "parameters": {
-            "file_id": "Visible document identifier (required)",
-            "query": "Optional focus query for evidence-guided distillation",
-            "top_k": "Optional focused search result count (default: 5)",
-            "metadata": "Optional handoff metadata such as owner or destination",
+            "file_id": "Document ID (required)",
+            "query": "Optional query that selects the content of the bundle",
+            "top_k": "Optional number of search results for the query (default: 5)",
+            "metadata": "Optional metadata such as owner or destination",
         },
         "output_fields": get_bundle_output_fields(),
         "examples": [
@@ -279,8 +278,8 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Provide a focus query when the handoff is for a specific task",
-            "Bundle outputs include both replay text and a TOON-friendly artifact",
+            "Pass a query if the bundle is for a specific task",
+            "A bundle contains a replay text and a structured artifact",
         ],
         "related_tools": [
             "list_handoff_bundles",
@@ -290,57 +289,57 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "list_handoff_bundles": {
         "category": "Handoff Bundles",
-        "description": "List structured handoff bundles visible to the current scope.",
+        "description": "List the handoff bundles of the current scope.",
         "parameters": {
-            "file_id": "Optional visible document identifier filter",
+            "file_id": "Optional ID of the document that the bundles were created from",
         },
         "output_fields": get_bundle_output_fields(),
         "examples": [
-            {"description": "List current workspace bundles", "args": {"workspace_id": "acme"}}
+            {"description": "List the bundles of a workspace", "args": {"workspace_id": "acme"}}
         ],
-        "tips": ["Bundle visibility follows the same scope rules as stored documents."],
+        "tips": ["Bundles have the same scopes as documents."],
         "related_tools": ["create_handoff_bundle", "get_handoff_bundle"],
     },
     "get_handoff_bundle": {
         "category": "Handoff Bundles",
-        "description": "Fetch one structured handoff bundle including its distilled artifact payloads.",
+        "description": "Return one handoff bundle with its artifacts.",
         "parameters": {
-            "bundle_id": "Bundle identifier (required)",
+            "bundle_id": "Bundle ID (required)",
         },
         "output_fields": get_bundle_output_fields(),
         "examples": [{"description": "Fetch a bundle", "args": {"bundle_id": "bundle-1"}}],
-        "tips": ["Use replay_handoff_bundle when you want the condensed handoff text directly."],
+        "tips": ["Use replay_handoff_bundle to get the text of the bundle."],
         "related_tools": ["list_handoff_bundles", "replay_handoff_bundle"],
     },
     "replay_handoff_bundle": {
         "category": "Handoff Bundles",
-        "description": "Replay a structured handoff bundle as condensed text plus artifact payloads.",
+        "description": "Return the text and the artifacts of a handoff bundle.",
         "parameters": {
-            "bundle_id": "Bundle identifier (required)",
+            "bundle_id": "Bundle ID (required)",
         },
         "output_fields": get_bundle_output_fields(),
         "examples": [{"description": "Replay a bundle", "args": {"bundle_id": "bundle-1"}}],
-        "tips": ["Replay output is designed for agent-to-agent or team handoff flows."],
+        "tips": ["Pass the text to the agent or person that continues the work."],
         "related_tools": ["get_handoff_bundle", "create_handoff_bundle"],
     },
     "get_provider_profile": {
         "category": "Model Optimization",
-        "description": "Fetch provider-specific pricing, cache fields, and prompt-shaping guidance for a model.",
-        "parameters": {"model": "Target model identifier (required)"},
+        "description": "Return the prices, cache fields and prompt recommendations for a model.",
+        "parameters": {"model": "Model ID (required)"},
         "output_fields": get_model_output_fields(),
         "examples": [
             {"description": "Inspect Claude Sonnet profile", "args": {"model": "claude-sonnet-4.6"}}
         ],
         "tips": [
-            "Use the returned cache field to monitor whether provider-side prompt caching is actually working.",
+            "Read the returned cache field in the responses of the provider to check prompt caching.",
         ],
         "related_tools": ["estimate_model_cost", "optimize_for_model"],
     },
     "estimate_model_cost": {
         "category": "Model Optimization",
-        "description": "Estimate cost savings for a model from original vs compressed token counts.",
+        "description": "Estimate the cost savings for a model from the token counts before and after compression.",
         "parameters": {
-            "model": "Target model identifier (required)",
+            "model": "Model ID (required)",
             "original_tokens": "Original token count (required)",
             "compressed_tokens": "Compressed token count (required)",
         },
@@ -356,25 +355,25 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Savings estimates are provider-aware and stay aligned with the model profile registry.",
+            "The estimate uses the prices that get_provider_profile returns.",
         ],
         "related_tools": ["get_provider_profile", "optimize_for_model"],
     },
     "optimize_for_model": {
         "category": "Model Optimization",
-        "description": "Generate model-aware fidelity, output format, caching, and prompt-structure guidance.",
+        "description": "Recommend a level of detail, an output format, caching and a prompt structure for a model.",
         "parameters": {
-            "model": "Target model identifier (required)",
-            "text": "Representative source text (required)",
-            "use_case": "Target retrieval/use-case mode (required)",
-            "num_nodes": "Expected node count (required)",
-            "token_budget": "Optional token budget",
-            "query_complexity": "Optional simple/medium/complex hint",
+            "model": "Model ID (required)",
+            "text": "Typical text that you want to compress (required)",
+            "use_case": "What you want to do with the text (required)",
+            "num_nodes": "Expected number of nodes (required)",
+            "token_budget": "Optional maximum number of tokens",
+            "query_complexity": "Optional: simple, medium or complex (default: medium)",
         },
         "output_fields": get_model_output_fields(),
         "examples": [
             {
-                "description": "Optimize a bundle for a premium model",
+                "description": "Get recommendations for a model",
                 "args": {
                     "model": "claude-opus-4.6",
                     "text": "Architecture context...",
@@ -384,24 +383,23 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "High-cost models bias toward stronger compaction and stable cached prefixes.",
-            "Large-context models can justify higher-fidelity retrieval when the task is complex.",
+            "Without token_budget, the budget depends on the price and context window of the model."
         ],
         "related_tools": ["get_provider_profile", "estimate_model_cost", "recommend_fidelity"],
     },
     "assess_cache_compatibility": {
         "category": "Model Optimization",
-        "description": "Assess whether a provider+harness surface exposes enough cache telemetry to monitor real prompt reuse reliably.",
+        "description": "Check whether a provider and client report enough data to monitor prompt caching.",
         "parameters": {
-            "model": "Target model identifier (required)",
-            "harness": "Harness or integration surface such as anthropic_api, claude_code, openai_api, codex_cli, gemini_api, or gemini_cli (required)",
-            "raw_usage_available": "Whether raw provider usage payloads are available for this surface",
-            "cli_stats_available": "Whether CLI-exported cache stats such as Gemini CLI /stats are available",
+            "model": "Model ID (required)",
+            "harness": "API or client: anthropic_api, claude_code, openai_api, codex_cli, gemini_api or gemini_cli (required)",
+            "raw_usage_available": "Whether you can read the usage data in the responses of the provider",
+            "cli_stats_available": "Whether the client shows cache statistics, such as /stats in Gemini CLI",
         },
         "output_fields": get_cache_compatibility_output_fields(),
         "examples": [
             {
-                "description": "Check Codex cache observability readiness",
+                "description": "Check what Codex reports about caching",
                 "args": {
                     "model": "gpt-5.3-codex",
                     "harness": "codex_cli",
@@ -411,8 +409,8 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Deep dive both provider docs and the harness layer; either one can silently destroy cache hit rates.",
-            "If raw provider usage is unavailable, verify whether your CLI exposes cache stats before trusting automated monitoring.",
+            "Check the documentation of the provider and of the client. Both can prevent cache hits.",
+            "Without usage data of the provider, check whether your client shows cache statistics.",
         ],
         "related_tools": [
             "get_provider_profile",
@@ -422,20 +420,20 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "capture_cache_telemetry": {
         "category": "Model Optimization",
-        "description": "Normalize provider-side prompt cache telemetry from a real API response and warn on silent cache misses.",
+        "description": "Read the prompt cache data in a provider response and warn about cache misses.",
         "parameters": {
-            "model": "Target model identifier (required)",
-            "api_response": "Raw provider response object containing usage data (required)",
-            "file_id": "Optional related file or document identifier",
-            "prompt_id": "Optional prompt render identifier returned by render_prompt_template for expectation-aware validation",
-            "session_id": "Optional conversation or workflow session identifier for aggregating multi-turn cache metrics",
-            "actual_rendered_prefix": "Optional exact prefix string actually sent to the provider for cache miss diagnosis",
-            "expected_cache_hit": "Set true when you expected a cache reuse event and want a warning on miss",
+            "model": "Model ID (required)",
+            "api_response": "Response of the provider with its usage data (required)",
+            "file_id": "Optional ID of the related document",
+            "prompt_id": "Optional prompt_id from render_prompt_template, to compare the result with the expected caching",
+            "session_id": "Optional session ID, to combine the cache data of several turns",
+            "actual_rendered_prefix": "Optional prefix that was sent to the provider, to find the cause of a cache miss",
+            "expected_cache_hit": "Set to true to get a warning if there was no cache hit (default: false)",
         },
         "output_fields": get_cache_telemetry_output_fields(),
         "examples": [
             {
-                "description": "Inspect cache reuse from an OpenAI response",
+                "description": "Check caching in an OpenAI response",
                 "args": {
                     "model": "gpt-5.4",
                     "api_response": {
@@ -450,10 +448,10 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Use this immediately after a provider call to catch silent cache misses before costs drift upward.",
-            "When available, pass the prompt_id from render_prompt_template to validate actual provider behavior against the rendered prompt's cache expectations.",
-            "If expected cache hits come back as zero, inspect hidden IDs, timestamps, and prompt ordering ahead of the query.",
-            "Gemini CLI exports may surface cache visibility through /stats even when raw provider usage is not captured directly.",
+            "Use it directly after a provider call to notice cache misses early.",
+            "Pass the prompt_id from render_prompt_template to compare the result with the expected caching.",
+            "If there are no cache hits, look for IDs, timestamps and changed sections before the query.",
+            "Gemini CLI shows cache data in /stats.",
         ],
         "related_tools": [
             "get_provider_profile",
@@ -464,17 +462,17 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "diagnose_cache_miss": {
         "category": "Model Optimization",
-        "description": "Diagnose a provider cache miss by comparing the expected cached prefix with the actual rendered prefix that was sent.",
+        "description": "Find the cause of a cache miss by comparing the expected prefix with the prefix that was sent.",
         "parameters": {
-            "prompt_id": "Prompt render identifier returned by render_prompt_template (required)",
-            "model": "Target model identifier (required)",
-            "actual_rendered_prefix": "Exact rendered prompt prefix actually sent to the provider (required)",
-            "api_response": "Raw provider response object containing usage data (required)",
+            "prompt_id": "The prompt_id from render_prompt_template (required)",
+            "model": "Model ID (required)",
+            "actual_rendered_prefix": "Prefix that was sent to the provider (required)",
+            "api_response": "Response of the provider with its usage data (required)",
         },
         "output_fields": get_cache_diagnostic_output_fields(),
         "examples": [
             {
-                "description": "Diagnose a cache miss caused by hidden UUID injection",
+                "description": "Find a UUID that caused a cache miss",
                 "args": {
                     "prompt_id": "prompt-cache-abc123",
                     "model": "gpt-5.4",
@@ -490,8 +488,8 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Use this after a suspected cache miss when you can capture the exact prefix that reached the provider.",
-            "UUIDs and timestamps in the stable prefix are common causes of unexpected cache misses.",
+            "You need the exact prefix that was sent to the provider.",
+            "UUIDs and timestamps in the stable prefix are common causes of cache misses.",
         ],
         "related_tools": [
             "render_prompt_template",
@@ -501,15 +499,15 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "create_prompt_template": {
         "category": "Prompt Registry",
-        "description": "Create a managed prompt template with version 1 and optional deployment label.",
+        "description": "Create a prompt template with version 1 and an optional deployment label.",
         "parameters": {
-            "name": "Unique prompt template name (required)",
-            "description": "Human-readable prompt description (required)",
-            "system_prompt": "Stable system prompt section (required)",
-            "user_prompt_template": "User prompt template with optional {variables} (required)",
-            "variables": "Optional list of variable names used by the template",
-            "metadata": "Optional structured metadata for rollout and ownership",
-            "deployment_label": "Optional initial deployment label such as production or staging",
+            "name": "Unique name of the template (required)",
+            "description": "Description of the template (required)",
+            "system_prompt": "System prompt, which should rarely change (required)",
+            "user_prompt_template": "User prompt with optional {variables} (required)",
+            "variables": "Optional names of the variables in the template",
+            "metadata": "Optional metadata, such as the owner",
+            "deployment_label": "Optional deployment label, such as production or staging",
         },
         "output_fields": get_prompt_output_fields(),
         "examples": [
@@ -517,7 +515,7 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "description": "Create a code review prompt",
                 "args": {
                     "name": "review-default",
-                    "description": "Prompt for high-signal code review",
+                    "description": "Prompt for code reviews",
                     "system_prompt": "You are a senior reviewer.",
                     "user_prompt_template": "Review this diff for {language}: {diff}",
                     "variables": ["language", "diff"],
@@ -526,8 +524,8 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Keep the most stable instructions in system_prompt for better cache behavior",
-            "Use deployment labels to separate staging from production prompt versions",
+            "Put instructions that rarely change in system_prompt, so that providers can cache them",
+            "Use deployment labels to keep staging and production versions apart",
         ],
         "related_tools": [
             "update_prompt_template",
@@ -539,18 +537,18 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
         "category": "Prompt Registry",
         "description": "Create a new version of an existing prompt template.",
         "parameters": {
-            "name": "Prompt template name (required)",
-            "description": "Optional updated template description",
-            "system_prompt": "Optional replacement system prompt",
-            "user_prompt_template": "Optional replacement user prompt template",
-            "variables": "Optional replacement variable list",
-            "metadata": "Optional metadata patch merged into the latest version metadata",
-            "change_note": "Optional note explaining the change",
+            "name": "Name of the template (required)",
+            "description": "Optional new description",
+            "system_prompt": "Optional new system prompt",
+            "user_prompt_template": "Optional new user prompt",
+            "variables": "Optional new list of variables",
+            "metadata": "Optional metadata to merge into the metadata of the latest version",
+            "change_note": "Optional description of the change",
         },
         "output_fields": get_prompt_output_fields(),
         "examples": [
             {
-                "description": "Create version 2 with a stronger system prompt",
+                "description": "Create version 2 with another system prompt",
                 "args": {
                     "name": "review-default",
                     "system_prompt": "You are a senior reviewer. Prioritize correctness over style.",
@@ -559,8 +557,8 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Every update creates a new version instead of mutating history",
-            "Use change_note so experiment and rollout comparisons stay understandable",
+            "Every update creates a new version and keeps the earlier ones",
+            "Use change_note to explain the purpose of a version",
         ],
         "related_tools": [
             "get_prompt_template",
@@ -570,51 +568,51 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "list_prompt_templates": {
         "category": "Prompt Registry",
-        "description": "List all managed prompt templates and their deployment labels.",
+        "description": "List all prompt templates with their deployment labels.",
         "parameters": {
             "include_versions": "Optional: include all versions for each template (default: false)"
         },
         "examples": [{"description": "List prompt templates", "args": {}}],
         "tips": [
-            "Seeded templates are created from compression presets at startup",
-            "Use include_versions=true when auditing rollout history",
+            "The server creates templates from the compression presets when it starts",
+            "Use include_versions=true to see the history of each template",
         ],
         "related_tools": ["get_prompt_template", "deploy_prompt_version"],
     },
     "get_prompt_template": {
         "category": "Prompt Registry",
-        "description": "Resolve a prompt template to a concrete version or deployment label.",
+        "description": "Return a prompt template by version or deployment label.",
         "parameters": {
-            "name": "Prompt template name (required)",
-            "version": "Optional explicit version number",
-            "deployment_label": "Optional deployment label like production or staging",
+            "name": "Name of the template (required)",
+            "version": "Optional version number",
+            "deployment_label": "Optional deployment label, such as production or staging",
         },
         "output_fields": get_prompt_output_fields(),
         "examples": [
-            {"description": "Get latest prompt", "args": {"name": "review-default"}},
+            {"description": "Get the latest version", "args": {"name": "review-default"}},
             {
-                "description": "Resolve production prompt",
+                "description": "Get the production version",
                 "args": {"name": "review-default", "deployment_label": "production"},
             },
         ],
         "tips": [
-            "Specify either version or deployment_label, not both",
-            "Resolved labels show which rollout targets already point at the returned version",
+            "Pass either version or deployment_label, not both",
+            "The response shows which labels point to the returned version",
         ],
         "related_tools": ["list_prompt_templates", "compare_prompt_versions"],
     },
     "deploy_prompt_version": {
         "category": "Prompt Registry",
-        "description": "Assign a deployment label to a specific prompt version.",
+        "description": "Assign a deployment label to a version of a prompt template.",
         "parameters": {
-            "name": "Prompt template name (required)",
-            "version": "Version number to deploy (required)",
-            "deployment_label": "Deployment target label such as production, staging, or canary (required)",
-            "allow_stable_prefix_change": "Optional boolean acknowledgment required when redeploying a live label across a stable-prefix change",
+            "name": "Name of the template (required)",
+            "version": "Number of the version (required)",
+            "deployment_label": "Deployment label, such as production, staging or canary (required)",
+            "allow_stable_prefix_change": "Must be true to move a label to a version with a different stable prefix (default: false)",
         },
         "examples": [
             {
-                "description": "Promote version 3 to production",
+                "description": "Move production to version 3",
                 "args": {
                     "name": "review-default",
                     "version": 3,
@@ -624,46 +622,46 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
         ],
         "output_fields": get_prompt_deploy_output_fields(),
         "tips": [
-            "Deployment labels are mutable pointers to immutable prompt versions",
-            "If stable_prefix_analysis reports a cache prefix change for an existing live label, deployments are blocked unless allow_stable_prefix_change=true is explicitly provided.",
-            "Check stable_prefix_analysis before moving a live label to see whether the deployment invalidates cached prompt prefixes.",
-            "Use compare_prompt_versions before moving production",
+            "You can move a deployment label, but you cannot change a version",
+            "If the stable prefix changes, a label that is in use moves only with allow_stable_prefix_change=true.",
+            "Check stable_prefix_analysis to see whether the change invalidates cached prefixes.",
+            "Use compare_prompt_versions before you move the production label",
         ],
         "related_tools": ["compare_prompt_versions", "get_prompt_template"],
     },
     "compare_prompt_versions": {
         "category": "Prompt Registry",
-        "description": "Compare two versions of the same prompt template with a unified diff.",
+        "description": "Show the differences of two versions of a prompt template.",
         "parameters": {
-            "name": "Prompt template name (required)",
-            "version_a": "Base version number (required)",
-            "version_b": "Comparison version number (required)",
+            "name": "Name of the template (required)",
+            "version_a": "Number of the first version (required)",
+            "version_b": "Number of the second version (required)",
         },
         "examples": [
             {
-                "description": "Compare prompt v1 and v2",
+                "description": "Compare versions 1 and 2",
                 "args": {"name": "review-default", "version_a": 1, "version_b": 2},
             }
         ],
         "output_fields": get_prompt_compare_output_fields(),
         "tips": [
-            "Changed fields tell you whether the system prompt, user prompt, variables, or metadata moved",
-            "Stable prefix analysis tells you whether the cacheable prefix changed or whether only volatile prompt parts moved.",
-            "Use this before deploying a new version to production",
+            "The changed fields show whether the system prompt, user prompt, variables or metadata differ",
+            "The stable prefix analysis shows whether the part that providers can cache changed.",
+            "Use it before you deploy a new version to production",
         ],
         "related_tools": ["update_prompt_template", "deploy_prompt_version"],
     },
     "audit_prompt_cacheability": {
         "category": "Prompt Registry",
-        "description": "Audit a composed prompt for cache-friendly section ordering and volatile metadata leaks.",
+        "description": "Check whether the order and content of prompt sections allow caching.",
         "parameters": {
-            "sections": "Ordered list of prompt sections, each with a canonical name and string content (required)",
-            "max_stable_prefix_chars": "Optional guard window for scanning the stable prefix for volatile content",
+            "sections": "Prompt sections in order, each with a standard name and its text (required)",
+            "max_stable_prefix_chars": "Optional number of characters of the stable prefix to check for changing content",
         },
         "output_fields": get_prompt_audit_output_fields(),
         "examples": [
             {
-                "description": "Audit a prompt before sending it to a provider",
+                "description": "Check a prompt before you send it",
                 "args": {
                     "sections": [
                         {"name": "system_instructions", "content": "You are a reviewer."},
@@ -674,8 +672,8 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Use canonical section names so the audit can verify ordering against provider cache best practices.",
-            "If stable sections contain UUIDs or timestamps, move them to metadata or the immediate user query tail.",
+            "Use the standard section names, because the check of the order depends on them.",
+            "Move UUIDs and timestamps from stable sections to the metadata or the user query.",
         ],
         "related_tools": [
             "create_prompt_template",
@@ -685,19 +683,19 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "render_prompt_template": {
         "category": "Prompt Registry",
-        "description": "Resolve and render a prompt template into cache-friendly ordered sections for a provider call.",
+        "description": "Fill in a prompt template and order its sections so that providers can cache them.",
         "parameters": {
-            "name": "Prompt template name (required)",
-            "variables": "Object of template variables used to render the prompt body",
-            "version": "Optional explicit version number",
-            "deployment_label": "Optional deployment label like production or staging",
-            "tool_definitions": "Optional serialized tool definitions to pin in the stable prefix",
-            "rag_context": "Optional static retrieved context to place before volatile sections",
-            "few_shot_examples": "Optional list of few-shot examples",
-            "chat_history": "Optional list of prior conversation turns",
-            "metadata": "Optional dynamic metadata to place in the volatile tail",
-            "enforce_stability": "When true, reject rendered prompts that fail the stability guard",
-            "max_stable_prefix_chars": "Optional guard window for scanning the stable prefix for volatile content",
+            "name": "Name of the template (required)",
+            "variables": "Values of the template variables",
+            "version": "Optional version number",
+            "deployment_label": "Optional deployment label, such as production or staging",
+            "tool_definitions": "Optional tool definitions as text, for the stable prefix",
+            "rag_context": "Optional retrieved context, placed before the sections that change",
+            "few_shot_examples": "Optional list of examples",
+            "chat_history": "Optional list of earlier messages",
+            "metadata": "Optional metadata, placed at the end with the sections that change",
+            "enforce_stability": "If true, reject a prompt whose stable prefix contains changing content",
+            "max_stable_prefix_chars": "Optional number of characters of the stable prefix to check for changing content",
         },
         "output_fields": get_prompt_render_output_fields(),
         "examples": [
@@ -711,9 +709,9 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Use this instead of hand-concatenating prompt strings when you want cache-friendly section ordering by default.",
-            "Reuse the returned prompt_id when you later call capture_cache_telemetry so the system can validate whether a cache-friendly render actually hit provider cache.",
-            "Pair this with audit_prompt_cacheability and capture_cache_telemetry to verify both structure and provider outcomes.",
+            "Use it instead of joining the sections yourself to get an order that providers can cache.",
+            "Pass the returned prompt_id to capture_cache_telemetry to check whether the provider used its cache.",
+            "Use audit_prompt_cacheability to check the structure of a prompt.",
         ],
         "related_tools": [
             "create_prompt_template",
@@ -724,13 +722,13 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "list_prefix_collisions": {
         "category": "Prompt Registry",
-        "description": "List cacheable prefix collisions across rendered prompts so shared stable prefixes are visible across templates.",
+        "description": "List the stable prefixes that several rendered prompts have in common.",
         "parameters": {},
         "output_fields": get_prefix_collision_output_fields(),
-        "examples": [{"description": "List detected prefix collisions", "args": {}}],
+        "examples": [{"description": "List shared prefixes", "args": {}}],
         "tips": [
-            "Collisions mean multiple templates currently share the same provider-cacheable prefix.",
-            "Use this before deploys to understand cross-template cache reuse or interference.",
+            "Templates with the same stable prefix can use the same cache entry of the provider.",
+            "Use it before a deployment to see which templates share a prefix.",
         ],
         "related_tools": [
             "render_prompt_template",
@@ -740,12 +738,12 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "add_memory": {
         "category": "Memory API",
-        "description": "Store an explicit user or agent memory independently of document ingestion.",
+        "description": "Store a memory for a user, agent, workspace or session.",
         "parameters": {
-            "text": "Memory text to store (required)",
-            "category": "Optional explicit category override",
-            "source": "Optional source tag such as manual, hook, or import",
-            "file_id": "Optional source document identifier",
+            "text": "Text of the memory (required)",
+            "category": "Optional category (default: detected from the text)",
+            "source": "Optional source, such as manual, hook or import",
+            "file_id": "Optional ID of the source document",
             "metadata": "Optional structured metadata",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
@@ -764,17 +762,17 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Use explicit memories for preferences and decisions that should survive beyond one prompt",
-            "Tenant scope fields keep user and workspace memories isolated",
+            "Use memories for preferences and decisions that apply to more than one prompt",
+            "Pass scope fields to keep the memories of users and workspaces separate",
         ],
         "related_tools": ["search_memory", "list_memories", "get_user_profile"],
     },
     "search_memory": {
         "category": "Memory API",
-        "description": "Search explicit memories by semantic-ish lexical overlap within the requested scope.",
+        "description": "Search the memories of a scope for words of the query.",
         "parameters": {
             "query": "Search query (required)",
-            "top_k": "Optional result count limit (default: 5)",
+            "top_k": "Optional maximum number of results (default: 5)",
             "category": "Optional category filter",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
@@ -789,17 +787,17 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Search is scope-aware, so pass user/workspace fields when memories should stay isolated",
-            "Use category when you only want decisions, issues, or patterns",
+            "Pass the same scope fields that you used to store the memories",
+            "Pass category to find only one type of memory, such as decisions",
         ],
         "related_tools": ["add_memory", "list_memories", "summarize_user_memory"],
     },
     "list_memories": {
         "category": "Memory API",
-        "description": "List explicit memories in the requested scope.",
+        "description": "List the memories of a scope.",
         "parameters": {
             "category": "Optional category filter",
-            "limit": "Optional max number of memories to return",
+            "limit": "Optional maximum number of memories",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
             "agent_id": "Optional agent scope",
@@ -809,15 +807,15 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
         "examples": [{"description": "List one user's memories", "args": {"user_id": "alice"}}],
         "tips": [
             "Without scope fields, only unscoped memories are listed",
-            "Use this to audit what will feed profile synthesis",
+            "get_user_profile uses these memories",
         ],
         "related_tools": ["search_memory", "delete_memory", "get_user_profile"],
     },
     "delete_memory": {
         "category": "Memory API",
-        "description": "Delete an explicit memory by ID within the requested scope.",
+        "description": "Delete one memory of a scope.",
         "parameters": {
-            "memory_id": "Memory identifier (required)",
+            "memory_id": "Memory ID (required)",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
             "agent_id": "Optional agent scope",
@@ -827,15 +825,15 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             {"description": "Delete one memory", "args": {"memory_id": "mem_1", "user_id": "alice"}}
         ],
         "tips": [
-            "Deletion is scope-aware to avoid cross-tenant accidental removal",
+            "A memory is deleted only if the scope fields match",
         ],
         "related_tools": ["list_memories", "add_memory"],
     },
     "summarize_user_memory": {
         "category": "Memory API",
-        "description": "Summarize one user's explicit memories into reusable preference and topic signals.",
+        "description": "Summarize the preferences and topics in the memories of a user.",
         "parameters": {
-            "user_id": "User identifier (required)",
+            "user_id": "User ID (required)",
             "workspace_id": "Optional workspace scope",
             "agent_id": "Optional agent scope",
             "session_id": "Optional session scope",
@@ -848,15 +846,15 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Use this for a compact memory briefing before model invocation",
+            "Use it to give a model a short overview of the user",
         ],
         "related_tools": ["get_user_profile", "search_memory"],
     },
     "get_user_profile": {
         "category": "Personalization",
-        "description": "Build a deterministic user profile from explicit stored memories.",
+        "description": "Build the profile of a user from the stored memories.",
         "parameters": {
-            "user_id": "User identifier (required)",
+            "user_id": "User ID (required)",
             "workspace_id": "Optional workspace scope",
             "agent_id": "Optional agent scope",
             "session_id": "Optional session scope",
@@ -866,64 +864,64 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             {"description": "Build a profile", "args": {"user_id": "alice", "workspace_id": "acme"}}
         ],
         "tips": [
-            "Profiles are derived from explicit memories, not hidden model state",
-            "Store preferences with add_memory first for best results",
+            "The same memories always produce the same profile",
+            "Store preferences with add_memory first",
         ],
         "related_tools": ["summarize_user_memory", "add_memory", "list_memories"],
     },
     "create_dataset": {
         "category": "Experiments",
-        "description": "Create a reusable named dataset from inline cases or a benchmark corpus file.",
+        "description": "Create a dataset for experiments from test cases or from a file.",
         "parameters": {
             "name": "Dataset name (required)",
-            "description": "Human-readable dataset description (required)",
-            "cases": "Optional inline benchmark cases",
-            "source_path": "Optional JSON corpus path to load cases from",
-            "metadata": "Optional structured dataset metadata",
+            "description": "Description of the dataset (required)",
+            "cases": "Optional test cases",
+            "source_path": "Optional path of a JSON file with test cases",
+            "metadata": "Optional metadata",
         },
         "output_fields": get_dataset_output_fields(),
         "examples": [
             {
-                "description": "Create dataset from benchmark fixture",
+                "description": "Create a dataset from a file",
                 "args": {
                     "name": "release-gate",
-                    "description": "Release benchmark subset",
+                    "description": "Test cases for releases",
                     "source_path": "tests\\fixtures\\benchmark_corpus.json",
                 },
             }
         ],
         "tips": [
-            "Use named datasets so experiment runs are reproducible and comparable",
+            "Run experiments with the same dataset to compare their results",
         ],
         "related_tools": ["list_datasets", "run_experiment"],
     },
     "list_datasets": {
         "category": "Experiments",
-        "description": "List reusable datasets available for experiment runs.",
+        "description": "List the datasets for experiments.",
         "parameters": {},
         "output_fields": get_dataset_output_fields(),
         "examples": [{"description": "List datasets", "args": {}}],
         "tips": [
-            "The default benchmark corpus is seeded automatically for immediate experiment runs",
+            "The server provides a default dataset",
         ],
         "related_tools": ["create_dataset", "run_experiment"],
     },
     "run_experiment": {
         "category": "Experiments",
-        "description": "Execute a tracked experiment run over a named dataset and store summary, verification, and reward outputs.",
+        "description": "Run an experiment with a dataset and store its results.",
         "parameters": {
-            "dataset_name": "Dataset name to run (required)",
-            "mode": "Optional benchmark mode: baseline, query_guided, or evidence_aware",
-            "case_ids": "Optional subset of case IDs",
-            "similarity_threshold": "Optional similarity threshold override",
-            "skeleton_ratio": "Optional skeleton ratio override",
-            "baseline_run_id": "Optional baseline run for later comparisons",
-            "metadata": "Optional structured run metadata",
+            "dataset_name": "Name of the dataset (required)",
+            "mode": "Optional mode: baseline, query_guided or evidence_aware (default: baseline)",
+            "case_ids": "Optional IDs of the test cases to run",
+            "similarity_threshold": "Optional similarity threshold (default: 0.75)",
+            "skeleton_ratio": "Optional skeleton ratio (default: 0.2)",
+            "baseline_run_id": "Optional ID of a run to compare with later",
+            "metadata": "Optional metadata",
         },
         "output_fields": get_experiment_output_fields(),
         "examples": [
             {
-                "description": "Run a query-guided experiment",
+                "description": "Run an experiment with queries",
                 "args": {
                     "dataset_name": "benchmark-corpus",
                     "mode": "query_guided",
@@ -932,54 +930,54 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
             }
         ],
         "tips": [
-            "Tracked runs include benchmark summary, contract verification, and reward decomposition",
+            "The results contain a summary, checks of the output and a quality score with its parts",
         ],
         "related_tools": ["get_experiment_run", "compare_experiment_runs", "list_datasets"],
     },
     "get_experiment_run": {
         "category": "Experiments",
-        "description": "Fetch a stored experiment run by ID.",
-        "parameters": {"run_id": "Experiment run identifier (required)"},
+        "description": "Return the results of an experiment.",
+        "parameters": {"run_id": "ID of the run (required)"},
         "output_fields": get_experiment_output_fields(),
-        "examples": [{"description": "Fetch run details", "args": {"run_id": "exp_1"}}],
+        "examples": [{"description": "Get the results of a run", "args": {"run_id": "exp_1"}}],
         "tips": [
-            "Use this to inspect per-case verification and reward outputs after a run finishes",
+            "The results contain the checks and the quality score of each test case",
         ],
         "related_tools": ["run_experiment", "compare_experiment_runs"],
     },
     "compare_experiment_runs": {
         "category": "Experiments",
-        "description": "Compare two stored experiment runs and report deltas in quality and token-savings metrics.",
+        "description": "Compare the quality and token savings of two experiments.",
         "parameters": {
-            "run_id_a": "Base run identifier (required)",
-            "run_id_b": "Comparison run identifier (required)",
+            "run_id_a": "ID of the first run (required)",
+            "run_id_b": "ID of the second run (required)",
         },
         "output_fields": get_experiment_output_fields(),
         "examples": [
             {"description": "Compare two runs", "args": {"run_id_a": "exp_1", "run_id_b": "exp_2"}}
         ],
         "tips": [
-            "Use this to quantify whether a new mode or threshold actually improved results",
+            "Use it to check whether another mode or threshold improved the results",
         ],
         "related_tools": ["run_experiment", "get_experiment_run"],
     },
     "list_connector_types": {
         "category": "Connectors",
-        "description": "List supported managed connector types.",
+        "description": "List the supported connector types.",
         "parameters": {},
         "output_fields": get_connector_output_fields(),
         "examples": [{"description": "List connector types", "args": {}}],
-        "tips": ["Connector feeds normalize exported source payloads into ingestible documents."],
+        "tips": ["A connector feed converts exported data into documents."],
         "related_tools": ["create_connector_feed", "list_connector_feeds"],
     },
     "create_connector_feed": {
         "category": "Connectors",
-        "description": "Create a managed connector feed definition for later sync runs.",
+        "description": "Create a connector feed, which sync_connector_feed can ingest later.",
         "parameters": {
             "name": "Feed name (required)",
-            "connector_type": "Connector type: web, github, s3, or slack_export (required)",
-            "config": "Connector-specific exported payload config (required)",
-            "metadata": "Optional feed metadata",
+            "connector_type": "Connector type: web, github, s3 or slack_export (required)",
+            "config": "Exported data in the format of the connector type (required)",
+            "metadata": "Optional metadata",
         },
         "output_fields": get_connector_output_fields(),
         "examples": [
@@ -996,30 +994,32 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
                 },
             }
         ],
-        "tips": ["Create feeds once, then resync them with sync_connector_feed."],
+        "tips": [
+            "Create a feed once, then call sync_connector_feed each time you want to ingest it."
+        ],
         "related_tools": ["list_connector_types", "sync_connector_feed", "get_connector_feed"],
     },
     "list_connector_feeds": {
         "category": "Connectors",
-        "description": "List managed connector feeds and their last sync state.",
+        "description": "List the connector feeds and the result of their last synchronization.",
         "parameters": {},
         "output_fields": get_connector_output_fields(),
         "examples": [{"description": "List feeds", "args": {}}],
-        "tips": ["Use get_connector_feed to inspect the full stored feed config."],
+        "tips": ["Use get_connector_feed to see the complete configuration of a feed."],
         "related_tools": ["create_connector_feed", "get_connector_feed"],
     },
     "get_connector_feed": {
         "category": "Connectors",
-        "description": "Fetch one managed connector feed definition.",
+        "description": "Return the definition of a connector feed.",
         "parameters": {"name": "Feed name (required)"},
         "output_fields": get_connector_output_fields(),
         "examples": [{"description": "Get one feed", "args": {"name": "docs-web"}}],
-        "tips": ["Feed configs are stored so syncs can be repeated consistently."],
+        "tips": ["The stored configuration is used for every synchronization."],
         "related_tools": ["list_connector_feeds", "sync_connector_feed"],
     },
     "sync_connector_feed": {
         "category": "Connectors",
-        "description": "Normalize a managed connector feed and ingest its documents through the standard compression pipeline.",
+        "description": "Ingest the documents of a connector feed.",
         "parameters": {
             "name": "Feed name (required)",
             "workspace_id": "Optional workspace scope",
@@ -1030,21 +1030,21 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
         "output_fields": get_connector_output_fields(),
         "examples": [{"description": "Sync a feed", "args": {"name": "docs-web"}}],
         "tips": [
-            "Connector syncs respect resource quotas and write sync metadata for external sources.",
-            "Use scope fields to isolate connector-ingested documents per tenant.",
+            "The limits for the number and size of documents also apply to feeds.",
+            "Pass scope fields to keep the documents of different users and workspaces separate.",
         ],
         "related_tools": ["create_connector_feed", "list_connector_feeds", "list_connector_types"],
     },
     "get_context_block": {
         "category": "Temporal Context",
-        "description": "Build a lifecycle-aware context block with active facts, recent events, and a cache-stable skeleton prefix.",
+        "description": "Return the skeleton of a document together with its valid facts and recent events.",
         "parameters": {
             "file_id": "Document ID (required)",
-            "query": "Optional query to bias the skeleton selection",
-            "as_of": "Optional ISO-8601 or unix timestamp reference time",
-            "max_facts": "Maximum active facts to include (default: 5)",
-            "limit": "Maximum timeline events to include (default: 10)",
-            "include_invalidated": "Include invalidated facts/events instead of hiding them",
+            "query": "Optional query for the skeleton",
+            "as_of": "Optional reference time as ISO 8601 text or Unix timestamp",
+            "max_facts": "Maximum number of facts (default: 5)",
+            "limit": "Maximum number of events (default: 10)",
+            "include_invalidated": "Include invalidated facts and their events (default: false)",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
             "agent_id": "Optional agent scope",
@@ -1052,25 +1052,25 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
         },
         "output_fields": get_temporal_output_fields(),
         "examples": [
-            {"description": "Build temporal context block", "args": {"file_id": "design_doc"}}
+            {"description": "Get the context of a document", "args": {"file_id": "design_doc"}}
         ],
         "tips": [
-            "Use this to assemble recency-aware context before sending a prompt to an LLM.",
+            "Use it to add recent changes of a document to a prompt.",
         ],
         "related_tools": ["search_timeline", "list_fact_history", "invalidate_fact"],
     },
     "search_timeline": {
         "category": "Temporal Context",
-        "description": "Search lifecycle events such as ingests, reads, searches, and invalidations.",
+        "description": "Search the events of documents, such as ingests, reads, searches and invalidations.",
         "parameters": {
-            "query": "Optional free-text filter across event summaries and metadata",
-            "file_id": "Optional document ID filter",
-            "fact_id": "Optional exact fact ID filter",
+            "query": "Optional text that the events contain",
+            "file_id": "Optional document ID",
+            "fact_id": "Optional fact ID",
             "event_types": "Optional list of event types",
-            "since": "Optional lower time bound",
-            "until": "Optional upper time bound",
-            "limit": "Maximum events to return (default: 25)",
-            "include_invalidated": "Include invalidation/supersession events",
+            "since": "Optional start time",
+            "until": "Optional end time",
+            "limit": "Maximum number of events (default: 25)",
+            "include_invalidated": "Include events of invalidated and replaced facts (default: true)",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
             "agent_id": "Optional agent scope",
@@ -1078,326 +1078,320 @@ TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
         },
         "output_fields": get_temporal_output_fields(),
         "examples": [
-            {"description": "Search document timeline", "args": {"file_id": "design_doc"}}
+            {"description": "Search the events of a document", "args": {"file_id": "design_doc"}}
         ],
-        "tips": [
-            "Timeline search returns chronological lifecycle events for documents and facts.",
-        ],
+        "tips": ["Use event_types to find only one type of event."],
         "related_tools": ["get_context_block", "list_fact_history"],
     },
     "list_fact_history": {
         "category": "Temporal Context",
-        "description": "List temporal fact versions for a document or exact fact ID.",
+        "description": "List the versions of the facts of a document, or of one fact.",
         "parameters": {
-            "file_id": "Optional document ID filter",
-            "fact_id": "Optional exact fact ID filter",
-            "as_of": "Optional reference time",
-            "include_invalidated": "Include invalidated versions",
+            "file_id": "Optional document ID",
+            "fact_id": "Optional fact ID",
+            "as_of": "Optional time at which the versions were valid",
+            "include_invalidated": "Include invalidated versions (default: true)",
             "workspace_id": "Optional workspace scope",
             "user_id": "Optional user scope",
             "agent_id": "Optional agent scope",
             "session_id": "Optional session scope",
         },
         "output_fields": get_temporal_output_fields(),
-        "examples": [{"description": "List document facts", "args": {"file_id": "design_doc"}}],
-        "tips": ["Returned fact IDs can be passed back to invalidate_fact."],
+        "examples": [
+            {"description": "List the facts of a document", "args": {"file_id": "design_doc"}}
+        ],
+        "tips": ["Pass a fact ID to invalidate_fact to mark the fact as invalid."],
         "related_tools": ["search_timeline", "invalidate_fact", "get_context_block"],
     },
     "invalidate_fact": {
         "category": "Temporal Context",
-        "description": "Invalidate a previously observed fact so it is hidden from temporal retrieval by default.",
+        "description": "Mark a fact as invalid. Skeletons and searches then exclude it by default.",
         "parameters": {
-            "fact_id": "Exact fact ID to invalidate (required)",
-            "reason": "Human-readable invalidation reason (required)",
-            "timestamp": "Optional timestamp for the invalidation event",
+            "fact_id": "ID of the fact (required)",
+            "reason": "Reason why the fact is invalid (required)",
+            "timestamp": "Optional time of the invalidation",
         },
         "output_fields": get_temporal_output_fields(),
         "examples": [
             {
-                "description": "Invalidate a stale fact",
-                "args": {"fact_id": "design_doc_n0", "reason": "Superseded by newer design"},
+                "description": "Invalidate an outdated fact",
+                "args": {"fact_id": "design_doc_n0", "reason": "Replaced by a newer design"},
             }
         ],
-        "tips": ["Invalidated facts remain in history but are excluded from retrieval by default."],
+        "tips": ["Invalidated facts remain in the history."],
         "related_tools": ["list_fact_history", "search_timeline", "get_context_block"],
     },
     "should_compress": {
         "category": "Resource Management",
-        "description": "Estimate file size/token cost before ingestion and recommend whether to compress, read directly, or convert first.",
+        "description": "Estimate the tokens of a file and recommend whether to compress it, read it directly or convert it first.",
         "parameters": {
-            "file_path": "Absolute or validated file path to inspect (required)",
-            "content_type": "Optional hint: auto, prose, or code",
+            "file_path": "Path of the file (required)",
+            "content_type": "Optional: auto, prose or code (default: auto)",
         },
         "examples": [
-            {"description": "Preflight a file", "args": {"file_path": "C:\\project\\README.md"}},
+            {"description": "Check a text file", "args": {"file_path": "C:\\project\\README.md"}},
             {
-                "description": "Hint code-like content",
+                "description": "Check a source file",
                 "args": {"file_path": "C:\\project\\main.py", "content_type": "code"},
             },
         ],
         "tips": [
-            "Use this before ingest_context when reading from disk",
-            "Binary files may return CONVERT_THEN_COMPRESS with a suggested conversion workflow",
+            "Use it before you ingest a file",
+            "For binary files, the recommendation is CONVERT_THEN_COMPRESS",
         ],
         "related_tools": ["ingest_context", "check_environment", "check_context_budget"],
     },
     "check_context_budget": {
         "category": "Context Budget",
-        "description": "Check current context window usage and get threshold-based recommendations before you overflow the model window.",
+        "description": "Calculate how much of the context window is in use and recommend when to compress.",
         "parameters": {
-            "current_tokens": "Current tokens already in prompt/context (required)",
-            "context_limit": "Optional max context window size (default: 200000)",
+            "current_tokens": "Number of tokens in the context (required)",
+            "context_limit": "Optional size of the context window in tokens (default: 200000)",
         },
         "examples": [
-            {"description": "Check budget health", "args": {"current_tokens": 120000}},
+            {"description": "Check the default context window", "args": {"current_tokens": 120000}},
             {
-                "description": "Check against smaller window",
+                "description": "Check a smaller context window",
                 "args": {"current_tokens": 28000, "context_limit": 32000},
             },
         ],
         "tips": [
-            "Use after ingesting several documents or before adding more context",
-            "Pair with advise_context for cross-document strategy decisions",
+            "Use it before you add more text to the context",
+            "Use advise_context for recommendations about all documents",
         ],
         "related_tools": ["adapt_to_context_window", "advise_context", "should_compress"],
     },
     "prune_by_relevance": {
         "category": "Document Compression",
-        "description": "Keep only the most query-relevant nodes from an ingested document for aggressive task-focused compression.",
+        "description": "Return the IDs of the nodes of a document that are most similar to a query.",
         "parameters": {
-            "doc_id": "Document ID to prune (required)",
-            "query": "Query used to score relevance (required)",
+            "doc_id": "Document ID (required)",
+            "query": "Query to compare the nodes with (required)",
             "keep_ratio": "Fraction of nodes to keep (default: 0.5)",
         },
         "examples": [
             {
-                "description": "Prune to most relevant half",
+                "description": "Find the most relevant half",
                 "args": {"doc_id": "auth_doc", "query": "token refresh flow"},
             },
         ],
         "tips": [
-            "Use when you need a task-specific subset instead of a general skeleton",
-            "Follow with modulate_region on kept_node_ids for detailed retrieval",
+            "Use it when you need the nodes for one task instead of a general skeleton",
+            "Pass kept_node_ids to modulate_region to read the nodes",
         ],
         "related_tools": ["read_skeleton", "search_semantic", "modulate_region"],
     },
     "get_multi_level_skeleton": {
         "category": "Document Compression",
-        "description": "Return 3 fixed-depth skeleton tiers so the client can choose how much detail to consume.",
+        "description": "Return a document at three levels: headline, summary and full.",
         "parameters": {
-            "doc_id": "Document ID to summarize at multiple levels (required)",
+            "doc_id": "Document ID (required)",
         },
         "examples": [
             {
-                "description": "Get headline/summary/full tiers",
+                "description": "Get the three levels",
                 "args": {"doc_id": "system_design_doc"},
             },
         ],
         "tips": [
-            "Use when you want deterministic depth tiers instead of query-guided selection",
-            "Prefer read_skeleton for task-aware selection modes",
+            "The levels contain the top 10%, the top 30% and all nodes",
+            "Use read_skeleton to select nodes for a query",
         ],
         "related_tools": ["read_skeleton", "modulate_region", "advise_context"],
     },
     "advise_context": {
         "category": "Context Budget",
-        "description": "Analyze all ingested documents and recommend which models, budgets, and compression actions fit the current workload.",
+        "description": "Analyze the ingested documents and recommend models, documents to remove and a compression strategy.",
         "parameters": {},
         "examples": [
-            {"description": "Get global context strategy", "args": {}},
+            {"description": "Get recommendations for all documents", "args": {}},
         ],
         "tips": [
-            "Use after multiple documents are ingested to prioritize what should stay in context",
-            "Combine with check_context_budget for real-time token pressure monitoring",
+            "Use it after you ingest several documents",
+            "Use check_context_budget to check how full the context window is",
         ],
         "related_tools": ["check_context_budget", "adapt_to_context_window", "list_documents"],
     },
-    # === AFM Dialogue Tools ===
     "afm_add_message": {
         "category": "AFM Dialogue",
-        "description": "Add a message to the dialogue history with importance classification.",
+        "description": "Add a message to the dialogue history and classify its importance.",
         "parameters": {
-            "role": "Message role: 'user' or 'assistant' (required)",
-            "content": "Message content (required)",
-            "importance_override": "Optional: force HIGH, MEDIUM, or LOW importance",
+            "role": "Role of the author: user, assistant or system (required)",
+            "content": "Text of the message (required)",
+            "tool_key": "Optional key that controls whether the message is visible in the context",
         },
         "examples": [
             {
-                "description": "Add user message",
+                "description": "Add a message of the user",
                 "args": {"role": "user", "content": "I have a peanut allergy"},
             },
             {
-                "description": "Add assistant response",
+                "description": "Add a response of the assistant",
                 "args": {"role": "assistant", "content": "Noted, I'll remember that."},
             },
         ],
         "tips": [
-            "Safety messages (allergies, constraints) are auto-classified as HIGH",
-            "Messages decay in importance over time (half-life: 12 turns)",
-            "Use afm_build_context to get compressed context for LLM",
+            "Messages about allergies and other safety topics are classified as CRITICAL",
+            "Older messages have a lower priority",
+            "Use afm_build_context to get a context for a query",
         ],
         "related_tools": ["afm_build_context", "afm_get_stats", "afm_clear_history"],
     },
     "afm_build_context": {
         "category": "AFM Dialogue",
-        "description": "Build compressed dialogue context within a token budget.",
+        "description": "Build a context for a query from the dialogue history within a token budget.",
         "parameters": {
-            "query": "Current user query (required)",
-            "budget_tokens": "Maximum tokens for context (default: 1000)",
+            "current_query": "Query that the context is for (required)",
+            "budget_tokens": "Maximum number of tokens in the context (required)",
+            "system_preamble": "Optional system message at the start of the context",
         },
         "examples": [
             {
                 "description": "Build context",
-                "args": {"query": "What can I eat?", "budget_tokens": 500},
+                "args": {"current_query": "What can I eat?", "budget_tokens": 500},
             },
         ],
         "tips": [
-            "Safety messages are always preserved regardless of budget",
-            "Returns both context text and statistics",
-            "Use token savings stats to optimize budget allocation",
+            "CRITICAL messages have priority, but a very small budget can still exclude them",
+            "Returns the context and statistics",
         ],
         "related_tools": ["afm_add_message", "afm_get_stats"],
     },
-    # === ACE Framework Tools ===
     "ace_generate": {
         "category": "ACE Framework",
-        "description": "Generate context bullets from task outcome for playbook evolution.",
+        "description": "Apply the bullets of a playbook to a task with a text template. No language model is called.",
         "parameters": {
-            "task": "Task description (required)",
-            "outcome": "Task outcome/result (required)",
-            "success": "Whether task succeeded (required)",
-            "context_id": "Optional context ID for organizing bullets",
+            "task": "The task or query (required)",
+            "context_id": "Optional playbook ID (default: 'default')",
+            "max_steps": "Optional maximum number of steps (default: 5)",
+            "top_k_bullets": "Optional number of bullets per step (default: 5)",
         },
         "examples": [
             {
-                "description": "Generate from successful task",
-                "args": {"task": "Fix auth bug", "outcome": "Added null check", "success": True},
+                "description": "Apply the playbook to a task",
+                "args": {"task": "Fix the login error", "max_steps": 1},
             },
         ],
         "tips": [
-            "Generated bullets are deduplicated at 0.85 similarity threshold",
-            "Use ace_execute_cycle for automated Generate->Reflect->Curate",
-            "Bullets are ranked by novelty and usefulness",
+            "Add bullets with ace_grow_context first. Without bullets, the result has no steps",
+            "Use ace_execute_cycle to run ace_generate, ace_reflect and ace_curate in one call",
+            "Bullets are selected by similarity to the task and by confidence",
         ],
         "related_tools": ["ace_reflect", "ace_curate", "ace_execute_cycle"],
     },
-    # === File Sync Tools ===
     "check_file_sync": {
         "category": "File Sync",
-        "description": "Check if a tracked file has changed since ingestion.",
+        "description": "Check whether the source file of a document changed since it was ingested.",
         "parameters": {
-            "file_id": "ID of the document to check (required)",
+            "file_id": "ID of the document (required)",
         },
         "examples": [
-            {"description": "Check sync status", "args": {"file_id": "main.py"}},
+            {"description": "Check a document", "args": {"file_id": "main.py"}},
         ],
         "tips": [
-            "Uses mtime + MD5 checksum for change detection",
-            "Returns 'stale' if file changed, 'synced' if unchanged",
-            "Use refresh_document to re-ingest stale files",
+            "Compares the modification time and the MD5 checksum",
+            "The field in_sync is false if the file changed",
+            "Use refresh_document to ingest the new version",
         ],
         "related_tools": ["refresh_document", "diff_cached_file", "get_version_history"],
     },
     "refresh_document": {
         "category": "File Sync",
-        "description": "Re-ingest a document from its source file path.",
+        "description": "Ingest a document again from its source file.",
         "parameters": {
-            "file_id": "ID of the document to refresh (required)",
+            "file_id": "ID of the document (required)",
         },
         "examples": [
-            {"description": "Refresh stale document", "args": {"file_id": "config.py"}},
+            {"description": "Refresh a document", "args": {"file_id": "config.py"}},
         ],
         "tips": [
-            "Requires file_path to have been provided during initial ingest",
-            "Creates version history entry for the change",
-            "Use after check_file_sync reports 'stale' status",
+            "Requires that file_path was passed when the document was ingested",
+            "Adds a version to the version history",
+            "Use it when check_file_sync reports a change",
         ],
         "related_tools": ["check_file_sync", "get_version_history", "ingest_context"],
     },
-    # === Detection Tools ===
     "check_blind_spots": {
         "category": "Detection",
-        "description": "Detect relevant content that may have been missed in retrieval.",
+        "description": "Check whether a response missed relevant parts of a document.",
         "parameters": {
-            "file_id": "Document to check (required)",
-            "retrieved_nodes": "List of node IDs already retrieved (required)",
-            "query": "Optional: user's query for context",
+            "file_id": "Document that the response is about (required)",
+            "retrieved_nodes": "IDs of the nodes that you already read (required)",
+            "ai_response": "The response that you wrote (required)",
         },
         "examples": [
             {
-                "description": "Check for blind spots",
+                "description": "Check a response",
                 "args": {
                     "file_id": "manual",
                     "retrieved_nodes": ["manual_n0", "manual_n1"],
-                    "query": "How to configure auth?",
+                    "ai_response": "Set the token in the configuration file.",
                 },
             },
         ],
         "tips": [
-            "Returns urgency score (0-1) for each potential blind spot",
-            "High urgency (>0.5) suggests important content was missed",
-            "Use after search_semantic to catch gaps in retrieval",
+            "Each result has an urgency, such as high or critical",
+            "A high urgency means that the node is important and similar to the response",
+            "Use it after you write a response",
         ],
         "related_tools": ["search_semantic", "detect_hallucination"],
     },
-    # === Resource Management ===
     "check_resource_health": {
         "category": "Resource Management",
-        "description": "Check storage, memory, and document count metrics.",
+        "description": "Return the use of storage and memory and the number of documents.",
         "parameters": {},
         "examples": [
-            {"description": "Check health", "args": {}},
+            {"description": "Check the resources", "args": {}},
         ],
         "tips": [
-            "Shows warnings when approaching resource limits",
-            "Includes recommendations for optimization",
-            "Storage limit: 1GB, Document limit: 1000",
+            "Shows warnings at 80% of a limit",
+            "Includes recommendations",
+            "By default, the limits are 1 GB of storage and 1000 documents",
         ],
         "related_tools": ["check_environment", "list_documents", "delete_document"],
     },
     "check_environment": {
         "category": "Resource Management",
         "description": (
-            "Check environment health: models, memory, cache, disk space, and MCP tool profile."
+            "Check the environment: models, memory, cache, disk space and tool profile."
         ),
         "parameters": {},
         "output_fields": get_check_environment_output_fields(),
         "examples": [
-            {"description": "Check environment", "args": {}},
+            {"description": "Check the environment", "args": {}},
         ],
         "tips": [
             "Shows which embedding models are loaded",
-            "Reports cache hit ratio for performance tuning",
-            "Lists any stale documents that need refresh",
-            "Includes tool_profile diagnostics (active profile and enabled_tools list)",
+            "Shows the hit rate of the cache",
+            "Lists documents whose source file changed",
+            "Shows the tool_profile with the active profile and the enabled_tools",
         ],
         "related_tools": ["check_resource_health", "check_file_sync"],
     },
-    # === Utility Tools ===
     "recommend_fidelity": {
         "category": "Fidelity Advisor",
-        "description": "Get recommendation for optimal fidelity level based on use case.",
+        "description": "Recommend a level of detail for a use case.",
         "parameters": {
-            "use_case": "What you want to do (e.g., 'quick_summary', 'detailed_analysis')",
-            "num_nodes": "Number of nodes you plan to retrieve",
-            "token_budget": "Optional maximum tokens available",
-            "query_complexity": "Optional: 'simple', 'medium', or 'complex'",
+            "use_case": "What you want to do, for example 'quick_summary' or 'detailed_analysis' (required)",
+            "num_nodes": "Number of nodes that you want to read (required)",
+            "token_budget": "Optional maximum number of tokens",
+            "query_complexity": "Optional: 'simple', 'medium' or 'complex'",
         },
         "output_fields": get_recommend_fidelity_output_fields(),
         "examples": [
             {
-                "description": "Get recommendation for summary",
+                "description": "Get a recommendation for a summary",
                 "args": {"use_case": "quick_summary", "num_nodes": 3},
             },
             {
-                "description": "With token budget",
+                "description": "Get a recommendation for a token budget",
                 "args": {"use_case": "question_answering", "num_nodes": 5, "token_budget": 1000},
             },
         ],
         "tips": [
-            "Use this BEFORE modulate_region to make informed choices",
-            "Returns token estimate for each fidelity level",
-            "Considers context to suggest alternatives",
+            "Use it before modulate_region",
+            "Returns a token estimate for the recommended level",
+            "Suggests alternative levels",
         ],
         "related_tools": ["modulate_region", "search_semantic"],
     },
