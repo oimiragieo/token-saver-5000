@@ -154,6 +154,7 @@ class TestSmartError:
     def test_missing_required_field(self):
         """Missing field should have clear message"""
         error = SmartError.missing_required_field("file_id", "ingest_context")
+        assert str(error).count("Tip:") == 1
 
         error_msg = str(error)
         assert "file_id" in error_msg

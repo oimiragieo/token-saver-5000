@@ -1171,7 +1171,7 @@ class TestStorageStatsAndUtilities:
         stats = persistence_manager.get_storage_stats()
 
         assert stats["storage_dir"] == str(persistence_manager.storage_dir)
-        assert stats["backend"] in ["ChromaDB", "JSON/Pickle"]
+        assert stats["backend"] in ["ChromaDB", "JSON"]
         assert stats["documents_count"] == 0
         assert stats["afm_sessions_count"] == 0
         assert "disk_usage_mb" in stats
@@ -1295,13 +1295,13 @@ class TestStorageStatsAndUtilities:
                 os.chmod(doc_file, 0o644)
 
     def test_backend_selection_json_fallback(self, temp_storage_dir):
-        """Test that backend is correctly set to JSON/Pickle when ChromaDB unavailable."""
+        """Test that backend is correctly set to JSON when ChromaDB unavailable."""
         with patch("src.persistence.CHROMADB_AVAILABLE", False):
             manager = PersistenceManager(storage_dir=temp_storage_dir)
 
             stats = manager.get_storage_stats()
 
-            assert stats["backend"] == "JSON/Pickle"
+            assert stats["backend"] == "JSON"
             assert stats["chromadb_available"] is False
 
 

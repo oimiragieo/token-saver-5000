@@ -821,7 +821,7 @@ class PersistenceManager:
         Returns:
             List of file_ids
         """
-        file_ids = self._list_all_internal_document_ids()
+        file_ids = sorted(self._list_all_internal_document_ids())
 
         if not has_scope(workspace_id, user_id, agent_id, session_id):
             return [file_id for file_id in file_ids if scope_matches(file_id)]
@@ -1224,7 +1224,7 @@ class PersistenceManager:
             for f in afm_dir.glob("*.pkl"):
                 session_ids.add(f.stem)
 
-            return list(session_ids)
+            return sorted(session_ids)
         except Exception as e:
             logger.error(f"Failed to list AFM sessions: {e}")
             return []
@@ -1327,7 +1327,7 @@ class PersistenceManager:
         """
         stats: dict[str, Any] = {
             "storage_dir": str(self.storage_dir),
-            "backend": "ChromaDB" if self.use_chromadb else "JSON/Pickle",
+            "backend": "ChromaDB" if self.use_chromadb else "JSON",
             "chromadb_available": CHROMADB_AVAILABLE,
             "documents_count": len(self._list_all_internal_document_ids()),
             "afm_sessions_count": len(self.list_afm_sessions()),

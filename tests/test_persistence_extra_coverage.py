@@ -718,3 +718,17 @@ class TestPersistence:
 
         result = mgr.load_afm_history("default")
         assert result is not None
+
+
+def test_lists_of_documents_and_sessions_are_sorted(tmp_path):
+    with patch("src.persistence.CHROMADB_AVAILABLE", False):
+        from src.persistence import PersistenceManager
+
+        store = PersistenceManager(storage_dir=str(tmp_path))
+    names = [f"item_{number}" for number in (7, 3, 9, 1, 5)]
+    for name in names:
+        assert store.save_document(name, {}, {"nodes": [], "edges": []}, {})
+        assert store.save_afm_history(name, [], 0)
+
+    assert store.list_documents() == sorted(names)
+    assert store.list_afm_sessions() == sorted(names)

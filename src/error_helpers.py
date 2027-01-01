@@ -198,10 +198,10 @@ class SmartError:
             ...     "between 1-1000"
             ... )
             ValueError: Invalid num_nodes: -5
-            Tip: Expected: positive integer (between 1-1000)
+            Tip: Expected positive integer (between 1-1000)
         """
         msg = f"Invalid {param_name}: {param_value}"
-        msg += f"\nTip: Expected: {expected_type}"
+        msg += f"\nTip: Expected {expected_type}"
 
         if constraints:
             msg += f" ({constraints})"
@@ -223,10 +223,10 @@ class SmartError:
         Example:
             >>> raise SmartError.missing_required_field("file_id", "ingest_context")
             ValueError: Missing required field 'file_id' in ingest_context
-            Tip: Tip: This field is required and cannot be omitted
+            Tip: This field is required and cannot be omitted
         """
         msg = f"Missing required field '{field_name}' in {parent_object}"
-        msg += "\nTip: Tip: This field is required and cannot be omitted"
+        msg += "\nTip: This field is required and cannot be omitted"
         return ValueError(msg)
 
 
