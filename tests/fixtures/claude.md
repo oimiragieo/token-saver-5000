@@ -22,7 +22,7 @@ Documents with hand-written labels for the compression quality gate.
 
 #### `retrieval_fixtures.py`
 
-Documents and labeled queries for comparing the rankers (``F11_RANKER_PATH``).
+Documents and labeled queries for comparing the rankers (``GOTCONTEXT_SEARCH_RANKING``).
 
 | Kind | Name |
 |------|------|

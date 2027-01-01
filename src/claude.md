@@ -276,14 +276,12 @@ Provider-aware cache strategy advisor.
 | `class` | `CacheStrategy` |
 | `def` | `advise_cache_strategy` |
 
-#### `cli_output_optimizer.py`
+#### `cli_generic_cleanup.py`
 
-Filter the output of command-line programs before it enters the context window.
+Remove repetition from command output whose type is unknown.
 
 | Kind | Name |
 |------|------|
-| `class` | `FilterResult` |
-| `def` | `_cached_which_rtk` |
 | `def` | `_char_savings_pct` |
 | `def` | `_looks_like_json_value_shape` |
 | `def` | `_is_structured_line` |
@@ -300,6 +298,15 @@ Filter the output of command-line programs before it enters the context window.
 | `def` | `_elide_stack_frame_blocks` |
 | `def` | `_collapse_blank_runs` |
 | `def` | `_drop_timestamp_only_lines` |
+
+#### `cli_output_optimizer.py`
+
+Filter the output of command-line programs before it enters the context window.
+
+| Kind | Name |
+|------|------|
+| `class` | `FilterResult` |
+| `def` | `_cached_which_rtk` |
 | `class` | `CLIOutputOptimizer` |
 
 #### `client_config.py`
@@ -481,7 +488,7 @@ Default values and limits. Many can be changed with environment variables.
 |------|------|
 | `def` | `get_semantic_chunk_boundary_threshold` |
 | `def` | `get_evidence_similarity_threshold` |
-| `def` | `ranker_path_from_env` |
+| `def` | `search_ranking_from_env` |
 
 #### `context_advisor.py`
 
@@ -1114,6 +1121,22 @@ Persistent storage for documents, AFM conversations and file sync metadata.
 |------|------|
 | `class` | `PersistenceManager` |
 
+#### `persistence_afm.py`
+
+Store AFM conversations as JSON files.
+
+| Kind | Name |
+|------|------|
+| `class` | `AFMHistoryFiles` |
+
+#### `persistence_files.py`
+
+Write files only inside the storage directory, and store graphs as JSON and NumPy files.
+
+| Kind | Name |
+|------|------|
+| `class` | `ConfinedFiles` |
+
 #### `persistence_messages.py`
 
 Serialization of the message records used by AFM history.
@@ -1251,7 +1274,7 @@ Query-adaptive compression ratios.
 
 #### `rate_limiter.py`
 
-Rate Limiting Infrastructure for Resource Protection
+Limit the rate of tool calls with token buckets.
 
 | Kind | Name |
 |------|------|
@@ -1425,7 +1448,7 @@ Search, evidence retrieval and statistics for SemanticCompressor.
 
 | Kind | Name |
 |------|------|
-| `def` | `_f11_ranker_path` |
+| `def` | `_search_ranking` |
 | `class` | `SemanticCompressorRetrievalMixin` |
 
 #### `semantic_compressor_types.py`
@@ -1435,7 +1458,7 @@ Types, constants and helpers shared by the parts of the semantic compressor.
 | Kind | Name |
 |------|------|
 | `def` | `_node_belongs_to_file` |
-| `def` | `_gate_should_fuse_g` |
+| `def` | `_query_needs_keywords` |
 | `def` | `_strip_admonition_markers` |
 | `class` | `FidelityLevel` |
 | `class` | `SemanticNode` |

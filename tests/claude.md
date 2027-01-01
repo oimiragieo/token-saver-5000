@@ -47,16 +47,6 @@ Shared fixtures: compressors, handler contexts, sample documents and temporary f
 | `def` | `assert_valid_skeleton` |
 | `def` | `assert_valid_embedding` |
 
-#### `ranker_path_helpers.py`
-
-Shared helpers for patching F11_RANKER_PATH across constants + facade modules.
-
-| Kind | Name |
-|------|------|
-| `def` | `current_ranker_path` |
-| `def` | `set_ranker_path` |
-| `def` | `restore_ranker_path` |
-
 #### `retrieval_fixture_harness.py`
 
 Compare the rankers on the documents in ``tests/fixtures/retrieval_fixtures.py``.
@@ -75,9 +65,19 @@ Compare the rankers on the documents in ``tests/fixtures/retrieval_fixtures.py``
 | `def` | `format_report` |
 | `def` | `main` |
 | `class` | `ThreeWayClassSummary` |
-| `def` | `per_class_summary_gac` |
-| `def` | `format_report_gac` |
-| `def` | `main_gac` |
+| `def` | `per_class_summary_all` |
+| `def` | `format_report_all` |
+| `def` | `main_all` |
+
+#### `search_ranking_helpers.py`
+
+Shared helpers for setting the search ranking in all modules that import it.
+
+| Kind | Name |
+|------|------|
+| `def` | `current_search_ranking` |
+| `def` | `set_search_ranking` |
+| `def` | `restore_search_ranking` |
 
 #### `test_access_controls.py`
 
@@ -1142,7 +1142,7 @@ Correctness of ingestion, retrieval, statistics and the embedding fallback.
 | `class` | `TestFileIdPrefixIsolation` |
 | `class` | `TestTfidfSilentFallbackRaises` |
 | `class` | `TestEmbeddingManagerSingletonTier` |
-| `class` | `TestScoreTypeUnderPathC` |
+| `class` | `TestScoreTypeOfTheHybridRanking` |
 | `class` | `TestGetStatsNoSkeletonSideEffect` |
 | `class` | `TestBm25PrefixMatch` |
 
@@ -1786,18 +1786,6 @@ Encoding without any neural backend raises one clear error.
 | `def` | `test_adapter_raises_immediately_when_onnx_unavailable` |
 | `def` | `test_adapter_exposes_get_sentence_embedding_dimension` |
 
-#### `test_enterprise_layout.py`
-
-Contract tests for enterprise package layout scaffolding.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_semantic_modulator_package_exposes_version` |
-| `def` | `test_mcp_registry_wrapper_matches_legacy_setup` |
-| `async def` | `test_mcp_router_wrapper_exposes_route_tool_call` |
-| `def` | `test_bootstrap_wrapper_exposes_server_factory` |
-| `def` | `test_server_uses_enterprise_tooling_gateway` |
-
 #### `test_entity_extraction_and_summary.py`
 
 Tests for the key entities and the summary line of a node.
@@ -2019,7 +2007,7 @@ Operations on one document must not include documents whose id starts with the s
 
 #### `test_file_size_ratchet.py`
 
-Limit on the number of large files.
+Limits on the size of files and functions.
 
 | Kind | Name |
 |------|------|
@@ -2027,6 +2015,7 @@ Limit on the number of large files.
 | `def` | `_over` |
 | `def` | `test_the_walk_sees_a_real_population` |
 | `def` | `test_oversized_file_count_only_ever_shrinks` |
+| `def` | `test_functions_are_not_longer_than_the_limit` |
 
 #### `test_file_sync.py`
 
@@ -2090,7 +2079,7 @@ Functional tests with the real embedding model.
 
 #### `test_gated_rank_fusion.py`
 
-Tests for gated rank fusion, ``F11_RANKER_PATH=g`` (experimental).
+Tests for gated rank fusion, ``GOTCONTEXT_SEARCH_RANKING=auto`` (experimental).
 
 | Kind | Name |
 |------|------|
@@ -2102,10 +2091,10 @@ Tests for gated rank fusion, ``F11_RANKER_PATH=g`` (experimental).
 | `class` | `_FakeEmbedder` |
 | `def` | `fake_embedder` |
 | `def` | `_make_compressor_with_chunks` |
-| `def` | `_set_path` |
-| `class` | `TestPathGMatchesPathAWhenGateClosed` |
-| `class` | `TestPathGMatchesPathCWhenGateOpen` |
-| `class` | `TestPathsWithoutAGate` |
+| `def` | `_set_ranking` |
+| `class` | `TestAutoEqualsVectorWhenGateClosed` |
+| `class` | `TestAutoEqualsHybridWhenGateOpen` |
+| `class` | `TestRankingsWithoutAGate` |
 | `class` | `TestScoreTypeNamesTheRankerThatRan` |
 
 #### `test_gemini_support.py`
@@ -2351,7 +2340,7 @@ Tests for the HTTP server: endpoints, status codes, configuration, start and shu
 
 #### `test_hybrid_retrieval.py`
 
-Tests for hybrid retrieval, ``F11_RANKER_PATH=c``: BM25 and reciprocal rank fusion (RRF).
+Tests for hybrid retrieval, ``GOTCONTEXT_SEARCH_RANKING=hybrid``: BM25 and reciprocal rank fusion (RRF).
 
 | Kind | Name |
 |------|------|
@@ -2754,7 +2743,7 @@ MCP tool schemas must advertise tenant scope properties on all tools.
 
 #### `test_mcp_tooling_gateway.py`
 
-Contract tests for MCP tooling gateway in enterprise app layer.
+Tests for the gateway that selects the tools of a profile.
 
 | Kind | Name |
 |------|------|
@@ -3176,6 +3165,18 @@ The output does not depend on the hash seed of the process.
 | `def` | `_run_worker` |
 | `def` | `test_skeleton_deterministic_across_hashseed` |
 
+#### `test_package_layout.py`
+
+Tests for the modules of the package ``semantic_modulator``.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_semantic_modulator_package_exposes_version` |
+| `def` | `test_mcp_registry_wrapper_matches_legacy_setup` |
+| `async def` | `test_mcp_router_wrapper_exposes_route_tool_call` |
+| `def` | `test_bootstrap_wrapper_exposes_server_factory` |
+| `def` | `test_server_uses_the_tooling_gateway` |
+
 #### `test_pagerank_numpy_fallback.py`
 
 Tests for PageRank SciPy fallback (Docker ONNX runtime has no scipy).
@@ -3284,6 +3285,7 @@ Additional tests for persistence.
 | `class` | `TestPersistenceAFMHistory` |
 | `class` | `TestPersistenceLoadDocJSON` |
 | `class` | `TestPersistence` |
+| `def` | `test_lists_of_documents_and_sessions_are_sorted` |
 
 #### `test_persistence_orchestration_service.py`
 

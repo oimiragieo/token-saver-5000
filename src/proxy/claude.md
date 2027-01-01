@@ -24,7 +24,7 @@ Dual-Path CacheRouter with 4-stage filtering, ISO/BM25 relevance, and state gati
 
 #### `proxy_server.py`
 
-MCP proxy server: wraps an upstream MCP server with transparent compression.
+Proxy for another MCP server that compresses its tool results.
 
 | Kind | Name |
 |------|------|

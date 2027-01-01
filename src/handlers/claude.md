@@ -135,7 +135,10 @@ Handlers for batches, directories and code search, and for optional analysis too
 |------|------|
 | `def` | `_profile_ratio` |
 | `def` | `_warn_if_not_persisted` |
+| `def` | `_record_batch_savings` |
 | `async def` | `handle_batch_ingest` |
+| `def` | `_read_matching_files` |
+| `def` | `_directory_entry` |
 | `async def` | `handle_ingest_directory` |
 | `async def` | `handle_diff_reingest` |
 | `async def` | `handle_find_duplicates` |
@@ -159,18 +162,33 @@ Handler for the recommend_fidelity tool.
 
 #### `compression_handlers_ingest.py`
 
-Handlers that ingest, read, search and delete documents.
+Handlers that ingest, list and delete documents.
 
 | Kind | Name |
 |------|------|
-| `def` | `_f11_ranker_path` |
+| `async def` | `_ingest_source` |
+| `def` | `_requested_ratio` |
+| `def` | `_check_text_size` |
+| `def` | `_validated_source_path` |
+| `def` | `_check_text_content` |
+| `def` | `_estimate_for_response` |
+| `def` | `_ingest_response` |
+| `def` | `_query_skeleton` |
 | `async def` | `handle_ingest` |
-| `async def` | `handle_read_skeleton` |
-| `async def` | `handle_modulate_region` |
-| `async def` | `handle_search_semantic` |
 | `async def` | `handle_get_stats` |
 | `async def` | `handle_list_documents` |
 | `async def` | `handle_delete_document` |
+
+#### `compression_handlers_read.py`
+
+Handlers that read, expand and search documents.
+
+| Kind | Name |
+|------|------|
+| `def` | `_search_ranking` |
+| `async def` | `handle_read_skeleton` |
+| `async def` | `handle_modulate_region` |
+| `async def` | `handle_search_semantic` |
 | `async def` | `handle_adapt_to_context_window` |
 | `async def` | `handle_multilevel_encode` |
 
@@ -302,6 +320,24 @@ Handler for the tool_help tool.
 | `def` | `get_tool_help_registry` |
 | `async def` | `handle_tool_help` |
 
+#### `help_texts_data.py`
+
+Help texts of the tools for memories, facts, connectors, experiments and bundles.
+
+_No top-level classes or functions._
+
+#### `help_texts_documents.py`
+
+Help texts of the tools for documents, context budgets, dialogue and system state.
+
+_No top-level classes or functions._
+
+#### `help_texts_models.py`
+
+Help texts of the tools for models, provider caches and prompt templates.
+
+_No top-level classes or functions._
+
 #### `help_tool_registry.py`
 
 Help texts that tool_help returns: parameters, output fields, examples and tips.
@@ -324,6 +360,17 @@ The state every ingest leaves behind, however the document arrived.
 | `async def` | `record_source` |
 | `async def` | `save_sync_metadata` |
 | `async def` | `ingest_batch` |
+
+#### `ingest_tracking.py`
+
+Records that an ingestion leaves behind: savings, metrics, access times and facts.
+
+| Kind | Name |
+|------|------|
+| `def` | `record_ingest_savings` |
+| `async def` | `record_ingest_history` |
+| `async def` | `_fidelity_score` |
+| `def` | `_record_facts` |
 
 #### `memory_handlers.py`
 
@@ -417,6 +464,11 @@ Handlers for the tools check_resource_health, check_environment and should_compr
 | `async def` | `handle_check_resource_health` |
 | `def` | `create_progress_bar` |
 | `async def` | `handle_check_environment` |
+| `def` | `_assessment_error` |
+| `def` | `_binary_file_assessment` |
+| `def` | `_token_density` |
+| `def` | `_recommendation_for_size` |
+| `def` | `_assumed_compression_ratio` |
 | `async def` | `handle_should_compress` |
 
 #### `temporal_handlers.py`
