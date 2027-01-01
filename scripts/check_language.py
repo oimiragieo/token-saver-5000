@@ -45,6 +45,9 @@ RULES: dict[str, re.Pattern[str]] = {
         r"|massive(?:ly)?|dramatic(?:ally)?|leverag(?:e|es|ed|ing)|enterprise[- ]grade)\b",
         re.I,
     ),
+    "non-inclusive term": re.compile(
+        r"\b(?:(?:black|white)[- ]?list\w*|sanity|dummy|dummies|slaves?|man[- ]hours?)\b", re.I
+    ),
     "capitals for emphasis": re.compile(
         r"(?<![\w`\"'#:-])(?:NOT|NEVER|ALWAYS|ONLY|BEFORE|AFTER|EVERY|BOTH|SAME|VERY|REAL|WHY|MUST"
         r"|END|START)(?![\w`\"':-])"

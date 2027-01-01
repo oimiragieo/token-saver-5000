@@ -1,5 +1,6 @@
 """Tests for CI workflow definitions related to skill scripts."""
 
+import fnmatch
 import json
 import os
 import re
@@ -404,3 +405,17 @@ def test_built_wheel_is_exercised_through_a_real_mcp_session():
     script = "\n".join(step.get("run", "") for step in steps)
     assert "scripts/smoke_mcp_server.py --command" in script
     assert "python -m venv" in script, "a clean environment catches undeclared dependencies"
+
+
+def test_ci_checks_the_writing_standard():
+    steps = _workflow("ci.yml")["jobs"]["quality-gate"]["steps"]
+    assert any("scripts/check_language.py" in step.get("run", "") for step in steps)
+
+
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+def test_benchmark_guard_runs_for_every_module_of_the_compressor(event):
+    workflow = _workflow("benchmark-guard.yml")
+    triggers = workflow.get("on", workflow.get(True))  # YAML 1.1 reads the key "on" as true
+    modules = [f"src/{path.name}" for path in (ROOT / "src").glob("semantic_compressor*.py")]
+    for module in modules:
+        assert any(fnmatch.fnmatch(module, pattern) for pattern in triggers[event]["paths"]), module

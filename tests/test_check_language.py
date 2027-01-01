@@ -23,6 +23,8 @@ def test_repository_follows_the_writing_standard():
         ("# Do NOT share the cache.", "capitals for emphasis"),
         ("# TODO: share the cache.", "work note"),
         ("# Normalise the path.", "British spelling"),
+        ("# Tools on the blacklist are refused.", "non-inclusive term"),
+        ("# Sanity check of the sizes.", "non-inclusive term"),
         ('raise ValueError("The cache can\'t be shared")', "contraction"),
     ],
 )
