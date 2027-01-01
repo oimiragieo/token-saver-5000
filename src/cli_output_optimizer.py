@@ -117,6 +117,12 @@ _SPINNER_CHARS = set("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 # Precompiled hot-path regexes for command detection and strategy filters
 _DETECT_DOCKER_RE = re.compile(r"CONTAINER\s+ID|IMAGE\s+COMMAND|REPOSITORY\s+TAG")
+# The last line of pytest, for example "=== 12 passed, 1 warning in 0.34s ==="
+_PYTEST_SUMMARY_RE = re.compile(
+    r"^=+ (?:\d+ [a-z]+, ){0,8}\d+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed)\b"
+    r"[^\n=]{0,200} =+\s*\Z",
+    re.MULTILINE,
+)
 _DETECT_TEST_PAIR_RE = re.compile(r"\b(PASSED|FAILED)\b.*\b(PASSED|FAILED)\b")
 _DETECT_TEST_COUNT_RE = re.compile(r"\d\s+(?:passed|failed)", re.IGNORECASE)
 _DETECT_TEST_SUMMARY_RE = re.compile(r"(?:passed|failed).*(?:passed|failed)", re.IGNORECASE)
@@ -892,6 +898,8 @@ class CLIOutputOptimizer:
         """
         if "diff --git" in text:
             return "git_diff"
+        if _PYTEST_SUMMARY_RE.search(text[-400:]):
+            return "test_output"
         if any(p in text for p in ["modified:", "new file:", "deleted:", "Untracked files:"]):
             return "git_status"
         # Docker output: ps, images, logs patterns

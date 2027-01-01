@@ -319,17 +319,11 @@ class SCAREnhancedCompressor:
                 input_dim=embedding_dim,
                 compressed_dim=compressed_dim,
             )
-            print(
-                f"[SCAR] Learnable Compression: {embedding_dim}D -> {compressed_dim}D ({compression_ratio}x compression)"
+            logger.info(
+                "SCAR compresses embeddings from %d to %d dimensions", embedding_dim, compressed_dim
             )
-            # v0.8.0 AUDIT WARNING: Random weights used - not trained!
-            # The LearnableSemanticCompressor uses PyTorch's default random weight initialization.
-            # For production use, you would need to:
-            # 1. Train the compressor on domain-specific data using training_utils.py
-            # 2. Save trained weights with torch.save(self.learnable_compressor.state_dict(), 'scar_weights.pt')
-            # 3. Load trained weights with self.learnable_compressor.load_state_dict(torch.load('scar_weights.pt'))
-            # Without training, the compression is essentially a random projection,
-            # which may not preserve semantic information optimally.
+            # New weights are random, so this is a random projection until weights that
+            # training_utils.py produced are loaded with load_state_dict.
             global _UNTRAINED_WARNING_EMITTED
             if not _UNTRAINED_WARNING_EMITTED:
                 logger.warning(
@@ -341,7 +335,6 @@ class SCAREnhancedCompressor:
 
         if use_alignment_guidance:
             self.alignment_module = SemanticAlignmentModule(embedding_dim=embedding_dim)
-            print("[SCAR] Semantic Alignment: Enabled")
 
     def compress_embeddings(self, embeddings: np.ndarray) -> np.ndarray:
         """
@@ -501,105 +494,3 @@ class SCAREnhancedCompressor:
             stats["compressed_dim"] = self.learnable_compressor.compressed_dim
 
         return stats
-
-
-# Example usage
-if __name__ == "__main__":
-    """
-    Demonstrate SCAR-inspired enhancements
-    """
-    import sys
-    import os
-
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-    from src.semantic_compressor import SemanticCompressor
-
-    print("=" * 70)
-    print("SCAR-INSPIRED SEMANTIC COMPRESSION DEMO")
-    print("Adapting arXiv:2511.14063v1 concepts to text compression")
-    print("=" * 70)
-
-    # Initialize base compressor
-    base_compressor = SemanticCompressor()
-
-    # Initialize SCAR enhancements
-    scar = SCAREnhancedCompressor(
-        base_compressor=base_compressor,
-        use_learnable_compression=True,
-        use_alignment_guidance=True,
-        compression_ratio=4.0,  # 4× compression like SCAR paper
-    )
-
-    # Ingest sample document
-    sample_doc = """
-    Quantum Error Correction in Surface Codes
-
-    Surface codes are a leading approach to quantum error correction.
-    They use a 2D lattice of qubits with stabilizer measurements.
-
-    The error threshold for surface codes is approximately 1%.
-    This makes them practical for near-term quantum computers.
-
-    However, the overhead is significant. A logical qubit requires
-    hundreds of physical qubits for fault-tolerant operation.
-
-    Recent advances in code concatenation have improved efficiency.
-    Researchers are exploring color codes and other topological variants.
-
-    The challenge lies in balancing error suppression with qubit overhead.
-    Different applications require different trade-offs.
-    """
-
-    base_compressor.ingest_file(sample_doc, "quantum_ec")
-
-    print("\n" + "=" * 70)
-    print("TEST 1: SCAR Alignment-Guided Search")
-    print("=" * 70)
-
-    query = "What is the error threshold for surface codes?"
-    results = scar.search_with_alignment(
-        query=query, file_id="quantum_ec", top_k=3, alignment_weight=0.5
-    )
-
-    print(f"\nQuery: {query}")
-    print("\nTop results with alignment scores:")
-    for node_id, score in results:
-        node = base_compressor.chunks[node_id]
-        summary = base_compressor._generate_summary(node.text, 60)
-        print(f"  {node_id}: {score:.3f} - {summary}")
-
-    print("\n" + "=" * 70)
-    print("TEST 2: SCAR Adaptive Modulation")
-    print("=" * 70)
-
-    result = scar.adaptive_modulate(
-        query=query, file_id="quantum_ec", top_k=3, alignment_threshold=0.7
-    )
-    print(result)
-
-    print("\n" + "=" * 70)
-    print("TEST 3: Learnable Compression")
-    print("=" * 70)
-
-    # Get some embeddings
-    test_texts = [
-        "Surface codes use stabilizer measurements",
-        "The error threshold is approximately 1%",
-        "Overhead requires hundreds of qubits",
-    ]
-    embeddings = base_compressor.model.encode(test_texts)
-
-    print(f"Original embedding shape: {embeddings.shape}")
-
-    # Compress using SCAR
-    compressed = scar.compress_embeddings(embeddings)
-    print(f"Compressed embedding shape: {compressed.shape}")
-    print(f"Compression ratio: {embeddings.shape[1] / compressed.shape[1]:.1f}×")
-
-    print("\n" + "=" * 70)
-    print("SCAR Stats")
-    print("=" * 70)
-    stats = scar.get_compression_stats()
-    for key, value in stats.items():
-        print(f"  {key}: {value}")

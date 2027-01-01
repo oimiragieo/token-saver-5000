@@ -187,6 +187,7 @@ COMPRESSION_CORE_TOOLS: list = [
                     "description": "Detail level to retrieve (default: RAW for maximum fidelity)",
                     "default": "RAW",
                 },
+                **SCOPE_PROPERTIES,
             },
             "anyOf": [
                 {"required": ["node_ids"]},
@@ -335,6 +336,7 @@ COMPRESSION_CORE_TOOLS: list = [
                     "description": "Query importance (0-1, default: 0.5)",
                     "default": 0.5,
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["file_id", "available_tokens"],
         },
@@ -361,6 +363,7 @@ COMPRESSION_CORE_TOOLS: list = [
                     "type": "integer",
                     "description": "Available context window tokens",
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["file_id", "available_tokens"],
         },

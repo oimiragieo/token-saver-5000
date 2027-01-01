@@ -184,6 +184,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "description": "Similarity threshold (0.0-1.0). Default: 0.9",
                     "default": 0.9,
                 },
+                **SCOPE_PROPERTIES,
             },
         },
     ),
@@ -239,6 +240,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "description": "Fraction of nodes to keep (0.0-1.0)",
                     "default": 0.5,
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["doc_id", "query"],
         },
@@ -253,6 +255,7 @@ COMPRESSION_BATCH_TOOLS: list = [
             "type": "object",
             "properties": {
                 "doc_id": {"type": "string", "description": "Document ID"},
+                **SCOPE_PROPERTIES,
             },
             "required": ["doc_id"],
         },
@@ -271,6 +274,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "description": "Max hours since last access",
                     "default": 1.0,
                 },
+                **SCOPE_PROPERTIES,
             },
         },
     ),
@@ -305,6 +309,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "maximum": 1.0,
                     "default": 0.5,
                 },
+                **SCOPE_PROPERTIES,
             },
         },
     ),
@@ -316,7 +321,9 @@ COMPRESSION_BATCH_TOOLS: list = [
         ),
         inputSchema={
             "type": "object",
-            "properties": {},
+            "properties": {
+                **SCOPE_PROPERTIES,
+            },
         },
     ),
     Tool(
@@ -346,6 +353,7 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "items": {"type": "string"},
                     "description": "Keywords to preserve in rewrite",
                 },
+                **SCOPE_PROPERTIES,
             },
         },
     ),

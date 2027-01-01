@@ -28,7 +28,7 @@ POLICY = "\nNever deploy on Friday.\n\n# Security policy\n\nReport problems priv
 
 @pytest.fixture
 def launcher(monkeypatch):
-    monkeypatch.setattr(shutil, "which", lambda name: f"/opt/venv/bin/{name}")
+    monkeypatch.setattr(shutil, "which", lambda name, path=None: f"/opt/venv/bin/{name}")
 
 
 def test_agents_file_keeps_text_around_the_section(tmp_path):
@@ -162,7 +162,8 @@ def test_project_code_cannot_replace_the_server(tmp_path, launcher, monkeypatch)
     assert config["command"] == "/opt/venv/bin/token-saver-mcp"
     assert "PYTHONPATH" not in config.get("env", {})
 
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name, path=None: None)
+    monkeypatch.setattr(sys, "version_info", (3, 11))
     config = mcp_install.build_server_config(tmp_path)
     assert config["args"] == ["-P", "-m", "src.server"]
     assert config["env"]["PYTHONPATH"] == str(Path(mcp_install.__file__).parents[1])
@@ -200,3 +201,21 @@ def test_codex_output_explains_how_to_register_the_server(tmp_path, monkeypatch,
     mcp_install.main()
     output = capsys.readouterr().out
     assert "[mcp_servers.token-saver]" in output and "config.toml" in output
+
+
+def test_server_command_belongs_to_the_python_that_runs_the_installer(tmp_path, monkeypatch):
+    """Without an activated environment, PATH has no launcher, or one of another installation."""
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))
+
+    def which(name, path=None):
+        return f"{path}/{name}" if path == str(tmp_path / "venv" / "bin") else f"/usr/bin/{name}"
+
+    monkeypatch.setattr(shutil, "which", which)
+    expected = f"{tmp_path}/venv/bin/token-saver-mcp"
+    assert mcp_install.detect_server_command() == (expected, [])
+
+
+def test_python_3_10_gets_no_option_that_it_does_not_know(monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name, path=None: None)
+    monkeypatch.setattr(sys, "version_info", (3, 10))
+    assert mcp_install.detect_server_command()[1] == ["-m", "src.server"]

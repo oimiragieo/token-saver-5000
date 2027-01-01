@@ -148,7 +148,9 @@ RESOURCE_TOOLS: list = [
         ),
         inputSchema={
             "type": "object",
-            "properties": {},
+            "properties": {
+                **SCOPE_PROPERTIES,
+            },
             "required": [],
         },
     ),

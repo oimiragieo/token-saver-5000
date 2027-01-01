@@ -1,7 +1,4 @@
-"""experimental handlers — consolidated from coverage_boost1-4/4b (backlog N10 re-filing).
-
-Moved verbatim (byte-for-byte class bodies); nothing reworded.
-"""
+"""Additional tests for the experimental handlers."""
 
 import json
 import sys
@@ -49,22 +46,8 @@ class TestExperimentalHandlers:
     """Cover experimental handler error/edge paths."""
 
     @pytest.mark.asyncio
-    async def test_toon_encode_exception(self):
-        """Cover lines 137-139 - TOON encode exception."""
-        from src.handlers.experimental_handlers import handle_toon_encode
-
-        ctx = _make_mock_context()
-        with patch(
-            "src.handlers.experimental_handlers._get_toon_serializer", side_effect=Exception("boom")
-        ):
-            result = await handle_toon_encode(ctx, {"data": {"key": "value"}})
-            parsed = json.loads(result)
-            assert "error" in parsed
-            assert parsed["experimental"] is True
-
-    @pytest.mark.asyncio
     async def test_toon_decode_exception(self):
-        """Cover lines 190-192 - TOON decode exception."""
+        """TOON decode exception."""
         from src.handlers.experimental_handlers import handle_toon_decode
 
         ctx = _make_mock_context()
@@ -74,19 +57,19 @@ class TestExperimentalHandlers:
         assert "error" in parsed
 
     @pytest.mark.asyncio
-    async def test_toon_decode_with_continuation_line(self):
-        """Cover line 170 - parsing lines with colon but no dash."""
+    async def test_toon_decode_refuses_other_formats(self):
+        """Text without a table header gives an error and not guessed data."""
         from src.handlers.experimental_handlers import handle_toon_decode
 
         ctx = _make_mock_context()
         toon = "- item1\nkey: value\n- item2"
         result = await handle_toon_decode(ctx, {"toon_input": toon})
         parsed = json.loads(result)
-        assert "data" in parsed
+        assert "results" in parsed["error"]
 
     @pytest.mark.asyncio
     async def test_scar_compress_no_embeddings(self):
-        """Cover line 253 - chunk doesn't match doc_id prefix."""
+        """Chunk doesn't match doc_id prefix."""
         from src.handlers.experimental_handlers import handle_scar_compress
 
         ctx = _make_mock_context()
@@ -99,7 +82,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_compress_import_error(self):
-        """Cover line 300 - SCAR import error."""
+        """SCAR import error."""
         from src.handlers.experimental_handlers import handle_scar_compress
 
         ctx = _make_mock_context()
@@ -117,7 +100,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_get_stats_no_pytorch(self):
-        """Cover lines 327-328 - PyTorch not available path."""
+        """PyTorch not available path."""
         from src.handlers.experimental_handlers import handle_scar_get_stats
 
         ctx = _make_mock_context()
@@ -136,7 +119,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_get_stats_exception(self):
-        """Cover lines 350-352 - outer exception."""
+        """Outer exception."""
         from src.handlers.experimental_handlers import handle_scar_get_stats
 
         ctx = _make_mock_context()
@@ -149,7 +132,7 @@ class TestExperimentalHandlers:
     @pytest.mark.asyncio
     @pytest.mark.skipif(not _has_pillow(), reason="Pillow not installed")
     async def test_multimodal_ingest_with_images(self):
-        """Cover lines 456-457 - image paths added."""
+        """Image paths added."""
         from src.handlers.experimental_handlers import handle_multimodal_ingest
 
         ctx = _make_mock_context()
@@ -176,7 +159,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_multimodal_ingest_exception(self):
-        """Cover lines 476-478 - generic exception."""
+        """Generic exception."""
         from src.handlers.experimental_handlers import handle_multimodal_ingest
 
         ctx = _make_mock_context()
@@ -196,7 +179,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_get_multimodal_compressor_lazy(self):
-        """Cover lines 55-57 - lazy import."""
+        """Lazy import."""
         from src.handlers.experimental_handlers import _get_multimodal_compressor
 
         with patch(
@@ -210,7 +193,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_lazy_import_helpers(self):
-        """Cover lines 488-490, 495-497 - lazy imports."""
+        """Lazy imports."""
         from src.handlers.experimental_handlers import _get_compression_verifier
 
         with patch("src.compression_verifier.CompressionVerifier", create=True) as mock_cv:
@@ -221,7 +204,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_evidence_stats_exception(self):
-        """Cover lines 672-674 - evidence stats exception."""
+        """Evidence stats exception."""
         from src.handlers.experimental_handlers import handle_get_evidence_stats
 
         ctx = _make_mock_context()

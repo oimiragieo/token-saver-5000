@@ -5,6 +5,7 @@ profile checks, validation, logging, and invocation prevents a second router
 table from drifting away from ``setup_mcp_tools``.
 """
 
+import difflib
 from typing import Any
 
 from ...structured_logging import get_logger
@@ -25,19 +26,16 @@ async def route_tool_call(
     try:
         registered = get_registered_tool(name)
     except KeyError:
-        available_tools = ", ".join(sorted(enabled_tools))
+        similar = difflib.get_close_matches(name, enabled_tools)
+        hint = f" Similar tools: {', '.join(similar)}." if similar else ""
         raise ValueError(
-            f"Unknown tool: '{name}'\n\n"
-            f"Available tools ({len(enabled_tools)}):\n{available_tools}\n\n"
-            f"[TIP] Tip: Use list_tools() to see all available tools with descriptions"
+            f"Unknown tool: '{name}'.{hint} Call tools/list to list the available tools."
         ) from None
 
     if name not in enabled_tools:
-        available_tools = ", ".join(sorted(enabled_tools))
         raise ValueError(
-            f"Tool '{name}' is not enabled in profile '{_normalize_tool_profile(tool_profile)}'.\n\n"
-            f"Available tools ({len(enabled_tools)}):\n{available_tools}\n\n"
-            f"[TIP] Tip: Use profile 'full' to enable advanced tools"
+            f"Tool '{name}' is not enabled in profile '{_normalize_tool_profile(tool_profile)}'. "
+            "Set MCP_TOOL_PROFILE=full on the server to enable all tools."
         )
 
     # Pre-execute input validation

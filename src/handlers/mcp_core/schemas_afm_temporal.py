@@ -241,6 +241,7 @@ TEMPORAL_TOOLS: list = [
                     "type": "string",
                     "description": "Optional ISO-8601 or unix timestamp",
                 },
+                **SCOPE_PROPERTIES,
             },
             "required": ["fact_id", "reason"],
         },

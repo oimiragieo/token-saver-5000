@@ -1,15 +1,4 @@
-"""
-Unit tests for MCP Core Routing (mcp_core package)
-
-Tests the central routing logic that dispatches MCP tool calls to appropriate
-handler functions. Following 2025 best practices for pytest testing.
-
-Coverage:
-- setup_mcp_tools(): Tool schema definitions
-- route_tool_call(): Routing dispatch logic
-- Error handling for unknown tools
-- All tools are properly registered
-"""
+"""Tests for the tool schemas of setup_mcp_tools() and the dispatch of route_tool_call()."""
 
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
@@ -243,7 +232,7 @@ class TestRouteToolCall:
         error_msg = str(exc_info.value)
         assert "Unknown tool" in error_msg
         assert "nonexistent_tool" in error_msg
-        assert "Available tools" in error_msg
+        assert "list the available tools" in error_msg
 
     @pytest.mark.asyncio
     async def test_core_stable_profile_blocks_non_core_tool(self):
@@ -261,17 +250,11 @@ class TestRouteToolCall:
         assert "core_stable" in error_msg
 
     @pytest.mark.asyncio
-    async def test_error_message_lists_available_tools(self):
-        """Test that error message for unknown tool lists all available tools"""
-        try:
-            await mcp_core.route_tool_call("invalid_tool", {}, self.mock_context)
-            pytest.fail("Expected ValueError to be raised")
-        except ValueError as e:
-            error_msg = str(e)
-            expected_count = len(mcp_core.setup_mcp_tools())
-            assert str(expected_count) in error_msg
-            # Should list some tool names
-            assert "ingest_context" in error_msg or "afm_add_message" in error_msg
+    async def test_error_message_names_similar_tools(self):
+        """A misspelled name leads to the right tool without a list of all tools"""
+        with pytest.raises(ValueError, match="Similar tools: .*ingest_context") as caught:
+            await mcp_core.route_tool_call("ingest_contxt", {}, self.mock_context)
+        assert len(str(caught.value)) < 300
 
     @pytest.mark.asyncio
     @patch("src.handlers.compression_handlers.handle_ingest", new_callable=AsyncMock)
@@ -361,7 +344,7 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.ace_handlers.handle_ace_generate", new_callable=AsyncMock)
     async def test_routes_ace_generate_with_handler_context(self, mock_handler):
-        """Test that ACE tools route correctly using HandlerContext (refactored v0.4.3)"""
+        """Test that ACE tools route correctly using HandlerContext"""
         mock_handler.return_value = "generated"
         args = {"query": "test"}
 
@@ -374,7 +357,7 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.ace_handlers.handle_ace_execute_cycle", new_callable=AsyncMock)
     async def test_routes_ace_execute_cycle_with_handler_context(self, mock_handler):
-        """Test that ace_execute_cycle routes correctly using HandlerContext (refactored v0.4.3)"""
+        """Test that ace_execute_cycle routes correctly using HandlerContext"""
         mock_handler.return_value = "cycle executed"
         args = {"context_id": "ctx1"}
 
@@ -442,8 +425,7 @@ class TestRouterIntegrity:
         """Test that internal router has same count as setup_mcp_tools"""
         tools = mcp_core.setup_mcp_tools()
 
-        # We can't directly access the router dict (it's local to route_tool_call)
-        # But we can verify that all tool names can be routed without "Unknown tool" error
+        # Every tool name is routed without the error "Unknown tool".
         tool_names = {tool.name for tool in tools}
 
         # Count how many tools can be successfully looked up
@@ -497,3 +479,35 @@ class TestRouterIntegrity:
 # Run tests if called directly
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_schemas_list_the_scope_fields():
+    """A client that follows the schema must be able to reach its scoped documents."""
+    from src.handlers.mcp_core.registry import REGISTERED_TOOLS
+
+    partly = ("afm_", "manage_context")  # These name a session or workspace themselves
+    unscoped = {
+        entry.schema.name
+        for entry in REGISTERED_TOOLS
+        if "user_id" not in entry.schema.inputSchema["properties"]
+        and not entry.schema.name.startswith(partly)
+    }
+    assert unscoped == {
+        "calculate_reward",
+        "check_context_budget",
+        "check_resource_health",
+        "create_connector_feed",
+        "generate_synthetic_tests",
+        "get_compression_presets",
+        "get_connector_feed",
+        "get_evidence_stats",
+        "list_connector_feeds",
+        "list_connector_types",
+        "recommend_fidelity",
+        "scar_get_stats",
+        "should_compress",
+        "tool_help",
+        "toon_decode",
+        "toon_encode",
+        "verify_compression",
+    }

@@ -15,11 +15,13 @@ TODO for production:
 - [ ] Document training API in server.py
 
 Provides training infrastructure for:
-1. Learnable Semantic Compressor (SCAR Section 3.2)
-2. Semantic Alignment Module (SCAR Section 3.3)
+1. Learnable Semantic Compressor
+2. Semantic Alignment Module
 
 Training follows SCAR paper methodology with semantic preservation loss.
 """
+
+import logging
 
 import torch
 import torch.nn as nn
@@ -29,6 +31,8 @@ import numpy as np
 from typing import List, Dict, Tuple, Optional
 from dataclasses import dataclass
 from tqdm import tqdm
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -201,9 +205,7 @@ class SCARTrainer:
         Returns:
             Training history with losses
         """
-        print(f"\n{'='*70}")
-        print("Training Learnable Semantic Compressor (SCAR Section 3.2)")
-        print(f"{'='*70}")
+        logger.info("Training Learnable Semantic Compressor")
 
         train_loader = DataLoader(
             train_dataset,
@@ -219,18 +221,18 @@ class SCARTrainer:
             self.current_epoch = epoch
             epoch_loss = self._train_compressor_epoch(train_loader)
 
-            print(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
+            logger.info(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
 
             # Evaluation
             if eval_dataset is not None:
                 eval_loss = self._evaluate_compressor(eval_dataset)
-                print(f"  Eval Loss: {eval_loss:.6f}")
+                logger.info(f"Eval Loss: {eval_loss:.6f}")
                 self.eval_losses.append(eval_loss)
 
                 # Save best model
                 if eval_loss < self.best_loss:
                     self.best_loss = eval_loss
-                    print(f"  [OK] New best model (loss: {eval_loss:.6f})")
+                    logger.info(f"New best model (loss: {eval_loss:.6f})")
 
         return {"train_losses": self.train_losses, "eval_losses": self.eval_losses}
 
@@ -305,9 +307,7 @@ class SCARTrainer:
         Returns:
             Training history
         """
-        print(f"\n{'='*70}")
-        print("Training Semantic Alignment Module (SCAR Section 3.3)")
-        print(f"{'='*70}")
+        logger.info("Training Semantic Alignment Module")
 
         train_loader = DataLoader(
             train_dataset,
@@ -323,16 +323,16 @@ class SCARTrainer:
             self.current_epoch = epoch
             epoch_loss = self._train_alignment_epoch(train_loader)
 
-            print(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
+            logger.info(f"Epoch {epoch+1}/{self.config.num_epochs} - Loss: {epoch_loss:.6f}")
 
             if eval_dataset is not None:
                 eval_loss = self._evaluate_alignment(eval_dataset)
-                print(f"  Eval Loss: {eval_loss:.6f}")
+                logger.info(f"Eval Loss: {eval_loss:.6f}")
                 self.eval_losses.append(eval_loss)
 
                 if eval_loss < self.best_loss:
                     self.best_loss = eval_loss
-                    print(f"  [OK] New best model (loss: {eval_loss:.6f})")
+                    logger.info(f"New best model (loss: {eval_loss:.6f})")
 
         return {"train_losses": self.train_losses, "eval_losses": self.eval_losses}
 
@@ -410,7 +410,7 @@ class SCARTrainer:
             "config": self.config,
         }
         torch.save(checkpoint, filepath)
-        print(f"[OK] Checkpoint saved to {filepath}")
+        logger.info(f"Checkpoint saved to {filepath}")
 
     def load_checkpoint(self, filepath: str):
         """Load model checkpoint"""
@@ -425,9 +425,9 @@ class SCARTrainer:
         self.current_epoch = checkpoint["current_epoch"]
         self.best_loss = checkpoint["best_loss"]
 
-        print(f"[OK] Checkpoint loaded from {filepath}")
-        print(f"  Global step: {self.global_step}")
-        print(f"  Best loss: {self.best_loss:.6f}")
+        logger.info(f"Checkpoint loaded from {filepath}")
+        logger.info(f"  Global step: {self.global_step}")
+        logger.info(f"  Best loss: {self.best_loss:.6f}")
 
 
 def create_synthetic_training_data(
@@ -445,7 +445,7 @@ def create_synthetic_training_data(
     Returns:
         train_embeddings, eval_embeddings
     """
-    print(f"Creating {num_samples} synthetic training samples...")
+    logger.info(f"Creating {num_samples} synthetic training samples...")
 
     # Generate synthetic embeddings (normally distributed, then normalized)
     train_embeddings = np.random.randn(num_samples, embedding_dim)
@@ -455,66 +455,3 @@ def create_synthetic_training_data(
     eval_embeddings = eval_embeddings / np.linalg.norm(eval_embeddings, axis=1, keepdims=True)
 
     return train_embeddings, eval_embeddings
-
-
-# Example usage
-if __name__ == "__main__":
-    """
-    Demonstrate SCAR training pipeline
-    """
-    print("=" * 70)
-    print("SCAR Training Pipeline Demo")
-    print("=" * 70)
-
-    # Import SCAR modules
-    from src.scar_compressor import LearnableSemanticCompressor
-
-    # Training config
-    config = TrainingConfig(
-        batch_size=32,
-        learning_rate=1e-4,
-        num_epochs=5,
-        preservation_weight=1.0,
-        alignment_weight=0.5,
-    )
-
-    print("\nTraining Configuration:")
-    print(f"  Batch size: {config.batch_size}")
-    print(f"  Learning rate: {config.learning_rate}")
-    print(f"  Epochs: {config.num_epochs}")
-    print(f"  Device: {config.device}")
-
-    # Create synthetic data
-    train_embeddings, eval_embeddings = create_synthetic_training_data(
-        num_samples=1000, embedding_dim=384
-    )
-
-    # Create datasets
-    train_dataset = SemanticCompressionDataset(train_embeddings)
-    eval_dataset = SemanticCompressionDataset(eval_embeddings)
-
-    print("\nDataset sizes:")
-    print(f"  Train: {len(train_dataset)}")
-    print(f"  Eval: {len(eval_dataset)}")
-
-    # Initialize and train compressor
-    compressor = LearnableSemanticCompressor(
-        input_dim=384,
-        compressed_dim=96,  # 4× compression like SCAR
-    )
-
-    trainer = SCARTrainer(model=compressor, config=config, model_type="compressor")
-
-    history = trainer.train_compressor(train_dataset, eval_dataset)
-
-    print(f"\n{'='*70}")
-    print("Training Complete!")
-    print(f"{'='*70}")
-    print(f"Final train loss: {history['train_losses'][-1]:.6f}")
-    print(f"Final eval loss: {history['eval_losses'][-1]:.6f}")
-    print(f"Best eval loss: {trainer.best_loss:.6f}")
-
-    # Save checkpoint
-    trainer.save_checkpoint("scar_compressor_demo.pt")
-
-    print("\n[DONE] Demo complete! Check scar_compressor_demo.pt for saved model.")

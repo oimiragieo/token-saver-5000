@@ -15,6 +15,7 @@ from .ingest_state import (
     ingest_batch,
     replacement_capacity,
     save_document,
+    save_sync_metadata,
     save_refreshed_documents,
 )
 
@@ -480,11 +481,17 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
         doc_persisted = await save_document(context, scoped_file_id)
 
         try:
+            sync_manager = context["sync_manager"]
+            source = sync_manager.file_metadata.get(scoped_file_id)
+            file_path = source.file_path if source else None
+            sync_manager.register_file(scoped_file_id, file_path, text)
+            await save_sync_metadata(context)
             checksum = hashlib.md5(text.encode()).hexdigest()
             await context["version_manager"].add_version_async(
                 doc_id=scoped_file_id,
                 content=text,
                 checksum=checksum,
+                file_path=file_path,
                 metadata={},
                 compression_stats={
                     "chunks_unchanged": result.chunks_unchanged,

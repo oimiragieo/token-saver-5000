@@ -97,11 +97,14 @@ def _earlier_project_config_path(root: Path) -> Path:
 
 
 def detect_server_command() -> tuple[str, list[str]]:
-    launcher = shutil.which(SERVER_COMMAND)
+    """Return the command that starts the server of the running Python installation."""
+    bin_dir = os.path.dirname(sys.executable)
+    launcher = shutil.which(SERVER_COMMAND, path=bin_dir) or shutil.which(SERVER_COMMAND)
     if launcher:
         return launcher, []
     # -P keeps the working directory off the import path: a project may have its own "src".
-    return sys.executable, ["-P", "-m", "src.server"]
+    safe_path = ["-P"] if sys.version_info >= (3, 11) else []
+    return sys.executable, [*safe_path, "-m", "src.server"]
 
 
 def resolve_project_root_for_cli(project_root: Path | None) -> Path:

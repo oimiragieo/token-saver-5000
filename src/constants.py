@@ -169,15 +169,6 @@ WHY: Balances recent context with historical information preservation.
 # Resource Limits
 # ============================================================================
 
-MAX_DOCUMENT_SIZE_MB = float(os.getenv("MAX_DOCUMENT_SIZE_MB", "100.0"))
-"""
-Maximum size for a single document (MB).
-- Prevents memory exhaustion from excessively large documents
-- 100MB ≈ 25M tokens (word-based estimate)
-- Environment variable: MAX_DOCUMENT_SIZE_MB
-WHY: System tested up to 100MB documents without performance degradation.
-"""
-
 MAX_TEXT_LENGTH_BYTES = int(os.getenv("MAX_TEXT_LENGTH_BYTES", str(1_000_000)))
 """
 Maximum text content length in bytes (default: 1MB).

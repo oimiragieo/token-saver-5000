@@ -106,10 +106,8 @@ class MultiModalCompressor:
         if use_clip_for_images:
             try:
                 self.image_encoder = embedding_manager.get_image_embedder()
-                print("[OK] CLIP loaded for image processing")
             except Exception as e:
-                print(f"Warning: CLIP not available ({e})")
-                print("Image support disabled. Install: pip install clip-ViT-B-32")
+                logger.warning("Images are not supported because CLIP is not available: %s", e)
 
         # Storage
         self.nodes: Dict[str, MultiModalNode] = {}
@@ -331,7 +329,7 @@ class MultiModalCompressor:
             if query_embedding is None:
                 return []
         else:
-            print(f"Unknown query type '{query_type}', treating as text")
+            logger.warning("Unknown query type %r is treated as text", query_type)
             query_embedding = self._encode_text(str(query))
 
         # Search all nodes
@@ -461,7 +459,3 @@ class MultiModalCompressor:
                 lines.append(f"  {u} ({u_mod}) <-> {v} ({v_mod}): {weight:.3f}")
 
         return "\n".join(lines)
-
-
-if __name__ == "__main__":
-    raise SystemExit("Run multimodal examples from tests or notebooks instead.")

@@ -61,7 +61,7 @@ CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
     "status": "",
     "embedding_tier": "",
     "models_loaded": [],
-    "estimated_memory_mb": 0,
+    "process_memory_mb": 0,
     "cache_hit_ratio": 0.0,
     "cache_stats": {},
     "total_documents": 0,
@@ -453,6 +453,8 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     Returns:
         JSON string with comprehensive environment status
     """
+    import psutil
+
     compressor = context["compressor"]
     sync_manager = context["sync_manager"]
 
@@ -461,53 +463,21 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     warnings = []
     recommendations = []
 
-    # 1. Embedding model status
+    # 1. Embedding models: the code model is loaded on first use
+    text_compressor = getattr(compressor, "_text_compressor", compressor)
     models_loaded = []
-    estimated_memory_mb = 0
-
-    # Check text model
-    if hasattr(compressor, "_text_compressor"):
-        # Using CodeCompressionAdapter
-        text_compressor = compressor._text_compressor
-        if hasattr(text_compressor, "model") and text_compressor.model is not None:
-            models_loaded.append(
-                {
-                    "name": "all-MiniLM-L6-v2",
-                    "type": "text",
-                    "status": "loaded",
-                }
-            )
-            estimated_memory_mb += 80  # ~80MB for MiniLM
-
-        # Check code model
-        if hasattr(compressor, "_code_compressor") and compressor._code_compressor is not None:
-            models_loaded.append(
-                {
-                    "name": "microsoft/codebert-base",
-                    "type": "code",
-                    "status": "loaded",
-                }
-            )
-            estimated_memory_mb += 400  # ~400MB for CodeBERT
-        else:
-            models_loaded.append(
-                {
-                    "name": "microsoft/codebert-base",
-                    "type": "code",
-                    "status": "not_loaded (lazy)",
-                }
-            )
-    else:
-        # Using SemanticCompressor directly
-        if hasattr(compressor, "model") and compressor.model is not None:
-            models_loaded.append(
-                {
-                    "name": "all-MiniLM-L6-v2",
-                    "type": "text",
-                    "status": "loaded",
-                }
-            )
-            estimated_memory_mb += 80
+    if getattr(text_compressor, "model", None) is not None:
+        name = str(getattr(text_compressor, "model_name", "unknown"))
+        models_loaded.append({"name": name, "type": "text", "status": "loaded"})
+    if text_compressor is not compressor:
+        loaded = getattr(compressor, "_code_compressor", None) is not None
+        models_loaded.append(
+            {
+                "name": str(getattr(compressor, "_code_model_name", "unknown")),
+                "type": "code",
+                "status": "loaded" if loaded else "not_loaded",
+            }
+        )
 
     # 2. Determine embedding tier
     embedding_tier = "standard"
@@ -608,10 +578,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     if not is_scoped and cache_hit_ratio < 0.5 and total_chunks > 100:
         recommendations.append("Consider increasing cache size for better performance")
 
-    if embedding_tier == "standard" and estimated_memory_mb > 200:
-        recommendations.append("Consider ONNX tier for lower memory usage")
-
-    if not models_loaded:
+    if not any(model["type"] == "text" for model in models_loaded):
         status = "unhealthy"
         warnings.append("No embedding models loaded")
 
@@ -620,7 +587,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
         "status": status,
         "embedding_tier": embedding_tier,
         "models_loaded": models_loaded,
-        "estimated_memory_mb": estimated_memory_mb,
+        "process_memory_mb": psutil.Process().memory_info().rss // (1024 * 1024),
         "total_documents": total_documents,
         "total_chunks": total_chunks,
         "stale_documents": stale_documents[:10],  # Limit to first 10

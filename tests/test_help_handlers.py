@@ -291,3 +291,25 @@ async def test_tool_list_response_mentions_real_workflow_tools():
     assert "should_compress" in workflow_tools
     assert "advise_context" in workflow_tools
     assert "ingest_context" in workflow_tools
+
+
+@pytest.mark.asyncio
+async def test_check_environment_names_the_configured_models():
+    text = SimpleNamespace(model=object(), model_name="text-model")
+    adapter = SimpleNamespace(
+        graphs={}, chunks={}, _text_compressor=text, _code_compressor=None, _code_model_name="code"
+    )
+    sync_manager = Mock()
+    sync_manager.export_metadata.return_value = {}
+    context = {"compressor": adapter, "sync_manager": sync_manager}
+
+    result = json.loads(await handle_check_environment(context, {}))
+    assert result["models_loaded"] == [
+        {"name": "text-model", "type": "text", "status": "loaded"},
+        {"name": "code", "type": "code", "status": "not_loaded"},
+    ]
+    assert result["process_memory_mb"] > 10
+
+    text.model = None
+    result = json.loads(await handle_check_environment(context, {}))
+    assert result["status"] == "unhealthy"

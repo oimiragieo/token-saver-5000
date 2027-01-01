@@ -529,68 +529,6 @@ class MultiLevelSemanticEncoder:
         return "\n".join(skeleton_lines)
 
 
-# Example usage
-if __name__ == "__main__":
-    """
-    Demonstrate adaptive rate allocation inspired by JSCCM
-    """
-    import sys
-    import os
-
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-    from src.semantic_compressor import SemanticCompressor
-
-    # Initialize compressor
-    compressor = SemanticCompressor()
-
-    # Initialize context window adapter
-    adapter = ContextWindowAdapter(compressor)
-
-    # Simulate document ingestion
-    sample_doc = """
-    Quantum computing represents a paradigm shift in computation.
-
-    Unlike classical computers that use bits (0 or 1), quantum computers use qubits.
-    Qubits can exist in superposition states, enabling parallel computation.
-
-    However, quantum systems are fragile. Decoherence destroys quantum information.
-    Error correction is essential for practical quantum computers.
-
-    Various approaches exist: surface codes, topological codes, etc.
-    Each has different trade-offs in terms of overhead and error thresholds.
-    """
-
-    compressor.ingest_file(sample_doc, "quantum_doc")
-
-    print("=" * 70)
-    print("SCENARIO 1: Plenty of context window (high 'SNR')")
-    print("=" * 70)
-    skeleton_high = adapter.adapt_to_context_window(
-        file_id="quantum_doc",
-        available_tokens=50000,  # Lots of space
-        max_tokens=100000,
-    )
-    print(skeleton_high)
-
-    print("\n" + "=" * 70)
-    print("SCENARIO 2: Limited context window (low 'SNR')")
-    print("=" * 70)
-    skeleton_low = adapter.adapt_to_context_window(
-        file_id="quantum_doc", available_tokens=5000, max_tokens=100000  # Limited space
-    )
-    print(skeleton_low)
-
-    print("\n" + "=" * 70)
-    print("SCENARIO 3: Multi-level encoding")
-    print("=" * 70)
-    multilevel = MultiLevelSemanticEncoder(compressor)
-    skeleton_multilevel = multilevel.generate_adaptive_skeleton(
-        file_id="quantum_doc", available_tokens=10000
-    )
-    print(skeleton_multilevel)
-
-
 def __getattr__(name):
     """PEP 562 lazy attribute access for torch and the torch-dependent class.
 
