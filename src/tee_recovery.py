@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .redaction import redact_secrets
+
 _TOKEN_ESTIMATOR: Any = None
 
 
@@ -25,31 +27,6 @@ def _get_token_estimator() -> Any:
 
         _TOKEN_ESTIMATOR = TokenEstimator()
     return _TOKEN_ESTIMATOR
-
-
-_SECRET_PATTERNS = (
-    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
-    re.compile(
-        r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{12,}|AKIA[0-9A-Z]{16})\b"
-    ),
-    re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]{12,}=*"),
-    re.compile(
-        r"(?i)\b(api[_-]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*['\"]?([^\s'\"]{8,})['\"]?"
-    ),
-)
-
-
-def redact_secrets(text: str) -> str:
-    """Redact credential-shaped tokens before persisting tee entries to disk."""
-    if not text:
-        return text
-    redacted = text
-    for idx, pattern in enumerate(_SECRET_PATTERNS):
-        if idx == 3:
-            redacted = pattern.sub(lambda m: f"{m.group(1)}=[REDACTED_SECRET]", redacted)
-        else:
-            redacted = pattern.sub("[REDACTED_SECRET]", redacted)
-    return redacted
 
 
 _LEGACY_SCOPES = frozenset({"default", "__global__"})

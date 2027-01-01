@@ -69,6 +69,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Generator, Optional
 
 from .constants import VERSION
+from .redaction import redact_fields, redact_secrets
 
 # Context variables for async propagation
 _trace_context: contextvars.ContextVar[Dict[str, Any]] = contextvars.ContextVar(
@@ -78,57 +79,10 @@ _operation_stack: contextvars.ContextVar[list] = contextvars.ContextVar(
     "operation_stack", default=[]
 )
 
-# PII fields to redact from logs (v0.7.0 security hardening)
-REDACTED_FIELDS = {
-    "password",
-    "api_key",
-    "secret",
-    "token",
-    "credential",
-    "email",
-    "ssn",
-    "credit_card",
-    "phone",
-    "ip_address",
-    "auth",
-    "bearer",
-    "private_key",
-    "access_key",
-}
-
 
 def _redact_context(context: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Redact PII fields from context before logging.
-
-    Recursively processes nested dictionaries and redacts any keys
-    that contain PII-related substrings.
-
-    Args:
-        context: Context dictionary to redact
-
-    Returns:
-        Redacted context dictionary
-    """
-    if not context:
-        return context
-
-    redacted = {}
-    for key, value in context.items():
-        key_lower = key.lower()
-        # Check if key contains any PII field name
-        if any(field in key_lower for field in REDACTED_FIELDS):
-            redacted[key] = "[REDACTED]"
-        elif isinstance(value, dict):
-            redacted[key] = _redact_context(value)
-        elif isinstance(value, list):
-            # Redact lists of dicts
-            redacted[key] = [
-                _redact_context(item) if isinstance(item, dict) else item for item in value
-            ]
-        else:
-            redacted[key] = value
-    return redacted
+    """Remove private fields and credentials before a context is logged."""
+    return redact_fields(context) if context else context
 
 
 class JSONFormatter(logging.Formatter):
@@ -151,7 +105,7 @@ class JSONFormatter(logging.Formatter):
         log_data = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname,
-            "message": record.getMessage(),
+            "message": redact_secrets(record.getMessage()),
             "service": self.service,
             "version": self.version,
             "environment": self.environment,
@@ -162,15 +116,17 @@ class JSONFormatter(logging.Formatter):
         if record.exc_info:
             log_data["exception"] = {
                 "type": record.exc_info[0].__name__,
-                "message": str(record.exc_info[1]),
-                "traceback": traceback.format_exception(*record.exc_info),
+                "message": redact_secrets(str(record.exc_info[1])),
+                "traceback": [
+                    redact_secrets(line) for line in traceback.format_exception(*record.exc_info)
+                ],
             }
 
         # Add custom context fields from extra
         if hasattr(record, "_context"):
-            log_data.update(record._context)
+            log_data.update(redact_fields(record._context))
 
-        return json.dumps(log_data)
+        return json.dumps(log_data, default=str)
 
 
 class HumanFormatter(logging.Formatter):
@@ -201,11 +157,11 @@ class HumanFormatter(logging.Formatter):
         timestamp = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
         # Base message
-        parts = [f"{timestamp} {colored_level} {record.getMessage()}"]
+        parts = [f"{timestamp} {colored_level} {redact_secrets(record.getMessage())}"]
 
         # Add context fields if present
         if hasattr(record, "_context"):
-            context = record._context
+            context = redact_fields(record._context)
             if context:
                 context_str = " ".join(f"{k}={v}" for k, v in context.items())
                 parts.append(f" [{context_str}]")
@@ -213,7 +169,7 @@ class HumanFormatter(logging.Formatter):
         # Add exception if present
         if record.exc_info:
             exc_text = "".join(traceback.format_exception(*record.exc_info))
-            parts.append(f"\n{exc_text}")
+            parts.append(f"\n{redact_secrets(exc_text)}")
 
         return "".join(parts)
 

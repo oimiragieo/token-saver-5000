@@ -72,8 +72,9 @@ def test_factory_build_uses_cwd_and_home_for_path_validator():
 
     captured = {}
 
-    def path_validator_cls(*, allowed_base_dirs):
+    def path_validator_cls(*, allowed_base_dirs, is_refused):
         captured["dirs"] = allowed_base_dirs
+        captured["refused"] = is_refused("/home/test/.ssh/id_ed25519")
         return {"ok": True}
 
     def noop(*args, **kwargs):
@@ -81,8 +82,8 @@ def test_factory_build_uses_cwd_and_home_for_path_validator():
 
     module.ServerFactoryService.build(
         preload_code_model=True,
-        cwd="C:/repo",
-        home_dir="C:/Users/test",
+        cwd="/repo",
+        home_dir="/home/test",
         max_ace_contexts=100,
         code_adapter_cls=noop,
         blind_spot_cls=noop,
@@ -110,7 +111,8 @@ def test_factory_build_uses_cwd_and_home_for_path_validator():
         logger=Mock(),
     )
 
-    assert captured["dirs"] == ["C:/repo", "C:/Users/test"]
+    assert captured["dirs"] == ["/repo", "/home/test"]
+    assert captured["refused"]
 
 
 def test_factory_build_default_delegates_to_build_with_production_wiring():
@@ -847,7 +849,7 @@ def test_build_core_runtime_layer_wires_foundational_dependencies():
         pass
 
     class PathValidator:
-        def __init__(self, *, allowed_base_dirs):
+        def __init__(self, *, allowed_base_dirs, is_refused):
             captured["allowed_base_dirs"] = allowed_base_dirs
 
     class ACEFramework:
@@ -861,8 +863,8 @@ def test_build_core_runtime_layer_wires_foundational_dependencies():
     logger = Mock()
 
     core = module.ServerFactoryService.build_core_runtime_layer(
-        cwd="C:/repo",
-        home_dir="C:/Users/test",
+        cwd="/repo",
+        home_dir="/home/test",
         max_ace_contexts=17,
         afm_config=AFMConfig(),
         focus_manager_cls=FocusManager,
@@ -885,7 +887,7 @@ def test_build_core_runtime_layer_wires_foundational_dependencies():
     assert isinstance(core["ace_contexts"], ACEContexts)
     assert isinstance(core["focus_manager"], FocusManager)
 
-    assert captured["allowed_base_dirs"] == ["C:/repo", "C:/Users/test"]
+    assert captured["allowed_base_dirs"] == ["/repo", "/home/test"]
     assert (
         captured["resource_limits_kwargs"] == module.ServerFactoryService.resource_limits_kwargs()
     )

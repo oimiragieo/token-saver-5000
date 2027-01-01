@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..memory_api import MemoryAPI
-from ..path_validator import PathValidator
+from ..path_validator import default_path_validator
 from ..knowledge_compiler import KnowledgeCompiler
 from ..knowledge_lint import KnowledgeLinter
 from ..transcript_extractor import ingest_transcript
@@ -238,7 +238,7 @@ async def handle_compile_knowledge(context: dict[str, Any], args: dict[str, Any]
     if write_files and output_dir:
         path_validator = context.get("path_validator")
         if path_validator is None:
-            path_validator = PathValidator(allowed_base_dirs=[os.getcwd(), os.path.expanduser("~")])
+            path_validator = default_path_validator(os.getcwd(), os.path.expanduser("~"))
         try:
             output_dir = path_validator.validate(output_dir)
         except ValueError as exc:

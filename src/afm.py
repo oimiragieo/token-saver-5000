@@ -563,7 +563,7 @@ class ImportanceClassifier:
         # Fuzzy match for typos (80% similarity threshold)
         # Only check critical keywords to avoid performance impact
         if self._fuzzy_match_keywords(content_lower, critical_keywords, threshold=0.80):
-            logger.info(f"Fuzzy matched critical keyword in: '{message.content[:50]}...'")
+            logger.info("Fuzzy matched critical keyword in message %s", message.message_id)
             return ImportanceLevel.CRITICAL
 
         # Check for relevant keywords (exact match only - less critical)

@@ -61,10 +61,10 @@ class TestCacheRouterFourStageFilter:
         policy = RouterPolicy(blacklist={"danger_drop_db", "bash"})
         router = CacheRouter(tools, policy=policy)
 
-        # Blacklisted danger_drop_db excluded; bash protected because core execution tool
         results = router.filter_tools(query="billing invoice pdf", top_k=5)
         names = [t["name"] for t in results]
         assert "danger_drop_db" not in names
+        assert "bash" not in {t["name"] for t in router.get_resident_tools()}
         assert "billing_invoice_42" in names
 
         # Yellowlist soft-avoidance with top-1 fallback when all candidates yellowlisted
@@ -76,7 +76,7 @@ class TestCacheRouterFourStageFilter:
         assert len(only_core) == 1
         assert only_core[0]["name"] == "read_file"
 
-    def test_whitelist_restricts_non_core_tools(self) -> None:
+    def test_whitelist_restricts_tools(self) -> None:
         tools = _make_80_tools()
         policy = RouterPolicy(whitelist={"service_tool_3"})
         router = CacheRouter(tools, policy=policy)

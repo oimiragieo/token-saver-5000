@@ -17,7 +17,9 @@ import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlparse
+from urllib.parse import urldefrag, urlparse
+
+from ..html_markdown import html_to_markdown
 
 if TYPE_CHECKING:
     import asyncio
@@ -27,10 +29,7 @@ logger = logging.getLogger(__name__)
 DOCS_BASE_URL = "https://gotcontext.ai/docs"
 DOCS_LLMS_TXT_URL = "https://gotcontext.ai/llms.txt"
 MAX_DOC_TOKENS = 5000
-# v1.34.32 hotfix: defensive character cap on truncated markdown.
-# Even after _excerpt_around_anchor trims to MAX_DOC_TOKENS, the
-# orchestrator tool-result wrapper has its own size limit; cap at
-# ~20K chars so a 5K-token excerpt with very long words still fits.
+# Clients limit the size of a tool result. Very long words can pass the token limit.
 MAX_DOC_CHARS = 20_000
 _DOCS_CACHE_TTL_S = 3600.0
 _DOCS_RETRY_BACKOFF_S = 60.0
@@ -67,22 +66,9 @@ def _trim_words(value: str, limit: int = 240) -> str:
 
 
 def _docs_root() -> Path | None:
-    """Return a local llms.txt path if one is configured/available, else None.
-
-    v1.34.32 hotfix: the original spec assumed `apps/web/public/llms.txt`
-    existed as a static file, but the production `/llms.txt` is served by a
-    Next.js route handler (`apps/web/src/app/llms.txt/route.ts`) — there is
-    no static file. Returning None tells `_read_llms_txt` to fall back to
-    fetching the live URL.
-    """
-    env_path = os.environ.get("GOTCONTEXT_LLMS_TXT")
-    if env_path:
-        return Path(env_path)
-    # Best-effort local-dev path (works when running pytest inside the
-    # monorepo with apps/web/public populated). Returns None if missing,
-    # which triggers the live-URL fallback in _read_llms_txt.
-    candidate = Path(__file__).resolve().parents[3] / "apps" / "web" / "public" / "llms.txt"
-    return candidate if candidate.exists() else None
+    """Return the index file named by ``GOTCONTEXT_LLMS_TXT``, if any."""
+    configured = os.environ.get("GOTCONTEXT_LLMS_TXT")
+    return Path(configured) if configured else None
 
 
 def _read_bounded_bytes(stream: Any, max_bytes: int = _DOCS_MAX_BYTES) -> bytes:
@@ -112,8 +98,6 @@ def _read_llms_txt(max_bytes: int = _DOCS_MAX_BYTES) -> str:
         except Exception as exc:
             logger.warning("docs MCP: local llms.txt read failed (%s); trying live URL", exc)
 
-    # Live-URL fallback — production case where the Fly container has no
-    # apps/web/public/llms.txt baked in.
     import urllib.error
     import urllib.request
 
@@ -321,30 +305,30 @@ def _excerpt_around_anchor(markdown: str, anchor_slug: str | None, max_tokens: i
     return prefix + " ".join(words[start:end]) + suffix
 
 
-async def _fetch_url_markdown(url: str) -> str:
-    import html2text as _html2text
+def _is_documentation_url(url: str) -> bool:
+    """Return whether *url* is a page of the product documentation."""
+    try:
+        parsed = urlparse(url)
+        return (parsed.scheme, parsed.netloc.lower()) in {
+            ("https", "gotcontext.ai"),
+            ("https", "www.gotcontext.ai"),
+        }
+    except ValueError:
+        return False
 
-    # SSRF hardening (2026-08-26 audit CRITICAL): fetch through the shared
-    # url_fetcher, which enforces https-only + metadata/private-IP hostname block +
-    # DNS-rebinding re-check + IP pinning — the same guards ingest_context uses.
-    # A bare aiohttp.get here let any authenticated MCP client SSRF to
-    # http://169.254.169.254/ cloud-metadata. Do NOT reintroduce a raw fetch.
+
+async def _fetch_url_markdown(url: str) -> str:
+    # The shared fetcher refuses private addresses and pins the resolved one.
     from ..url_fetcher import fetch_url
 
-    raw_html = await fetch_url(url)
+    raw_html = await fetch_url(urldefrag(url).url)
 
-    # fetch_url returns decoded text with no Content-Type; sniff for HTML so a
-    # plain-text/markdown doc is returned verbatim instead of being run through
-    # html2text (which would mangle it).
+    # The fetcher returns no content type. Markdown and plain text stay as they are.
     head = raw_html.lstrip()[:512].lower()
     if not ("<html" in head or "<!doctype html" in head or "<body" in head):
         return raw_html
 
-    converter = _html2text.HTML2Text()
-    converter.ignore_links = False
-    converter.ignore_images = True
-    converter.body_width = 0  # disable line-wrapping
-    return converter.handle(raw_html)
+    return html_to_markdown(raw_html)
 
 
 _LLMS_TXT: str = ""
@@ -472,6 +456,17 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
 
     try:
         source_url, anchor_slug = _normalize_slug_or_url(url_or_slug)
+        if not _is_documentation_url(source_url):
+            return json.dumps(
+                {
+                    "error": "host_not_allowed",
+                    "message": (
+                        f"This tool reads pages below {DOCS_BASE_URL}. "
+                        "Use ingest_context with file_url for other pages."
+                    ),
+                    "source_url": url_or_slug,
+                }
+            )
         is_bare_slug = not urlparse(url_or_slug.strip()).scheme
 
         if is_bare_slug:
@@ -481,13 +476,8 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
                 markdown = chunk.markdown
                 source_url = chunk.url
             else:
-                # A bare slug that doesn't match an indexed doc would otherwise
-                # fetch the full /docs page — a large, noisy React-rendered blob
-                # that the char-cap below truncates mid-content (#99, codex
-                # dogfood: gc_read_doc("mcp-server") returned a truncated blob
-                # because that is a SECTION anchor on the docs page, not a
-                # standalone doc slug). Return actionable guidance instead: the
-                # closest indexed docs by relevance + the precise slugs to use.
+                # The slug may be a section of a longer page. Fetching the whole page
+                # would return truncated content, so suggest the closest documents.
                 ranked = _bm25_scores(url_or_slug.replace("-", " "), chunks)[:5]
                 suggestions = [
                     {"title": c.title, "slug": c.slug, "url": c.url, "score": round(score, 4)}
@@ -514,11 +504,7 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
         if truncated:
             markdown = _excerpt_around_anchor(markdown, anchor_slug, MAX_DOC_TOKENS)
 
-        # v1.34.32 hotfix: defensive character cap. The token-based truncation
-        # above can still produce 80KB+ output when fetching HTML pages that
-        # have very long lines (the live /docs page is one big React-rendered
-        # blob). Hard-cap at MAX_DOC_CHARS to fit within orchestrator tool-result
-        # limits regardless of token semantics.
+        # Long unbroken lines pass the token limit, so limit the characters as well.
         if len(markdown) > MAX_DOC_CHARS:
             markdown = (
                 markdown[:MAX_DOC_CHARS]

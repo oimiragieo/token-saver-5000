@@ -11,6 +11,8 @@ Security Features:
 - Returns absolute paths for consistent storage
 - Detailed error messages for debugging
 
+- Refuses the engine's own data and hidden entries of the home directory
+
 Usage:
     validator = PathValidator(allowed_base_dirs=["/home/user/documents"])
     safe_path = validator.validate("/home/user/documents/file.txt")  # OK
@@ -21,9 +23,57 @@ import logging
 import os
 import re
 from urllib.parse import urlparse
-from typing import List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from .data_dir import data_path
 
 logger = logging.getLogger("path_validator")
+
+ALLOWED_DIRS_VARIABLE = "GOTCONTEXT_ALLOWED_DIRS"
+
+
+def _is_within(path: str, directory: str) -> bool:
+    return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
+
+
+def local_access_rules(cwd: str, home_dir: str) -> Dict[str, Any]:
+    """Return the ``PathValidator`` arguments of a server on the user's own machine.
+
+    ``GOTCONTEXT_ALLOWED_DIRS`` names the readable directories. Without it, tools may read
+    the working directory and the home directory, except hidden entries at the top of the
+    home directory: these hold SSH keys, cloud credentials and application settings.
+    """
+    configured = [
+        d for d in os.getenv("GOTCONTEXT_ALLOWED_DIRS", "").split(os.pathsep) if d.strip()
+    ]
+    if configured:
+        directories = [os.path.expanduser(d.strip()) for d in configured]
+        for directory in directories:
+            if not (os.path.isabs(directory) and os.path.isdir(directory)):
+                raise ValueError(
+                    f"{ALLOWED_DIRS_VARIABLE} must list existing absolute directories, "
+                    f"got {directory!r}"
+                )
+        return {
+            "allowed_base_dirs": [os.path.realpath(d) for d in directories],
+            "is_refused": None,
+        }
+
+    home, workspace = os.path.realpath(home_dir), os.path.realpath(cwd)
+
+    def is_hidden_home_entry(path: str) -> bool:
+        if not _is_within(path, home) or path == home:
+            return False
+        if workspace != home and _is_within(path, workspace):
+            return False
+        return os.path.relpath(path, home).startswith(".")
+
+    return {"allowed_base_dirs": [workspace, home], "is_refused": is_hidden_home_entry}
+
+
+def default_path_validator(cwd: str, home_dir: str) -> "PathValidator":
+    """Return the validator of a server on the user's own machine."""
+    return PathValidator(**local_access_rules(cwd, home_dir))
 
 
 class PathValidator:
@@ -50,14 +100,20 @@ class PathValidator:
         >>> validator.validate("../../etc/passwd")  # ValueError - outside cwd
     """
 
-    def __init__(self, allowed_base_dirs: Optional[List[str]] = None):
+    def __init__(
+        self,
+        allowed_base_dirs: Optional[List[str]] = None,
+        is_refused: Optional[Callable[[str], bool]] = None,
+    ):
         """
         Initialize path validator with allowed base directories.
 
         Args:
             allowed_base_dirs: List of allowed base directories
                               None = current working directory only
+            is_refused: Optional test that refuses a resolved path inside those directories
         """
+        self._is_refused = is_refused
         if allowed_base_dirs is None:
             # Default: only allow files in current working directory
             self.allowed_base_dirs = [os.getcwd()]
@@ -133,13 +189,22 @@ class PathValidator:
                 "Tip: Send the content itself instead of a path"
             )
 
+        # Every tenant's documents are stored there.
+        in_data_dir = _is_within(abs_path, os.path.realpath(data_path()))
+        if is_allowed and (in_data_dir or (self._is_refused and self._is_refused(abs_path))):
+            raise ValueError(
+                "Access denied: this path holds credentials, settings or stored documents\n"
+                f"   Attempted path: {file_path}\n"
+                f"Tip: Name the directories that may be read in {ALLOWED_DIRS_VARIABLE}"
+            )
+
         if not is_allowed:
             # Provide detailed error message for debugging
             allowed_str = "\n   ".join(self.allowed_base_dirs)
             raise ValueError(
                 f"Access denied: file_path must be within allowed directories\n"
                 f"   Allowed directories:\n   {allowed_str}\n"
-                f"   Attempted path: {abs_path}\n"
+                f"   Attempted path: {file_path}\n"
                 f"Tip: Use relative paths or paths within the current directory"
             )
 

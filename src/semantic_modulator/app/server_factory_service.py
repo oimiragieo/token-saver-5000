@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, TypedDict, cast
 
+from ...path_validator import local_access_rules
 from .contract_validation import (
     contract_key_mismatch_message as _contract_key_mismatch_message,
     validate_contract_keys as _validate_contract_keys,
@@ -419,10 +420,11 @@ class ServerFactoryService:
         version_manager = version_manager_cls()
         logger.info("file_sync_initialized", **cls.file_sync_log_kwargs())
 
-        path_validator = path_validator_cls(allowed_base_dirs=[cwd, home_dir])
+        access_rules = local_access_rules(cwd, home_dir)
+        path_validator = path_validator_cls(**access_rules)
         logger.info(
             "path_validator_initialized",
-            **cls.path_validator_log_kwargs(allowed_base_dirs=[cwd, home_dir]),
+            **cls.path_validator_log_kwargs(allowed_base_dirs=access_rules["allowed_base_dirs"]),
         )
 
         ace_framework = ace_framework_cls(**cls.ace_framework_kwargs())

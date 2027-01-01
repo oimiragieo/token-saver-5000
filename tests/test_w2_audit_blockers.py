@@ -77,7 +77,7 @@ class TestSymmetricPolicyNormalization:
         assert "danger" not in names
         assert "other:danger" not in names
         assert "extra_tool" not in names
-        assert "read_file" in names
+        assert "read_file" not in names
         assert "safe" in names
 
     def test_policy_enforced_in_l2_meta_tools_and_proxy_validate_call(self) -> None:
