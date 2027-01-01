@@ -35,7 +35,7 @@ def _naive_reference_edges(chunks: List[CodeChunk]) -> set:
 
 
 class _IterCountingList(list):
-    """List that counts how many times it is iterated end-to-end."""
+    """A list that counts how often it is iterated."""
 
     iter_count = 0
 
@@ -91,7 +91,7 @@ class TestDependencyEdgeComplexity:
 
 class TestIngestIntegrationModelFree:
     def test_ingest_code_file_builds_dependency_edges_via_index(self):
-        """ingest_code_file adds the same edges as the nested loops."""
+        """ingest_code_file adds an edge from the calling function to the called function."""
         import numpy as np
 
         class _StubModel:
@@ -116,6 +116,5 @@ class TestIngestIntegrationModelFree:
 
         dep_edges = {(u, v) for u, v, d in graph.edges(data=True) if d.get("type") == "dependency"}
         assert ("mod::caller", "mod::helper") in dep_edges
-        # Zero-vector embeddings -> no similarity edges; the dependency edge
-        # count is what number_of_edges reports beyond imports/etc.
+        # Embeddings that consist of zeros give no similarity edges.
         assert stats["total_chunks"] >= 2

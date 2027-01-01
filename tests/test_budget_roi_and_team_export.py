@@ -11,12 +11,9 @@ import pytest
 from src.budget_monitor import BudgetLimit, TokenBudgetMonitor, create_budget_monitor
 from src.team_export import TeamExporter, TeamMemberStats
 
-# --- ROI Calculator handler tests --------------------------------------------
-
 
 @pytest.mark.asyncio
 async def test_calculate_roi_defaults():
-    """Default ROI calculation with claude-sonnet-4-6."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
 
     result = json.loads(await handle_calculate_roi({}, {}))
@@ -35,7 +32,6 @@ async def test_calculate_roi_defaults():
 
 @pytest.mark.asyncio
 async def test_calculate_roi_custom_params():
-    """Custom model, tokens, team size."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
 
     result = json.loads(
@@ -52,7 +48,7 @@ async def test_calculate_roi_custom_params():
     assert result["model"] == "gpt-4o"
     assert result["team_size"] == 10
     assert result["compression_ratio"] == 0.90
-    # 10 users * $49 = $490/mo plan cost (live Pro price)
+    # 10 users at $49 each
     assert result["pro_plan_cost_monthly"] == 490.0
     assert result["monthly_tokens"] == 1_000_000 * 22 * 10
 
@@ -93,7 +89,6 @@ async def test_calculate_roi_rejects_values_out_of_range(arguments):
 
 @pytest.mark.asyncio
 async def test_calculate_roi_unknown_model_uses_default():
-    """Unknown model falls back to default pricing."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
 
     result = json.loads(await handle_calculate_roi({}, {"model": "unknown-model-xyz"}))
@@ -103,7 +98,7 @@ async def test_calculate_roi_unknown_model_uses_default():
 
 @pytest.mark.asyncio
 async def test_calculate_roi_zero_compression():
-    """Zero compression ratio means no savings."""
+    """Without a reduction of tokens the cost stays the same."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
 
     result = json.loads(await handle_calculate_roi({}, {"compression_ratio": 0.0}))
@@ -113,7 +108,6 @@ async def test_calculate_roi_zero_compression():
 
 @pytest.mark.asyncio
 async def test_calculate_roi_full_compression():
-    """100% compression = all savings."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
 
     result = json.loads(await handle_calculate_roi({}, {"compression_ratio": 1.0}))
@@ -123,16 +117,12 @@ async def test_calculate_roi_full_compression():
 
 @pytest.mark.asyncio
 async def test_calculate_roi_comparison_format():
-    """Comparison text has expected structure."""
     from src.handlers.token_optimization_handlers import handle_calculate_roi
 
     result = json.loads(await handle_calculate_roi({}, {}))
     comp = result["comparison"]
     for label in ("Without compression:", "With compression:", "Pro plan:", "Net savings:"):
         assert label in comp
-
-
-# --- Budget Monitor unit tests -----------------------------------------------
 
 
 class TestBudgetLimit:
@@ -229,9 +219,6 @@ class TestCreateBudgetMonitor:
         assert "daily" in monitor.active_limits
 
 
-# --- Budget handler tests ----------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_check_budget_handler_no_limits():
     from src.handlers.token_optimization_handlers import handle_check_budget
@@ -260,9 +247,6 @@ async def test_check_budget_handler_with_recording():
     assert any(lim["current_tokens"] == 5000 for lim in result["limits"])
 
 
-# --- Team Member Stats tests ------------------------------------------------
-
-
 class TestTeamMemberStats:
     def test_tokens_saved(self):
         stats = TeamMemberStats("alice", 5, 100000, 15000, 50)
@@ -282,9 +266,6 @@ class TestTeamMemberStats:
         assert d["user_id"] == "alice"
         assert d["tokens_saved"] == 85000
         assert d["savings_pct"] == 85.0
-
-
-# --- Team Exporter tests ----------------------------------------------------
 
 
 class TestTeamExporter:
@@ -323,9 +304,9 @@ class TestTeamExporter:
         csv_text = exporter.export_csv()
         reader = csv.reader(io.StringIO(csv_text))
         rows = list(reader)
-        assert rows[0][0] == "user_id"  # header
-        assert rows[-1][0] == "TOTAL"  # summary row
-        assert len(rows) == 4  # header + 2 members + total
+        assert rows[0][0] == "user_id"
+        assert rows[-1][0] == "TOTAL"
+        assert len(rows) == 4  # Header, two members and the total
 
     def test_export_prometheus(self):
         exporter = self._sample_exporter()
@@ -346,9 +327,6 @@ class TestTeamExporter:
         exporter.add_member_stats("high_saver", 1, 10000, 1000, 50)
         report = exporter.build_report()
         assert report.members[0].user_id == "high_saver"
-
-
-# --- Team Export handler tests -----------------------------------------------
 
 
 @pytest.mark.asyncio

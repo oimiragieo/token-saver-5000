@@ -1,4 +1,4 @@
-"""Unit tests for src/cache_economics.py."""
+"""Prices of cached prefixes: crossover hit rate, highest ratio and bill per turn."""
 
 from __future__ import annotations
 
@@ -43,17 +43,17 @@ def test_presets_have_expected_parameters():
 
 
 def test_compute_crossover_hit_rate_capc_formula():
-    # r <= 1.0 or alpha <= beta returns 1.0
+    # A ratio of at most 1 or a write price that is not above the read price gives 1.0.
     assert compute_crossover_hit_rate(1.0, 1.25, 0.10) == 1.0
     assert compute_crossover_hit_rate(0.5, 1.25, 0.10) == 1.0
     assert compute_crossover_hit_rate(3.0, 0.10, 0.10) == 1.0
     assert compute_crossover_hit_rate(3.0, 0.10, 0.25) == 1.0
 
-    # r=2.0, alpha=1.25, beta=0.10 -> (1.25 - 0.5) / 1.15 = 0.75 / 1.15
+    # The formula is (alpha - 1 / r) / (alpha - beta).
     expected = (1.25 - 0.5) / (1.25 - 0.10)
     assert compute_crossover_hit_rate(2.0, 1.25, 0.10) == pytest.approx(expected)
 
-    # Clamped to [0.0, 1.0]
+    # The result is limited to the range from 0.0 to 1.0.
     assert compute_crossover_hit_rate(1.1, 0.5, 0.1) == 0.0
 
 
@@ -87,7 +87,7 @@ def test_bill_prefix_turn_lcp_reads_and_writes():
 
 
 def test_bill_prefix_turn_enforces_persistent_tier_and_token_lcp():
-    # Below persistent_tier_tokens -> cached_tokens must be 0
+    # A prefix below persistent_tier_tokens is not cached.
     small_prev = ["alpha beta gamma", "delta epsilon"]
     small_curr = ["alpha beta gamma", "delta omega"]
     below = bill_prefix_turn(small_prev, small_curr, OPENAI_GPT5)
@@ -96,7 +96,7 @@ def test_bill_prefix_turn_enforces_persistent_tier_and_token_lcp():
     assert below["fresh_tokens"] == below["total_tokens"]
     assert below["cache_read_dollars"] == 0.0
 
-    # Above persistent_tier_tokens with partial token overlap in last segment
+    # The common prefix exceeds persistent_tier_tokens and ends within the last segment.
     shared_prefix = " ".join(f"tok{i}" for i in range(600))
     above_prev = [shared_prefix + " old_suffix_one old_suffix_two"]
     above_curr = [shared_prefix + " new_suffix_one new_suffix_two"]

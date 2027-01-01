@@ -175,11 +175,11 @@ def check(x):
     flow = extract_code_flow(code_with_exhaustive_dead)
     assert len(flow["check"].unreachable_lines) == 1
 
-    # Identical before/after must produce zero unreached_edits even with pre-existing dead code.
+    # Dead code that is in both versions is not reported.
     same_report = verify_code_flow_delta(code_with_exhaustive_dead, code_with_exhaustive_dead)
     assert same_report.unreached_edits == []
 
-    # Newly introduced unreachable line IS reported.
+    # An added unreachable line is reported.
     with_new_dead = code_with_exhaustive_dead + "\n    second_dead = 99\n"
     new_report = verify_code_flow_delta(code_with_exhaustive_dead, with_new_dead)
     assert len(new_report.unreached_edits) == 1

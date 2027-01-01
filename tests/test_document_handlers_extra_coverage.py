@@ -6,7 +6,7 @@ import pytest
 
 
 def _make_handler_context():
-    """Create a mock handler context with all required keys."""
+    """Return a handler context with one document and mock services."""
     compressor = MagicMock()
     compressor.graphs = {"doc1": MagicMock()}
     compressor.chunks = {
@@ -49,7 +49,7 @@ def _make_handler_context():
 
 
 def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
+    """Return a handler context whose services are mocks and that has no documents."""
     compressor = MagicMock()
     compressor.chunks = {}
     compressor.graphs = {}
@@ -133,7 +133,6 @@ class TestHandleDeleteDocument:
         context["version_manager"].delete_versions_async = AsyncMock(
             side_effect=Exception("ver fail")
         )
-        # Should not raise, error is handled gracefully
         result = await handle_delete_document(context, {"file_id": "doc1", "confirm": True})
         assert "Deleted Successfully" in result
 
@@ -369,7 +368,6 @@ class TestHandleIngestDirectory:
 
         context = _make_handler_context()
 
-        # Create test files
         test_dir = tmp_path / "code"
         test_dir.mkdir()
         (test_dir / "main.py").write_text("print('hello')")
@@ -449,8 +447,6 @@ class TestHandleIngestDirectory:
 
 
 class TestListDocumentsMetadata:
-    """Title/author/date/tags display."""
-
     @pytest.mark.asyncio
     async def test_list_documents_with_metadata_fields(self):
         from src.handlers.compression_handlers import handle_list_documents
@@ -488,8 +484,6 @@ class TestListDocumentsMetadata:
 
 
 class TestDeleteDocumentErrors:
-    """Cover delete_document memory-error, storage-error, resource-manager-error."""
-
     def _make_delete_ctx(self):
         compressor = MagicMock()
         compressor.chunks = {"doc1_n0": MagicMock(), "doc1_n1": MagicMock()}
@@ -506,15 +500,15 @@ class TestDeleteDocumentErrors:
         from src.handlers.compression_handlers import handle_delete_document
 
         ctx = self._make_delete_ctx()
-        # Make delete_document_from_memory raise — this is the code path taken when the
-        # compressor is a MagicMock (hasattr returns True for all attributes on MagicMock).
+        # The handler calls this method if the compressor has it, and a MagicMock has every
+        # attribute.
         ctx["compressor"].delete_document_from_memory.side_effect = RuntimeError("boom")
         ctx["compressor"].get_stats.return_value = {"total_nodes": 2}
 
         with pytest.raises(RuntimeError, match="Failed to delete from memory"):
             await handle_delete_document(ctx, {"file_id": "doc1", "confirm": True})
 
-        # The durable copy must still go, or the document returns on the next restart.
+        # The copy on disk must be removed anyway, or the document returns after a restart.
         ctx["persistence"].delete_document.assert_called_once_with("doc1")
 
     @pytest.mark.asyncio
@@ -572,10 +566,8 @@ class TestBatchIngestRateLimit:
 class TestIngestDirectory:
     @pytest.mark.asyncio
     async def test_ingest_directory_recursive_glob_and_exclusions(self, tmp_path):
-        """Cover recursive glob, exclusion, and file read error paths."""
         from src.handlers.compression_handlers import handle_ingest_directory
 
-        # Create some files
         sub = tmp_path / "sub"
         sub.mkdir()
         (sub / "a.py").write_text("print('a')")
@@ -619,7 +611,6 @@ class TestIngestDirectory:
 
     @pytest.mark.asyncio
     async def test_ingest_directory_file_read_failure(self, tmp_path):
-        """Exception reading file."""
         from src.handlers.compression_handlers import handle_ingest_directory
         from unittest.mock import mock_open, patch
 
@@ -638,7 +629,6 @@ class TestIngestDirectory:
 
     @pytest.mark.asyncio
     async def test_ingest_directory_max_files_limit(self, tmp_path):
-        """File limiting when too many files match."""
         from src.handlers.compression_handlers import handle_ingest_directory
 
         for i in range(5):
@@ -657,7 +647,6 @@ class TestIngestDirectory:
 
     @pytest.mark.asyncio
     async def test_ingest_directory_invalid_exclude_pattern(self, tmp_path):
-        """Exclusion patterns are applied."""
         from src.handlers.compression_handlers import handle_ingest_directory
 
         (tmp_path / "x.py").write_text("content")

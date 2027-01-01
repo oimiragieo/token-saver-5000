@@ -1,7 +1,7 @@
 """Batch and directory ingest must leave the same durable state as a single ingest.
 
-Uses the real persistence, version, sync and resource managers on disk. Only the
-embedding model is a stub, so a "restart" is simply a second set of managers.
+The persistence, version, sync and resource managers write to disk. Only the embedding model is a
+stub. A restart is a second set of managers.
 """
 
 import asyncio
@@ -45,7 +45,7 @@ class _Log:
 
 @pytest.fixture
 def start_server(tmp_path, monkeypatch):
-    """Returns a function that builds a handler context from what is on disk."""
+    """Return a function that builds a handler context from the files on disk."""
     monkeypatch.setattr(EmbeddingManager, "get_text_embedder", lambda *_a, **_k: _StubEncoder())
     data = tmp_path / "data"
 
@@ -215,7 +215,7 @@ async def test_directory_document_can_be_refreshed_after_a_restart(start_server,
 
 @pytest.mark.asyncio
 async def test_batch_metadata_cannot_choose_the_tracked_source_file(start_server):
-    """``refresh_document`` reads the tracked path, so callers must not set it here."""
+    """``refresh_document`` reads the tracked path, so a caller must not be able to set it here."""
     context = start_server()
     document = {**_docs("one")[0], "metadata": {"file_path": "/etc/hostname"}}
 
@@ -259,7 +259,7 @@ async def test_batch_respects_the_document_limit(start_server):
 @pytest.mark.asyncio
 async def test_failed_batch_document_gives_its_capacity_back(start_server):
     context = start_server(max_documents=1)
-    context["compressor"]._text_compressor.model.encode = None  # every ingest now fails
+    context["compressor"]._text_compressor.model.encode = None  # Every ingest fails from here.
 
     response = json.loads(await handle_batch_ingest(context, {"documents": _docs("one")}))
 
@@ -340,7 +340,7 @@ async def test_cancelled_ingest_gives_its_capacity_back(start_server, monkeypatc
 
 @pytest.mark.asyncio
 async def test_batch_works_with_a_minimal_context(start_server):
-    """Hosts may supply managers without the optional reservation hooks."""
+    """The methods for reserving capacity are optional for a resource manager."""
     context = start_server()
     context["resource_manager"] = SimpleNamespace()
 

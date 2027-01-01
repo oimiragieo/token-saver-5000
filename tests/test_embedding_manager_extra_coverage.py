@@ -8,8 +8,6 @@ import threading
 
 
 class TestEmbeddingManager:
-    """Tests for EmbeddingManager."""
-
     def _reset_singleton(self):
         from src.embeddings import EmbeddingManager
 
@@ -108,7 +106,7 @@ class TestEmbeddingManager:
             from src.embeddings import EmbeddingManager, EmbeddingTier
 
             mgr = EmbeddingManager(tier=EmbeddingTier.ONNX, enable_cache=False)
-            # ONNX not available, should fallback
+            # Without ONNX the STANDARD tier is used.
             with patch("src.embeddings.ONNX_AVAILABLE", False):
                 result = mgr.encode(["hello"], tier=EmbeddingTier.ONNX)
             assert result.shape == (1, 2)
@@ -116,8 +114,6 @@ class TestEmbeddingManager:
 
 
 class TestONNXEmbeddingManager:
-    """Tests for ONNXEmbeddingManager."""
-
     def test_init_defaults(self, tmp_path):
         from src.embeddings_onnx import ONNXEmbeddingManager
 
@@ -153,7 +149,6 @@ class TestONNXEmbeddingManager:
 
         mgr = ONNXEmbeddingManager(cache_dir=str(tmp_path / "cache"))
 
-        # Simulate ImportError inside _initialize
         def mock_init(self_ref):
             self_ref._initialized = False
             raise ImportError("No onnxruntime")
@@ -167,7 +162,6 @@ class TestONNXEmbeddingManager:
 
         mgr = ONNXEmbeddingManager(cache_dir=str(tmp_path / "cache"))
         mgr._initialized = True
-        # Should return immediately without error
         mgr._initialize()
         assert mgr._initialized is True
 
@@ -231,7 +225,6 @@ class TestONNXEmbeddingManager:
                 )
                 mock_pool.return_value = mock_tensor
                 result = mgr.encode(["test"], normalize=True)
-                # Normalized vector should have unit norm
                 np.testing.assert_allclose(np.linalg.norm(result[0]), 1.0, atol=1e-5)
 
     def test_encode_inference_error(self, tmp_path):
@@ -292,10 +285,8 @@ class TestEmbeddingManager_boost3:
         mgr._tier = EmbeddingTier.STANDARD
         mgr._enable_cache = False
 
-        # _encode_with_fallback for STANDARD tier skips STANDARD re-try and goes
-        # directly to ONNX then TF-IDF.  To force exhaustion we patch all three
-        # encode helpers plus mark both optional tiers as available so the branches
-        # are entered (otherwise they short-circuit before the patch is hit).
+        # Only ONNX can replace the STANDARD tier. TF-IDF is used only on request, so the request
+        # fails although TF-IDF is marked as available.
         err = RuntimeError("no model")
         with (
             patch.object(mgr, "_encode_standard", side_effect=err),
@@ -304,8 +295,6 @@ class TestEmbeddingManager_boost3:
             patch.object(emb_mod, "ONNX_AVAILABLE", True),
             patch.object(emb_mod, "TFIDF_AVAILABLE", True),
         ):
-            # _encode_tfidf raises directly (no wrapper), so the exception
-            # propagates as-is rather than the "All embedding tiers failed" sentinel.
             with pytest.raises(RuntimeError):
                 mgr._encode_with_fallback(["test"], EmbeddingTier.STANDARD, True)
 
@@ -353,7 +342,7 @@ class TestEmbeddingManager_boost3:
         stats = mgr.get_cache_stats()
         assert "onnx_manager" in stats
         assert "tfidf_manager" in stats
-        assert stats["estimated_memory_mb"] == 150  # clip model
+        assert stats["estimated_memory_mb"] == 150  # Estimate for a CLIP model
 
 
 class TestONNXEmbeddings:
@@ -377,7 +366,6 @@ class TestONNXEmbeddings:
             result = onnx_mod.get_onnx_embedding_manager()
             assert result is mock_instance
 
-        # Reset
         onnx_mod._onnx_manager_instance = None
 
     def test_onnx_mean_pooling(self):
@@ -418,14 +406,11 @@ class TestONNXEmbeddings:
 
 
 class TestEmbeddingsImports:
-    """Cover import fallback paths in embeddings module."""
-
     def test_onnx_import_fallback(self):
-        """ONNX not available."""
-        # The module-level try/except is already evaluated; just verify the flag
+        # The flag is set when the module is imported.
         from src.embeddings import ONNX_AVAILABLE
 
-        # It's either True or False based on env - just assert it's a bool
+        # The value depends on the installed packages, so only its type is checked.
         assert isinstance(ONNX_AVAILABLE, bool)
 
     def test_tfidf_import_fallback(self):
@@ -439,10 +424,8 @@ class TestEmbeddingsImports:
         assert isinstance(CACHE_AVAILABLE, bool)
 
     def test_cache_warning_when_unavailable(self):
-        """Cache requested but unavailable."""
         from src.embeddings import EmbeddingManager
 
-        # Reset singleton for test
         original = EmbeddingManager._instance
         EmbeddingManager._instance = None
         try:
@@ -454,7 +437,6 @@ class TestEmbeddingsImports:
             EmbeddingManager._instance = original
 
     def test_encode_unknown_tier(self):
-        """Unknown tier triggers fallback."""
         from src.embeddings import EmbeddingManager
 
         original = EmbeddingManager._instance
@@ -462,10 +444,8 @@ class TestEmbeddingsImports:
         try:
             with patch("src.embeddings.SentenceTransformer"):
                 mgr = EmbeddingManager()
-                # Create a fake tier
                 fake_tier = MagicMock()
                 fake_tier.value = "fake"
-                # This uses the fallback
                 with patch.object(
                     mgr, "_encode_with_fallback", return_value=np.random.rand(1, 384)
                 ):
@@ -487,7 +467,10 @@ class TestEmbeddingsImports:
 
                 mock_cache = MagicMock()
                 cached = [np.random.rand(384), None]
-                mock_cache.get_batch.return_value = (cached, [1])  # Index 1 is a miss
+                mock_cache.get_batch.return_value = (
+                    cached,
+                    [1],
+                )  # The text with index 1 is not in the cache.
 
                 mgr = EmbeddingManager()
                 mgr._lru_cache = mock_cache
@@ -509,7 +492,6 @@ class TestEmbeddingsImports:
             with patch("src.embeddings.SentenceTransformer"):
                 mgr = EmbeddingManager()
                 mgr.get_image_embedder()
-                # Should have called _get_or_create_model
         finally:
             EmbeddingManager._instance = original
 
@@ -545,10 +527,7 @@ class TestEmbeddingsImports:
 
 
 class TestONNXEmbeddings_boost4b:
-    """Cover ONNX embedding manager init paths."""
-
     def test_init_first_time_download(self):
-        """ONNX initialization with download."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
@@ -573,10 +552,9 @@ class TestONNXEmbeddings_boost4b:
                         try:
                             mgr._initialize()
                         except Exception:
-                            pass  # May fail due to import mocking
+                            pass  # An error is accepted, because the mocks are incomplete.
 
     def test_init_import_error(self):
-        """ONNX import error raises."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
@@ -587,7 +565,6 @@ class TestONNXEmbeddings_boost4b:
         mgr._tokenizer = None
         mgr._session = None
 
-        # Simulate import error
         original_import = (
             __builtins__.__import__ if hasattr(__builtins__, "__import__") else __import__
         )
@@ -604,22 +581,22 @@ class TestONNXEmbeddings_boost4b:
                 pass
 
     def test_double_checked_locking(self):
-        """Already initialized returns early."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
         mgr._initialized = True
         mgr._init_lock = threading.Lock()
-        mgr._initialize()  # Should return immediately
+        mgr._initialize()  # Returns at once, because nothing has to be loaded
 
     def test_get_embedding_dim_fallback(self):
-        """Fallback to encoding dummy text."""
         from src.embeddings_onnx import ONNXEmbeddingManager
 
         mgr = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
         mgr._initialized = True
         mgr._init_lock = threading.Lock()
-        mgr._tokenizer = MagicMock(spec=[])  # No model_max_length
+        mgr._tokenizer = MagicMock(
+            spec=[]
+        )  # Without model_max_length the dimension is read from an embedding.
         del mgr._tokenizer.model_max_length
         mgr._session = MagicMock()
 

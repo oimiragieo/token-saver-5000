@@ -1,10 +1,10 @@
 """Compare the rankers on the documents in ``tests/fixtures/retrieval_fixtures.py``.
 
-Runs every query with ``GOTCONTEXT_SEARCH_RANKING`` set to ``vector`` (embedding similarity, the default) and
-``hybrid`` (fusion with BM25), and optionally ``auto`` (gated fusion). The skeletons are graded with
-``src/quality_gate.py``. Results are reported per query class, because an average can hide
-that a ranker improves one class and harms another. With a few queries per class the numbers
-show trends, not statistical significance, so no test depends on them.
+The harness runs every query with ``GOTCONTEXT_SEARCH_RANKING`` set to ``vector`` (embedding
+similarity, the default) and ``hybrid`` (fusion with BM25), and optionally ``auto`` (gated fusion).
+It grades the skeletons with ``src/quality_gate.py``. Results are reported per query class, because
+an average can hide that a ranker improves one class and harms another. With a few queries per class
+the numbers show trends, not statistical significance, so no test depends on them.
 
 Usage::
 
@@ -45,11 +45,6 @@ ALL_RANKINGS: Tuple[str, str, str] = ("vector", "hybrid", "auto")
 _REPORT_DIR = os.path.join(_REPO_ROOT, "artifacts", "benchmarks")
 
 
-# ---------------------------------------------------------------------------
-# Model availability
-# ---------------------------------------------------------------------------
-
-
 def probe_model_load() -> Tuple[bool, str]:
     """Load the embedding model and repair the Hugging Face cache once if that fails."""
     try:
@@ -71,18 +66,13 @@ def probe_model_load() -> Tuple[bool, str]:
 
 
 def node_section_marker(compressor: SemanticCompressor, node_id: str) -> Optional[str]:
-    """The '## MARKER_SECTION' heading at the start of the node, or None."""
+    """Return the '## MARKER_SECTION' heading at the start of the node, or None."""
     text = compressor.chunks[node_id].text
     for line in text.split("\n"):
         stripped = line.strip().lstrip("#").strip()
         if stripped.endswith("_SECTION"):
             return stripped
     return None
-
-
-# ---------------------------------------------------------------------------
-# Results per query
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -92,9 +82,9 @@ class PerQueryResult:
     query_class: str
     path: str
     gold_markers: Tuple[str, ...]
-    ranked_markers: Tuple[str, ...]  # top-K markers in rank order, path's ranker
-    rank_of_best_gold: Optional[int]  # 1-indexed; None if no gold marker in top-K
-    top1_hit: Optional[bool]  # None for multi_hop (not a well-defined metric there)
+    ranked_markers: Tuple[str, ...]  # The first markers in the order of the ranker.
+    rank_of_best_gold: Optional[int]  # Counted from 1. None if no expected marker was found.
+    top1_hit: Optional[bool]  # None for multi_hop, where two sections are expected.
     recall_at_3: bool
     recall_at_5: bool
     mrr_at_5: float
@@ -138,9 +128,10 @@ def run_query(
     evidence_top_k: int = 3,
     min_similarity: float = 0.35,
 ) -> Tuple[Optional[int], bool, bool, float, List[str], str]:
-    """Run one query on an ingested document. Returns
-    (rank_of_best_gold, recall_at_3, recall_at_5, mrr_at_5, ranked_markers,
-    evidence_aware_skeleton_text).
+    """Run one query on an ingested document.
+
+    Returns (rank_of_best_gold, recall_at_3, recall_at_5, mrr_at_5, ranked_markers, skeleton_text).
+    The skeleton is the one for the query.
     """
     ranked = compressor.search_semantic_with_scores(
         query.query_text, file_id=file_id, top_k=rank_top_k
@@ -235,24 +226,16 @@ def compare_paths(
     paths: Tuple[str, ...] = SEARCH_RANKINGS,
     **run_kwargs,
 ) -> Dict[str, List[PerQueryResult]]:
-    """Run every fixture's queries through every ranker path in ``paths``.
+    """Run every query of every fixture with each ranker in ``paths``.
 
-    Returns ``{"vector": [...], "hybrid": [...], ...}``, each a flat list of
-    ``PerQueryResult`` across all fixtures (query order preserved so
-    ``results["vector"][i]`` and ``results["hybrid"][i]`` are the same query).
-
-    Pass ``paths=ALL_RANKINGS`` to include gated fusion.
+    The result maps the name of each ranker to a list of ``PerQueryResult``. The lists have the same
+    order, so equal indexes refer to the same query.
     """
     by_path: Dict[str, List[PerQueryResult]] = {p: [] for p in paths}
     for fixture in fixtures:
         for path in paths:
             by_path[path].extend(run_fixture(fixture, path, **run_kwargs))
     return by_path
-
-
-# ---------------------------------------------------------------------------
-# Summary per query class
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -267,8 +250,8 @@ class ClassSummary:
     mean_answerability_c: float
     byte_identity_rate_a: float
     byte_identity_rate_c: float
-    wins_c: int  # A wrong (recall@5), C right
-    losses_c: int  # A right, C wrong
+    wins_c: int  # Only ``hybrid`` has full recall at 5.
+    losses_c: int  # Only ``vector`` has full recall at 5.
     ties: int
 
 
@@ -374,11 +357,6 @@ def main() -> None:
     print(f"\nReport written to {report_path}")
 
 
-# ---------------------------------------------------------------------------
-# Comparison with gated fusion
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class ThreeWayClassSummary:
     query_class: str
@@ -395,15 +373,18 @@ class ThreeWayClassSummary:
     byte_identity_rate_a: float
     byte_identity_rate_c: float
     byte_identity_rate_g: float
-    wins_g_vs_a: int  # A wrong (recall@5), G right
-    losses_g_vs_a: int  # A right, G wrong
+    wins_g_vs_a: int  # Only ``auto`` has full recall at 5.
+    losses_g_vs_a: int  # Only ``vector`` has full recall at 5.
     ties_g_vs_a: int
 
 
 def per_class_summary_all(
     by_path: Dict[str, List[PerQueryResult]],
 ) -> Dict[str, ThreeWayClassSummary]:
-    """Summary per query class. Wins and losses compare recall@5 of ``auto`` with the default."""
+    """Return a summary per query class.
+
+    Wins and losses compare the recall at 5 of ``auto`` with the default.
+    """
     a_results = {r.query_id: r for r in by_path["vector"]}
     c_results = {r.query_id: r for r in by_path["hybrid"]}
     g_results = {r.query_id: r for r in by_path["auto"]}

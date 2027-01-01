@@ -136,9 +136,9 @@ def _real_scorer_or_skip(**kwargs) -> CrossEncoderScorer:
 
 
 def test_token_type_ids_populated_for_document_segment() -> None:
-    """Tokens of the document have type id 1 in the arrays passed to the session.
+    """Tokens of the document have type ID 1 in the arrays passed to the session.
 
-    The test captures the input of ``session.run``, because the tokenizer could produce the ids
+    The test captures the input of ``session.run``, because the tokenizer could produce the IDs
     without ``_score_raw`` passing them on.
     """
     scorer = _real_scorer_or_skip()
@@ -271,7 +271,7 @@ def test_logits_shape_n2_is_rejected() -> None:
 
 
 def test_logits_shape_n1_squeezes_to_flat_list() -> None:
-    """[N,1] logits must squeeze to a flat length-N list of floats."""
+    """Logits of the shape [N, 1] become a list of N floats."""
 
     class _FakeSessionN1:
         def get_inputs(self):

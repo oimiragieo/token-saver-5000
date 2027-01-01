@@ -18,19 +18,16 @@ from typing import List, Optional
 
 @dataclass(frozen=True)
 class QualityGateFixture:
-    """A sealed, hand-labeled document used to grade a compressed skeleton."""
+    """A document with hand-written labels for grading a compressed skeleton."""
 
     fixture_id: str
     doc_type: str  # "prose" | "code" | "mixed" | "json" | "qa"
     source_text: str
-    # Answer spans: natural-language content that must survive somewhere in
-    # the skeleton for the fixture's implied questions to remain answerable
-    # (answerability / recall grader).
+    # Text that the skeleton must contain so that the questions about the document can be answered.
     answer_spans: List[str] = field(default_factory=list)
     # Numbers, identifiers, hashes and code that must appear unchanged in the skeleton.
     load_bearing_tokens: List[str] = field(default_factory=list)
-    # Order markers: unique tokens whose first-occurrence order in the
-    # skeleton must match this list's order (source-order preservation).
+    # Unique tokens that must appear in the skeleton in the order of this list.
     order_markers: List[str] = field(default_factory=list)
     # The question that the answer spans answer. The graders do not use it.
     query: Optional[str] = None

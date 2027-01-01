@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 
-# Ensure the project root is on sys.path when running directly
+# Allows running this file directly.
 import sys
 from pathlib import Path
 
@@ -30,9 +30,7 @@ from scripts.benchmark_cujs import (
     run_cuj_13_knowledge_compilation,
 )
 
-# ---------------------------------------------------------------------------
-# CUJ 1: Solo Dev Codebase Compression
-# ---------------------------------------------------------------------------
+# User journey 1: search and compress a codebase
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +55,6 @@ def test_cuj_1_compresses_codebase(cuj1: CUJResult) -> None:
 
 
 def test_cuj_1_search_beats_naive(cuj1: CUJResult) -> None:
-    """Search+compress must produce fewer tokens than naive (all files raw)."""
     assert cuj1.total_output_tokens < cuj1.total_input_tokens, (
         f"Output tokens ({cuj1.total_output_tokens}) should be less than "
         f"input tokens ({cuj1.total_input_tokens})"
@@ -73,11 +70,6 @@ def test_cuj_1_savings_above_50pct(cuj1: CUJResult) -> None:
 def test_cuj_1_has_configure_step(cuj1: CUJResult) -> None:
     step_names = [s.name for s in cuj1.steps]
     assert "configure_for_client" in step_names
-
-
-# ---------------------------------------------------------------------------
-# CUJ 2: Long Document Compression
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -112,11 +104,6 @@ def test_cuj_2_output_tokens_reduced(cuj2: CUJResult) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# CUJ 3: CLI Output Filtering
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture(scope="module")
 def cuj3() -> CUJResult:
     return run_cuj_3_cli_output_filtering(verbose=False)
@@ -139,7 +126,6 @@ def test_cuj_3_git_diff_filtered(cuj3: CUJResult) -> None:
 def test_cuj_3_pytest_focuses_failures(cuj3: CUJResult) -> None:
     pytest_step = next((s for s in cuj3.steps if "pytest" in s.name), None)
     assert pytest_step is not None, "Expected a pytest filtering step"
-    # Verify the filter retained failure lines
     from src.cli_output_optimizer import CLIOutputOptimizer
 
     result = CLIOutputOptimizer().filter(PYTEST_FIXTURE, command_hint="test_output")
@@ -154,7 +140,6 @@ def test_cuj_3_npm_strips_progress(cuj3: CUJResult) -> None:
     from src.cli_output_optimizer import CLIOutputOptimizer
 
     result = CLIOutputOptimizer().filter(NPM_INSTALL_FIXTURE, command_hint="install_output")
-    # timing/idealTree lines should be stripped
     assert "npm timing" not in result.filtered_text, "npm timing lines should be stripped"
 
 
@@ -171,9 +156,7 @@ def test_cuj_3_savings_positive(cuj3: CUJResult) -> None:
     ), f"Expected positive aggregate savings, got {cuj3.total_savings_pct:.1f}%"
 
 
-# ---------------------------------------------------------------------------
-# CUJ 4: Query-Focused Code Search + Compression
-# ---------------------------------------------------------------------------
+# User journey 4: search code with a query before compressing it
 
 
 @pytest.fixture(scope="module")
@@ -216,9 +199,7 @@ def test_cuj_4_savings_above_90pct(cuj4: CUJResult) -> None:
     ), f"Expected > 90% savings for search+compress vs naive, got {cuj4.total_savings_pct:.1f}%"
 
 
-# ---------------------------------------------------------------------------
-# CUJ 5: Session Recovery After Compaction
-# ---------------------------------------------------------------------------
+# User journey 5: restore the state of a session after compaction
 
 
 @pytest.fixture(scope="module")
@@ -244,7 +225,6 @@ def test_cuj_5_recovery_has_config(cuj5: CUJResult) -> None:
 
 
 def test_cuj_5_recovery_compact(cuj5: CUJResult) -> None:
-    """Recovery summary must be under 500 tokens."""
     recover_step = next(s for s in cuj5.steps if s.name == "recover_session")
     summary_tokens = recover_step.extra.get("summary_tokens", 9999)
     assert summary_tokens < 500, f"Recovery summary should be < 500 tokens, got {summary_tokens}"
@@ -256,9 +236,7 @@ def test_cuj_5_savings_vs_reingest(cuj5: CUJResult) -> None:
     ), "Recovery summary should use fewer tokens than re-ingesting all original files"
 
 
-# ---------------------------------------------------------------------------
-# CUJ 6: Savings Report (ROI Justification)
-# ---------------------------------------------------------------------------
+# User journey 6: report the savings and the break-even point
 
 
 @pytest.fixture(scope="module")
@@ -295,9 +273,7 @@ def test_cuj_6_compression_ratio_above_10x(cuj6: CUJResult) -> None:
     assert ratio > 10.0, f"Expected avg compression ratio > 10x, got {ratio}"
 
 
-# ---------------------------------------------------------------------------
-# CUJ 13: Knowledge Compilation & Retrieval
-# ---------------------------------------------------------------------------
+# User journey 13: compile and search stored knowledge
 
 
 @pytest.fixture(scope="module")
@@ -324,7 +300,7 @@ def test_cuj_13_compiles_articles(cuj13: CUJResult) -> None:
 def test_cuj_13_deduplicates(cuj13: CUJResult) -> None:
     compile_step = next(s for s in cuj13.steps if s.name == "compile_knowledge")
     deduped = compile_step.extra.get("deduplicated", 0)
-    assert deduped >= 0  # May be 0 if all memories are distinct
+    assert deduped >= 0  # 0 if all entries are different
 
 
 def test_cuj_13_lints_knowledge(cuj13: CUJResult) -> None:
@@ -354,11 +330,6 @@ def test_cuj_13_savings_positive(cuj13: CUJResult) -> None:
         f"Expected positive savings from knowledge compilation, "
         f"got {cuj13.total_savings_pct:.1f}%"
     )
-
-
-# ---------------------------------------------------------------------------
-# Cross-cutting: run all CUJs together
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -393,11 +364,6 @@ def test_baseline_output_json_serializable(full_baseline: CUJBaseline) -> None:
     serialized = json.dumps(raw, default=str)
     recovered = json.loads(serialized)
     assert recovered["summary"]["total_journeys"] == 13
-
-
-# ---------------------------------------------------------------------------
-# Fixture content sanity checks
-# ---------------------------------------------------------------------------
 
 
 def test_git_diff_fixture_has_sufficient_lines() -> None:

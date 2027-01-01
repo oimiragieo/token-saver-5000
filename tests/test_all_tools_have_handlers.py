@@ -1,4 +1,4 @@
-"""Verify every registered MCP tool has a dispatch handler."""
+"""Every registered MCP tool has a handler."""
 
 from src.handlers.mcp_core import registered_tool_names, setup_mcp_tools
 

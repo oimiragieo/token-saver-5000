@@ -14,12 +14,12 @@ from tests.test_cross_encoder_raw_ort import _default_artifacts_cached
 def test_empty_documents_returns_empty_without_loading():
     scorer = CrossEncoderScorer()
     assert scorer("a query", []) == []
-    assert scorer.is_loaded is False  # the empty path must not trigger a model load
+    assert scorer.is_loaded is False  # Without documents the model is not loaded.
 
 
 def test_usable_as_injected_scorer_when_rerank_disabled_no_load():
-    # Structural contract: a CrossEncoderScorer is a valid RerankScorer for
-    # rerank_candidates. With rerank disabled it is never invoked -> no load.
+    # A CrossEncoderScorer can be passed to rerank_candidates. With rerank disabled it is not
+    # called, so the model is not loaded.
     from src.reranker_gate import RerankConfig, rerank_candidates
 
     scorer = CrossEncoderScorer()
@@ -54,5 +54,5 @@ def test_real_onnx_cross_encoder_ranks_relevant_above_irrelevant():
     assert len(scores) == 2
     assert scorer.is_loaded is True
     assert all(isinstance(s, float) for s in scores)
-    # idx 1 is on-topic (tailwind theme colors); idx 0 is unrelated (drizzle).
+    # The second text is about colors in Tailwind, the first one is not.
     assert scores[1] > scores[0]

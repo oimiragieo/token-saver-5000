@@ -1,4 +1,7 @@
-"""Restart durability, VersionManager scoping, and truthful persistence reporting tests."""
+"""Documents and versions survive a restart, and the handlers report a failed save.
+
+Further tests cover the separation of accounts in VersionManager.
+"""
 
 from __future__ import annotations
 
@@ -90,7 +93,7 @@ async def test_two_tenant_adapter_restart_durability_and_delete_isolation(tmp_pa
         ctx1["persistence"].documents_dir / f"{storage_key_for_canonical_id(canon_b)}.json"
     ).exists()
 
-    # Restart #1: fresh adapter, persistence, resource manager, version manager
+    # First restart: new managers read the stored state.
     ctx2 = _make_adapter_context(storage_root)
     PersistenceOrchestrationService.load_persisted_documents(
         compressor=ctx2["compressor"],
@@ -120,13 +123,12 @@ async def test_two_tenant_adapter_restart_durability_and_delete_isolation(tmp_pa
     assert len(ctx2["version_manager"].get_version_history(canon_a)) == 1
     assert len(ctx2["version_manager"].get_version_history(canon_b)) == 1
 
-    # Delete user_a only
     del_msg = await handle_delete_document(
         ctx2, {"file_id": "notes.md", "user_id": "user_a", "confirm": True}
     )
     assert "-Persistent storage (ChromaDB/JSON)" in del_msg
 
-    # Restart #2: verify user_a stays deleted and user_b remains intact
+    # Second restart: the document of user_a stays deleted and that of user_b is intact.
     ctx3 = _make_adapter_context(storage_root)
     PersistenceOrchestrationService.load_persisted_documents(
         compressor=ctx3["compressor"],
@@ -175,7 +177,8 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
         assert restored.edges[(f"{doc_id}_n0", f"{doc_id}_n1")]["kind"] == "causal"
         assert restored.edges[(f"{doc_id}_n0", f"{doc_id}_n1")]["weight"] == 0.9
 
-    # Foreign/ambiguous chunk key and missing node_id validation leaves storage untouched
+    # A chunk key of another document or a chunk without node_id is rejected, and the stored chunks
+    # do not change.
     tenant_a = compose_scoped_file_id("doc", user_id="tenant_a")
     tenant_b = compose_scoped_file_id("doc", user_id="tenant_b")
     b_node = SemanticNode(
@@ -213,7 +216,7 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
     assert "report_n0" not in adapter.chunks
     assert adapter.chunks[f"{tenant_b}_n0"].text == "tenant b safe"
 
-    # VersionManager long scoped doc_id (>255 bytes), strict scope validation, atomic reload & confinement
+    # A document ID longer than 255 bytes gets a shorter file name.
     vm = VersionManager(storage_dir=str(tmp_path / "versions"))
     long_scoped = compose_scoped_file_id("docs/" + ("long-" * 55) + "file.md", user_id="u1")
     assert len(long_scoped.encode("utf-8")) > 255
@@ -221,7 +224,7 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
     vkey = storage_key_for_canonical_id(long_scoped)
     assert (vm.storage_dir / f"{vkey}.json").exists()
 
-    # Files of versions that are malformed, belong to another tenant or claim another scope
+    # Files of versions that are malformed, belong to another tenant or claim another scope.
     (vm.storage_dir / "mixed_bad.json").write_text(
         json.dumps(
             [
@@ -319,7 +322,7 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
     assert "bad_types" not in vm_reloaded.versions
     assert compose_scoped_file_id("other", user_id="victim") not in vm_reloaded.versions
 
-    # delete_versions removes stale on-disk files even when doc_id is absent from self.versions
+    # The file is deleted even though its versions were not loaded.
     vm_reloaded.delete_versions("dup_ver")
     assert not (vm.storage_dir / "dup_ver.json").exists()
 
@@ -334,7 +337,7 @@ def test_graph_links_roundtrip_and_version_manager_confinement(tmp_path: Path):
         with pytest.raises(ValueError):
             vm_reloaded.add_version(bad_doc_id, "x", "chk")
 
-    # Ancestor junction/symlink check before mkdir
+    # A symbolic link in a parent directory is rejected before a directory is created.
     outside_parent = tmp_path / "outside_parent"
     outside_parent.mkdir()
     link_parent = tmp_path / "link_parent"
@@ -413,7 +416,7 @@ async def test_truthful_handler_persistence_reporting_on_failure(tmp_path: Path)
     assert "Version history deletion was not confirmed" in del_ver_msg
     ctx_ver_fail["persistence"].save_file_sync_metadata.assert_called()
 
-    # Document save succeeds while sync metadata save fails -> independent reporting
+    # The document is saved and its sync metadata is not. Both results are reported.
     ctx_sync_fail = _make_adapter_context(tmp_path / "sync_fail")
     ctx_sync_fail["persistence"].save_file_sync_metadata = Mock(return_value=False)
     ing_sync_fail = json.loads(
@@ -426,7 +429,8 @@ async def test_truthful_handler_persistence_reporting_on_failure(tmp_path: Path)
     assert ing_sync_fail["sync_persisted"] is False
     assert "sync_warning" in ing_sync_fail
 
-    # Scoped connector sync: zero "scope__" leakage + missing graph warning
+    # The result of a connector sync does not contain the internal scoped ID, and it reports that
+    # the graph is missing.
     ConnectorRegistry.reset_singleton()
     conn_compressor = SimpleNamespace(graphs={}, chunks={}, file_metadata={})
 
@@ -468,7 +472,7 @@ async def test_truthful_handler_persistence_reporting_on_failure(tmp_path: Path)
 
 
 def test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors(tmp_path):
-    """Regression for GOTCONTEXT-API-4B: empty boot with StructuredLogger must not TypeError."""
+    """An empty storage directory loads without an error entry in the log."""
     import logging
 
     from src.semantic_modulator.app.persistence_orchestration_service import (
@@ -508,7 +512,7 @@ def test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors
             persistence=Mock(save_file_sync_metadata=Mock(return_value=False)),
             logger=structured_logger,
         )
-        # Positional-only message param allows callers to pass message=... in **context safely.
+        # The first parameter is positional-only, so ``message`` is also valid as a context key.
         structured_logger.info("evt_info", message="kw_detail")
         structured_logger.warning("evt_warn", message="kw_detail")
         structured_logger.debug("evt_debug", message="kw_detail")

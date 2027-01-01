@@ -19,8 +19,6 @@ def _make_code_chunk(
 
 
 class TestCodeCompressionAdapter:
-    """Tests for CodeCompressionAdapter."""
-
     def _make_adapter(self):
         with patch("src.code_compression_adapter.SemanticCompressor") as MockSC:
             with patch("src.code_compression_adapter.CodeSemanticCompressor"):
@@ -55,7 +53,6 @@ class TestCodeCompressionAdapter:
 
                 adapter = CodeCompressionAdapter(preload_code_model=False)
                 adapter._load_code_compressor()
-                # Second call should return cached
                 result = adapter._load_code_compressor()
                 assert result is not None
                 assert MockCSC.call_count == 1
@@ -82,8 +79,10 @@ class TestCodeCompressionAdapter:
                 from src.code_compression_adapter import CodeCompressionAdapter
 
                 adapter = CodeCompressionAdapter(preload_code_model=False)
-                adapter._load_code_compressor()  # fail first time
-                result = adapter._load_code_compressor()  # skip second time
+                adapter._load_code_compressor()
+                result = (
+                    adapter._load_code_compressor()
+                )  # The second call does not load the model again.
                 assert result is None
 
     @pytest.mark.asyncio
@@ -292,10 +291,7 @@ class TestCodeCompressionAdapter:
 
 
 class TestCodeCompressionAdapterProperties:
-    """Cover property proxy lines and code model management."""
-
     def test_graphs_with_code_compressor(self):
-        """Graphs property with code compressor loaded."""
         import networkx as nx
 
         with patch("src.code_compression_adapter.SemanticCompressor"):
@@ -336,7 +332,6 @@ class TestCodeCompressionAdapterProperties:
             assert "c1" in result
 
     def test_model_property(self):
-        """Model property delegates to text compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -381,7 +376,6 @@ class TestCodeCompressionAdapterProperties:
             assert status["code_files_ingested"] == 2
 
     def test_preload_code_model_env(self):
-        """Pre-warming via env var."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             with patch.dict(os.environ, {"PRELOAD_CODE_MODEL": "true"}):
                 from src.code_compression_adapter import CodeCompressionAdapter
@@ -396,14 +390,12 @@ class TestCodeCompressionAdapterProperties:
                 adapter._code_file_ids = set()
                 adapter._executor = MagicMock()
                 with patch.object(adapter, "_load_code_compressor", return_value=None):
-                    # Already constructed - just test that env_preload path works
+                    # Only the environment variable is read here. The adapter is not constructed.
                     env_preload = os.environ.get("PRELOAD_CODE_MODEL", "").lower() == "true"
                     assert env_preload is True
 
 
 class TestCodeCompressionAdapterSkeleton:
-    """Cover skeleton generation and code-specific paths."""
-
     def test_generate_skeleton_routes_to_code(self):
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
@@ -418,7 +410,6 @@ class TestCodeCompressionAdapterSkeleton:
                 assert result == mock_result
 
     def test_generate_skeleton_routes_to_text(self):
-        """Text path."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 
@@ -476,8 +467,6 @@ class TestCodeCompressionAdapterSkeleton:
 
 
 class TestCodeCompressionAdapterCodeNodes:
-    """Cover code node rendering and search paths."""
-
     def test_modulate_code_region_no_compressor(self):
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
@@ -517,7 +506,6 @@ class TestCodeCompressionAdapterCodeNodes:
             assert "..." in result
 
     def test_modulate_code_region_abstract(self):
-        """ABSTRACT fidelity."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
 

@@ -1,4 +1,4 @@
-"""Contract tests for app-layer server context service."""
+"""Tests for the service that builds and validates the context of the handlers."""
 
 from __future__ import annotations
 

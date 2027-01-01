@@ -1,4 +1,4 @@
-"""Check that PromptRegistry evicts the oldest template when it exceeds the cap."""
+"""The number of templates in PromptRegistry is limited."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ from src.prompt_registry import PromptRegistry
 
 
 def _make_registry(max_templates: int) -> PromptRegistry:
-    # seed_defaults=False so the cap isn't immediately consumed by presets.
+    # Default templates would use part of the limit.
     return PromptRegistry(seed_defaults=False, max_templates=max_templates)
 
 
 def test_prompt_registry_evicts_oldest_template_past_cap():
     registry = _make_registry(max_templates=2)
 
-    for i in range(3):  # max_items + 1
+    for i in range(3):  # One more than the limit.
         registry.create_template(
             name=f"template-{i}",
             description=f"desc-{i}",

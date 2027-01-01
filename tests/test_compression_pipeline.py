@@ -1,4 +1,4 @@
-"""Tests for the composable read-skeleton compression pipeline."""
+"""Tests for the read_skeleton pipeline, which runs up to three stages."""
 
 from __future__ import annotations
 
@@ -55,10 +55,6 @@ def test_read_skeleton_pipeline_runs_baseline_then_evidence_stages():
     assert result["evidence"]["sufficient"] is True
 
 
-# ---------------------------------------------------------------------------
-# selection_mode "auto"
-# ---------------------------------------------------------------------------
-
 _STRUCTURED_DOC = """\
 # Security Audit Report: Example Service
 
@@ -91,7 +87,7 @@ Maintainability matters more than premature optimisation in most cases.
 
 
 def _make_compressor_for_auto(skeleton_results):
-    """Return a Mock compressor whose _generate_skeleton cycles through the given skeletons."""
+    """Return a mock compressor that returns the given skeletons one after another."""
     compressor = Mock()
     compressor._generate_skeleton.side_effect = list(skeleton_results)
     compressor.retrieve_evidence.return_value = SimpleNamespace(
@@ -123,7 +119,6 @@ def test_auto_mode_resolves_to_evidence_aware_for_structured_doc():
 
     assert result["final_stage"] == "evidence_aware"
     assert result["selection_mode_resolved"] == "auto-detected: evidence_aware"
-    # All three stages must have run
     assert [s["name"] for s in result["stages"]] == [
         "baseline",
         "query_guided",
@@ -132,7 +127,6 @@ def test_auto_mode_resolves_to_evidence_aware_for_structured_doc():
 
 
 def test_auto_mode_resolves_to_baseline_for_plain_prose():
-    """Auto mode falls back to baseline for plain prose docs."""
     compressor = _make_compressor_for_auto([_skeleton("baseline")])
 
     result = run_read_skeleton_pipeline(
@@ -151,7 +145,6 @@ def test_auto_mode_resolves_to_baseline_for_plain_prose():
 
 
 def test_auto_mode_resolves_to_baseline_when_raw_text_is_none():
-    """Auto mode with no raw_text falls back to baseline without error."""
     compressor = _make_compressor_for_auto([_skeleton("baseline")])
 
     result = run_read_skeleton_pipeline(
@@ -169,7 +162,7 @@ def test_auto_mode_resolves_to_baseline_when_raw_text_is_none():
 
 
 def test_auto_mode_synthesises_h1_as_query_when_no_query_supplied():
-    """With "auto", the H1 heading is the query for the evidence_aware mode."""
+    """Without a query the H1 heading is used as the query."""
     compressor = _make_compressor_for_auto(
         [_skeleton("baseline"), _skeleton("query_guided"), _skeleton("evidence_aware")]
     )
@@ -184,9 +177,8 @@ def test_auto_mode_synthesises_h1_as_query_when_no_query_supplied():
         raw_text=_STRUCTURED_DOC,
     )
 
-    # The calls for query_guided and evidence_aware contain the heading as the query.
+    # The first call is the baseline stage, which has no query.
     calls = compressor._generate_skeleton.call_args_list
-    # calls[1] is query_guided; calls[2] is evidence_aware
     for call in calls[1:]:
         _, kwargs = call
         assert "query" in kwargs
@@ -216,7 +208,6 @@ def test_auto_mode_uses_explicit_query_when_supplied():
 
 
 def test_selection_mode_resolved_present_in_baseline_path():
-    """selection_mode_resolved is always included, even for baseline mode."""
     compressor = _make_compressor_for_auto([_skeleton("baseline")])
 
     result = run_read_skeleton_pipeline(
@@ -233,7 +224,6 @@ def test_selection_mode_resolved_present_in_baseline_path():
 
 
 def test_selection_mode_resolved_present_in_query_guided_path():
-    """selection_mode_resolved is always included for query_guided mode."""
     compressor = _make_compressor_for_auto([_skeleton("baseline"), _skeleton("query_guided")])
 
     result = run_read_skeleton_pipeline(
@@ -247,11 +237,6 @@ def test_selection_mode_resolved_present_in_query_guided_path():
 
     assert "selection_mode_resolved" in result
     assert result["selection_mode_resolved"] == "query_guided"
-
-
-# ---------------------------------------------------------------------------
-# _resolve_auto_mode and _extract_h1_query unit tests
-# ---------------------------------------------------------------------------
 
 
 def test_resolve_auto_mode_detects_structured_doc():

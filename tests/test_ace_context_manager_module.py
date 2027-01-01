@@ -1,4 +1,4 @@
-"""Contract tests for ACE context manager module extraction."""
+"""``ACEContextManager`` is importable from its module and from ``src.server``."""
 
 from __future__ import annotations
 

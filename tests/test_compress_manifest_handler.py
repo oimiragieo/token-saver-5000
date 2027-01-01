@@ -9,25 +9,15 @@ from __future__ import annotations
 
 import json
 
-# ---------------------------------------------------------------------------
-# Helper
-# ---------------------------------------------------------------------------
-
 
 def _call(manifest: dict) -> dict:
-    """Import and call handle_compress_manifest, isolating from gateway."""
     from src.handlers.compress_manifest import handle_compress_manifest
 
     return handle_compress_manifest({"manifest": manifest})
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 class TestCompressManifestHandlerRoundTrip:
-    """inputSchema must survive compression unchanged (JSON-equivalent)."""
+    """Only descriptions are compressed. Names and input schemas stay the same."""
 
     def test_input_schema_round_trips_byte_for_byte(self):
         schema = {
@@ -54,7 +44,6 @@ class TestCompressManifestHandlerRoundTrip:
         result = _call(manifest)
         out_tools = result["manifest"]["tools"]
         assert len(out_tools) == 1
-        # inputSchema must be JSON-equivalent (same structure, no mutations)
         assert json.loads(json.dumps(out_tools[0]["inputSchema"])) == json.loads(
             json.dumps(schema)
         ), "inputSchema was mutated during description compression"
@@ -92,8 +81,6 @@ class TestCompressManifestHandlerRoundTrip:
 
 
 class TestCompressManifestHandlerSavings:
-    """Non-zero savings must be reported on verbose manifests."""
-
     def test_stats_present_in_output(self):
         manifest = {
             "tools": [
@@ -118,7 +105,7 @@ class TestCompressManifestHandlerSavings:
         assert "savings_pct" in stats
 
     def test_non_zero_savings_on_verbose_manifest(self):
-        """A manifest with long descriptions must yield measurable savings."""
+        """Compressed descriptions are not longer than the original ones."""
         verbose_desc = (
             "This tool performs semantic compression on a large document by first "
             "chunking the text into semantically coherent segments, then embedding "
@@ -142,7 +129,6 @@ class TestCompressManifestHandlerSavings:
         stats = result["stats"]
         assert stats["input_tokens"] > 0, "input_tokens must be > 0 for a verbose manifest"
         assert stats["savings_pct"] >= 0.0, "savings_pct must be non-negative"
-        # For a sufficiently verbose manifest the output should be shorter
         assert (
             stats["output_tokens"] <= stats["input_tokens"]
         ), "Output must not be longer than input for a verbose manifest"
@@ -164,10 +150,7 @@ class TestCompressManifestHandlerSavings:
 
 
 class TestCompressManifestHandlerEdgeCases:
-    """Edge cases: empty descriptions, empty manifest, single tool."""
-
     def test_empty_description_left_alone(self):
-        """Tools with empty description must not be broken."""
         manifest = {
             "tools": [
                 {
@@ -196,7 +179,7 @@ class TestCompressManifestHandlerEdgeCases:
         assert result["stats"]["savings_pct"] == 0.0
 
     def test_missing_description_field_handled_gracefully(self):
-        """Some MCP servers omit 'description' — handler must not crash."""
+        """Some MCP servers send tools without a description."""
         manifest = {
             "tools": [
                 {
@@ -209,7 +192,6 @@ class TestCompressManifestHandlerEdgeCases:
         assert result["manifest"]["tools"][0]["name"] == "tool_without_desc"
 
     def test_output_manifest_shape_preserved(self):
-        """Output manifest must have the same top-level shape as input."""
         manifest = {"tools": [{"name": "t", "description": "desc", "inputSchema": {}}]}
         result = _call(manifest)
         assert "manifest" in result

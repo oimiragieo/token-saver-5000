@@ -1,4 +1,4 @@
-"""Contract tests for app bootstrap entrypoints."""
+"""Contract of the functions that build the server."""
 
 from __future__ import annotations
 

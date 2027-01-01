@@ -11,24 +11,20 @@ from unittest.mock import MagicMock
 
 
 class TestShouldCompressExtensionDetection:
-    """Tests for extension-based binary/text detection."""
-
     @pytest.fixture
     def mock_context(self):
-        """Create mock context with PathValidator."""
         ctx = {
             "path_validator": MagicMock(),
         }
-        # PathValidator.validate() returns absolute path
         ctx["path_validator"].validate.side_effect = lambda p: os.path.abspath(p)
         return ctx
 
     @pytest.mark.asyncio
     async def test_binary_extension_detected(self, mock_context, tmp_path):
-        """Test that known binary extensions are detected without content sniffing."""
+        """The extension alone decides, so the content is not read."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create a fake PDF file (doesn't need real content for extension check)
+        # A PDF file with other content is enough for the check of the extension.
         pdf_file = tmp_path / "test.pdf"
         pdf_file.write_bytes(b"Fake PDF content")
 
@@ -43,12 +39,11 @@ class TestShouldCompressExtensionDetection:
 
     @pytest.mark.asyncio
     async def test_text_extension_detected(self, mock_context, tmp_path):
-        """Test that known text extensions skip content sniffing."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create a Python file with enough content to trigger COMPRESS
+        # This file is large enough for the recommendation COMPRESS.
         py_file = tmp_path / "large_file.py"
-        py_file.write_text("x = 1\n" * 500)  # ~3000 chars, ~850 tokens
+        py_file.write_text("x = 1\n" * 500)  # 3,000 characters, about 850 tokens
 
         result_str = await handle_should_compress(mock_context, {"file_path": str(py_file)})
         result = json.loads(result_str)
@@ -60,11 +55,8 @@ class TestShouldCompressExtensionDetection:
 
 
 class TestShouldCompressContentSniffing:
-    """Tests for content-based binary detection."""
-
     @pytest.fixture
     def mock_context(self):
-        """Create mock context with PathValidator."""
         ctx = {
             "path_validator": MagicMock(),
         }
@@ -73,12 +65,12 @@ class TestShouldCompressContentSniffing:
 
     @pytest.mark.asyncio
     async def test_binary_content_sniffing(self, mock_context, tmp_path):
-        """Test that files with null bytes are detected as binary."""
+        """Null bytes above 1 % mark a file with an unknown extension as binary."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create file with unknown extension but binary content (>1% null bytes)
+        # The extension .data is not in the lists of known extensions.
         binary_file = tmp_path / "unknown.data"
-        content = b"text" + (b"\x00" * 100) + b"more text"  # ~50% null bytes
+        content = b"text" + (b"\x00" * 100) + b"more text"  # 100 of 113 bytes are null bytes.
         binary_file.write_bytes(content)
 
         result_str = await handle_should_compress(mock_context, {"file_path": str(binary_file)})
@@ -89,10 +81,8 @@ class TestShouldCompressContentSniffing:
 
     @pytest.mark.asyncio
     async def test_text_content_sniffing(self, mock_context, tmp_path):
-        """Test that text files with unknown extensions are detected correctly."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create file with unknown extension but text content
         text_file = tmp_path / "readme.unknown"
         text_file.write_text("This is plain text content.\n" * 100)
 
@@ -105,11 +95,8 @@ class TestShouldCompressContentSniffing:
 
 
 class TestShouldCompressTokenEstimation:
-    """Tests for token count estimation and thresholds."""
-
     @pytest.fixture
     def mock_context(self):
-        """Create mock context with PathValidator."""
         ctx = {
             "path_validator": MagicMock(),
         }
@@ -118,12 +105,11 @@ class TestShouldCompressTokenEstimation:
 
     @pytest.mark.asyncio
     async def test_skip_threshold(self, mock_context, tmp_path):
-        """Test SKIP recommendation for tiny files (<100 tokens)."""
+        """A file with fewer than 100 tokens is not worth compressing."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create tiny file (~50 tokens)
         tiny_file = tmp_path / "tiny.txt"
-        tiny_file.write_text("x" * 200)  # 200 chars / 4 chars_per_token = 50 tokens
+        tiny_file.write_text("x" * 200)  # 200 characters / 4 characters per token = 50 tokens
 
         result_str = await handle_should_compress(mock_context, {"file_path": str(tiny_file)})
         result = json.loads(result_str)
@@ -133,12 +119,11 @@ class TestShouldCompressTokenEstimation:
 
     @pytest.mark.asyncio
     async def test_direct_read_threshold(self, mock_context, tmp_path):
-        """Test DIRECT_READ recommendation for small files (100-500 tokens)."""
+        """A file with 100 to 499 tokens is read directly."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create small file (~300 tokens)
         small_file = tmp_path / "small.txt"
-        small_file.write_text("word " * 300)  # ~1500 chars / 4 = 375 tokens
+        small_file.write_text("word " * 300)  # 1,500 characters / 4 = 375 tokens
 
         result_str = await handle_should_compress(mock_context, {"file_path": str(small_file)})
         result = json.loads(result_str)
@@ -148,12 +133,13 @@ class TestShouldCompressTokenEstimation:
 
     @pytest.mark.asyncio
     async def test_compress_threshold(self, mock_context, tmp_path):
-        """Test COMPRESS recommendation for medium files (>500 tokens)."""
+        """A file with 500 tokens or more is compressed."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create medium file (~1000 tokens)
         medium_file = tmp_path / "medium.txt"
-        medium_file.write_text("longer sentence with more words " * 200)  # ~6400 chars
+        medium_file.write_text(
+            "longer sentence with more words " * 200
+        )  # 6,400 characters, about 1,600 tokens
 
         result_str = await handle_should_compress(mock_context, {"file_path": str(medium_file)})
         result = json.loads(result_str)
@@ -164,11 +150,8 @@ class TestShouldCompressTokenEstimation:
 
 
 class TestShouldCompressPathSecurity:
-    """Tests for path validation security (CWE-22 prevention)."""
-
     @pytest.fixture
     def mock_context_with_validator(self):
-        """Create mock context with real-style PathValidator behavior."""
         ctx = {
             "path_validator": MagicMock(),
         }
@@ -176,10 +159,8 @@ class TestShouldCompressPathSecurity:
 
     @pytest.mark.asyncio
     async def test_path_traversal_blocked(self, mock_context_with_validator):
-        """Test that path traversal attacks are blocked."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Configure PathValidator to reject traversal paths
         mock_context_with_validator["path_validator"].validate.side_effect = ValueError(
             "Path traversal detected"
         )
@@ -195,10 +176,8 @@ class TestShouldCompressPathSecurity:
 
     @pytest.mark.asyncio
     async def test_missing_path_validator(self):
-        """Test error when PathValidator is not configured."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Context without path_validator
         ctx = {}
 
         result_str = await handle_should_compress(ctx, {"file_path": "/some/file.txt"})
@@ -210,7 +189,6 @@ class TestShouldCompressPathSecurity:
 
     @pytest.mark.asyncio
     async def test_missing_file_path_argument(self, mock_context_with_validator):
-        """Test error when file_path is not provided."""
         from src.handlers.resource_handlers import handle_should_compress
 
         result_str = await handle_should_compress(mock_context_with_validator, {})
@@ -222,11 +200,8 @@ class TestShouldCompressPathSecurity:
 
 
 class TestShouldCompressEdgeCases:
-    """Tests for edge cases and error handling."""
-
     @pytest.fixture
     def mock_context(self):
-        """Create mock context with PathValidator."""
         ctx = {
             "path_validator": MagicMock(),
         }
@@ -248,7 +223,6 @@ class TestShouldCompressEdgeCases:
 
     @pytest.mark.asyncio
     async def test_file_not_found(self, mock_context, tmp_path):
-        """Test handling of non-existent files."""
         from src.handlers.resource_handlers import handle_should_compress
 
         result_str = await handle_should_compress(
@@ -262,10 +236,9 @@ class TestShouldCompressEdgeCases:
 
     @pytest.mark.asyncio
     async def test_code_content_type_override(self, mock_context, tmp_path):
-        """Test explicit content_type='code' uses code token ratio."""
+        """The argument ``content_type`` takes precedence over the extension."""
         from src.handlers.resource_handlers import handle_should_compress
 
-        # Create file with .txt extension but code content
         code_file = tmp_path / "script.txt"
         code_file.write_text("def foo():\n    pass\n" * 100)
 
@@ -275,5 +248,5 @@ class TestShouldCompressEdgeCases:
         result = json.loads(result_str)
 
         assert result["content_type_detected"] == "code"
-        # Code uses 3.5 chars/token vs prose 4.0, so estimate should be higher
+        # The estimate uses 3.5 characters per token for code and 4.0 for prose.
         assert result["estimated_tokens"] > 0

@@ -39,10 +39,10 @@ def test_experiment_tracker_evicts_oldest_run_past_cap():
     run_id_2 = run_2["run_id"]
     run_id_3 = run_3["run_id"]
 
-    # The first-inserted run is now gone -- evicted by the max_runs=2 cap.
+    # The limit of two runs evicted the first run.
     with pytest.raises(ValueError, match=f"Unknown experiment run '{run_id_1}'"):
         tracker.get_run(run_id_1)
 
-    # The two most recent runs remain, retrievable via the real public API.
+    # The two most recent runs remain.
     assert tracker.get_run(run_id_2)["run_id"] == run_id_2
     assert tracker.get_run(run_id_3)["run_id"] == run_id_3

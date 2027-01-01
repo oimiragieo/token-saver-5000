@@ -1,6 +1,4 @@
-"""Tests for CodeCompressionAdapter: skeletons and their node map, fidelity levels, search, file
-ids with slashes, and deletion.
-"""
+"""Tests for CodeCompressionAdapter: skeletons, fidelity levels, search and deletion."""
 
 import asyncio
 from unittest.mock import Mock, patch
@@ -8,17 +6,14 @@ import numpy as np
 
 
 class TestCodeSkeletonWithNodeMap:
-    """read_skeleton returns a populated node_map for code files."""
+    """Skeletons of code files have a node_map that describes each chunk."""
 
     def test_code_skeleton_has_populated_node_map(self):
-        """Test that code file skeleton returns non-empty node_map."""
-        # Patch both compressors at module level
         with (
             patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls,
             patch("src.code_compression_adapter.CodeSemanticCompressor"),
         ):
 
-            # Create mock text compressor
             mock_text = Mock()
             mock_text.graphs = {}
             mock_text.chunks = {}
@@ -30,7 +25,6 @@ class TestCodeSkeletonWithNodeMap:
 
             adapter = CodeCompressionAdapter()
 
-            # Manually set up code compressor mock
             mock_code = Mock()
             mock_code.graphs = {"src/main.py": Mock()}
             mock_code.count_words.return_value = 100
@@ -57,7 +51,6 @@ class TestCodeSkeletonWithNodeMap:
             adapter._code_compressor = mock_code
             adapter._code_file_ids.add("src/main.py")
 
-            # Generate skeleton
             skeleton = adapter._convert_code_stats_to_skeleton(
                 stats={
                     "total_chunks": 2,
@@ -67,18 +60,16 @@ class TestCodeSkeletonWithNodeMap:
                 file_id="src/main.py",
             )
 
-            # Verify it's a SkeletonResponse
             assert isinstance(skeleton, SkeletonResponse)
 
             assert skeleton.node_map is not None
             assert len(skeleton.node_map) > 0
 
-            # Verify node_map contains code chunk entries
             assert "src/main.py::main" in skeleton.node_map
             assert "src/main.py::helper" in skeleton.node_map
 
     def test_code_skeleton_node_map_has_descriptive_values(self):
-        """Test that node_map values contain chunk type and name."""
+        """Each value contains the type or the name of its chunk."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -89,15 +80,13 @@ class TestCodeSkeletonWithNodeMap:
 
             adapter = CodeCompressionAdapter()
 
-            # Create mock code compressor with chunks
-            # Use MagicMock with explicit attributes to support slicing
             mock_code = Mock()
             mock_code.graphs = {"src/main.py": Mock()}
             mock_code.count_words.return_value = 100
             mock_chunk = Mock()
             mock_chunk.name = "main"
             mock_chunk.chunk_type = "function"
-            mock_chunk.docstring = "A main function"  # Plain string, not Mock
+            mock_chunk.docstring = "A main function"  # A plain string supports slicing.
             mock_chunk.start_line = 1
             mock_chunk.end_line = 10
             mock_code.chunks = {"src/main.py::main": mock_chunk}
@@ -110,11 +99,9 @@ class TestCodeSkeletonWithNodeMap:
                 file_id="src/main.py",
             )
 
-            # Verify node_map values are descriptive
             for node_id, desc in skeleton.node_map.items():
                 assert isinstance(desc, str)
                 assert len(desc) > 0
-                # Should contain function info
                 assert "function" in desc.lower() or "main" in desc.lower()
 
 
@@ -173,7 +160,7 @@ class TestFileIdWithSlashes:
         assert [node_id for node_id, _ in results] == ["src/module.py_n0"]
 
     def test_search_filters_code_nodes_with_double_colon(self):
-        """Test search filters correctly with code node IDs using :: separator."""
+        """Only nodes of the given file are returned, not those of src/main_other.py."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.chunks = {}
@@ -186,7 +173,6 @@ class TestFileIdWithSlashes:
 
             adapter = CodeCompressionAdapter()
 
-            # Add code compressor mock
             mock_code = Mock()
             mock_code.chunks = {
                 "src/main.py::main": Mock(embedding=np.array([0.1] * 384)),
@@ -197,15 +183,12 @@ class TestFileIdWithSlashes:
             mock_code.model.encode.return_value = [np.array([0.2] * 384)]
             adapter._code_compressor = mock_code
 
-            # Search with file_id
             results = adapter.search_semantic_with_scores(
                 query="test query", file_id="src/main.py", top_k=5
             )
 
-            # Get returned node IDs
             node_ids = [r[0] for r in results]
 
-            # Only nodes that start with "src/main.py::" match.
             for node_id in node_ids:
                 assert node_id.startswith("src/main.py::") or node_id.startswith(
                     "src/main.py_"
@@ -213,8 +196,6 @@ class TestFileIdWithSlashes:
 
 
 class TestModulateRegionForCodeFiles:
-    """Test modulate_region output for code files."""
-
     def test_modulate_code_returns_markdown_fences(self):
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
@@ -227,7 +208,6 @@ class TestModulateRegionForCodeFiles:
 
             adapter = CodeCompressionAdapter()
 
-            # Add code compressor with chunk
             mock_code = Mock()
             mock_code.chunks = {
                 "src/util.py::process": Mock(
@@ -241,24 +221,20 @@ class TestModulateRegionForCodeFiles:
             }
             adapter._code_compressor = mock_code
 
-            # Test RAW fidelity
             result = adapter._modulate_code_region(
                 node_ids=["src/util.py::process"], fidelity=FidelityLevel.RAW
             )
 
-            # Should contain Markdown code fences
             assert "```" in result
             assert "process" in result
 
     def test_modulate_code_detailed_fidelity(self):
-        """Test the DETAILED fidelity level."""
         with patch("src.code_compression_adapter.SemanticCompressor"):
             from src.code_compression_adapter import CodeCompressionAdapter
             from src.semantic_compressor import FidelityLevel
 
             adapter = CodeCompressionAdapter()
 
-            # Add code compressor with chunk
             mock_code = Mock()
             mock_code.chunks = {
                 "src/util.py::process": Mock(
@@ -276,7 +252,6 @@ class TestModulateRegionForCodeFiles:
                 node_ids=["src/util.py::process"], fidelity=FidelityLevel.DETAILED
             )
 
-            # Should contain code preview with fences
             assert "```" in result
 
     def test_modulate_code_structure_fidelity(self):
@@ -286,7 +261,6 @@ class TestModulateRegionForCodeFiles:
 
             adapter = CodeCompressionAdapter()
 
-            # Add code compressor with chunk
             mock_code = Mock()
             mock_code.chunks = {
                 "src/util.py::process": Mock(
@@ -304,19 +278,17 @@ class TestModulateRegionForCodeFiles:
                 node_ids=["src/util.py::process"], fidelity=FidelityLevel.STRUCTURE
             )
 
-            # Structure uses inline code (backticks)
+            # The STRUCTURE level uses inline code.
             assert "`" in result
             assert "process" in result
 
 
 class TestValidateNodeIdsWithSlashesAndColons:
-    """Test validate_node_ids handles both :: and _n separators."""
+    """The file ID of a node is the text before ``::`` or before the last ``_n``."""
 
     def test_extract_file_id_from_code_node(self):
-        """Test file_id extraction from code node with :: separator."""
         node_id = "src/utils/helpers.py::format_data"
 
-        # Extract file_id (should handle :: separator)
         if "::" in node_id:
             file_id = node_id.split("::")[0]
         elif "_n" in node_id:
@@ -327,10 +299,8 @@ class TestValidateNodeIdsWithSlashesAndColons:
         assert file_id == "src/utils/helpers.py"
 
     def test_extract_file_id_from_text_node(self):
-        """Test file_id extraction from text node with _n separator."""
         node_id = "src/readme.md_n5"
 
-        # Extract file_id (should handle _n separator)
         if "::" in node_id:
             file_id = node_id.split("::")[0]
         elif "_n" in node_id:
@@ -341,10 +311,9 @@ class TestValidateNodeIdsWithSlashesAndColons:
         assert file_id == "src/readme.md"
 
     def test_file_id_with_underscores_in_name(self):
-        """Test file_id extraction when filename contains underscores."""
         node_id = "src/my_utils_helper_n3"
 
-        # Using rsplit("_n", 1) should handle this correctly
+        # rsplit splits only at the last "_n".
         if "::" in node_id:
             file_id = node_id.split("::")[0]
         elif "_n" in node_id:
@@ -356,10 +325,9 @@ class TestValidateNodeIdsWithSlashesAndColons:
 
 
 class TestSkeletonTokensDocumentation:
-    """Test skeleton_tokens approximation is documented and acceptable."""
+    """skeleton_tokens is a word count, which approximates the number of tokens."""
 
     def test_skeleton_tokens_is_word_count(self):
-        """Verify skeleton_tokens uses word count (documented as approximation)."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -370,7 +338,6 @@ class TestSkeletonTokensDocumentation:
 
             adapter = CodeCompressionAdapter()
 
-            # Create mock code compressor
             mock_code = Mock()
             mock_code.graphs = {"test.py": Mock()}
             mock_code.count_words.return_value = 50
@@ -392,7 +359,6 @@ class TestSkeletonTokensDocumentation:
                 file_id="test.py",
             )
 
-            # skeleton_tokens should be word count of skeleton_text
             expected_word_count = len(skeleton.skeleton_text.split())
             assert skeleton.skeleton_tokens == expected_word_count
             # The ratio compares two word counts.
@@ -400,14 +366,13 @@ class TestSkeletonTokensDocumentation:
 
 
 class TestFidelityLevelBalancedDoesNotExist:
-    """The adapter uses only members of FidelityLevel."""
+    """The name "balanced" belongs to a profile, not to a fidelity level."""
 
     def test_balanced_fidelity_not_in_enum(self):
         from src.semantic_compressor import FidelityLevel
 
         assert not hasattr(FidelityLevel, "BALANCED")
 
-        # Valid levels should exist
         assert hasattr(FidelityLevel, "ABSTRACT")
         assert hasattr(FidelityLevel, "OUTLINE")
         assert hasattr(FidelityLevel, "STRUCTURE")
@@ -416,20 +381,18 @@ class TestFidelityLevelBalancedDoesNotExist:
 
 
 class TestDeletionDoesNotOverreach:
-    """Test that delete_document doesn't affect files with shared prefixes."""
+    """Deleting a document keeps the files whose IDs start with the same text."""
 
     def test_text_deletion_does_not_affect_similar_prefix(self):
-        """Deleting 'src/mod' does not delete text chunks of 'src/module.py'."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
-            # Two files sharing prefix
             mock_text.graphs = {"src/mod": Mock(), "src/module.py": Mock()}
             mock_text.chunks = {
                 "src/mod_old_n0": Mock(),
-                "src/mod_n0": Mock(),  # belongs to src/mod
-                "src/mod_n1": Mock(),  # belongs to src/mod
-                "src/module.py_n0": Mock(),  # belongs to src/module.py
-                "src/module.py_n1": Mock(),  # belongs to src/module.py
+                "src/mod_n0": Mock(),
+                "src/mod_n1": Mock(),
+                "src/module.py_n0": Mock(),
+                "src/module.py_n1": Mock(),
             }
             mock_text.file_metadata = {"src/mod": {}, "src/module.py": {}}
             mock_text_cls.return_value = mock_text
@@ -438,25 +401,21 @@ class TestDeletionDoesNotOverreach:
 
             adapter = CodeCompressionAdapter()
 
-            # Delete the shorter prefix file
             result = adapter.delete_document("src/mod")
 
-            # src/mod is deleted, src/module.py is not.
             assert result is True
             assert "src/mod" not in mock_text.graphs
             assert "src/module.py" in mock_text.graphs
 
-            # src/mod chunks should be deleted
+            # The file ID of "src/mod_old_n0" is "src/mod_old", so this chunk stays.
             assert "src/mod_old_n0" in mock_text.chunks
             assert "src/mod_n0" not in mock_text.chunks
             assert "src/mod_n1" not in mock_text.chunks
 
-            # src/module.py chunks should still exist
             assert "src/module.py_n0" in mock_text.chunks
             assert "src/module.py_n1" in mock_text.chunks
 
     def test_code_deletion_does_not_affect_similar_prefix(self):
-        """Deleting 'src/mod.py' does not delete code chunks of 'src/module.py'."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             mock_text.graphs = {}
@@ -467,36 +426,30 @@ class TestDeletionDoesNotOverreach:
 
             adapter = CodeCompressionAdapter()
 
-            # Set up code compressor with two files sharing prefix
             mock_code = Mock()
             mock_code.graphs = {"src/mod.py": Mock(), "src/module.py": Mock()}
             mock_code.chunks = {
-                "src/mod.py::main": Mock(),  # belongs to src/mod.py
-                "src/mod.py::helper": Mock(),  # belongs to src/mod.py
-                "src/module.py::process": Mock(),  # belongs to src/module.py
-                "src/module.py::run": Mock(),  # belongs to src/module.py
+                "src/mod.py::main": Mock(),
+                "src/mod.py::helper": Mock(),
+                "src/module.py::process": Mock(),
+                "src/module.py::run": Mock(),
             }
             mock_code.file_metadata = {"src/mod.py": {}, "src/module.py": {}}
             adapter._code_compressor = mock_code
             adapter._code_file_ids = {"src/mod.py", "src/module.py"}
 
-            # Delete the shorter prefix file
             result = adapter.delete_document("src/mod.py")
 
-            # src/mod.py is deleted, src/module.py is not.
             assert result is True
             assert "src/mod.py" not in mock_code.graphs
             assert "src/module.py" in mock_code.graphs
 
-            # src/mod.py chunks should be deleted
             assert "src/mod.py::main" not in mock_code.chunks
             assert "src/mod.py::helper" not in mock_code.chunks
 
-            # src/module.py chunks should still exist
             assert "src/module.py::process" in mock_code.chunks
             assert "src/module.py::run" in mock_code.chunks
 
-            # src/module.py should still be in tracked code files
             assert "src/module.py" in adapter._code_file_ids
             assert "src/mod.py" not in adapter._code_file_ids
 
@@ -509,7 +462,7 @@ class TestDeleteDocumentFromMemory:
     """
 
     def test_property_chunks_returns_copy_not_reference(self):
-        """compressor.chunks returns a copy, so deleting from it changes nothing."""
+        """Deleting from ``adapter.chunks`` does not change the compressor."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             real_chunks = {"doc1_n0": Mock(), "doc1_n1": Mock()}
@@ -525,17 +478,13 @@ class TestDeleteDocumentFromMemory:
             copy_a = adapter.chunks
             del copy_a["doc1_n0"]
 
-            # The dict of the compressor still contains the node.
             assert "doc1_n0" in mock_text.chunks, "chunks returned a reference, not a copy"
 
     def test_delete_document_from_memory_spares_prefix_sibling_documents(self):
-        """Only the chunks of the exact document are removed.
-
-        Deleting 'foo' keeps 'foobar_n0', and deleting 'foo_bar' keeps 'foo_bar_baz_n0'.
-        """
+        """Documents whose IDs start with the same text keep their chunks."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
-            # 'foo' owns foo_n0/foo_n1; 'foobar' + 'foo_bar_baz' are prefix siblings.
+            # Only foo_n0 and foo_n1 belong to 'foo'. The other two documents share its prefix.
             real_chunks = {
                 "foo_n0": Mock(),
                 "foo_n1": Mock(),
@@ -547,7 +496,7 @@ class TestDeleteDocumentFromMemory:
             mock_text.file_metadata = {"foo": {"size": 1}, "foobar": {"size": 2}}
             mock_text_cls.return_value = mock_text
 
-            # Code compressor path: 'foo::a' owned by 'foo'; 'foobar::b' is a sibling.
+            # 'foo::a' belongs to 'foo', and 'foobar::b' belongs to another document.
             mock_code = Mock()
             mock_code.chunks = {"foo::a": Mock(), "foobar::b": Mock()}
             mock_code.graphs = {}
@@ -560,12 +509,11 @@ class TestDeleteDocumentFromMemory:
 
             removed = adapter.delete_document_from_memory("foo")
 
-            # Only foo's own chunks removed: foo_n0, foo_n1 (text) + foo::a (code) = 3
+            # foo_n0 and foo_n1 from the text compressor, and foo::a from the code compressor
             assert removed == 3, f"Expected 3 removed (foo's own), got {removed}"
             assert "foo_n0" not in mock_text.chunks
             assert "foo_n1" not in mock_text.chunks
             assert "foo::a" not in mock_code.chunks
-            # Documents that share the prefix remain.
             assert "foobar_n0" in mock_text.chunks, "foobar_n0 belongs to another document"
             assert (
                 "foo_bar_baz_n0" in mock_text.chunks
@@ -651,7 +599,7 @@ class TestDeleteDocumentFromMemory:
             assert "code_file.py" not in adapter._code_file_ids
 
     def test_list_documents_excludes_deleted_after_delete_from_memory(self):
-        """list_documents does not show a deleted document."""
+        """A deleted document is missing from file_metadata."""
         with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
             mock_text = Mock()
             real_chunks = {

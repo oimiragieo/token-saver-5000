@@ -67,7 +67,7 @@ class TestCacheRouterFourStageFilter:
         assert "bash" not in {t["name"] for t in router.get_resident_tools()}
         assert "billing_invoice_42" in names
 
-        # Yellowlist soft-avoidance with top-1 fallback when all candidates yellowlisted
+        # All matching tools are on the yellowlist, so the best match is returned anyway.
         only_core = router.filter_tools(
             query="read file",
             top_k=1,
@@ -112,12 +112,10 @@ class TestStatePreconditionsAndHallucinationGate:
         ]
         router = CacheRouter(tools)
 
-        # Unknown tool rejected
         unknown = router.validate_call("nonexistent_tool", {})
         assert unknown["allowed"] is False
         assert unknown["reason"] == "unknown_tool"
 
-        # Precondition unmet before auth_login
         blocked = router.validate_call("deploy_prod", {"version": "1.0.0"})
         assert blocked["allowed"] is False
         assert blocked["reason"] == "precondition_unmet"
@@ -130,20 +128,17 @@ class TestStatePreconditionsAndHallucinationGate:
         assert routed_auth["_invoke_upstream"] is True
         assert "authenticated" not in router.state
 
-        # Failed execution must not commit effects
+        # A failed call does not add its effects to the state.
         router.commit_tool_effects("auth_login", succeeded=False)
         assert "authenticated" not in router.state
 
-        # Successful execution commits effects
         router.commit_tool_effects("auth_login", succeeded=True)
         assert "authenticated" in router.state
 
-        # Invalid arguments still rejected even when precondition satisfied
         bad_args = router.validate_call("deploy_prod", {})
         assert bad_args["allowed"] is False
         assert bad_args["reason"] == "invalid_arguments"
 
-        # Valid call now passes
         ok = router.validate_call("deploy_prod", {"version": "1.0.0"})
         assert ok["allowed"] is True
 
@@ -262,7 +257,7 @@ class TestStateAndArguments:
             {
                 "action": "route",
                 "tool_name": "service_tool_0",
-                "arguments": {},  # missing required target_id
+                "arguments": {},  # The required target_id is missing.
             },
             validate_arguments=False,
         )

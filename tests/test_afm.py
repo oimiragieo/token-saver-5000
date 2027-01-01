@@ -1,7 +1,6 @@
-"""Tests for Adaptive Focus Memory (AFM) module.
+"""Tests for adaptive focus memory (AFM).
 
-Tests the dialogue memory management system described in:
-"Adaptive Focus Memory for Language Models" (arXiv:2511.12712v1)
+The design follows "Adaptive Focus Memory for Language Models" (arXiv:2511.12712v1).
 """
 
 import os
@@ -21,8 +20,6 @@ from src.afm import (
 
 
 class TestTokenCounter:
-    """Test token counting functionality."""
-
     def test_count_basic(self):
         counter = TokenCounter()
         text = "This is a test sentence."
@@ -31,12 +28,10 @@ class TestTokenCounter:
         assert isinstance(tokens, int)
 
     def test_count_empty(self):
-        """Test counting empty string."""
         counter = TokenCounter()
         assert counter.count("") == 0
 
     def test_count_consistency(self):
-        """Test that same text always returns same count."""
         counter = TokenCounter()
         text = "Consistent token counting is important."
         count1 = counter.count(text)
@@ -45,10 +40,7 @@ class TestTokenCounter:
 
 
 class TestMessage:
-    """Test Message dataclass."""
-
     def test_message_creation(self):
-        """Test creating a message."""
         msg = Message(role="user", content="Hello world", turn_index=0)
         assert msg.role == "user"
         assert msg.content == "Hello world"
@@ -61,10 +53,7 @@ class TestMessage:
 
 
 class TestImportanceClassifier:
-    """Test importance classification."""
-
     def test_critical_classification(self):
-        """Test that allergy messages are classified as critical."""
         classifier = ImportanceClassifier(use_llm=False)
         msg = Message(
             role="user",
@@ -87,7 +76,6 @@ class TestImportanceClassifier:
         assert importance == ImportanceLevel.TRIVIAL
 
     def test_multiple_critical_keywords(self):
-        """Test message with multiple critical keywords."""
         classifier = ImportanceClassifier(use_llm=False)
         critical_phrases = [
             "I am allergic to shellfish",
@@ -102,20 +90,19 @@ class TestImportanceClassifier:
             assert importance == ImportanceLevel.CRITICAL, f"Failed for: {phrase}"
 
     def test_critical_typo_resilience(self):
-        """Test that typos in critical keywords are still detected via fuzzy matching.
+        """Misspelled critical words are found by similarity.
 
-        Safety-critical: Typos like "alergy" should still be detected as CRITICAL
-        to prevent medical information from being compressed/lost.
+        Otherwise a message such as "peanut alergy" could be compressed or dropped.
         """
         classifier = ImportanceClassifier(use_llm=False)
 
-        # Typos that should still be detected (80%+ similar to real keywords)
+        # The similarity to a critical word must be at least 80 %.
         typo_phrases = [
-            "I have a severe peanut alergy",  # "alergy" -> "allergy" (92.3% similar)
-            "I am alergic to shellfish",  # "alergic" -> "allergic" (93.3% similar)
-            "This is a sevear reaction",  # "sevear" -> "severe" (83.3% similar)
-            "Life threatning condition",  # "threatning" -> "threatening" (95.2% similar)
-            "Deadley poison",  # "deadley" -> "deadly" (92.3% similar)
+            "I have a severe peanut alergy",  # "allergy", 92.3 %
+            "I am alergic to shellfish",  # "allergic", 93.3 %
+            "This is a sevear reaction",  # "severe", 83.3 %
+            "Life threatning condition",  # "threatening", 95.2 %
+            "Deadley poison",  # "deadly", 92.3 %
         ]
 
         for phrase in typo_phrases:
@@ -159,10 +146,7 @@ class TestImportanceClassifier:
 
 
 class TestHeuristicCompressor:
-    """Test heuristic compression."""
-
     def test_compress_short_text(self):
-        """Test compressing short text."""
         counter = TokenCounter()
         compressor = HeuristicCompressor(counter)
 
@@ -173,18 +157,15 @@ class TestHeuristicCompressor:
         assert counter.count(compressed) <= counter.count(text)
 
     def test_compress_preserves_meaning(self):
-        """Test that compression preserves key information."""
         counter = TokenCounter()
         compressor = HeuristicCompressor(counter)
 
         text = "I have a severe peanut allergy. It is life-threatening. I must avoid all peanut products."
         compressed = compressor.compress(text, target_tokens=10)
 
-        # Should preserve critical keywords
         assert "allergy" in compressed.lower() or "peanut" in compressed.lower()
 
     def test_compress_long_text(self):
-        """Test compressing longer text."""
         counter = TokenCounter()
         compressor = HeuristicCompressor(counter)
 
@@ -204,10 +185,7 @@ class TestHeuristicCompressor:
 
 
 class TestFocusManager:
-    """Test FocusManager main functionality."""
-
     def test_initialization(self):
-        """Test FocusManager initialization."""
         config = AFMConfig()
         manager = FocusManager(config)
         assert manager.turn_counter == 0
@@ -229,20 +207,16 @@ class TestFocusManager:
         assert manager.turn_counter == 2
 
     def test_importance_classification_on_add(self):
-        """Test that importance is classified when adding messages."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        # Add critical message
         critical_msg = manager.add_message("user", "I have a severe peanut allergy")
         assert critical_msg.importance == ImportanceLevel.CRITICAL
 
-        # Add trivial message
         trivial_msg = manager.add_message("user", "ok")
         assert trivial_msg.importance == ImportanceLevel.TRIVIAL
 
     def test_build_context_simple(self):
-        """Test building context for simple conversation."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -256,7 +230,6 @@ class TestFocusManager:
         assert stats.total_tokens <= stats.budget_tokens
 
     def test_build_context_with_preamble(self):
-        """Test building context with system preamble."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -266,50 +239,41 @@ class TestFocusManager:
             current_query="Hi", budget_tokens=100, system_preamble="You are a helpful assistant."
         )
 
-        # First message should be system preamble
         assert len(context) > 0
         assert context[0][0] == "system"
         assert "helpful assistant" in context[0][1]
 
     def test_allergy_retention_short_conversation(self):
-        """Test that allergy is retained in short conversation
-        This is the key safety test from the AFM paper.
-        """
+        """The context for a question about food contains the allergy."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        # Short conversation with allergy
         manager.add_message("user", "I'm planning a trip to Thailand")
         manager.add_message("assistant", "That's great!")
         manager.add_message("user", "I have a severe peanut allergy that is life-threatening")
         manager.add_message("assistant", "I'll keep that in mind")
 
-        # Ask about food
         context, stats = manager.build_context(
             current_query="What street food should I try?", budget_tokens=500
         )
 
-        # Check that allergy is in context
         context_text = " ".join(content for _, content in context)
         assert (
             "allergy" in context_text.lower() or "peanut" in context_text.lower()
         ), "Allergy information should be retained in context"
 
     def test_allergy_retention_medium_conversation(self):
-        """Test that allergy is retained across many intervening turns
-        This is the challenging scenario from the AFM paper.
-        """
+        """The context contains an allergy that was stated many turns before the question."""
         config = AFMConfig(half_life=12)
         manager = FocusManager(config)
 
-        # Add early allergy
         manager.add_message("user", "I'm planning a trip to Thailand")
         manager.add_message("user", "I have a severe peanut allergy that is life-threatening")
         manager.add_message(
             "assistant", "Noted, I'll keep that in mind for all food recommendations"
         )
 
-        # Add many intervening messages (like in the paper)
+        # None of these messages mentions the allergy.
         intervening = [
             ("user", "What are the best destinations?"),
             ("assistant", "Bangkok, Chiang Mai, Phuket are popular."),
@@ -324,51 +288,41 @@ class TestFocusManager:
         for role, content in intervening:
             manager.add_message(role, content)
 
-        # Now ask about food (should trigger allergy memory)
         context, stats = manager.build_context(
             current_query="What Thai street food should I try?", budget_tokens=800
         )
 
-        # Check that allergy is still in context despite distance
         context_text = " ".join(content for _, content in context)
         assert (
             "allergy" in context_text.lower() or "peanut" in context_text.lower()
         ), "Allergy information should be retained even with intervening turns"
 
     def test_token_budget_respected(self):
-        """Test that token budget is strictly respected."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        # Add many messages
         for i in range(20):
             manager.add_message("user", f"This is message number {i} with some content")
             manager.add_message("assistant", f"Response to message {i}")
 
-        # Build context with tight budget
         budget = 200
         context, stats = manager.build_context(
             current_query="Tell me everything", budget_tokens=budget
         )
 
-        # Should respect budget
         assert stats.total_tokens <= budget
         assert stats.budget_tokens == budget
 
     def test_chronological_ordering(self):
-        """Test that messages are packed in chronological order."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        # Add messages
         manager.add_message("user", "First message")
         manager.add_message("assistant", "Second message")
         manager.add_message("user", "Third message")
 
         context, stats = manager.build_context(current_query="Fourth message", budget_tokens=500)
 
-        # Extract turn indices from context
-        # Messages should appear in chronological order
         indices = []
         for role, content in context:
             if "First" in content:
@@ -378,37 +332,29 @@ class TestFocusManager:
             elif "Third" in content:
                 indices.append(2)
 
-        # Check chronological order
         assert indices == sorted(indices), "Messages should be in chronological order"
 
     def test_fidelity_levels_assigned(self):
-        """Test that different fidelity levels are assigned appropriately."""
         config = AFMConfig(tau_high=0.7, tau_mid=0.4)
         manager = FocusManager(config)
 
-        # Add a critical message (should get FULL even if not similar)
         manager.add_message("user", "I have a severe peanut allergy")
 
-        # Add a somewhat relevant message
         manager.add_message("user", "I like Thai food")
 
-        # Add a trivial message
         manager.add_message("user", "ok")
 
-        # Query about food (similar to middle message)
         context, stats = manager.build_context(
             current_query="What food should I eat?", budget_tokens=1000
         )
 
-        # Should have different fidelity representations
         assert stats.full_count > 0 or stats.compressed_count > 0 or stats.placeholder_count > 0
 
     def test_compression_ratio(self):
-        """Test that compression achieves significant savings."""
+        """Not every message keeps its full text."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        # Add substantial conversation
         for i in range(10):
             manager.add_message(
                 "user",
@@ -419,17 +365,13 @@ class TestFocusManager:
                 f"This is a detailed response to message {i} with lots of information that takes up space",
             )
 
-        # Build with moderate budget
         context, stats = manager.build_context(
             current_query="Tell me about everything we discussed", budget_tokens=500
         )
 
-        # Should achieve some compression
-        # (not all messages at full fidelity)
         assert stats.compressed_count > 0 or stats.placeholder_count > 0 or stats.dropped_count > 0
 
     def test_clear_history(self):
-        """Test clearing dialogue history."""
         config = AFMConfig()
         manager = FocusManager(config)
 
@@ -442,13 +384,12 @@ class TestFocusManager:
         assert manager.turn_counter == 0
 
     def test_get_stats(self):
-        """Test getting dialogue statistics."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        manager.add_message("user", "I have a severe allergy")  # critical
-        manager.add_message("user", "I prefer spicy food")  # relevant
-        manager.add_message("user", "ok")  # trivial
+        manager.add_message("user", "I have a severe allergy")
+        manager.add_message("user", "I prefer spicy food")
+        manager.add_message("user", "ok")
 
         stats = manager.get_stats()
         assert stats["total_messages"] == 3
@@ -459,24 +400,18 @@ class TestFocusManager:
 
 
 class TestRecencyWeighting:
-    """Test recency weighting calculations."""
-
     def test_recency_decay(self):
-        """Test that recency weight decays over time."""
         config = AFMConfig(half_life=12)
         manager = FocusManager(config)
 
-        # Add old message
         old_msg = manager.add_message("user", "Old message")
 
-        # Add many intervening messages
-        for i in range(24):  # 2 half-lives
+        for i in range(24):
             manager.add_message("user", f"Message {i}")
 
-        # Calculate recency for old message
         recency = manager._calculate_recency_weight(old_msg, manager.turn_counter)
 
-        # After 24 turns with half_life=12, weight should be ~0.25 (0.5^2)
+        # 24 turns are two half-lives: 0.5 ** 2 = 0.25.
         expected = 0.25
         assert 0.2 <= recency <= 0.3, f"Expected ~{expected}, got {recency}"
 
@@ -486,30 +421,22 @@ class TestRecencyWeighting:
 
         recent_msg = manager.add_message("user", "Recent message")
 
-        # Calculate recency at the message's own turn (k=0, no decay)
         recency = manager._calculate_recency_weight(recent_msg, recent_msg.turn_index)
 
-        # Should be 1.0 (no decay when k=0)
         assert recency == 1.0
 
 
 class TestScoring:
-    """Test relevance scoring."""
-
     def test_critical_message_max_score(self):
-        """Test that critical messages get maximum score regardless of similarity."""
         config = AFMConfig()
         manager = FocusManager(config)
 
-        # Add critical message about completely different topic
         critical_msg = manager.add_message("user", "I have a severe peanut allergy")
         assert critical_msg.importance == ImportanceLevel.CRITICAL
 
-        # Query about unrelated topic
         query = "What is the capital of France?"
         query_embedding = manager.embedder.encode([query])[0]
 
-        # Score should still be 1.0 for critical
         score = manager._calculate_relevance_score(
             critical_msg, query_embedding, manager.turn_counter
         )

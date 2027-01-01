@@ -1,4 +1,4 @@
-"""Tests for CI workflow definitions related to skill scripts."""
+"""Tests for the GitHub Actions workflows and the shell entry points."""
 
 import fnmatch
 import json
@@ -23,7 +23,7 @@ MCP_PROFILE_GUARD = ROOT / ".github" / "workflows" / "mcp-profile-guard.yml"
 def _bash():
     bash = shutil.which("bash")
     if os.name == "nt" and (git := shutil.which("git")):
-        # System32's WSL launcher does not inherit the Windows file paths in env.
+        # The WSL launcher in System32 does not pass on the Windows file paths in the environment.
         git_bash = Path(git).parents[1] / "bin" / "bash.exe"
         if git_bash.is_file():
             bash = str(git_bash)
@@ -174,7 +174,7 @@ WORKFLOW_DIR = ROOT / ".github" / "workflows"
 
 
 def test_every_repo_path_named_in_a_workflow_exists():
-    """A renamed file otherwise leaves a check that never triggers, or always fails."""
+    """After a rename a path filter would never match and a command would fail."""
     named = {
         (workflow.name, path)
         for workflow in WORKFLOW_DIR.glob("*.yml")
@@ -198,7 +198,7 @@ def _needs(job: dict) -> list[str]:
 
 
 def test_external_actions_are_pinned_to_commit_shas():
-    """Tags and branches can be moved to malicious commits; a full SHA cannot."""
+    """Tags and branches can be moved to other commits. A full commit SHA cannot."""
     unpinned = []
     found = 0
     for path in sorted(WORKFLOW_DIR.glob("*.yml")):
@@ -226,7 +226,7 @@ def test_workflows_never_pipe_downloads_into_a_shell():
 
 
 def test_doc_sync_failures_cannot_skip_the_test_suite():
-    """Stale generated docs once skipped every test job for eight pushes in a row."""
+    """A failed check of the generated documentation must not skip the test jobs."""
     jobs = _workflow("ci.yml")["jobs"]
     doc_commands = ("check_claude_folder_guides_sync.py", "audit_env_example.py")
     doc_jobs = {
@@ -286,7 +286,7 @@ def test_image_licenses_are_checked_before_push():
 
 
 def test_image_completes_a_real_mcp_session_before_it_is_pushed():
-    """An image that could not ingest anything was once published as ``latest``."""
+    """An image is pushed only after it has completed an MCP session over stdio and HTTP."""
     steps = _workflow("build.yml")["jobs"]["build"]["steps"]
     builds = [
         (number, step["with"])
@@ -342,7 +342,7 @@ def test_docker_validation_checks_tags_and_manual_builds_default_to_local():
 
 
 def test_image_tags_are_valid_on_version_tags_and_pull_requests():
-    """``{{branch}}`` is empty there, so ``{{branch}}-<sha>`` became the invalid tag ``-<sha>``."""
+    """An empty ``{{branch}}``, as for tags and pull requests, gives the invalid tag ``-<sha>``."""
     steps = _workflow("build.yml")["jobs"]["build"]["steps"]
     rules = next(step for step in steps if step.get("id") == "meta")["with"]["tags"].splitlines()
     uses_branch = [rule for rule in rules if "{{branch}}" in rule]
@@ -396,7 +396,7 @@ def test_deploy_checks_can_fail(job):
 
 
 def test_ci_concurrency_group_is_unique_per_calling_workflow():
-    """CI also runs inside Build and Publish; a shared group would cancel the other run."""
+    """CI also runs inside Build and Publish. With a shared group one run would cancel the other."""
     assert "${{ github.workflow }}" in _workflow("ci.yml")["concurrency"]["group"]
 
 

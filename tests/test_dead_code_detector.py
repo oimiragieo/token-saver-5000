@@ -1,7 +1,6 @@
-"""Tests for dead_code_detector.py -- import-graph-based dead file detection.
+"""Tests for the detection of unused files by means of the import graph.
 
-Uses the real benchmark corpus at benchmarks/corpus/code/ as the primary
-test fixture (10 Python files + tests/ sub-directory).
+The tests use the files in benchmarks/corpus/code/ or small temporary packages.
 """
 
 from __future__ import annotations
@@ -21,10 +20,6 @@ from src.dead_code_detector import (
 )
 
 CORPUS_DIR = Path(__file__).parent.parent / "benchmarks" / "corpus" / "code"
-
-# ---------------------------------------------------------------------------
-# Unit helpers
-# ---------------------------------------------------------------------------
 
 
 def test_extract_imports_from_statement():
@@ -57,13 +52,7 @@ def test_is_never_dead_conftest():
     assert _is_never_dead("/project/conftest.py")
 
 
-# ---------------------------------------------------------------------------
-# Corpus-based detection
-# ---------------------------------------------------------------------------
-
-
 def test_detect_report_fields():
-    """All DeadCodeReport fields must be populated after a run."""
     report = detect_dead_files(str(CORPUS_DIR))
     assert isinstance(report, DeadCodeReport)
     assert report.total_files > 0
@@ -76,7 +65,6 @@ def test_detect_report_fields():
 
 
 def test_detect_test_files_live():
-    """Files matching test_ prefix should never be marked dead."""
     report = detect_dead_files(str(CORPUS_DIR))
     dead_basenames = {os.path.basename(f) for f in report.dead_files}
     for name in dead_basenames:
@@ -84,7 +72,6 @@ def test_detect_test_files_live():
 
 
 def test_detect_entry_points_live():
-    """__init__.py and conftest.py should not appear in dead_files."""
     report = detect_dead_files(str(CORPUS_DIR))
     dead_basenames = {os.path.basename(f) for f in report.dead_files}
     assert "__init__.py" not in dead_basenames
@@ -92,20 +79,17 @@ def test_detect_entry_points_live():
 
 
 def test_detect_tokens_saved_non_negative():
-    """tokens_saved must be >= 0 (zero when no dead files exist)."""
     report = detect_dead_files(str(CORPUS_DIR))
     assert report.tokens_saved >= 0
 
 
 def test_detect_tokens_saved_positive_when_dead():
-    """tokens_saved should be > 0 whenever dead files are found."""
     report = detect_dead_files(str(CORPUS_DIR))
     if report.dead_file_count > 0:
         assert report.tokens_saved > 0
 
 
 def test_detect_empty_directory():
-    """Running on an empty directory returns a zeroed report."""
     with tempfile.TemporaryDirectory() as tmpdir:
         report = detect_dead_files(tmpdir)
     assert report.total_files == 0
@@ -115,18 +99,16 @@ def test_detect_empty_directory():
 
 
 def test_detect_single_file_is_live():
-    """A single standalone file with no imports is classified as live (entry-point heuristic)."""
+    """The file "app.py" is an entry point, so it counts as used although nothing imports it."""
     with tempfile.TemporaryDirectory() as tmpdir:
         p = Path(tmpdir) / "app.py"
         p.write_text("x = 1\n", encoding="utf-8")
         report = detect_dead_files(tmpdir)
-    # app.py matches "app.py" in DEFAULT_ENTRY_PATTERNS -> live
     assert report.total_files == 1
     assert report.dead_file_count == 0
 
 
 def test_detect_imported_files_live():
-    """A file explicitly imported by another should be in live_files."""
     with tempfile.TemporaryDirectory() as tmpdir:
         lib = Path(tmpdir) / "lib.py"
         lib.write_text("VALUE = 42\n", encoding="utf-8")
@@ -139,7 +121,6 @@ def test_detect_imported_files_live():
 
 
 def test_detect_unimported_file_is_dead():
-    """A file not imported by any other and not an entry point should be dead."""
     with tempfile.TemporaryDirectory() as tmpdir:
         orphan = Path(tmpdir) / "orphan.py"
         orphan.write_text("# this module is never used\ndef unused(): pass\n", encoding="utf-8")
@@ -151,14 +132,12 @@ def test_detect_unimported_file_is_dead():
 
 
 def test_detect_handles_missing_files():
-    """Passing a files list with non-existent paths should not raise."""
     report = detect_dead_files(str(CORPUS_DIR), files=["/nonexistent/path.py"])
-    # File not readable -> graceful skip, total_files = 1, no crash
+    # The file counts although it cannot be read.
     assert report.total_files == 1
 
 
 def test_detect_all_entry_patterns_live():
-    """When all files match entry patterns they are all classified as live."""
     with tempfile.TemporaryDirectory() as tmpdir:
         for name in ["main.py", "app.py", "server.py"]:
             (Path(tmpdir) / name).write_text("x = 1\n", encoding="utf-8")
@@ -176,7 +155,7 @@ def test_tokens_saved_matches_a_real_tokenizer():
     tiktoken = pytest.importorskip("tiktoken")
     enc = tiktoken.get_encoding("cl100k_base")
 
-    # A dead file with enough real Python to make the two methods diverge.
+    # Enough Python code for a clear difference between the two ways to count
     body = "import os\n\n\n" + "".join(
         f"def helper_{i}(value):\n"
         f'    """Return a transformed value for case {i}."""\n'

@@ -118,7 +118,7 @@ def test_compress_code_with_knapsack_respects_budget():
         assert res.total_tokens <= budget
         assert res.budget_tokens == budget
         assert res.total_value >= 0.0
-        # Selected blocks stay in source order
+        # The selected blocks stay in the order of the source.
         lines = [b.start_line for b in res.selected_blocks]
         assert lines == sorted(lines)
 

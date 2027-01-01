@@ -10,13 +10,11 @@ from src.handlers import compression_handlers, mcp_core
 
 @pytest.fixture
 def compressor():
-    """Create a SemanticCompressor instance for testing."""
     return SemanticCompressor()
 
 
 @pytest.fixture
 def handler_context(compressor):
-    """Create a handler context for testing."""
     from src.resource_manager import ResourceManager
     from src.file_sync_manager import FileSyncManager
     from src.version_manager import VersionManager
@@ -35,20 +33,16 @@ def handler_context(compressor):
 
 
 class TestAsyncEncoding:
-    """Test async encoding wrapper behavior."""
-
     @pytest.mark.asyncio
     async def test_encode_async_returns_embeddings(self, compressor):
-        """Test that _encode_async returns valid embeddings."""
         texts = ["Hello world", "Test document", "Async encoding"]
 
         embeddings = await compressor._encode_async(texts)
 
-        # Verify embeddings shape
         assert embeddings.shape[0] == len(texts)
-        assert embeddings.shape[1] == 384  # all-MiniLM-L6-v2 embedding size
+        assert embeddings.shape[1] == 384  # Vector size of all-MiniLM-L6-v2
 
-        # Verify embeddings are normalized (cosine similarity ready)
+        # A norm of 1 makes the dot product equal to the cosine similarity.
         import numpy as np
 
         norms = np.linalg.norm(embeddings, axis=1)
@@ -56,34 +50,26 @@ class TestAsyncEncoding:
 
     @pytest.mark.asyncio
     async def test_encode_async_nonblocking(self, compressor):
-        """Test that _encode_async doesn't block the event loop."""
         texts = ["Document " + str(i) for i in range(100)]
 
-        # Start async encoding
         encode_task = asyncio.create_task(compressor._encode_async(texts))
 
-        # Run a quick task concurrently
-        await asyncio.sleep(0.01)  # Should complete before encoding
+        await asyncio.sleep(0.01)
 
-        # Wait for encoding to finish
         embeddings = await encode_task
 
         assert embeddings.shape[0] == 100
 
 
 class TestConcurrentOperations:
-    """Test concurrent ingest operations."""
-
     @pytest.mark.asyncio
     async def test_concurrent_ingests(self, compressor):
-        """Test that multiple ingests can run concurrently."""
         docs = [
             ("doc1", "The quantum computer uses qubits for superposition."),
             ("doc2", "Machine learning models learn from training data."),
             ("doc3", "Blockchain technology enables decentralized consensus."),
         ]
 
-        # Run concurrent ingests
         tasks = [
             compressor.ingest_file_async(text, file_id, {"test": "concurrent"})
             for file_id, text in docs
@@ -93,26 +79,20 @@ class TestConcurrentOperations:
         results = await asyncio.gather(*tasks)
         elapsed = time.time() - start_time
 
-        # Verify all ingests succeeded
         assert len(results) == 3
         for result in results:
-            # SkeletonResponse is a dataclass, check for attributes
             assert hasattr(result, "skeleton_text")
             assert hasattr(result, "file_id")
 
-        # Verify documents are stored (chunks use node_ids like "doc1_n0")
+        # The keys of the chunks are node IDs, such as "doc1_n0".
         assert any(nid.startswith("doc1_") for nid in compressor.chunks)
         assert any(nid.startswith("doc2_") for nid in compressor.chunks)
         assert any(nid.startswith("doc3_") for nid in compressor.chunks)
 
-        # Concurrent execution should be faster than sequential
-        # (Though with max_workers=1, they'll run sequentially in thread pool)
         print(f"Concurrent ingest time: {elapsed:.2f}s")
 
 
 class TestHandlerAsyncConversion:
-    """Test that handlers are properly converted to async."""
-
     @pytest.mark.asyncio
     async def test_handle_ingest_async(self, handler_context):
         args = {
@@ -123,7 +103,6 @@ class TestHandlerAsyncConversion:
 
         result = await compression_handlers.handle_ingest(handler_context, args)
 
-        # Verify result is JSON string
         assert isinstance(result, str)
         assert "skeleton" in result
         assert "test_async_doc" in result
@@ -137,19 +116,15 @@ class TestHandlerAsyncConversion:
 
         result = await mcp_core.route_tool_call("ingest_context", args, handler_context)
 
-        # Verify routing worked
         assert isinstance(result, str)
         assert "skeleton" in result
         assert "route_test_doc" in result
 
 
 class TestTimeoutPrevention:
-    """Test that async operations prevent MCP timeouts."""
-
     @pytest.mark.asyncio
     async def test_large_document_responsiveness(self, compressor):
-        """Test that large document ingestion doesn't block event loop."""
-        # Create a large document (1000 chunks)
+        """The event loop runs other tasks while a large document is ingested."""
         large_text = "\n\n".join(
             [
                 f"Section {i}: This is a test paragraph about topic {i}. "
@@ -158,52 +133,42 @@ class TestTimeoutPrevention:
             ]
         )
 
-        # Start ingestion
         ingest_task = asyncio.create_task(compressor.ingest_file_async(large_text, "large_doc", {}))
 
-        # Verify event loop remains responsive during ingestion
         for _ in range(10):
-            await asyncio.sleep(0.1)  # Should not block
+            await asyncio.sleep(0.1)
 
-        # Wait for ingestion to complete
         result = await ingest_task
 
-        # SkeletonResponse is a dataclass, check for attributes
         assert hasattr(result, "skeleton_text")
         assert result.file_id == "large_doc"
-        # Chunks use node_ids like "large_doc_n0", not doc_ids
+        # The keys of the chunks are node IDs, such as "large_doc_n0".
         assert any(nid.startswith("large_doc_") for nid in compressor.chunks)
 
 
 class TestAsyncErrorHandling:
-    """Test error handling in async context."""
-
     @pytest.mark.asyncio
     async def test_concurrent_ingest_error_isolation(self, compressor):
-        """Test that errors in one concurrent ingest don't affect others."""
-        # Mix valid and invalid ingests
+        """An empty document fails without an effect on the other documents."""
         tasks = [
             compressor.ingest_file_async("Valid document 1", "doc1", {}),
-            compressor.ingest_file_async("", "doc2", {}),  # Empty text (invalid)
+            compressor.ingest_file_async("", "doc2", {}),
             compressor.ingest_file_async("Valid document 2", "doc3", {}),
         ]
 
-        # Gather with return_exceptions to prevent failure propagation
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        # Verify valid ingests succeeded (SkeletonResponse is a dataclass)
         assert hasattr(results[0], "skeleton_text")
         assert hasattr(results[2], "skeleton_text")
 
-        # Verify invalid ingest raised error
         assert isinstance(results[1], (ValueError, Exception))
 
     @pytest.mark.asyncio
     async def test_encode_async_error_handling(self, compressor):
         """An error of the encoder is raised by the async wrapper.
 
-        ``_encode_async`` runs the encoder in a thread. The encoder of this test always raises,
-        so the result does not depend on the shared model.
+        ``_encode_async`` runs the encoder in a thread. The encoder of this test always raises, so
+        the result does not depend on the shared model.
         """
         sentinel = TypeError("encoder rejected the input")
 
@@ -239,49 +204,41 @@ class TestAsyncErrorHandling:
 class TestPerformanceCharacteristics:
     @pytest.mark.asyncio
     async def test_async_overhead_minimal(self, compressor):
-        """Test that async wrapper adds minimal overhead."""
         texts = ["Test document for performance measurement."]
 
-        # Measure sync performance (direct call)
         start_sync = time.time()
         sync_result = compressor.model.encode(texts, show_progress_bar=False)
         sync_time = time.time() - start_sync
 
-        # Measure async performance
         start_async = time.time()
         async_result = await compressor._encode_async(texts)
         async_time = time.time() - start_async
 
-        # Async overhead should be < 200ms (includes ThreadPoolExecutor setup)
+        # The limit of 200 ms includes the start of the thread pool.
         overhead = async_time - sync_time
         print(f"Sync: {sync_time:.4f}s, Async: {async_time:.4f}s, Overhead: {overhead:.4f}s")
-        assert overhead < 0.2  # 200ms tolerance (includes executor initialization)
+        assert overhead < 0.2
 
-        # Results should be identical (within floating point precision)
+        # Both calls return the same vectors within the floating-point precision.
         import numpy as np
 
         assert np.allclose(sync_result, async_result, rtol=1e-5)
 
     @pytest.mark.asyncio
     async def test_health_check_responsiveness(self, handler_context):
-        """Test that health check responds quickly during compression."""
-        # Start a large compression operation
         large_text = "\n\n".join([f"Paragraph {i}" for i in range(200)])
         compress_task = asyncio.create_task(
             handler_context["compressor"].ingest_file_async(large_text, "bg_doc", {})
         )
 
-        # Issue health check during compression
-        await asyncio.sleep(0.01)  # Let compression start
+        await asyncio.sleep(0.01)
 
         start_health = time.time()
         health_result = await compression_handlers.handle_get_stats(handler_context, {})
         health_time = time.time() - start_health
 
-        # Health check should respond in < 100ms
         assert health_time < 0.1
         assert isinstance(health_result, str)
         assert "Total files ingested" in health_result or "total_documents" in health_result
 
-        # Wait for compression to finish
         await compress_task

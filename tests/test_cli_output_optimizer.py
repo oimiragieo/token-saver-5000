@@ -15,10 +15,6 @@ import pytest
 
 from src.cli_output_optimizer import CLIOutputOptimizer, FilterResult
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 GIT_DIFF_FIXTURE = """diff --git a/src/main.py b/src/main.py
 index abc1234..def5678 100644
 --- a/src/main.py
@@ -117,11 +113,6 @@ TREE_FIXTURE = (
 LOG_REPEATED_FIXTURE = "\n".join(["[INFO] heartbeat ok"] * 15 + ["[ERROR] connection lost"])
 
 
-# ---------------------------------------------------------------------------
-# Detection tests
-# ---------------------------------------------------------------------------
-
-
 class TestDetectCommand:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -155,11 +146,6 @@ class TestDetectCommand:
         assert self.opt.detect_command(plain) == "unknown"
 
 
-# ---------------------------------------------------------------------------
-# Strategy: ANSI stripping
-# ---------------------------------------------------------------------------
-
-
 class TestAnsiStrip:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -182,11 +168,6 @@ class TestAnsiStrip:
         assert "\r" not in result
 
 
-# ---------------------------------------------------------------------------
-# Strategy: Git diff stats
-# ---------------------------------------------------------------------------
-
-
 class TestGitDiffStats:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -194,7 +175,6 @@ class TestGitDiffStats:
     def test_git_diff_stats_extracts_summary(self):
         result = self.opt.filter(GIT_DIFF_FIXTURE)
         text = result.filtered_text
-        # Must mention file count and insertion/deletion counts
         assert "files changed" in text or "file changed" in text
 
     def test_git_diff_stats_lists_files(self):
@@ -206,19 +186,14 @@ class TestGitDiffStats:
     def test_git_diff_stats_insertion_count(self):
         result = self.opt.filter(GIT_DIFF_FIXTURE)
         text = result.filtered_text
-        # Two + lines in main.py hunk
+        # main.py has two added lines.
         assert "+2" in text or "2 insertion" in text or "+2 insertion" in text
 
     def test_git_diff_stats_deletion_count(self):
         result = self.opt.filter(GIT_DIFF_FIXTURE)
         text = result.filtered_text
-        # One - line in utils.py hunk
+        # utils.py has one deleted line.
         assert "-1" in text or "1 deletion" in text or "-1 deletion" in text
-
-
-# ---------------------------------------------------------------------------
-# Strategy: Git status compact
-# ---------------------------------------------------------------------------
 
 
 class TestGitStatusCompact:
@@ -228,7 +203,6 @@ class TestGitStatusCompact:
     def test_git_status_groups_by_type(self):
         result = self.opt.filter(GIT_STATUS_FIXTURE)
         text = result.filtered_text
-        # Modified group should appear
         assert "Modified" in text or "modified" in text
 
     def test_git_status_lists_modified_files(self):
@@ -239,11 +213,6 @@ class TestGitStatusCompact:
     def test_git_status_shorter_than_original(self):
         result = self.opt.filter(GIT_STATUS_FIXTURE)
         assert len(result.filtered_text) < len(GIT_STATUS_FIXTURE)
-
-
-# ---------------------------------------------------------------------------
-# Strategy: Test failure focus
-# ---------------------------------------------------------------------------
 
 
 class TestFailureFocus:
@@ -259,7 +228,6 @@ class TestFailureFocus:
     def test_failure_focus_preserves_summary_line(self):
         result = self.opt.filter(PYTEST_FIXTURE)
         text = result.filtered_text
-        # The "2 failed, 5 passed" summary must be in the output
         assert "failed" in text
         assert "passed" in text
 
@@ -271,22 +239,14 @@ class TestFailureFocus:
         )
         result = self.opt.filter(all_pass, command_hint="test_output")
         text = result.filtered_text
-        # No failures, just the summary
         assert "passed" in text
-        # PASSED lines may be omitted when there are no failures
         assert "FAILED" not in text
 
     def test_failure_focus_omits_passing_tests(self):
         result = self.opt.filter(PYTEST_FIXTURE)
         text = result.filtered_text
-        # Passing-test lines should be stripped
         assert "test_login PASSED" not in text
         assert "test_logout PASSED" not in text
-
-
-# ---------------------------------------------------------------------------
-# Strategy: Install summary
-# ---------------------------------------------------------------------------
 
 
 class TestInstallSummary:
@@ -296,23 +256,17 @@ class TestInstallSummary:
     def test_install_summary_strips_progress(self):
         result = self.opt.filter(NPM_INSTALL_FIXTURE)
         text = result.filtered_text
-        # Progress / idealTree lines should be gone
         assert "idealTree" not in text
 
     def test_install_summary_keeps_summary_line(self):
         result = self.opt.filter(NPM_INSTALL_FIXTURE)
         text = result.filtered_text
-        assert "247" in text  # package count
+        assert "247" in text  # Number of packages
 
     def test_install_summary_keeps_warnings(self):
         result = self.opt.filter(NPM_INSTALL_FIXTURE)
         text = result.filtered_text
         assert "deprecated" in text or "warn" in text
-
-
-# ---------------------------------------------------------------------------
-# Strategy: Lint grouping
-# ---------------------------------------------------------------------------
 
 
 class TestLintGroup:
@@ -322,7 +276,7 @@ class TestLintGroup:
     def test_lint_group_counts_by_rule(self):
         result = self.opt.filter(LINT_FIXTURE)
         text = result.filtered_text
-        # E501 appears 3 times
+        # E501 occurs three times.
         assert "E501" in text
         assert "3" in text
 
@@ -336,11 +290,6 @@ class TestLintGroup:
         text = result.filtered_text
         assert "W293" in text
         assert "F401" in text
-
-
-# ---------------------------------------------------------------------------
-# Strategy: JSON structure
-# ---------------------------------------------------------------------------
 
 
 class TestJsonStructure:
@@ -357,15 +306,13 @@ class TestJsonStructure:
     def test_json_structure_array_shows_first_item(self):
         result = self.opt.filter(JSON_FIXTURE)
         text = result.filtered_text
-        # Array should be summarized, not fully expanded
         assert "items" in text
-        # Either shows "... and N more" or similar truncation
+        # The array is shortened.
         assert "more" in text or "array" in text.lower() or "list" in text.lower()
 
     def test_json_structure_invalid_json_passes_through(self):
         bad = "{not valid json"
         result = self.opt.filter(bad, command_hint="json_output")
-        # Should not crash; text passes through or is minimally processed
         assert result.filtered_text is not None
 
     def test_json_structure_array_root(self):
@@ -375,11 +322,6 @@ class TestJsonStructure:
         assert text is not None
 
 
-# ---------------------------------------------------------------------------
-# Strategy: Log dedup
-# ---------------------------------------------------------------------------
-
-
 class TestLogDedup:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -387,7 +329,7 @@ class TestLogDedup:
     def test_log_dedup_collapses_repeated(self):
         result = self.opt.filter(LOG_REPEATED_FIXTURE)
         text = result.filtered_text
-        # The 15 identical lines should be collapsed
+        # The fixture repeats one line 15 times.
         assert "repeated" in text or "15" in text or "×" in text or "x15" in text.lower()
 
     def test_log_dedup_preserves_unique(self):
@@ -398,11 +340,6 @@ class TestLogDedup:
     def test_log_dedup_shorter_than_original(self):
         result = self.opt.filter(LOG_REPEATED_FIXTURE)
         assert len(result.filtered_text) < len(LOG_REPEATED_FIXTURE)
-
-
-# ---------------------------------------------------------------------------
-# Strategy: Progress strip
-# ---------------------------------------------------------------------------
 
 
 class TestProgressStrip:
@@ -430,11 +367,6 @@ class TestProgressStrip:
         assert "Download complete" in text
 
 
-# ---------------------------------------------------------------------------
-# Strategy: Tree compress
-# ---------------------------------------------------------------------------
-
-
 class TestTreeCompress:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -442,18 +374,12 @@ class TestTreeCompress:
     def test_tree_compress_collapses_common_prefix(self):
         result = self.opt.filter(TREE_FIXTURE, command_hint="tree_output")
         text = result.filtered_text
-        # Should collapse src/handlers/ files
         assert "src/handlers/" in text
         assert "2 files" in text or "3 files" in text
 
     def test_tree_compress_shorter_than_original(self):
         result = self.opt.filter(TREE_FIXTURE, command_hint="tree_output")
         assert len(result.filtered_text) <= len(TREE_FIXTURE)
-
-
-# ---------------------------------------------------------------------------
-# Integration tests
-# ---------------------------------------------------------------------------
 
 
 class TestFilterIntegration:
@@ -483,14 +409,13 @@ class TestFilterIntegration:
         assert hasattr(result, "compression_pct")
 
     def test_filter_chained_ansi_then_strategy(self):
-        # ANSI-wrapped pytest output: should strip ANSI first, then apply test strategy
+        # ANSI codes are removed before the filter for test output runs.
         ansi_pytest = (
             "\x1b[32mtests/test_auth.py::test_login PASSED\x1b[0m\n"
             "\x1b[31mtests/test_auth.py::test_login FAILED\x1b[0m\n"
             "1 failed, 1 passed\n"
         )
         result = self.opt.filter(ansi_pytest)
-        # ANSI codes must be gone
         assert "\x1b[" not in result.filtered_text
 
     def test_compression_pct_correct(self):
@@ -499,8 +424,7 @@ class TestFilterIntegration:
         assert abs(result.compression_pct - expected) < 1.0
 
     def test_command_hint_overrides_detection(self):
-        # NPM fixture detected as install_output normally
-        # Force it through test_output strategy via hint
+        # Without the hint this text is detected as the output of an installation.
         result = self.opt.filter(NPM_INSTALL_FIXTURE, command_hint="test_output")
         assert result.strategy_applied == "_test_failure_focus"
 

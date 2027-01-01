@@ -23,10 +23,6 @@ from src.path_validator import PathValidator
 
 _RESET_SHARED_STATE_LOCK = threading.Lock()
 
-# ===========================
-# Rate Limiter Reset
-# ===========================
-
 
 @pytest.fixture(autouse=True)
 def _reset_shared_state():
@@ -35,25 +31,24 @@ def _reset_shared_state():
     from src.embeddings import EmbeddingManager
 
     with _RESET_SHARED_STATE_LOCK:
-        # Save originals
         orig_keys = set(RATE_LIMITERS.keys())
         orig_acquire = {name: RateLimiter.acquire for name in orig_keys}
-        # Save EmbeddingManager singleton state (not the instance — avoid model reloads)
+        # Save the settings of the shared EmbeddingManager, not a copy, so that the model is not
+        # loaded again.
         orig_emb = EmbeddingManager._instance
         orig_tier = getattr(orig_emb, "_tier", None) if orig_emb else None
         orig_cache = getattr(orig_emb, "_enable_cache", None) if orig_emb else None
 
-        # Keep loaded model weights, but never let a prior test satisfy an encoder call.
+        # Keep the loaded model, but clear the cache so that every encoder call reaches the model.
         if orig_emb is not None and orig_emb._lru_cache is not None:
             orig_emb._lru_cache.clear()
 
-        # Reset rate limiters before test
         for limiter in RATE_LIMITERS.values():
             limiter.reset()
 
         yield
 
-        # After test: restore rate limiter acquire methods for original keys
+        # Restore ``acquire``, because tests replace it with mocks.
         for name in list(RATE_LIMITERS.keys()):
             if name in orig_keys:
                 try:
@@ -65,11 +60,10 @@ def _reset_shared_state():
             else:
                 del RATE_LIMITERS[name]
 
-        # Restore EmbeddingManager: if test replaced singleton with mock, restore original
+        # A test can replace the shared instance with a mock.
         current = EmbeddingManager._instance
         if current is not orig_emb and orig_emb is not None:
             EmbeddingManager._instance = orig_emb
-        # Restore tier/cache settings if they were mutated
         emb = EmbeddingManager._instance
         if emb is not None and orig_tier is not None:
             emb._tier = orig_tier
@@ -77,70 +71,51 @@ def _reset_shared_state():
             emb._enable_cache = orig_cache
 
 
-# ===========================
-# Core Component Fixtures
-# ===========================
-
-
 @pytest.fixture
 def compressor():
-    """Create a fresh SemanticCompressor instance for testing."""
     return SemanticCompressor()
 
 
 @pytest.fixture
 def afm():
-    """Create a fresh FocusManager instance for testing."""
     return FocusManager()
 
 
 @pytest.fixture
 def ace_framework():
-    """Create a fresh ACEFramework instance for ACE testing."""
     return ACEFramework()
 
 
 @pytest.fixture
 def resource_manager():
-    """Create a ResourceManager instance for testing."""
     return ResourceManager()
 
 
 @pytest.fixture
 def file_sync_manager():
-    """Create a FileSyncManager instance for testing."""
     return FileSyncManager()
 
 
 @pytest.fixture
 def version_manager():
-    """Create a VersionManager instance for testing."""
     return VersionManager()
 
 
 @pytest.fixture
 def persistence_manager():
-    """Create a PersistenceManager instance for testing."""
     return PersistenceManager()
 
 
 @pytest.fixture
 def path_validator():
-    """Create a PathValidator instance for testing with temp directory access."""
     import os
     import tempfile
 
-    # Allow both project directory and system temp directory for tests
     allowed_dirs = [
-        os.getcwd(),  # Project directory
-        tempfile.gettempdir(),  # System temp directory (for pytest tmp_path)
+        os.getcwd(),
+        tempfile.gettempdir(),  # pytest creates tmp_path here.
     ]
     return PathValidator(allowed_base_dirs=allowed_dirs)
-
-
-# ===========================
-# Handler Context Fixture
-# ===========================
 
 
 @pytest.fixture
@@ -154,14 +129,10 @@ def handler_context(
     persistence_manager,
     path_validator,
 ):
-    """Create a complete handler context for testing MCP handlers.
-
-    This fixture provides all managers and state needed for handler testing.
-    """
     return {
         "compressor": compressor,
         "afm": afm,
-        "focus_manager": afm,  # AFM is the FocusManager
+        "focus_manager": afm,
         "ace_framework": ace_framework,
         "ace_contexts": {},
         "sync_manager": file_sync_manager,
@@ -173,20 +144,13 @@ def handler_context(
     }
 
 
-# ===========================
-# Sample Data Fixtures
-# ===========================
-
-
 @pytest.fixture
 def sample_text_short():
-    """Short text sample for basic testing."""
     return "Machine learning models use neural networks for pattern recognition."
 
 
 @pytest.fixture
 def sample_text_medium():
-    """Medium-length text sample for compression testing."""
     return """
     Quantum computing represents a paradigm shift in computation. Unlike classical
     computers that use bits (0 or 1), quantum computers use qubits that can exist
@@ -199,7 +163,6 @@ def sample_text_medium():
 
 @pytest.fixture
 def sample_text_large():
-    """Large text sample for performance and load testing."""
     return """
     Deep learning has revolutionized artificial intelligence across multiple domains.
     Convolutional neural networks excel at computer vision tasks, processing images
@@ -223,12 +186,11 @@ def sample_text_large():
     similarity captures semantic relationships. Adaptive fidelity allows trading
     detail for efficiency. This enables efficient AI interactions by reducing
     context window usage while maintaining comprehension.
-    """ * 5  # Repeat 5x for ~2000 tokens
+    """ * 5  # Five copies give about 2,000 tokens.
 
 
 @pytest.fixture
 def sample_code():
-    """Sample Python code for code compression testing."""
     return '''
 def fibonacci(n: int) -> int:
     """Calculate nth Fibonacci number using dynamic programming."""
@@ -259,7 +221,6 @@ def quicksort(arr: list) -> list:
 
 @pytest.fixture
 def sample_documents():
-    """Sample documents for batch testing."""
     return [
         BatchDocument(
             file_id="doc1",
@@ -286,7 +247,6 @@ def sample_documents():
 
 @pytest.fixture
 def sample_dialogue():
-    """Sample dialogue messages for AFM testing."""
     return [
         {"role": "user", "content": "I have a severe peanut allergy."},
         {
@@ -301,21 +261,14 @@ def sample_dialogue():
     ]
 
 
-# ===========================
-# Temporary File Fixtures
-# ===========================
-
-
 @pytest.fixture
 def temp_dir():
-    """Create a temporary directory for testing."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         yield Path(tmp_dir)
 
 
 @pytest.fixture
 def temp_file(temp_dir):
-    """Create a temporary file with sample content."""
     file_path = temp_dir / "test_document.txt"
     file_path.write_text(
         "This is a test document for file-based operations. "
@@ -323,12 +276,10 @@ def temp_file(temp_dir):
         "The semantic compressor should process this content correctly."
     )
     yield file_path
-    # Cleanup handled by temp_dir fixture
 
 
 @pytest.fixture
 def temp_code_file(temp_dir):
-    """Create a temporary Python file with sample code."""
     file_path = temp_dir / "test_code.py"
     file_path.write_text('''
 def hello_world():
@@ -346,14 +297,8 @@ if __name__ == "__main__":
     yield file_path
 
 
-# ===========================
-# Performance Testing Fixtures
-# ===========================
-
-
 @pytest.fixture
 def performance_documents():
-    """Generate large set of documents for performance testing."""
     documents = []
     topics = ["quantum", "ml", "blockchain", "neural-nets", "crypto"]
 
@@ -362,7 +307,7 @@ def performance_documents():
         documents.append(
             BatchDocument(
                 file_id=f"perf_doc_{i}",
-                text=f"Document {i} about {topic}. " * 20,  # ~400 chars each
+                text=f"Document {i} about {topic}. " * 20,  # About 400 characters each.
                 metadata={"topic": topic, "index": i},
             )
         )
@@ -372,7 +317,6 @@ def performance_documents():
 
 @pytest.fixture
 def large_document():
-    """Generate a very large document for load testing."""
     paragraphs = [
         "Quantum computing represents a paradigm shift in computational power.",
         "Machine learning algorithms extract patterns from massive datasets.",
@@ -381,45 +325,36 @@ def large_document():
         "Cryptographic protocols ensure data security and privacy.",
     ]
 
-    # Generate ~10k token document
     return " ".join(paragraphs * 200)
-
-
-# ===========================
-# Chaos Engineering Fixtures
-# ===========================
 
 
 @pytest.fixture
 def mock_disk_full(monkeypatch):
-    """Mock disk full error for chaos testing."""
+    """Make ``open`` raise ENOSPC for writing and for calls without a positional mode."""
     original_open = open
 
     def failing_open(*args, **kwargs):
-        # Simulate disk full on write operations
         if "w" in args[1] if len(args) > 1 else kwargs.get("mode", "r"):
             raise OSError(28, "No space left on device")  # ENOSPC
         return original_open(*args, **kwargs)
 
     monkeypatch.setattr("builtins.open", failing_open)
     yield
-    # monkeypatch automatically restores original
 
 
 @pytest.fixture
 def mock_network_partition(monkeypatch):
-    """Mock network partition for chaos testing."""
+    """Return a coroutine function that raises a timeout."""
 
     async def failing_sleep(*args, **kwargs):
         raise asyncio.TimeoutError("Network partition simulated")
 
-    # This is a simplified mock - real tests will need more sophisticated mocking
     yield failing_sleep
 
 
 @pytest.fixture
 def mock_model_crash(monkeypatch):
-    """Mock model crash during embedding generation."""
+    """Return an ``encode`` function that raises an out-of-memory error."""
 
     def failing_encode(*args, **kwargs):
         raise RuntimeError("Model crashed: CUDA out of memory")
@@ -429,14 +364,14 @@ def mock_model_crash(monkeypatch):
 
 @pytest.fixture
 def parity_corpus():
-    """Load the parity fixture corpus used by characterization and contract tests."""
+    """Load the corpus that the characterization and contract tests use."""
     fixture_path = Path(__file__).parent / "fixtures" / "parity" / "parity_corpus.json"
     return json.loads(fixture_path.read_text(encoding="utf-8"))
 
 
 @pytest.fixture
 def characterization_context_factory(tmp_path):
-    """Create an isolated real handler context for end-to-end characterization tests."""
+    """Return a factory for handler contexts whose managers store their state in tmp_path."""
 
     def _make():
         storage_root = tmp_path / "phase0_state"
@@ -460,13 +395,8 @@ def characterization_context_factory(tmp_path):
     return _make
 
 
-# ===========================
-# Assertion Helpers
-# ===========================
-
-
 def assert_valid_skeleton(skeleton: Dict[str, Any]):
-    """Assert that a skeleton has valid structure."""
+    """Check the keys of a skeleton dictionary."""
     assert "file_id" in skeleton
     assert "original_size" in skeleton
     assert "compressed_size" in skeleton
@@ -476,16 +406,15 @@ def assert_valid_skeleton(skeleton: Dict[str, Any]):
 
 
 def assert_valid_embedding(embedding):
-    """Assert that an embedding has valid shape and values."""
+    """Check that an embedding is a non-empty vector of finite numbers."""
     import numpy as np
 
     assert isinstance(embedding, np.ndarray)
-    assert len(embedding.shape) == 1  # 1D vector
-    assert embedding.shape[0] > 0  # Non-empty
-    assert not np.isnan(embedding).any()  # No NaN values
-    assert not np.isinf(embedding).any()  # No inf values
+    assert len(embedding.shape) == 1
+    assert embedding.shape[0] > 0
+    assert not np.isnan(embedding).any()
+    assert not np.isinf(embedding).any()
 
 
-# Export assertion helpers for use in tests
 pytest.assert_valid_skeleton = assert_valid_skeleton
 pytest.assert_valid_embedding = assert_valid_embedding

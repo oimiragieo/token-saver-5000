@@ -1,11 +1,4 @@
-"""Tests for Compression Verifier.
-
-Tests for:
-- CompressionContract preconditions and postconditions
-- CompressionVerifier verification flow
-- BatchVerifier for multiple operations
-- ContractViolation tracking
-"""
+"""Tests for the contracts of a compression and the verification of evidence bundles."""
 
 from src.compression_verifier import (
     CompressionContract,
@@ -22,10 +15,7 @@ from src.evidence_bundle import (
 
 
 class TestCompressionContractPreconditions:
-    """Tests for precondition checking."""
-
     def test_valid_input(self):
-        """Test valid input passes all preconditions."""
         result = CompressionContract.check_preconditions(
             document="This is a valid document with multiple words.", fidelity_level="BALANCED"
         )
@@ -34,16 +24,13 @@ class TestCompressionContractPreconditions:
         assert result.passed_count >= 5
 
     def test_empty_document(self):
-        """Test empty document fails."""
         result = CompressionContract.check_preconditions(document="", fidelity_level="BALANCED")
 
         assert not result.overall_passed
-        # Should fail non_empty_document check
         failed_checks = [c for c in result.checks if c.status.value == "failed"]
         assert any("empty" in c.name.lower() for c in failed_checks)
 
     def test_invalid_fidelity(self):
-        """Test invalid fidelity level fails."""
         result = CompressionContract.check_preconditions(
             document="Valid document", fidelity_level="INVALID_LEVEL"
         )
@@ -53,7 +40,6 @@ class TestCompressionContractPreconditions:
         assert any("fidelity" in c.name.lower() for c in failed_checks)
 
     def test_null_bytes(self):
-        """Test document with null bytes fails."""
         result = CompressionContract.check_preconditions(
             document="Document with\x00null byte", fidelity_level="BALANCED"
         )
@@ -61,7 +47,6 @@ class TestCompressionContractPreconditions:
         assert not result.overall_passed
 
     def test_unsafe_file_path(self):
-        """Test unsafe file path detection."""
         result = CompressionContract.check_preconditions(
             document="Valid document", fidelity_level="BALANCED", file_path="../../../etc/passwd"
         )
@@ -69,7 +54,6 @@ class TestCompressionContractPreconditions:
         assert not result.overall_passed
 
     def test_valid_fidelity_levels(self):
-        """Test all valid fidelity levels."""
         for level in ["ABSTRACT", "OUTLINE", "STRUCTURE", "DETAILED", "RAW", "BALANCED"]:
             result = CompressionContract.check_preconditions(
                 document="Test document", fidelity_level=level
@@ -78,10 +62,7 @@ class TestCompressionContractPreconditions:
 
 
 class TestCompressionContractPostconditions:
-    """Tests for postcondition checking."""
-
     def test_valid_output(self):
-        """Test valid output passes postconditions."""
         result = CompressionContract.check_postconditions(
             skeleton_text="Compressed skeleton output",
             node_map={"node1": "description"},
@@ -94,7 +75,6 @@ class TestCompressionContractPostconditions:
         assert result.overall_passed
 
     def test_empty_skeleton(self):
-        """Test empty skeleton fails."""
         result = CompressionContract.check_postconditions(
             skeleton_text="",
             node_map={"node1": "desc"},
@@ -107,12 +87,11 @@ class TestCompressionContractPostconditions:
         assert not result.overall_passed
 
     def test_skeleton_token_limit(self):
-        """Test skeleton exceeding token limit."""
         result = CompressionContract.check_postconditions(
             skeleton_text="x" * 1000,
             node_map={"node1": "desc"},
             original_tokens=100,
-            skeleton_tokens=60000,  # Over 50k limit
+            skeleton_tokens=60000,  # Above the limit of 50,000 tokens
             fidelity_level="BALANCED",
             compression_ratio=0.5,
         )
@@ -120,39 +99,34 @@ class TestCompressionContractPostconditions:
         assert not result.overall_passed
 
     def test_low_compression_ratio(self):
-        """Test low compression ratio fails."""
         result = CompressionContract.check_postconditions(
             skeleton_text="Almost same as original",
             node_map={"node1": "desc"},
             original_tokens=100,
             skeleton_tokens=90,
-            fidelity_level="ABSTRACT",  # Expects high compression
+            fidelity_level="ABSTRACT",  # Expects a high compression ratio
             compression_ratio=1.1,
         )
 
-        # ABSTRACT expects 10x, achieved 1.1x
+        # The ratio of 1.1 is too low for ABSTRACT.
         assert not result.overall_passed
 
     def test_raw_fidelity_no_compression(self):
-        """Test RAW fidelity doesn't require compression."""
+        """The RAW level does not require compression."""
         result = CompressionContract.check_postconditions(
             skeleton_text="Full original text here",
             node_map={},
             original_tokens=100,
-            skeleton_tokens=100,  # No reduction
+            skeleton_tokens=100,
             fidelity_level="RAW",
             compression_ratio=1.0,
         )
 
-        # RAW mode should pass even with no compression
         assert result.overall_passed
 
 
 class TestCompressionContractInvariants:
-    """Tests for composition invariants."""
-
     def test_valid_composition(self):
-        """Test valid graph composition."""
         result = CompressionContract.check_composition_invariants(
             node_ids=["n1", "n2", "n3"],
             edges=[("n1", "n2"), ("n2", "n3")],
@@ -162,27 +136,26 @@ class TestCompressionContractInvariants:
         assert result.overall_passed
 
     def test_edge_to_missing_node(self):
-        """Test edge pointing to non-existent node."""
         result = CompressionContract.check_composition_invariants(
-            node_ids=["n1", "n2"], edges=[("n1", "n3")], skeleton_text=""  # n3 doesn't exist
+            node_ids=["n1", "n2"],
+            edges=[("n1", "n3")],
+            skeleton_text="",  # The node n3 does not exist.
         )
 
         assert not result.overall_passed
 
     def test_duplicate_edges(self):
-        """Test duplicate edge detection."""
         result = CompressionContract.check_composition_invariants(
-            node_ids=["n1", "n2"], edges=[("n1", "n2"), ("n1", "n2")], skeleton_text=""  # Duplicate
+            node_ids=["n1", "n2"],
+            edges=[("n1", "n2"), ("n1", "n2")],
+            skeleton_text="",  # The same edge twice
         )
 
         assert not result.overall_passed
 
 
 class TestCompressionVerifier:
-    """Tests for CompressionVerifier."""
-
     def test_verify_valid_operation(self):
-        """Test verifying valid compression operation."""
         verifier = CompressionVerifier()
 
         result = verifier.verify_compression_operation(
@@ -200,11 +173,10 @@ class TestCompressionVerifier:
         assert result.all_contracts_passed
 
     def test_verify_invalid_operation(self):
-        """Test verifying invalid operation."""
         verifier = CompressionVerifier()
 
         result = verifier.verify_compression_operation(
-            document="",  # Empty - fails precondition
+            document="",  # An empty document fails a precondition.
             skeleton_text="output",
             node_map={},
             original_tokens=0,
@@ -217,10 +189,8 @@ class TestCompressionVerifier:
         assert len(result.violations) > 0
 
     def test_verify_bundle(self):
-        """Test verifying evidence bundle."""
         verifier = CompressionVerifier()
 
-        # Create bundle with passing contracts
         pre = ContractResult()
         pre.add_check("check1", True)
 
@@ -243,7 +213,6 @@ class TestCompressionVerifier:
         assert result.verified
 
     def test_verify_tampered_bundle(self):
-        """Test detecting tampered bundle."""
         verifier = CompressionVerifier()
 
         bundle = EvidenceBundle.create(
@@ -255,9 +224,8 @@ class TestCompressionVerifier:
             parameters={},
         )
 
-        # Tamper with bundle
+        # The hash of the bundle does not match the changed value.
         bundle.input_token_count = 999
-        # Hash no longer matches
 
         result = verifier.verify_bundle(bundle)
 
@@ -265,10 +233,8 @@ class TestCompressionVerifier:
         assert any(v.contract_name == "bundle_integrity" for v in result.violations)
 
     def test_statistics(self):
-        """Test verification statistics."""
         verifier = CompressionVerifier()
 
-        # Run some verifications
         for i in range(5):
             verifier.verify_compression_operation(
                 document=f"Document {i}",
@@ -284,7 +250,6 @@ class TestCompressionVerifier:
         assert stats["total_verifications"] == 5
 
     def test_reset_statistics(self):
-        """Test resetting statistics."""
         verifier = CompressionVerifier()
 
         verifier.verify_compression_operation(
@@ -304,10 +269,7 @@ class TestCompressionVerifier:
 
 
 class TestBatchVerifier:
-    """Tests for BatchVerifier."""
-
     def test_verify_multiple_bundles(self):
-        """Test verifying multiple bundles."""
         batch_verifier = BatchVerifier()
 
         bundles = []
@@ -336,17 +298,15 @@ class TestBatchVerifier:
         assert stats["passed"] == 5
 
     def test_aggregate_statistics(self):
-        """Test statistics aggregation."""
         batch_verifier = BatchVerifier()
 
-        # Mix of passing and failing
         bundles = []
         for i in range(4):
             pre = ContractResult()
             pre.add_check("check", True)
 
             post = ContractResult()
-            post.add_check("check", i < 3)  # Last one fails
+            post.add_check("check", i < 3)  # The last bundle fails.
 
             bundle = EvidenceBundle.create(
                 operation="op",
@@ -368,10 +328,7 @@ class TestBatchVerifier:
 
 
 class TestVerificationResult:
-    """Tests for VerificationResult."""
-
     def test_to_dict(self):
-        """Test serialization."""
         result = VerificationResult(
             verified=True, preconditions=ContractResult(), postconditions=ContractResult()
         )
@@ -382,7 +339,6 @@ class TestVerificationResult:
         assert "preconditions" in d
 
     def test_all_contracts_passed(self):
-        """Test all_contracts_passed property."""
         pre = ContractResult()
         pre.add_check("check", True)
 
@@ -409,10 +365,7 @@ class TestVerificationResult:
 
 
 class TestContractViolation:
-    """Tests for ContractViolation."""
-
     def test_to_dict(self):
-        """Test serialization."""
         violation = ContractViolation(
             contract_name="empty_check",
             contract_type=ContractType.PRECONDITION,

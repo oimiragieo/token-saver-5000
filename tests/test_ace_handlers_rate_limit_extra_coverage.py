@@ -1,11 +1,10 @@
-"""Additional tests for the rate limits of the ACE handlers."""
+"""The ACE handlers report an exceeded rate limit."""
 
 from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 
 def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
     compressor = MagicMock()
     compressor.chunks = {}
     compressor.graphs = {}
@@ -31,8 +30,6 @@ def _make_mock_context(**overrides):
 
 
 class TestACEHandlersRateLimit:
-    """Cover rate limit paths in ACE handlers."""
-
     @pytest.mark.asyncio
     async def test_ace_execute_rate_limit(self):
         from src.handlers.ace_handlers import handle_ace_generate, RATE_LIMITERS

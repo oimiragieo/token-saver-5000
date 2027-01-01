@@ -1,4 +1,4 @@
-"""Additional tests for AFM components."""
+"""Compressors, embedder, classifier and edge cases of adaptive focus memory."""
 
 from unittest.mock import patch
 
@@ -50,7 +50,7 @@ class TestAFMComponents:
 
         tc = TokenCounter()
         comp = LLMCompressor(tc, api_key=None)
-        # LLMCompressor always falls back to heuristic - just verify it works
+        # Without an API key the heuristic compressor is used.
         result = comp.compress("Test sentence here.", 10)
         assert isinstance(result, str)
 
@@ -93,7 +93,7 @@ class TestAFMComponents:
             fm = FocusManager(AFMConfig())
             packed = []
             fm._try_add_system_preamble("x" * 10000, 5, packed)
-            assert len(packed) == 0  # skipped
+            assert len(packed) == 0
 
     def test_focus_manager_llm_compression_config(self):
         from src.afm import FocusManager, AFMConfig

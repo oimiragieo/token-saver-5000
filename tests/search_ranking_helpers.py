@@ -1,4 +1,4 @@
-"""Shared helpers for setting the search ranking in all modules that import it."""
+"""Helpers that set the search ranking in all modules that read it."""
 
 from __future__ import annotations
 

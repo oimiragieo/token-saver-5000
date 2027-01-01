@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = REPO_ROOT / "requirements.txt"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-# package -> (limit, reason). Add packages whose API the code calls directly.
+# Each package with its limit and the reason. Add packages whose API the code calls directly.
 MUST_BE_CAPPED: dict[str, tuple[str, str]] = {
     "mcp": (
         "<2",
@@ -25,7 +25,7 @@ MUST_BE_CAPPED: dict[str, tuple[str, str]] = {
 
 
 def _requirement_lines(path: Path) -> list[str]:
-    """Non-comment, non-blank lines, with inline comments stripped."""
+    """Return the lines that contain a requirement, without comments."""
     out = []
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip().strip(",").strip('"').strip("'")

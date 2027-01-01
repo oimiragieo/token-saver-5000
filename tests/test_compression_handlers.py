@@ -1,6 +1,6 @@
 """Tests for the MCP handlers of the compression tools.
 
-The managers are mocks and no files are read, so the tests cover only the handlers.
+The compressor and the managers are mocks, so the tests cover only the handlers.
 """
 
 import json
@@ -12,32 +12,24 @@ import pytest
 from src.handlers import compression_handlers as ch
 from src.semantic_compressor import FidelityLevel
 
-# ===========================
-# Test Handler Functions
-# ===========================
-
 
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
 @patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngest:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
         self.mock_persistence = Mock()
         self.mock_resource_manager = Mock()
         self.mock_sync_manager = Mock()
         self.mock_version_manager = Mock()
 
-        # Configure resource manager to allow ingestion by default
         self.mock_resource_manager.check_document_size_async = AsyncMock(return_value=(True, ""))
         self.mock_resource_manager.register_document_async = AsyncMock()
 
-        # Configure version manager async wrappers
         self.mock_version_manager.add_version_async = AsyncMock()
         self.mock_version_manager.delete_versions_async = AsyncMock()
 
-        # Configure compressor to return mock skeleton (async method)
         self.mock_skeleton = Mock()
         self.mock_skeleton.total_nodes = 10
         self.mock_skeleton.total_tokens = 1000
@@ -49,11 +41,9 @@ class TestHandleIngest:
         self.mock_compressor.file_metadata = {}
         self.mock_compressor.chunks = {}
 
-        # Configure persistence to succeed
         self.mock_persistence.save_document.return_value = True
         self.mock_persistence.save_file_sync_metadata.return_value = True
 
-        # Configure sync manager
         self.mock_sync_manager.export_metadata.return_value = []
 
         self.context = {
@@ -69,7 +59,6 @@ class TestHandleIngest:
     async def test_successful_ingestion(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Test successful document ingestion."""
         args = {
             "text": "This is a test document with enough content to be meaningful.",
             "file_id": "test_doc",
@@ -86,10 +75,8 @@ class TestHandleIngest:
 
             result = await ch.handle_ingest(self.context, args)
 
-        # Verify compressor.ingest_file_async was called
         self.mock_compressor.ingest_file_async.assert_called_once()
 
-        # Parse JSON result and verify success
         import json
 
         data = json.loads(result)
@@ -101,7 +88,6 @@ class TestHandleIngest:
     async def test_empty_text_raises_error(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Test that empty text raises validation error."""
         args = {"text": "", "file_id": "doc1"}
 
         with pytest.raises(ValueError) as exc_info:
@@ -113,7 +99,7 @@ class TestHandleIngest:
     async def test_too_short_text_raises_error(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Test that text < 20 chars raises error."""
+        """A text needs at least 20 characters."""
         args = {"text": "Too short", "file_id": "doc1"}
 
         with pytest.raises(ValueError) as exc_info:
@@ -125,7 +111,6 @@ class TestHandleIngest:
     async def test_resource_limit_exceeded(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Test that exceeding resource limits raises error."""
         self.mock_resource_manager.reserve_document_async = AsyncMock(
             return_value=(None, "Document exceeds limit")
         )
@@ -171,7 +156,7 @@ class TestHandleIngest:
     async def test_ingest_awaits_async_file_sync_metadata_save(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Async persistence hooks should be awaited when provided as coroutines."""
+        """save_file_sync_metadata can be a coroutine function, which the handler awaits."""
         self.mock_persistence.save_file_sync_metadata = AsyncMock(return_value=True)
         args = {
             "text": "This is a test document with enough content to be meaningful.",
@@ -199,7 +184,7 @@ class TestHandleIngest:
     async def test_file_url_happy_path_stamps_source_url(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """When file_url is supplied, the fetched text is ingested and source_url is stamped."""
+        """The text behind file_url is ingested, and the response contains source_url."""
         fetched_text = "This is a remote document with enough content to be meaningful."
         with (
             patch(
@@ -229,7 +214,6 @@ class TestHandleIngest:
     async def test_text_and_file_url_both_raises_error(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Providing both text and file_url must raise a ValueError."""
         with pytest.raises(ValueError, match="mutually exclusive"):
             await ch.handle_ingest(
                 self.context,
@@ -244,7 +228,7 @@ class TestHandleIngest:
     async def test_file_url_fetch_failure_propagates_error_code(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """A URLFetchError from fetch_url must surface as a ValueError with the code."""
+        """The message of the ValueError contains the code of the URLFetchError."""
         from src.url_fetcher import URLFetchError
 
         async def _raise(*a, **kw):
@@ -259,7 +243,7 @@ class TestHandleIngest:
 
 
 def _make_async_return(value):
-    """Return an async function that returns *value* when awaited."""
+    """Return a coroutine that returns the value."""
 
     async def _inner(*args, **kwargs):
         return value
@@ -271,7 +255,7 @@ def _make_async_return(value):
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
 @patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngestF4ChunkingStrategy:
-    """Structured markdown selects chunking_strategy="fixed" automatically."""
+    """Structured Markdown selects chunking_strategy="fixed" automatically."""
 
     def setup_method(self):
         self.mock_compressor = Mock()
@@ -350,7 +334,6 @@ class TestHandleIngestF4ChunkingStrategy:
         data = json.loads(result)
         assert data["status"] == "success"
         assert data["chunking_strategy_used"] == "auto-detected: fixed"
-        # Compressor must be called with chunking_strategy="fixed"
         call_kwargs = self.mock_compressor.ingest_file_async.call_args
         assert call_kwargs.kwargs.get("chunking_strategy") == "fixed" or (
             len(call_kwargs.args) >= 4 and call_kwargs.args[3] == "fixed"
@@ -360,7 +343,7 @@ class TestHandleIngestF4ChunkingStrategy:
     async def test_plain_prose_uses_auto_strategy(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Plain prose without headings or list items stays 'auto'."""
+        """Prose without headings and list items keeps the strategy 'auto'."""
         prose_text = (
             "The quick brown fox jumps over the lazy dog. "
             "This is a plain prose paragraph without any structure. "
@@ -476,7 +459,6 @@ class TestHandleIngestRecordsSavings:
 
         # A separate session, because other tests use "default".
         unique_session = f"savings-{uuid.uuid4().hex[:8]}"
-        # Drop any prior state for this session.
         toh._savings_trackers.pop(unique_session, None)
 
         args = {
@@ -493,7 +475,7 @@ class TestHandleIngestRecordsSavings:
             unique_session in toh._savings_trackers
         ), "handle_ingest must create a SavingsTracker for the session_id it receives."
         tracker = toh._savings_trackers[unique_session]
-        events = tracker._events  # No public accessor; _events list is the source of truth.
+        events = tracker._events  # The tracker has no public method for its events.
         assert (
             len(events) == 1
         ), f"expected 1 recorded event after one ingest call, got {len(events)}"
@@ -519,7 +501,8 @@ class TestHandleIngestRecordsSavings:
         }
 
         with self._make_advisor_patch():
-            # Simulate tracker.record() raising — patch the lazy import target:
+            # The handler imports _get_tracker when it is called, so it is patched in its own
+            # module.
             with patch(
                 "src.handlers.token_optimization_handlers._get_tracker",
                 side_effect=RuntimeError("simulated tracker failure"),
@@ -537,8 +520,6 @@ class TestHandleIngestRecordsSavings:
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
 @patch("src.handlers.compression_handlers_read.validate_token_count")
 class TestHandleIngestF6InlineQuery:
-    """Tests for the optional query parameter of handle_ingest."""
-
     def setup_method(self):
         self.mock_compressor = Mock()
         self.mock_persistence = Mock()
@@ -593,7 +574,6 @@ class TestHandleIngestF6InlineQuery:
     async def test_without_query_no_query_skeleton_field(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """Without a query the response has no query_skeleton key."""
         args = {
             "text": "This is a plain document with enough content to be indexed.",
             "file_id": "no_query_doc",
@@ -610,11 +590,10 @@ class TestHandleIngestF6InlineQuery:
     async def test_with_query_pipeline_returns_skeleton_response_object_serializes_cleanly(
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
-        """query_skeleton is a flat dict of scalars.
+        """query_skeleton contains the fields of the skeleton, not the object itself.
 
-        run_read_skeleton_pipeline() returns a SkeletonResponse dataclass in
-        ``["final_skeleton"]``, which json.dumps cannot serialize. The handler must project its
-        fields instead of passing the pipeline result through.
+        run_read_skeleton_pipeline() returns a SkeletonResponse dataclass in ``["final_skeleton"]``,
+        which json.dumps cannot serialize, so the handler must copy its fields.
         """
         from src.semantic_compressor import SkeletonResponse
 
@@ -669,8 +648,6 @@ class TestHandleIngestF6InlineQuery:
             ):
                 result = await ch.handle_ingest(self.context, args)
 
-        # Round-trip through json.loads so a non-serializable embedded object
-        # would surface here too.
         data = json.loads(result)
 
         assert data["status"] == "success"
@@ -694,12 +671,11 @@ class TestHandleIngestF6InlineQuery:
         assert qs["skeleton_tokens"] == 250
         assert qs["selection_mode_resolved"] == "query_guided"
 
-        # The full pipeline trace is projected to scalars under qs["pipeline"]:
+        # The stages of the pipeline are listed under "pipeline".
         assert qs["pipeline"]["final_stage"] == "query_guided"
         assert qs["pipeline"]["stage_count"] == 2
         assert len(qs["pipeline"]["stages"]) == 2
 
-        # The raw pipeline key must not appear.
         assert "final_skeleton" not in qs
 
     @pytest.mark.asyncio
@@ -707,7 +683,7 @@ class TestHandleIngestF6InlineQuery:
         self, mock_validate_token, mock_validate_nodes, mock_validate_file
     ):
         """query_skeleton is left out if the document has fewer than 3 nodes."""
-        self.mock_skeleton.total_nodes = 2  # too small
+        self.mock_skeleton.total_nodes = 2  # Fewer than 3
         args = {
             "text": "This is a document with enough content to be indexed for the query.",
             "file_id": "small_query_doc",
@@ -850,11 +826,9 @@ class TestHandleReadSkeletonRecordsSavings:
 @patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleReadSkeleton:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
         self.mock_sync_manager = Mock()
 
-        # Create proper mock for _generate_skeleton (which returns a skeleton object)
         mock_skeleton = Mock()
         mock_skeleton.file_id = "doc1"
         mock_skeleton.total_nodes = 10
@@ -862,7 +836,7 @@ class TestHandleReadSkeleton:
         mock_skeleton.skeleton_tokens = 100
         mock_skeleton.compression_ratio = 10.0
         mock_skeleton.skeleton_text = "Mock skeleton text"
-        mock_skeleton.node_map = {}  # JSON serializable
+        mock_skeleton.node_map = {}  # A Mock cannot be serialized as JSON.
         self.mock_compressor._generate_skeleton.return_value = mock_skeleton
         self.mock_sync_manager.file_metadata = {}
 
@@ -878,19 +852,18 @@ class TestHandleReadSkeleton:
         result = await ch.handle_read_skeleton(self.context, args)
 
         self.mock_compressor._generate_skeleton.assert_called_once_with("doc1")
-        # Handler returns JSON
         data = json.loads(result)
         assert data["file_id"] == "doc1"
         assert data["skeleton_text"] == "Mock skeleton text"
         assert data["compression_ratio"] == 10.0
-        # The default is "auto". Without chunks (Mock) it resolves to the baseline.
+        # The default is "auto", which selects the baseline if there is no text to examine.
         assert data["selection_mode"] == "auto"
         assert data["pipeline"]["final_stage"] == "baseline"
         assert data["pipeline"]["stages"][0]["name"] == "baseline"
 
     @pytest.mark.asyncio
     async def test_query_guided_mode_calls_query_skeleton(self, mock_validate_file):
-        """Test query-guided selection mode passes query to compressor."""
+        """The second stage passes the query to the compressor."""
         args = {"file_id": "doc1", "selection_mode": "query_guided", "query": "error correction"}
 
         result = await ch.handle_read_skeleton(self.context, args)
@@ -907,7 +880,7 @@ class TestHandleReadSkeleton:
 
     @pytest.mark.asyncio
     async def test_evidence_aware_mode_adds_evidence_payload(self, mock_validate_file):
-        """Test evidence-aware mode calls retrieve_evidence and returns evidence diagnostics."""
+        """All three stages run, and the response contains the evidence."""
         self.mock_compressor.retrieve_evidence.return_value = SimpleNamespace(
             sufficient=True,
             best_score=0.91,
@@ -959,7 +932,6 @@ class TestHandleReadSkeleton:
 
     @pytest.mark.asyncio
     async def test_staleness_warning_shown(self, mock_validate_file):
-        """Test that staleness warning is shown when file changed."""
         self.mock_sync_manager.file_metadata = {"doc1": {}}
         self.mock_sync_manager.check_file_sync.return_value = {
             "in_sync": False,
@@ -973,7 +945,6 @@ class TestHandleReadSkeleton:
 
         result = await ch.handle_read_skeleton(self.context, args)
 
-        # Handler returns JSON with staleness_warning
         data = json.loads(result)
         assert "staleness_warning" in data
         assert data["staleness_warning"]["is_stale"] is True
@@ -997,18 +968,15 @@ class TestHandleModulateRegionSingularNodeId:
 
     @pytest.mark.asyncio
     async def test_singular_node_id_wraps_to_list(self, mock_validate_nodes):
-        """node_id="x" must wrap to [x] and call modulate_region with the list."""
         result = await ch.handle_modulate_region(
             self.context,
             {"node_id": "doc_a_n0", "fidelity_level": "RAW"},
         )
-        # The single id is passed on as a list.
         mock_validate_nodes.assert_called_once_with(["doc_a_n0"], self.context)
         assert "expanded content" in result or "doc_a_n0" in result
 
     @pytest.mark.asyncio
     async def test_plural_node_ids_unchanged_canonical_path(self, mock_validate_nodes):
-        """node_ids=[...] is accepted."""
         await ch.handle_modulate_region(
             self.context,
             {"node_ids": ["doc_a_n0", "doc_a_n1"], "fidelity_level": "RAW"},
@@ -1017,7 +985,6 @@ class TestHandleModulateRegionSingularNodeId:
 
     @pytest.mark.asyncio
     async def test_both_singular_and_plural_prefers_plural_canonical(self, mock_validate_nodes):
-        """If both `node_ids` and `node_id` are passed, `node_ids` is used."""
         await ch.handle_modulate_region(
             self.context,
             {
@@ -1030,7 +997,6 @@ class TestHandleModulateRegionSingularNodeId:
 
     @pytest.mark.asyncio
     async def test_neither_node_id_nor_node_ids_raises_clear_error(self, mock_validate_nodes):
-        """Calling with neither must raise a ValueError with actionable [TIP]."""
         with pytest.raises(ValueError) as exc:
             await ch.handle_modulate_region(self.context, {"fidelity_level": "RAW"})
         msg = str(exc.value)
@@ -1041,7 +1007,6 @@ class TestHandleModulateRegionSingularNodeId:
 @patch("src.handlers.compression_handlers_read.validate_node_ids")
 class TestHandleModulateRegion:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
         self.mock_sync_manager = Mock()
 
@@ -1070,7 +1035,6 @@ class TestHandleModulateRegion:
 
     @pytest.mark.asyncio
     async def test_default_fidelity_is_raw(self, mock_validate_nodes):
-        """Test that default fidelity is RAW when not specified."""
         args = {"node_ids": ["doc1_n0"]}
 
         await ch.handle_modulate_region(self.context, args)
@@ -1080,7 +1044,7 @@ class TestHandleModulateRegion:
 
     @pytest.mark.asyncio
     async def test_invalid_fidelity_level_raises_error(self, mock_validate_nodes):
-        """Test that invalid fidelity level raises error with suggestions."""
+        """The message lists the valid levels."""
         args = {
             "node_ids": ["doc1_n0"],
             "fidelity_level": "SUPER_DETAILED",
@@ -1096,7 +1060,7 @@ class TestHandleModulateRegion:
 
     @pytest.mark.asyncio
     async def test_retrieval_history_tracked(self, mock_validate_nodes):
-        """Test that retrieval history is tracked for blind spot detection."""
+        """The handler records the expanded nodes of each document."""
         args = {
             "node_ids": ["doc1_n0", "doc1_n1"],
             "fidelity_level": "RAW",
@@ -1110,7 +1074,6 @@ class TestHandleModulateRegion:
 
 class TestHandleSearchSemantic:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
 
         mock_node_0 = Mock()
@@ -1119,7 +1082,7 @@ class TestHandleSearchSemantic:
         mock_node_0.metadata = {"tokens": 50}
 
         self.mock_compressor.chunks = {"doc1_n0": mock_node_0}
-        # search_semantic_with_scores returns (node_id, similarity_score) tuples
+        # Pairs of node ID and similarity
         self.mock_compressor.search_semantic_with_scores.return_value = [("doc1_n0", 0.87)]
         self.mock_compressor._generate_summary.side_effect = lambda text, max_length: text[
             :max_length
@@ -1137,18 +1100,15 @@ class TestHandleSearchSemantic:
             "quantum computing", None, 5
         )
 
-        # Handler returns JSON
         data = json.loads(result)
         assert data["query"] == "quantum computing"
         assert data["total_results"] == 1
         assert len(data["results"]) == 1
         assert data["results"][0]["node_id"] == "doc1_n0"
-        # Now includes similarity score
         assert data["results"][0]["similarity"] == 0.87
 
     @pytest.mark.asyncio
     async def test_search_with_custom_top_k(self):
-        """Test search with custom top_k parameter."""
         args = {"query": "test query", "top_k": 10}
 
         await ch.handle_search_semantic(self.context, args)
@@ -1189,8 +1149,6 @@ class TestHandleSearchSemantic:
 
 
 class TestSearchSemanticOutputFields:
-    """Schema tests for search_semantic output field docs."""
-
     def test_search_semantic_output_fields_include_result_paths(self):
         output_fields = ch.get_search_semantic_output_fields()
         assert "query" in output_fields
@@ -1201,8 +1159,6 @@ class TestSearchSemanticOutputFields:
 
 
 class TestReadSkeletonOutputFields:
-    """Schema tests for read_skeleton output field docs."""
-
     def test_read_skeleton_output_fields_include_optional_paths(self):
         output_fields = ch.get_read_skeleton_output_fields()
         assert "file_id" in output_fields
@@ -1213,8 +1169,6 @@ class TestReadSkeletonOutputFields:
 
 
 class TestIngestOutputFields:
-    """Schema tests for ingest_context output field docs."""
-
     def test_ingest_output_fields_include_estimate_paths(self):
         output_fields = ch.get_ingest_context_output_fields()
         assert "status" in output_fields
@@ -1225,8 +1179,6 @@ class TestIngestOutputFields:
 
 
 class TestRecommendFidelityOutputFields:
-    """Schema tests for recommend_fidelity output field docs."""
-
     def test_recommend_fidelity_output_fields_include_key_paths(self):
         output_fields = ch.get_recommend_fidelity_output_fields()
         assert "recommended_level" in output_fields
@@ -1239,13 +1191,11 @@ class TestRecommendFidelityOutputFields:
 
 class TestHandleGetStats:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
         self.context = {"compressor": self.mock_compressor}
 
     @pytest.mark.asyncio
     async def test_get_stats_for_specific_file(self):
-        """Test getting stats for a specific file."""
         self.mock_compressor.get_stats.return_value = {
             "total_nodes": 10,
             "total_edges": 25,
@@ -1264,7 +1214,6 @@ class TestHandleGetStats:
 
     @pytest.mark.asyncio
     async def test_get_global_stats(self):
-        """Test getting global stats (all files)."""
         self.mock_compressor.get_stats.return_value = {
             "total_files": 3,
             "total_nodes": 50,
@@ -1281,13 +1230,11 @@ class TestHandleGetStats:
 
 class TestHandleListDocuments:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
         self.context = {"compressor": self.mock_compressor}
 
     @pytest.mark.asyncio
     async def test_list_documents_when_empty(self):
-        """Test listing documents when none are ingested."""
         self.mock_compressor.chunks = {}
 
         result = await ch.handle_list_documents(self.context, {})
@@ -1296,7 +1243,6 @@ class TestHandleListDocuments:
 
     @pytest.mark.asyncio
     async def test_list_documents_with_files(self):
-        """Test listing multiple documents."""
         self.mock_compressor.chunks = {"doc1_n0": Mock(), "doc2_n0": Mock()}
         self.mock_compressor.get_stats.return_value = {
             "total_nodes": 2,
@@ -1315,7 +1261,6 @@ class TestHandleListDocuments:
 @patch("src.handlers.compression_handlers_ingest.validate_file_id")
 class TestHandleDeleteDocument:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_compressor = Mock()
         self.mock_compressor.chunks = {"doc1_n0": Mock()}
         self.mock_compressor.graphs = {"doc1": Mock()}
@@ -1328,7 +1273,6 @@ class TestHandleDeleteDocument:
         self.mock_sync_manager = Mock()
         self.mock_sync_manager.export_metadata.return_value = []
 
-        # Async mocks for the resource and version managers
         self.mock_resource_manager = Mock()
         self.mock_resource_manager.unregister_document_async = AsyncMock()
 
@@ -1346,7 +1290,6 @@ class TestHandleDeleteDocument:
 
     @pytest.mark.asyncio
     async def test_delete_without_confirm_shows_warning(self, mock_validate_file):
-        """Test that deletion without confirm=true shows warning."""
         args = {"file_id": "doc1"}
 
         result = await ch.handle_delete_document(self.context, args)
@@ -1356,7 +1299,6 @@ class TestHandleDeleteDocument:
 
     @pytest.mark.asyncio
     async def test_successful_deletion_with_confirm(self, mock_validate_file):
-        """Test successful deletion with confirm=true."""
         args = {"file_id": "doc1", "confirm": True}
 
         result = await ch.handle_delete_document(self.context, args)
@@ -1369,7 +1311,6 @@ class TestHandleDeleteDocument:
 @patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleAdaptToContextWindow:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_adapter = Mock()
         self.mock_adapter.adapt_to_context_window.return_value = "Adapted skeleton"
 
@@ -1391,7 +1332,7 @@ class TestHandleAdaptToContextWindow:
     async def test_invalid_query_priority_raises_error(
         self, mock_validate_file, mock_validate_token
     ):
-        """Test that query_priority outside [0, 1] raises error."""
+        """query_priority must be between 0 and 1."""
         args = {
             "file_id": "doc1",
             "available_tokens": 5000,
@@ -1408,7 +1349,6 @@ class TestHandleAdaptToContextWindow:
 @patch("src.handlers.compression_handlers_read.validate_file_id")
 class TestHandleMultilevelEncode:
     def setup_method(self):
-        """Set up mocks for each test."""
         self.mock_encoder = Mock()
         self.mock_encoder.generate_adaptive_skeleton.return_value = "Multi-level skeleton"
 
@@ -1419,7 +1359,6 @@ class TestHandleMultilevelEncode:
 
     @pytest.mark.asyncio
     async def test_successful_multilevel_encoding(self, mock_validate_file, mock_validate_token):
-        """Test successful multi-level encoding."""
         args = {"file_id": "doc1", "available_tokens": 2000}
 
         result = await ch.handle_multilevel_encode(self.context, args)
@@ -1484,7 +1423,6 @@ class TestHandleRecommendFidelity:
 
     @pytest.mark.asyncio
     async def test_too_low_token_budget_raises_error(self):
-        """Test that unrealistically low token budget raises error."""
         args = {
             "use_case": "question_answering",
             "num_nodes": 3,
@@ -1511,8 +1449,6 @@ class TestHandleRecommendFidelity:
 
 
 class TestValidationHelpers:
-    """Targeted tests for validation helper edge cases."""
-
     def test_validate_node_ids_preserves_file_id_with_non_index_n_segment(self):
         context = {"compressor": Mock()}
         context["compressor"].chunks = {"design_notes_n0": Mock(), "design_notes_n1": Mock()}
@@ -1525,19 +1461,12 @@ class TestValidationHelpers:
         assert "file 'design'" not in error_msg
 
 
-# ===========================
-# Test Count Summary
-# ===========================
-
-
-# --- Path confinement (CWE-22) ---
+# Confinement of directories to the allowed paths (CWE-22)
 
 
 @pytest.mark.asyncio
 async def test_compress_codebase_rejects_out_of_tree_directory():
-    """compress_codebase must confine `directory` to cwd+home via PathValidator,
-    returning an error rather than enumerating an arbitrary server dir.
-    """
+    """The directory must be inside a directory that PathValidator allows."""
     import json as _json
 
     from src.handlers import compression_handlers as ch
@@ -1552,7 +1481,7 @@ async def test_compress_codebase_rejects_out_of_tree_directory():
 
 @pytest.mark.asyncio
 async def test_search_code_rejects_out_of_tree_directory():
-    """search_code must confine `directory` to cwd+home via PathValidator."""
+    """search_code accepts the same directories as compress_codebase."""
     import json as _json
 
     from src.handlers import compression_handlers as ch

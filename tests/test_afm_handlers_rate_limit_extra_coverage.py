@@ -1,11 +1,10 @@
-"""Additional tests for the rate limits of the AFM handlers."""
+"""The AFM handlers report an exceeded rate limit."""
 
 from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 
 def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
     compressor = MagicMock()
     compressor.chunks = {}
     compressor.graphs = {}
@@ -31,8 +30,6 @@ def _make_mock_context(**overrides):
 
 
 class TestAFMHandlersRateLimit:
-    """Cover rate limit paths in AFM handlers."""
-
     @pytest.mark.asyncio
     async def test_afm_add_message_rate_limit(self):
         from src.handlers.afm_handlers import handle_afm_add_message, RATE_LIMITERS

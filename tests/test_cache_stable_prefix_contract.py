@@ -1,8 +1,8 @@
-"""cache_stable_prefix never depends on the query.
+"""``cache_stable_prefix`` never depends on the query.
 
-Clients cache this text. If the skeleton without a query is not in the in-process cache, for
-example after a restart, it must be generated again. The skeleton for the query must not be
-returned in its place.
+Clients cache this text. If the skeleton without a query is not in the in-process cache, for example
+after a restart, it must be generated again. The skeleton for the query must not be returned in its
+place.
 """
 
 import json
@@ -16,7 +16,7 @@ from tests.test_onnx_torch_free_path import _model_is_cached
 
 
 class _FakeSkeletonResponse:
-    """Minimal stand-in for SkeletonResponse -- JSON-serializable fields only."""
+    """The fields of SkeletonResponse that the handler reads."""
 
     def __init__(self, skeleton_text: str):
         self.skeleton_text = skeleton_text
@@ -30,7 +30,7 @@ class _FakeSkeletonResponse:
 class _FakeCompressor:
     """A compressor whose skeleton text contains the query.
 
-    `_baseline_skeleton_cache` is empty, as after a restart.
+    ``_baseline_skeleton_cache`` is empty, as after a restart.
     """
 
     def __init__(self):
@@ -38,9 +38,7 @@ class _FakeCompressor:
 
     def _generate_skeleton(self, file_id, query=None, **kwargs):
         if query is None:
-            # The query-free / baseline call.
             return _FakeSkeletonResponse(f"BASELINE::{file_id}")
-        # Query-conditioned call -- different text per query, by construction.
         return _FakeSkeletonResponse(f"QUERY::{file_id}::{query}")
 
 
@@ -76,7 +74,7 @@ class TestCacheStablePrefixContract:
         assert (
             data_a["cache_stable_prefix"] == data_b["cache_stable_prefix"]
         ), "cache_stable_prefix differs between two queries when the cache is empty"
-        # It is the skeleton that was generated without a query.
+        # This skeleton was generated without a query.
         assert data_a["cache_stable_prefix"] == "BASELINE::doc1"
 
     @pytest.mark.asyncio
@@ -104,7 +102,7 @@ class TestCacheStablePrefixContract:
 
 
 class TestCacheStablePrefixContractRealCompressor:
-    """The same case with a real compressor, whose cached skeleton is removed after ingest."""
+    """The same case with a model, whose cached skeleton is removed after ingest."""
 
     @pytest.mark.skipif(not _model_is_cached(), reason="ONNX model not in the local cache")
     @pytest.mark.asyncio

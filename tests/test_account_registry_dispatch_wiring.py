@@ -1,4 +1,4 @@
-"""End-to-end dispatch wiring tests for per-account registry isolation (DE-C6)."""
+"""Tool calls of one account do not affect the registries and statistics of another account."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ async def test_route_tool_call_invalid_prompt_update_and_deploy_consume_zero_cap
     finally:
         registry_account.reset(token)
 
-    # Full per-account capacity remains available after invalid calls.
+    # Rejected calls do not use capacity of the account.
     for i in range(2):
         await route_tool_call(
             "create_prompt_template",
@@ -152,7 +152,7 @@ async def test_route_tool_call_isolates_savings_trackers_and_dataset_registry(
         assert report_b["total_operations"] == 0
         assert report_b["total_tokens_saved"] == 0
 
-        # Clearing B's in-memory tracker forces reload from SessionJournal; A's DB must not leak.
+        # Without the tracker in memory, the report is read from the journal of the account.
         token_b = registry_account.set("tenant-b")
         try:
             toh._savings_trackers.pop(session_id, None)
