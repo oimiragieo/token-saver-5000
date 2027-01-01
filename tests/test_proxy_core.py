@@ -132,7 +132,7 @@ class TestResponseInterceptor:
 
     def test_intercept_text_pipeline_stages_non_empty_for_large_text(self) -> None:
         """At least one pipeline stage should fire on large text."""
-        interceptor = ResponseInterceptor()
+        interceptor = ResponseInterceptor(refiner_ratio=0.7)
         _, stats = interceptor.intercept_text(LONG_TEXT)
         assert stats.pipeline_stages == ["token_refiner", "meta_tokens"]
 
@@ -145,7 +145,7 @@ class TestResponseInterceptor:
 
     def test_intercept_tool_descriptions_compresses_long_descriptions(self) -> None:
         """Tools with long descriptions should get shorter descriptions."""
-        interceptor = ResponseInterceptor()
+        interceptor = ResponseInterceptor(refiner_ratio=0.6)
         long_desc_tools = [
             {
                 "name": "my_tool",
@@ -362,7 +362,7 @@ class TestProxyConfig:
         assert config.upstream_cwd is None
         assert config.provider == "unknown"
         assert config.enable_schema_compression is False
-        assert config.refiner_ratio == 0.7
+        assert config.refiner_ratio == 1.0
         assert config.enable_meta_tokens is True
 
     def test_custom_values(self) -> None:

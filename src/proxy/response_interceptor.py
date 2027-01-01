@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -16,8 +18,49 @@ from .schema_levels import DEFAULT_BYTE_EXACT_READ_TOOLS, normalize_tool_name
 # expanding small payloads.
 _MIN_COMPRESS_CHARS = 100
 
+_JSON_STRING_OR_SPACE = re.compile(r'("(?:[^"\\]|\\.)*")|\s+')
+_FENCED_CODE = re.compile(r"(^```.*?^```[^\n]*$)", re.DOTALL | re.MULTILINE)
+# Indented lines and lines with such characters are code, data or tables.
+_NOT_PROSE = re.compile(r"^\s|[{}<>=;\\|`$#]|\(\)|::|->|:$")
+
 # Minimum description length before description compression is applied.
 _MIN_DESC_COMPRESS_CHARS = 200
+
+
+def _compact_json(text: str) -> str | None:
+    """Return *text* without insignificant whitespace, or ``None`` if it is not JSON.
+
+    Numbers and strings keep their exact spelling. JSON Lines are returned unchanged.
+    """
+    if text.lstrip()[:1] not in ("{", "["):
+        return None
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        try:
+            for line in text.splitlines():
+                if line.strip():
+                    json.loads(line)
+        except (ValueError, RecursionError):
+            return None
+        return text
+    return _JSON_STRING_OR_SPACE.sub(lambda match: match.group(1) or "", text)
+
+
+def _refine_prose(refiner: TokenRefiner, text: str, ratio: float) -> tuple[str, int]:
+    """Remove filler words from prose lines and keep code, data and the line layout."""
+    removed = 0
+    parts = _FENCED_CODE.split(text)
+    for index in range(0, len(parts), 2):
+        lines = parts[index].split("\n")
+        for number, line in enumerate(lines):
+            if line and not _NOT_PROSE.search(line):
+                refined = refiner.refine(line, target_ratio=ratio)
+                if refined.removed_count:
+                    lines[number] = refined.refined_text
+                    removed += refined.removed_count
+        parts[index] = "\n".join(lines)
+    return "".join(parts), removed
 
 
 @dataclass
@@ -54,13 +97,17 @@ class ResponseInterceptor:
 
     0. :class:`~src.cli_output_optimizer.CLIOutputOptimizer` — CLI output filtering
        (optional, enabled via *enable_cli_filters*).
-    1. :class:`~src.token_refiner.TokenRefiner` — removes low-value filler tokens.
-    2. :class:`~src.meta_tokens.MetaTokenCompressor` — lossless n-gram deduplication.
+    1. :class:`~src.token_refiner.TokenRefiner` — removes filler words from prose
+       (lossy, only with *refiner_ratio* below ``1.0``).
+    2. :class:`~src.meta_tokens.MetaTokenCompressor` — reversible phrase dictionary.
+
+    JSON results only lose insignificant whitespace, so they still parse to the same value.
+    A result that would not get shorter is returned unchanged.
 
     Args:
-        refiner_ratio: Fraction of tokens to keep (0.0–1.0).  Passed to
-            :meth:`~src.token_refiner.TokenRefiner.refine` as *target_ratio*.
-            Default ``0.7`` (keep 70%, remove up to 30% filler).
+        refiner_ratio: Fraction of words to keep in prose.  Filler words include modal
+            verbs such as "may" and "should", so values below ``1.0`` can change the
+            meaning of a text.  Default ``1.0`` (keep everything).
         enable_meta_tokens: Whether to apply the MetaToken stage.  Default ``True``.
         enable_cli_filters: Whether to apply Stage 0 CLI output filtering before
             the token refinement stage.  Default ``False`` to preserve backward
@@ -69,7 +116,7 @@ class ResponseInterceptor:
 
     def __init__(
         self,
-        refiner_ratio: float = 0.7,
+        refiner_ratio: float = 1.0,
         enable_meta_tokens: bool = True,
         enable_cli_filters: bool = False,
         preserve_identifiers: bool = False,
@@ -155,18 +202,25 @@ class ResponseInterceptor:
                 current = cli_result.filtered_text
                 stages.append(f"cli_filter:{cli_result.strategy_applied}")
 
-        # Stage 1: Token refinement
-        refined_result = self._refiner.refine(current, target_ratio=self._refiner_ratio)
-        if refined_result.removed_count > 0:
-            current = refined_result.refined_text
-            stages.append("token_refiner")
+        compact = _compact_json(current)
+        if compact is not None:
+            if len(compact) < len(current):
+                current = compact
+                stages.append("json_whitespace")
+        else:
+            # Stage 1: Token refinement
+            if self._refiner_ratio < 1.0:
+                refined, removed = _refine_prose(self._refiner, current, self._refiner_ratio)
+                if removed:
+                    current = refined
+                    stages.append("token_refiner")
 
-        # Stage 2: Meta-token compression
-        if self._meta is not None:
-            meta_result = self._meta.compress(current)
-            if meta_result.savings_tokens > 0:
-                current = meta_result.compressed_text
-                stages.append("meta_tokens")
+            # Stage 2: Meta-token compression
+            if self._meta is not None:
+                shortened = self._meta.compress(current).compressed_text
+                if len(shortened) < len(current):
+                    current = shortened
+                    stages.append("meta_tokens")
 
         # Stage 3: identifier preservation (opt-in). Extract execution-critical
         # identifiers from the ORIGINAL text and reinject any that compression
@@ -179,6 +233,8 @@ class ResponseInterceptor:
             if reinjected:
                 stages.append(f"identifier_guard:{len(reinjected)}")
 
+        if len(current) >= original_len:
+            current, stages = text, []
         compressed_len = len(current)
         # Rough estimate: 1 token ≈ 4 characters
         tokens_saved = max(0, (original_len - compressed_len) // 4)
@@ -247,7 +303,7 @@ class ResponseInterceptor:
         )
 
     def intercept_tool_descriptions(self, tools: list[dict]) -> list[dict]:
-        """Compress tool description strings (not schemas, just descriptions).
+        """Remove filler words from long tool descriptions when refinement is enabled.
 
         Tool names and ``inputSchema`` fields are never modified.  Only the
         ``description`` field of tools longer than ``_MIN_DESC_COMPRESS_CHARS``
@@ -263,8 +319,7 @@ class ResponseInterceptor:
         for tool in tools:
             new_tool = dict(tool)
             desc = tool.get("description", "")
-            if desc and len(desc) > _MIN_DESC_COMPRESS_CHARS:
-                refined = self._refiner.refine(desc, target_ratio=0.6)
-                new_tool["description"] = refined.refined_text
+            if self._refiner_ratio < 1.0 and desc and len(desc) > _MIN_DESC_COMPRESS_CHARS:
+                new_tool["description"], _ = _refine_prose(self._refiner, desc, self._refiner_ratio)
             result.append(new_tool)
         return result

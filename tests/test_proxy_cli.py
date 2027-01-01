@@ -63,7 +63,7 @@ class TestProxySavingsTracking:
         config = ProxyConfig(upstream_command="python", upstream_args=["-m", "server"])
         assert config.provider == "unknown"
         assert config.enable_schema_compression is False
-        assert config.refiner_ratio == 0.7
+        assert config.refiner_ratio == 1.0
         assert config.enable_meta_tokens is True
 
 

@@ -67,25 +67,51 @@ async def _dispatch_tool_call(
     return CallToolResult.model_validate(payload)
 
 
-def main() -> int:
-    """Run the Token Saver MCP Proxy."""
-    # Import here to avoid loading proxy dependencies at package import time
+def _build_parser():
     import argparse
-    import sys
 
-    from src.proxy.proxy_server import ProxyConfig, ProxyServer
-    from src.proxy.schema_levels import parse_schema_level
+    def ratio(value: str) -> float:
+        number = float(value)
+        if not 0.0 < number <= 1.0:
+            raise argparse.ArgumentTypeError("must be above 0 and at most 1")
+        return number
+
+    def seconds(value: str) -> float:
+        number = float(value)
+        if number < 0:
+            raise argparse.ArgumentTypeError("must not be negative")
+        return number
 
     parser = argparse.ArgumentParser(
-        description="Token Saver MCP Proxy: compress any MCP server's responses",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Token Saver MCP Proxy: shorten the tool results of any MCP server",
+        usage="%(prog)s [options] [--] command [arguments ...]",
+        epilog=(
+            "Arguments after the upstream command are passed on to it, except the options above "
+            "other than --env and --timeout. Put -- before the command to pass on everything."
+        ),
     )
     parser.add_argument("command", help="Upstream MCP server command")
-    parser.add_argument("args", nargs="*", help="Upstream server arguments")
+    parser.add_argument("args", nargs=argparse.REMAINDER, help="Upstream server arguments")
     parser.add_argument(
         "--upstream-cwd",
         default=None,
         help="Working directory for the upstream MCP server subprocess",
+    )
+    parser.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        metavar="NAME[=VALUE]",
+        help=(
+            "Environment variable for the upstream server. NAME alone copies the value from the "
+            "proxy's environment, which keeps secrets out of the process list. Repeatable"
+        ),
+    )
+    parser.add_argument(
+        "--timeout",
+        type=seconds,
+        default=300.0,
+        help="Seconds to wait for an upstream response (default: 300, 0 waits without a limit)",
     )
     parser.add_argument(
         "--provider", default="unknown", help="AI provider hint (anthropic, google, openai)"
@@ -115,51 +141,135 @@ def main() -> int:
     parser.add_argument(
         "--blacklist",
         default="",
-        help="Comma-separated tool names to exclude from routing/discovery",
+        help="Comma-separated tool names to refuse. Takes precedence over every other option",
     )
     parser.add_argument(
         "--whitelist",
         default="",
-        help="Comma-separated tool names to allow (when set, non-core tools outside list are excluded)",
+        help="Comma-separated tool names to allow. When set, every other tool is refused",
     )
     parser.add_argument(
-        "--refiner-ratio", type=float, default=0.7, help="Token refiner keep ratio (0.0-1.0)"
+        "--refiner-ratio",
+        type=ratio,
+        default=1.0,
+        help=(
+            "Share of words to keep in prose results. Values below 1 remove filler words, "
+            "including modal verbs, and can change the meaning (default: 1.0)"
+        ),
     )
     parser.add_argument(
-        "--no-meta-tokens", action="store_true", help="Disable lossless meta-token compression"
+        "--no-meta-tokens", action="store_true", help="Disable the reversible phrase dictionary"
     )
     parser.add_argument("--dry-run", action="store_true", help="Print config and exit")
     parser.add_argument(
         "--verbose", action="store_true", help="Log per-call compression stats to stderr"
     )
+    return parser
 
-    args = parser.parse_args()
 
-    schema_level = parse_schema_level(args.schema_level) if args.schema_level else None
-    pin_tools = [t.strip() for t in args.pin_tools.split(",") if t.strip()]
-    blacklist = [t.strip() for t in args.blacklist.split(",") if t.strip()]
-    whitelist = [t.strip() for t in args.whitelist.split(",") if t.strip()]
+def _upstream_environment(parser, entries: list[str]) -> dict[str, str] | None:
+    import os
+
+    environment: dict[str, str] = {}
+    for entry in entries:
+        name, assigned, value = entry.partition("=")
+        if not name:
+            parser.error(f"--env needs a variable name, got {entry!r}")
+        if not assigned:
+            if name not in os.environ:
+                parser.error(f"--env {name}: this variable is not set")
+            value = os.environ[name]
+        environment[name] = value
+    return environment or None
+
+
+# The proxy has always accepted these after the upstream command as well.
+_TRAILING_OPTIONS = frozenset(
+    "--upstream-cwd --provider --schema-compression --schema-level --max-schema-tokens "
+    "--pin-tools --blacklist --whitelist --refiner-ratio --no-meta-tokens --dry-run "
+    "--verbose".split()
+)
+
+
+def _split_trailing_options(parser, arguments: list[str]) -> tuple[list[str], list[str]]:
+    """Separate proxy options that follow the upstream command from upstream arguments."""
+    own: list[str] = []
+    upstream: list[str] = []
+    remaining = iter(arguments)
+    for argument in remaining:
+        name, assigned, _ = argument.partition("=")
+        if name not in _TRAILING_OPTIONS:
+            upstream.append(argument)
+            continue
+        own.append(argument)
+        takes_value = parser._option_string_actions[name].nargs is None
+        if takes_value and not assigned:
+            own.extend(value for value in [next(remaining, None)] if value is not None)
+    return own, upstream
+
+
+def parse_command_line(arguments: list[str]):
+    """Return the proxy configuration and the parsed options."""
+    from src.proxy.proxy_server import ProxyConfig
+    from src.proxy.schema_levels import parse_schema_level
+
+    parser = _build_parser()
+    if "--" in arguments:
+        split = arguments.index("--")
+        own, upstream = arguments[:split], arguments[split + 1 :]
+        args = parser.parse_args(own + upstream[:1])
+        args.args += upstream[1:]
+    else:
+        args = parser.parse_args(arguments)
+        trailing, upstream = _split_trailing_options(parser, args.args)
+        if trailing:
+            own = arguments[: len(arguments) - len(args.args) - 1]
+            args = parser.parse_args(own + trailing + [args.command])
+            args.args = upstream
+
+    def names(value: str) -> list[str]:
+        return [name.strip() for name in value.split(",") if name.strip()]
+
+    try:
+        schema_level = parse_schema_level(args.schema_level) if args.schema_level else None
+    except ValueError as error:
+        parser.error(str(error))
 
     config = ProxyConfig(
         upstream_command=args.command,
-        upstream_args=args.args or [],
+        upstream_args=args.args,
+        upstream_env=_upstream_environment(parser, args.env),
         upstream_cwd=args.upstream_cwd,
         provider=args.provider,
         enable_schema_compression=args.schema_compression,
         schema_level=schema_level,
         max_schema_tokens=args.max_schema_tokens,
-        pin_tools=pin_tools,
-        blacklist=blacklist,
-        whitelist=whitelist,
+        pin_tools=names(args.pin_tools),
+        blacklist=names(args.blacklist),
+        whitelist=names(args.whitelist),
         refiner_ratio=args.refiner_ratio,
         enable_meta_tokens=not args.no_meta_tokens,
+        # Word removal must not drop paths, error codes and symbols.
+        preserve_identifiers=args.refiner_ratio < 1.0,
     )
+    return config, args
+
+
+def main() -> int:
+    """Run the Token Saver MCP Proxy."""
+    import sys
+
+    from src.proxy.proxy_server import ProxyServer
+
+    config, args = parse_command_line(sys.argv[1:])
 
     if args.dry_run:
         effective = config.effective_schema_level()
         print("Token Saver MCP Proxy (dry-run)")
         print(f"  Upstream: {config.upstream_command} {' '.join(config.upstream_args)}")
         print(f"  Upstream cwd: {config.upstream_cwd or 'inherit'}")
+        print(f"  Upstream environment: {', '.join(config.upstream_env or {}) or 'default'}")
+        print(f"  Timeout: {args.timeout:g} seconds")
         print(f"  Provider: {config.provider}")
         print(f"  Schema compression: {config.enable_schema_compression}")
         print(f"  Schema level: {effective.value if effective else 'none'}")
@@ -176,6 +286,7 @@ def main() -> int:
 
     try:
         import asyncio
+        from datetime import timedelta
 
         from mcp import ClientSession
         from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -188,6 +299,7 @@ def main() -> int:
 
         tracker = SavingsTracker(session_id="proxy", model=args.provider or "default")
         verbose = args.verbose
+        timeout = timedelta(seconds=args.timeout) if args.timeout else None
 
         async def run_proxy():
             server_params = StdioServerParameters(
@@ -197,7 +309,7 @@ def main() -> int:
                 cwd=config.upstream_cwd,
             )
             async with stdio_client(server_params) as (read, write):
-                async with ClientSession(read, write) as session:
+                async with ClientSession(read, write, read_timeout_seconds=timeout) as session:
                     await session.initialize()
                     upstream_tools = [_tool_to_dict(t) async for t in iter_upstream_tools(session)]
                     proxy.setup_schema_compression(upstream_tools)
