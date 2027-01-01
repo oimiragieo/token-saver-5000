@@ -332,8 +332,8 @@ class TestStressTestCompression:
         synth = ExperienceSynthesizer(seed=1)
         comp = Mock()
         skeleton_mock = Mock()
-        skeleton_mock.compression_ratio = 0.5
-        comp.read_skeleton.return_value = skeleton_mock
+        skeleton_mock.compression_ratio = 2.0
+        comp.ingest_file.return_value = skeleton_mock
 
         result = synth.stress_test_compression(comp, iterations=3)
         assert result.test_name == "compression_stress_test"

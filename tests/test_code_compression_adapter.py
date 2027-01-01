@@ -34,6 +34,7 @@ class TestCodeSkeletonWithNodeMap:
             # Manually set up code compressor mock
             mock_code = Mock()
             mock_code.graphs = {"src/main.py": Mock()}
+            mock_code.count_words.return_value = 100
             mock_code.chunks = {
                 "src/main.py::main": Mock(
                     name="main",
@@ -93,6 +94,7 @@ class TestCodeSkeletonWithNodeMap:
             # Use MagicMock with explicit attributes to support slicing
             mock_code = Mock()
             mock_code.graphs = {"src/main.py": Mock()}
+            mock_code.count_words.return_value = 100
             mock_chunk = Mock()
             mock_chunk.name = "main"
             mock_chunk.chunk_type = "function"
@@ -374,6 +376,7 @@ class TestSkeletonTokensDocumentation:
             # Create mock code compressor
             mock_code = Mock()
             mock_code.graphs = {"test.py": Mock()}
+            mock_code.count_words.return_value = 50
             mock_code.chunks = {
                 "test.py::func": Mock(
                     name="func",
@@ -395,6 +398,8 @@ class TestSkeletonTokensDocumentation:
             # skeleton_tokens should be word count of skeleton_text
             expected_word_count = len(skeleton.skeleton_text.split())
             assert skeleton.skeleton_tokens == expected_word_count
+            # The ratio compares two word counts.
+            assert skeleton.compression_ratio == 50 / expected_word_count
 
 
 class TestFidelityLevelBalancedDoesNotExist:
