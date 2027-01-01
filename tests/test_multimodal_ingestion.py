@@ -41,7 +41,7 @@ def test_build_multimodal_request_normalizes_supported_payloads(tmp_path):
 
 
 def test_build_multimodal_request_rejects_video_payloads():
-    with pytest.raises(ValueError, match="not production-ready"):
+    with pytest.raises(ValueError, match="Video files are not supported"):
         build_multimodal_request(
             {"video_items": [{"path": "demo.mp4"}]}, path_validator=MagicMock()
         )

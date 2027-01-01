@@ -46,7 +46,6 @@ logs/
 
 # Testing
 .pytest_cache/
-tests/f11_gac_fixture_harness_receipt.json
 .ruff_cache/
 .coverage
 .coverage.*
@@ -112,13 +111,9 @@ benchmarks/results_*.json
 
 # Tensor-grep index (auto-generated)
 .tg_index
-# Newer tg writes .tensor-grep/ rather than .tg_index. The OUTER repo already
-# ignores this, but a submodule is its own git repo and inherits nothing from
-# it, so an index cache generated while working in here was untracked but
-# perfectly committable. This repo is PUBLIC — a tool cache must not be able
-# to land in it by accident.
+# Directory that newer versions use
 .tensor-grep/
 _tg_refs/
 
-# Persistence layer (v0.2.0+)
+# Default data directory of the server
 .semantic_modulator_data/

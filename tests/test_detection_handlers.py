@@ -368,7 +368,7 @@ class TestHandleDetectHallucination:
         assert "low similarity" in result
         assert "not present in the source document" in result
         assert "Overconfident claims" in result
-        # Verify bullet formatting (uses dashes for enterprise-grade ASCII output)
+        # Lists use dashes.
         assert "  -" in result
 
     @pytest.mark.asyncio

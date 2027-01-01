@@ -1,4 +1,4 @@
-"""Contract tests for enterprise package layout scaffolding."""
+"""Tests for the modules of the package ``semantic_modulator``."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def test_bootstrap_wrapper_exposes_server_factory():
     assert server.__class__.__name__ == "SemanticModulatorServer"
 
 
-def test_server_uses_enterprise_tooling_gateway(monkeypatch):
+def test_server_uses_the_tooling_gateway(monkeypatch):
     server_module = importlib.import_module("src.server")
     called: dict[str, str] = {}
 

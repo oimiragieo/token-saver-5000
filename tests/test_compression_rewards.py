@@ -396,7 +396,7 @@ class TestProgressiveRewardShaper:
         shaper = ProgressiveRewardShaper(total_phases=4)
         weights = shaper.get_weights_for_phase(0)
 
-        # Phase 0 should prioritize schema
+        # The first phase gives the schema a high weight.
         assert weights[RewardComponent.SCHEMA] > weights[RewardComponent.SEMANTIC]
 
     def test_final_phase(self):
@@ -404,7 +404,7 @@ class TestProgressiveRewardShaper:
         shaper = ProgressiveRewardShaper(total_phases=4)
         weights = shaper.get_weights_for_phase(3)
 
-        # Phase 3 should prioritize efficiency
+        # The last phase gives the use of memory a high weight.
         assert weights[RewardComponent.MEMORY] >= 0.15
 
     def test_phase_advancement(self):

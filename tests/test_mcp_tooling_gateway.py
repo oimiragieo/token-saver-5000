@@ -1,4 +1,4 @@
-"""Contract tests for MCP tooling gateway in enterprise app layer."""
+"""Tests for the gateway that selects the tools of a profile."""
 
 from __future__ import annotations
 

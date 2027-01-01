@@ -1,20 +1,8 @@
 """
-Rate Limiting Infrastructure for Resource Protection
+Limit the rate of tool calls with token buckets.
 
-This module provides token bucket rate limiting to prevent resource exhaustion
-from unbounded concurrent requests.
-
-Architecture:
-- Token bucket algorithm for smooth rate limiting
-- Async-safe with asyncio locks
-- Configurable rate and burst capacity
-- Automatic token refill based on elapsed time
-
-Best Practices:
-1. Apply rate limiting to resource-intensive operations
-2. Configure rate based on system capacity
-3. Set burst capacity for handling traffic spikes
-4. Monitor rate limit hits for capacity planning
+A bucket holds up to ``capacity`` tokens and receives ``rate`` tokens per second. A call that finds
+too few tokens waits for its turn.
 
 Usage:
     from src.rate_limiter import RateLimiter, RATE_LIMITERS
@@ -101,10 +89,10 @@ class RateLimiter:
             blocking: If True, wait for tokens; if False, return immediately
 
         Returns:
-            True if tokens acquired, False if not blocking and unavailable
+            True
 
         Raises:
-            RateLimitExceededError: If non-blocking and tokens unavailable
+            RateLimitExceededError: If not blocking and too few tokens are available
         """
         # There is no await between reading and writing the state, so the tasks of the
         # event loop cannot interleave here.

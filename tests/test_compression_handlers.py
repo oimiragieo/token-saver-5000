@@ -1558,23 +1558,6 @@ class TestValidationHelpers:
 # ===========================
 # Test Count Summary
 # ===========================
-"""
-Total test count: 71 comprehensive tests
-
-Handler Functions:
-- TestHandleIngest: 4 tests
-- TestHandleReadSkeleton: 2 tests
-- TestHandleModulateRegion: 4 tests
-- TestHandleSearchSemantic: 2 tests
-- TestHandleGetStats: 2 tests
-- TestHandleListDocuments: 2 tests
-- TestHandleDeleteDocument: 2 tests
-- TestHandleAdaptToContextWindow: 2 tests
-- TestHandleMultilevelEncode: 1 test
-- TestHandleRecommendFidelity: 6 tests
-
-Coverage: Targeting 85%+ of compression_handlers.py (842 lines)
-"""
 
 
 # --- Path confinement (CWE-22) ---

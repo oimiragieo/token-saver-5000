@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for Token Saver 5000 MCP Server
 # Builder: full deps + torch (CPU) to export + quantize ONNX
 # Runtime: ONNX-only venv (no torch / sentence-transformers / transformers)
-# Target image size: <600MB (VAL-DOCKER-003)
+# Target image size: below 600 MB
 
 # ==============================================================================
 # Builder Stage: export + quantize ONNX (needs torch + optimum)
