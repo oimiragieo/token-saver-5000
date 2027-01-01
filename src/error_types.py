@@ -1,20 +1,6 @@
-"""
-Custom Exception Types for Reliability Infrastructure
+"""Exceptions for timeouts, circuit breakers, retries and rate limits.
 
-This module defines custom exception types for the reliability infrastructure,
-including timeout errors, circuit breaker errors, retry exhaustion, and rate
-limiting errors.
-
-Architecture:
-- Clear exception hierarchy with base ReliabilityError
-- Specific exceptions for different failure modes
-- Detailed error messages with context
-
-Usage:
-    from src.error_types import OperationTimeoutError, CircuitBreakerOpenError
-
-    raise OperationTimeoutError("embedding_generation", timeout=30.0)
-    raise CircuitBreakerOpenError("persistence", failure_count=5)
+All of them are subclasses of ``ReliabilityError``.
 """
 
 

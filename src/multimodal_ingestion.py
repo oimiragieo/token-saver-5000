@@ -1,4 +1,4 @@
-"""Stable multimodal ingestion and search service."""
+"""Ingest and search documents with text, code, images and transcripts."""
 
 from __future__ import annotations
 

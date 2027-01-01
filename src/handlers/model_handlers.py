@@ -1,4 +1,4 @@
-"""Handlers for provider-aware model optimization surfaces."""
+"""Handlers for model recommendations and cache telemetry."""
 
 from __future__ import annotations
 

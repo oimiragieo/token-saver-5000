@@ -1,4 +1,4 @@
-"""Tool-profile filtering helpers. Moved verbatim from mcp_core.py."""
+"""Select the tools of a profile."""
 
 from typing import List, Set
 

@@ -1,16 +1,7 @@
-"""
-Batch Compression Manager for Token Saver 5000
+"""Ingest several documents at the same time.
 
-Provides concurrent document ingestion with bounded parallelism,
-progress tracking, and error isolation for enterprise-scale batch operations.
-
-Key Features:
-- Async parallel document ingestion (4× throughput improvement)
-- Bounded concurrency with semaphore-based rate limiting
-- Real-time progress tracking with callbacks
-- Error isolation (one failure doesn't block entire batch)
-- Smart batch embedding (deduplicate and batch-encode similar chunks)
-"""
+A semaphore limits the number of concurrent ingestions. A document that fails does not stop the
+others and can be retried."""
 
 import asyncio
 import logging

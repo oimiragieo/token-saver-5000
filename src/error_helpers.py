@@ -1,22 +1,7 @@
-"""
-Smart Error Message System with Fuzzy Matching
+"""Error messages with suggestions.
 
-This module provides enhanced error messages with "Did you mean?" suggestions
-for common user mistakes like typos in file IDs, node IDs, and enum values.
-
-**Why This Matters:**
-- Users frequently make typos when specifying file_ids, node_ids, fidelity levels
-- Standard errors are unhelpful: "file_id 'quantum_papper' not found"
-- Smart errors suggest corrections: "Did you mean 'quantum_paper'?"
-
-**Features:**
-1. Fuzzy matching using difflib (Python stdlib - no dependencies)
-2. Configurable similarity threshold (default: 0.6 = 60% match)
-3. Multiple suggestion support (top 3 closest matches)
-4. Context-aware error messages with helpful tips
-
-Version: 0.4.1
-Author: Token Saver 5000 Team
+The messages suggest similar values, for example "Did you mean 'quantum_paper'?" for a misspelled
+file ID, node ID or option.
 """
 
 import difflib

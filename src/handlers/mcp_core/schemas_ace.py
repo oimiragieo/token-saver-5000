@@ -1,4 +1,4 @@
-"""ACE tool definitions."""
+"""Definitions of the tools for ACE playbooks."""
 
 from mcp.types import Tool
 
@@ -8,10 +8,9 @@ ACE_TOOLS: list = [
     Tool(
         name="ace_generate",
         description=(
-            "[AFM] ACE GENERATE: Generate reasoning trajectory for a task using ACE playbook. "
-            "Produces step-by-step reasoning that applies relevant bullets from the playbook. "
-            "Each step includes relevant guidelines, reasoning, and confidence scores. "
-            "Use this to guide semantic node selection and compression decisions."
+            "Select the guidelines of a playbook that match a task and return them as numbered "
+            "steps with confidence values. The text of the steps comes from templates. No "
+            "language model is called."
         ),
         inputSchema={
             "type": "object",
@@ -19,19 +18,19 @@ ACE_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "task": {
                     "type": "string",
-                    "description": "The task or query to reason about",
+                    "description": "The task",
                 },
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
                 "max_steps": {
                     "type": "integer",
-                    "description": "Maximum trajectory steps (default: 5)",
+                    "description": "Maximum number of steps (default: 5)",
                 },
                 "top_k_bullets": {
                     "type": "integer",
-                    "description": "Bullets to consider per step (default: 5)",
+                    "description": "Number of guidelines per step (default: 5)",
                 },
             },
             "required": ["task"],
@@ -40,10 +39,8 @@ ACE_TOOLS: list = [
     Tool(
         name="ace_reflect",
         description=(
-            "[ANALYZE] ACE REFLECT: Extract insights from a reasoning trajectory. "
-            "Analyzes what worked (successes) and what didn't (failures) to formulate new bullets. "
-            "Returns insights with confidence scores and reasoning. "
-            "Use after completing a task to learn and improve the playbook."
+            "Derive insights from the steps of ace_generate and the outcome of the task. The "
+            "insights come from templates. No language model is called."
         ),
         inputSchema={
             "type": "object",
@@ -51,20 +48,20 @@ ACE_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "trajectory": {
                     "type": "array",
-                    "description": "Generated reasoning trajectory from ace_generate",
+                    "description": "Steps that ace_generate returned",
                     "items": {"type": "object"},
                 },
                 "outcome": {
                     "type": "string",
-                    "description": "What actually happened (result description)",
+                    "description": "Description of the result",
                 },
                 "success": {
                     "type": "boolean",
-                    "description": "Whether the trajectory led to success",
+                    "description": "Whether the task succeeded",
                 },
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
             },
             "required": ["trajectory", "outcome", "success"],
@@ -73,10 +70,9 @@ ACE_TOOLS: list = [
     Tool(
         name="ace_curate",
         description=(
-            "[CURATE] ACE CURATE: Integrate insights into playbook via delta updates. "
-            "Applies incremental changes (add/update/remove bullets) with semantic deduplication. "
-            "Prevents context collapse through grow-and-refine strategy. "
-            "Use after reflecting to evolve the playbook."
+            "Add insights from ace_reflect to the playbook. Insights that are similar to an "
+            "existing guideline update that guideline. If the playbook exceeds max_bullets, the "
+            "guidelines with the lowest scores are removed."
         ),
         inputSchema={
             "type": "object",
@@ -84,16 +80,16 @@ ACE_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "insights": {
                     "type": "array",
-                    "description": "Insights from ace_reflect",
+                    "description": "Insights that ace_reflect returned",
                     "items": {"type": "object"},
                 },
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
                 "max_bullets": {
                     "type": "integer",
-                    "description": "Maximum bullets (triggers pruning if exceeded)",
+                    "description": "Maximum number of guidelines. The ones with the lowest scores are removed",
                 },
             },
             "required": ["insights"],
@@ -102,10 +98,8 @@ ACE_TOOLS: list = [
     Tool(
         name="ace_grow_context",
         description=(
-            "[ADD] ACE GROW: Manually add bullets to playbook (grow operation). "
-            "Directly insert principles, strategies, tactics, constraints, or preferences. "
-            "Use to seed domain-specific knowledge or codify team standards. "
-            "Each bullet gets an embedding for semantic operations."
+            "Add guidelines to the playbook: principles, strategies, tactics, constraints or "
+            "preferences."
         ),
         inputSchema={
             "type": "object",
@@ -113,7 +107,7 @@ ACE_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "bullets": {
                     "type": "array",
-                    "description": "Bullets to add",
+                    "description": "Guidelines to add",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -141,7 +135,7 @@ ACE_TOOLS: list = [
                 },
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
             },
             "required": ["bullets"],
@@ -149,32 +143,27 @@ ACE_TOOLS: list = [
     ),
     Tool(
         name="ace_refine_context",
-        description=(
-            "[ACE] ACE REFINE: Update bullet performance based on feedback (refine operation). "
-            "Adjusts confidence scores for specific bullets based on success/failure. "
-            "Use to reinforce successful patterns or penalize failed approaches. "
-            "Enables continuous improvement of the playbook."
-        ),
+        description=("Raise or lower the confidence of guidelines after a success or a failure."),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
                 "bullet_ids": {
                     "type": "array",
-                    "description": "Bullet IDs to update",
+                    "description": "IDs of the guidelines",
                     "items": {"type": "string"},
                 },
                 "success": {
                     "type": "boolean",
-                    "description": "Whether these bullets led to success",
+                    "description": "Whether the guidelines led to success",
                 },
                 "confidence_boost": {
                     "type": "number",
-                    "description": "Adjustment amount (default: 0.05)",
+                    "description": "Amount by which the confidence changes (default: 0.05)",
                 },
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
             },
             "required": ["bullet_ids", "success"],
@@ -183,10 +172,8 @@ ACE_TOOLS: list = [
     Tool(
         name="ace_get_playbook",
         description=(
-            "[ACE] ACE GET PLAYBOOK: Retrieve current ACE playbook state. "
-            "Returns all bullets with performance stats, versioning, and delta history. "
-            "Supports filtering by confidence, bullet type, or custom criteria. "
-            "Use to inspect the evolved playbook and understand learned patterns."
+            "Return the guidelines of the playbook with their usage, confidence and recent "
+            "changes. The result can be limited by type and confidence."
         ),
         inputSchema={
             "type": "object",
@@ -194,19 +181,19 @@ ACE_TOOLS: list = [
                 **SCOPE_PROPERTIES,
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
                 "include_embeddings": {
                     "type": "boolean",
-                    "description": "Include bullet embeddings (default: false)",
+                    "description": "Include the embeddings (default: false)",
                 },
                 "min_confidence": {
                     "type": "number",
-                    "description": "Filter bullets below this confidence",
+                    "description": "Leave out guidelines with a lower confidence",
                 },
                 "bullet_type": {
                     "type": "string",
-                    "description": "Filter by bullet type",
+                    "description": "Return only guidelines of this type",
                     "enum": [
                         "principle",
                         "strategy",
@@ -222,23 +209,18 @@ ACE_TOOLS: list = [
     ),
     Tool(
         name="ace_execute_cycle",
-        description=(
-            "[SYNC] ACE EXECUTE CYCLE: Execute complete ACE cycle (Generate -> Reflect -> Curate). "
-            "Convenience tool that combines the three-step ACE process into one call. "
-            "Generates trajectory, reflects on outcome, and curates insights automatically. "
-            "Use for rapid iteration and continuous playbook improvement."
-        ),
+        description=("Run ace_generate, ace_reflect and ace_curate in one call."),
         inputSchema={
             "type": "object",
             "properties": {
                 **SCOPE_PROPERTIES,
                 "task": {
                     "type": "string",
-                    "description": "The task or query",
+                    "description": "The task",
                 },
                 "outcome": {
                     "type": "string",
-                    "description": "What actually happened",
+                    "description": "Description of the result",
                 },
                 "success": {
                     "type": "boolean",
@@ -246,11 +228,11 @@ ACE_TOOLS: list = [
                 },
                 "context_id": {
                     "type": "string",
-                    "description": "ACE context identifier (default: 'default')",
+                    "description": "ID of the playbook (default: 'default')",
                 },
                 "max_trajectory_steps": {
                     "type": "integer",
-                    "description": "Maximum trajectory steps (default: 5)",
+                    "description": "Maximum number of steps (default: 5)",
                 },
             },
             "required": ["task", "outcome", "success"],

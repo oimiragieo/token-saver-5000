@@ -1,8 +1,4 @@
-"""Tool schemas: Memory handlers (mh). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Definitions of the tools for memories."""
 
 from mcp.types import Tool
 

@@ -1,10 +1,7 @@
-"""
-Attention-guided pruning for context compression.
+"""Select the nodes that are most similar to a query.
 
-Based on AttentionRAG (arXiv:2503.10720, 2025) — scores nodes by semantic
-relevance to a query embedding, enabling 6.3x compression with better
-quality than blind ratio-based pruning.
-"""
+The idea comes from AttentionRAG (arXiv:2503.10720). This module uses the similarity of embeddings,
+not the attention of a language model."""
 
 import math
 from typing import Dict, List

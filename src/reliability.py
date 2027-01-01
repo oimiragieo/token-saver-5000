@@ -1,36 +1,13 @@
-"""
-Reliability Infrastructure for Production MCP Server
-
-This module provides production-ready reliability patterns including:
-- Configurable timeouts to prevent server hangs
-- Circuit breakers to prevent cascading failures
-- Retry logic with exponential backoff for transient errors
-
-Architecture:
-- TimeoutManager: Wraps async operations with configurable timeouts
-- CircuitBreaker: Prevents cascading failures with CLOSED/OPEN/HALF_OPEN states
-- RetryPolicy: Handles transient errors with exponential backoff
-
-Best Practices:
-1. All async operations should have timeouts (prevents indefinite hangs)
-2. External dependencies should use circuit breakers (fail fast on outages)
-3. Transient errors should be retried (improves resilience)
+"""Timeouts, circuit breakers and retries for asynchronous operations.
 
 Usage:
-    from src.reliability import TimeoutManager, CircuitBreaker, RetryPolicy
+    result = await TimeoutManager.with_timeout(load(), operation="embedding_generation")
 
-    # Timeout example
-    result = await TimeoutManager.with_timeout(
-        async_operation(), operation="embedding_generation"
-    )
-
-    # Circuit breaker example
     breaker = CircuitBreaker(failure_threshold=5, timeout=60.0)
-    result = await breaker.call(risky_function, arg1, arg2)
+    result = await breaker.call(function, argument)
 
-    # Retry example
     policy = RetryPolicy(max_retries=3, base_delay=1.0)
-    result = await policy.execute(flaky_function, arg1, arg2)
+    result = await policy.execute(function, argument)
 """
 
 import asyncio

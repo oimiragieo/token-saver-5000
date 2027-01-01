@@ -1,8 +1,8 @@
-"""Optional local loopback extractive LoRA pruner adapter (Wave 3).
+"""Optional client for a local model that extracts relevant lines.
 
-Enforces strict loopback-only URL validation, intent-budget protection against
-num_ctx overflow (arXiv:2608.24188), segment-level SHA-256 caching, and
-verbatim-identifier extractiveness verification with automatic fallback.
+The client connects only to loopback addresses, keeps the request within the context size of the
+model and caches results by the hash of the text. It uses a result only if the identifiers in it
+occur in the source, and otherwise falls back to the built-in selection.
 """
 
 from __future__ import annotations

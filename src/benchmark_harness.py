@@ -1,11 +1,6 @@
-"""
-Benchmark harness for stable token-savings regression tracking.
+"""Measure the compression of fixed test documents and write a JSON report.
 
-Week 2 modernization objective:
-- fixed benchmark corpus
-- golden token-savings thresholds
-- machine-readable benchmark artifact
-"""
+``benchmark_guard`` compares the report with the stored limits."""
 
 from __future__ import annotations
 
