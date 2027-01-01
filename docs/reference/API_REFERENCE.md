@@ -1,951 +1,198 @@
-# API Reference
+# Python API
 
-**Complete Python API documentation for Token Saver 5000**
+This page describes the Python classes behind the MCP tools. Use them when you build a script or test on top of the engine without an MCP client. Most users do not need this page: the [MCP tools](../guides/MCP_TOOLS_GUIDE.md) are the supported interface.
 
----
+The classes are internal modules in the package `src`. They have no stability guarantee and can change in any release. Pin the version of `gotcontext-server` when you use them.
 
-## Table of Contents
+Install the package as described in [Getting started](../getting-started/GETTING_STARTED.md#install-from-source). The embedding model is downloaded on first use.
 
-- [Core Modules](#core-modules)
-- [SemanticCompressor](#semanticcompressor)
-- [FocusManager (AFM)](#focusmanager-afm)
-- [CodeSemanticCompressor](#codesemanticcompressor)
-- [MultiModalSemanticCompressor](#multimodalsemanticcompressor)
-- [BlindSpotDetector](#blindspotdetector)
-- [MCP Server](#mcp-server)
-- [Utility Modules](#utility-modules)
+## Documents
 
----
-
-## Core Modules
-
-### Module Structure
-
-```
-src/
-├── semantic_compressor.py      # Main document compression
-├── afm.py                      # Adaptive Focus Memory (dialogue)
-├── code_compressor.py          # Code-specific compression
-├── multimodal_compressor.py    # Text + Code + Images
-├── blind_spot_detector.py      # Hallucination detection
-├── scar_compressor.py          # Learnable compression
-├── server.py                   # MCP server
-├── persistence.py              # ChromaDB/JSON storage
-├── resource_manager.py         # Resource limits
-├── adaptive_rate_allocator.py  # Dynamic compression
-├── semantic_ssim.py            # Quality metrics
-└── training_utils.py           # Model training helpers
-```
-
----
-
-## SemanticCompressor
-
-**File:** `src/semantic_compressor.py`
-
-Main class for document compression with 80-95% token reduction.
-
-### Class Definition
-
-```python
-class SemanticCompressor:
-    def __init__(
-        self,
-        model_name: str = "all-MiniLM-L6-v2",
-        similarity_threshold: float = 0.75,
-        skeleton_ratio: float = 0.2
-    )
-```
-
-**Parameters:**
-- `model_name` (str): Sentence transformer model name. Default: `"all-MiniLM-L6-v2"`
-- `similarity_threshold` (float): Cosine similarity threshold for graph edges (0-1). Default: `0.75`
-- `skeleton_ratio` (float): Ratio of anchor nodes to show in skeleton (0-1). Default: `0.2` (20%)
-
-**Attributes:**
-- `model` (SentenceTransformer): Embedding model
-- `chunks` (Dict[str, Chunk]): All ingested chunks (nodes)
-- `graphs` (Dict[str, nx.DiGraph]): Semantic graphs by file_id
-- `file_metadata` (Dict[str, dict]): Metadata by file_id
-
-### Methods
-
-#### `ingest_file()`
-
-Ingest and compress a document into a semantic graph.
-
-```python
-def ingest_file(
-    self,
-    content: str,
-    file_id: str,
-    metadata: Optional[Dict[str, Any]] = None
-) -> IngestionResult
-```
-
-**Parameters:**
-- `content` (str): Raw document text
-- `file_id` (str): Unique identifier (e.g., "paper_1")
-- `metadata` (dict, optional): Custom metadata
-
-**Returns:**
-- `IngestionResult` with fields:
-  - `file_id` (str)
-  - `num_nodes` (int): Number of chunks created
-  - `num_edges` (int): Number of semantic connections
-  - `compression_ratio` (float): Original tokens / skeleton tokens
-  - `token_savings_pct` (float): Percentage reduction
-  - `original_tokens` (int)
-  - `skeleton_tokens` (int)
-  - `processing_time` (float): Seconds
-
-**Example:**
-```python
-from src.semantic_compressor import SemanticCompressor
-
-compressor = SemanticCompressor()
-result = compressor.ingest_file(document_text, "research_paper")
-
-print(f"Compression: {result.compression_ratio:.1f}×")
-print(f"Token savings: {result.token_savings_pct:.1f}%")
-```
-
----
-
-#### `read_skeleton()`
-
-Get compressed skeleton view (80-95% reduction).
-
-```python
-def read_skeleton(
-    self,
-    file_id: str,
-    format: str = "text"
-) -> str
-```
-
-**Parameters:**
-- `file_id` (str): Document identifier
-- `format` (str): Output format ("text", "json", "markdown"). Default: "text"
-
-**Returns:**
-- `str`: Formatted skeleton showing anchor nodes and hidden node count
-
-**Example:**
-```python
-skeleton = compressor.read_skeleton("research_paper")
-print(skeleton)
-# Output:
-# ⭐ research_paper_n0: Introduction to Quantum Computing
-# ⭐ research_paper_n5: Error Correction Techniques
-# ...
-# 📦 72 hidden nodes available
-```
-
----
-
-#### `modulate_region()`
-
-Retrieve specific nodes at chosen fidelity level.
-
-```python
-def modulate_region(
-    self,
-    node_ids: List[str],
-    fidelity_level: FidelityLevel,
-    file_id: Optional[str] = None
-) -> str
-```
-
-**Parameters:**
-- `node_ids` (List[str]): List of node IDs to retrieve
-- `fidelity_level` (FidelityLevel): Detail level (ABSTRACT | OUTLINE | STRUCTURE | DETAILED | RAW)
-- `file_id` (str, optional): Document ID (for validation)
-
-**Returns:**
-- `str`: Formatted content at specified fidelity
-
-**FidelityLevel enum:**
-```python
-from src.semantic_compressor import FidelityLevel
-
-FidelityLevel.ABSTRACT   # ~10 tokens/node
-FidelityLevel.OUTLINE    # ~30 tokens/node
-FidelityLevel.STRUCTURE  # ~50 tokens/node
-FidelityLevel.DETAILED   # ~100 tokens/node
-FidelityLevel.RAW        # Original content
-```
-
-**Example:**
-```python
-nodes = ["research_paper_n5", "research_paper_n12"]
-content = compressor.modulate_region(
-    node_ids=nodes,
-    fidelity_level=FidelityLevel.STRUCTURE
-)
-```
-
----
-
-#### `search_semantic()`
-
-Semantic vector search across documents.
-
-```python
-def search_semantic(
-    self,
-    query: str,
-    file_id: Optional[str] = None,
-    top_k: int = 5
-) -> List[SearchResult]
-```
-
-**Parameters:**
-- `query` (str): Natural language search query
-- `file_id` (str, optional): Limit to specific document (None = search all)
-- `top_k` (int): Number of results. Default: 5
-
-**Returns:**
-- `List[SearchResult]` with fields:
-  - `node_id` (str)
-  - `similarity` (float): Cosine similarity score (0-1)
-  - `preview` (str): First ~100 characters
-  - `importance` (float): PageRank score
-  - `tokens` (int)
-
-**Example:**
-```python
-results = compressor.search_semantic(
-    query="error correction techniques",
-    file_id="research_paper",
-    top_k=5
-)
-
-for result in results:
-    print(f"{result.similarity:.2f} - {result.preview}")
-```
-
----
-
-#### `get_stats()`
-
-Get document statistics.
-
-```python
-def get_stats(
-    self,
-    file_id: str
-) -> Dict[str, Any]
-```
-
-**Returns:**
-- Dictionary with:
-  - `num_nodes` (int)
-  - `num_anchors` (int)
-  - `num_edges` (int)
-  - `original_tokens` (int)
-  - `skeleton_tokens` (int)
-  - `compression_ratio` (float)
-  - `graph_density` (float)
-  - `ssim_score` (float): Structural similarity
-
----
-
-## FocusManager (AFM)
-
-**File:** `src/afm.py`
-
-Adaptive Focus Memory for dialogue compression with ~66% token reduction.
-
-### Class Definition
-
-```python
-class FocusManager:
-    def __init__(
-        self,
-        config: AFMConfig
-    )
-```
-
-**AFMConfig:**
-```python
-@dataclass
-class AFMConfig:
-    tau_high: float = 0.45        # Threshold for FULL fidelity
-    tau_mid: float = 0.25         # Threshold for COMPRESSED fidelity
-    half_life: int = 12           # Recency decay (turns until 50%)
-    use_llm_importance: bool = False   # Use LLM for importance (expensive)
-    use_llm_compression: bool = False  # Use LLM for compression (expensive)
-```
-
-**Attributes:**
-- `messages` (List[Message]): All dialogue turns
-- `turn_counter` (int): Current turn number
-- `config` (AFMConfig): Configuration
-
-### Methods
-
-#### `add_message()`
-
-Add message to dialogue history.
-
-```python
-def add_message(
-    self,
-    role: str,
-    content: str,
-    importance: Optional[str] = None
-) -> Message
-```
-
-**Parameters:**
-- `role` (str): "user", "assistant", or "system"
-- `content` (str): Message text
-- `importance` (str, optional): Override auto-classification ("CRITICAL", "RELEVANT", "TRIVIAL")
-
-**Returns:**
-- `Message` object with assigned importance
-
-**Example:**
-```python
-from src.afm import FocusManager, AFMConfig
-
-manager = FocusManager(AFMConfig())
-
-manager.add_message("user", "I have a severe peanut allergy")
-# Auto-classified as CRITICAL
-
-manager.add_message("user", "What Thai food should I try?")
-# Auto-classified as RELEVANT
-```
-
----
-
-#### `build_context()`
-
-Build optimized context for current query.
-
-```python
-def build_context(
-    self,
-    current_query: str,
-    budget_tokens: int,
-    system_preamble: Optional[str] = None
-) -> Tuple[str, ContextStats]
-```
-
-**Parameters:**
-- `current_query` (str): User's current query
-- `budget_tokens` (int): Maximum tokens allowed
-- `system_preamble` (str, optional): System message to prepend
-
-**Returns:**
-- Tuple of:
-  - `context` (str): Formatted context under budget
-  - `stats` (ContextStats): Statistics about compression
-
-**ContextStats:**
-```python
-@dataclass
-class ContextStats:
-    total_messages: int
-    full_count: int           # Messages at FULL fidelity
-    compressed_count: int     # Messages at COMPRESSED fidelity
-    placeholder_count: int    # Messages at PLACEHOLDER fidelity
-    original_tokens: int
-    compressed_tokens: int
-    compression_ratio: float  # compressed / original
-```
-
-**Example:**
-```python
-context, stats = manager.build_context(
-    current_query="What street food should I try?",
-    budget_tokens=800
-)
-
-print(f"Token savings: {(1 - stats.compression_ratio) * 100:.0f}%")
-print(f"Fidelity: {stats.full_count} FULL, {stats.compressed_count} COMPRESSED")
-```
-
----
-
-#### `export_history()` / `import_history()`
-
-Save and restore dialogue state.
-
-```python
-def export_history(self, session_id: str = "default") -> dict:
-    """Export conversation state to dictionary"""
-
-def import_history(self, session_id: str = "default") -> None:
-    """Restore conversation state from file"""
-```
-
-**Example:**
-```python
-# Save conversation
-export_data = manager.export_history("my_session")
-with open("session.json", "w") as f:
-    json.dump(export_data, f)
-
-# Restore later
-manager.import_history("my_session")
-```
-
----
-
-## CodeSemanticCompressor
-
-**File:** `src/code_compressor.py`
-
-Language-aware code compression with AST parsing.
-
-### Class Definition
-
-```python
-class CodeSemanticCompressor(SemanticCompressor):
-    def __init__(
-        self,
-        model_name: str = "all-MiniLM-L6-v2",
-        supported_languages: List[str] = ["python", "javascript", "typescript", "java", "cpp", "go"]
-    )
-```
-
-### Methods
-
-#### `ingest_code_file()`
-
-Ingest code with language-specific parsing.
-
-```python
-def ingest_code_file(
-    self,
-    code: str,
-    file_id: str,
-    language: str = "python",
-    filepath: Optional[str] = None
-) -> IngestionResult
-```
-
-**Parameters:**
-- `code` (str): Source code
-- `file_id` (str): Identifier
-- `language` (str): Programming language
-- `filepath` (str, optional): Original file path
-
-**Supported languages:**
-- `"python"` - Uses `ast` module
-- `"javascript"` / `"typescript"` - Uses tree-sitter
-- `"java"`, `"cpp"`, `"go"` - Uses tree-sitter
-
-**Example:**
-```python
-from src.code_compressor import CodeSemanticCompressor
-
-code_comp = CodeSemanticCompressor()
-result = code_comp.ingest_code_file(
-    code=python_code,
-    file_id="utils",
-    language="python",
-    filepath="src/utils.py"
-)
-```
-
----
-
-#### `generate_code_skeleton()`
-
-Generate code outline (signatures only).
-
-```python
-def generate_code_skeleton(
-    self,
-    file_id: str,
-    include_docstrings: bool = True
-) -> str
-```
-
-**Returns:**
-- Code skeleton with:
-  - All imports
-  - Class definitions with method signatures
-  - Function signatures
-  - No implementations (replaced with `...`)
-
-**Example:**
-```python
-skeleton = code_comp.generate_code_skeleton("utils")
-# Returns:
-# import numpy as np
-#
-# class DataProcessor:
-#     def __init__(self, config: dict): ...
-#     def process(self, data: List[float]) -> np.ndarray: ...
-```
-
----
-
-## MultiModalSemanticCompressor
-
-**File:** `src/multimodal_compressor.py`
-
-Cross-modal compression for text, code, and images.
-
-### Class Definition
-
-```python
-class MultiModalSemanticCompressor(SemanticCompressor):
-    def __init__(
-        self,
-        text_model: str = "all-MiniLM-L6-v2",
-        clip_model: str = "openai/clip-vit-base-patch32"
-    )
-```
-
-### Methods
-
-#### `ingest_mixed_content()`
-
-Ingest mixed-modality content.
-
-```python
-def ingest_mixed_content(
-    self,
-    content_items: List[Dict[str, Any]],
-    doc_id: str
-) -> IngestionResult
-```
-
-**Parameters:**
-- `content_items` (List[dict]): List of content items with:
-  - `type` (str): "text", "code", or "image"
-  - `content` (str | bytes): Content data
-  - `language` (str, optional): For code
-  - `description` (str, optional): For images
-
-**Example:**
-```python
-from src.multimodal_compressor import MultiModalSemanticCompressor
-
-mm_comp = MultiModalSemanticCompressor()
-
-content = [
-    {'type': 'text', 'content': readme_text},
-    {'type': 'code', 'content': python_code, 'language': 'python'},
-    {'type': 'image', 'content': diagram_bytes, 'description': 'Architecture diagram'}
-]
-
-result = mm_comp.ingest_mixed_content(content, "my_project")
-```
-
----
-
-#### `search_cross_modal()`
-
-Search across all modalities.
-
-```python
-def search_cross_modal(
-    self,
-    query: str,
-    doc_id: str,
-    top_k: int = 10
-) -> List[SearchResult]
-```
-
-**Returns:**
-- Mixed results from text, code, and images
-
----
-
-## BlindSpotDetector
-
-**File:** `src/blind_spot_detector.py`
-
-Detects missing context in AI responses.
-
-### Class Definition
-
-```python
-class BlindSpotDetector:
-    def __init__(
-        self,
-        compressor: SemanticCompressor
-    )
-```
-
-### Methods
-
-#### `check_blind_spots()`
-
-Detect if response mentions concepts not in retrieved context.
-
-```python
-def check_blind_spots(
-    self,
-    ai_response: str,
-    retrieved_nodes: List[str],
-    file_id: str
-) -> BlindSpotResult
-```
-
-**Returns:**
-- `BlindSpotResult` with:
-  - `blind_spot_detected` (bool)
-  - `confidence` (float)
-  - `missing_concepts` (List[str])
-  - `suggested_nodes` (List[SearchResult])
-
-**Example:**
-```python
-from src.blind_spot_detector import BlindSpotDetector
-
-detector = BlindSpotDetector(compressor)
-
-result = detector.check_blind_spots(
-    ai_response="Quantum error correction uses surface codes...",
-    retrieved_nodes=["paper_n12", "paper_n13"],
-    file_id="quantum_paper"
-)
-
-if result.blind_spot_detected:
-    print(f"Missing concepts: {result.missing_concepts}")
-    print(f"Suggested nodes: {[n.node_id for n in result.suggested_nodes]}")
-```
-
----
-
-## MCP Server
-
-**File:** `src/server.py`
-
-MCP server with stdio and HTTP transports.
-
-### Server Setup
-
-```python
-from src.server import SemanticModulatorServer
-
-server = SemanticModulatorServer()
-# Server auto-starts when run as module: python -m src.server
-```
-
-### Available Tools
-
-See [**MCP_TOOLS_GUIDE.md**](../guides/MCP_TOOLS_GUIDE.md) for examples and [tool profiles](MCP_TOOL_COUNTS.md) for the current inventory.
-
-**Quick reference:**
-- `ingest_context` - Ingest document
-- `read_skeleton` - Get compressed view
-- `modulate_region` - Retrieve at fidelity
-- `search_semantic` - Semantic search
-- `check_blind_spots` - Detect missing context
-- `detect_hallucination` - Validate grounding
-- `get_stats` - Document statistics
-- `adapt_to_context_window` - Dynamic compression
-- `multilevel_encode` - Progressive loading
-- `afm_add_message` - Add dialogue turn
-- `afm_build_context` - Build compressed context
-- `afm_get_stats` - Dialogue statistics
-- `afm_clear_history` - Reset dialogue
-- `list_documents` - List all documents
-- `afm_export_history` - Save conversation
-- `afm_import_history` - Restore conversation
-- `delete_document` - Delete document
-
----
-
-## Utility Modules
-
-### PersistenceManager
-
-**File:** `src/persistence.py`
-
-Handles document storage (ChromaDB or JSON fallback).
-
-```python
-from src.persistence import PersistenceManager
-
-persistence = PersistenceManager(backend="chromadb")  # or "json"
-
-# Auto-used by server for save/load
-persistence.save_document(file_id, graph_data, embeddings)
-data = persistence.load_document(file_id)
-```
-
----
-
-### ResourceManager
-
-**File:** `src/resource_manager.py`
-
-Enforces resource limits.
-
-```python
-from src.resource_manager import ResourceManager, ResourceLimits
-
-limits = ResourceLimits(
-    max_document_size_mb=100.0,
-    max_total_storage_mb=1024.0,
-    max_documents=1000,
-    max_memory_mb=2048.0
-)
-
-manager = ResourceManager(limits)
-manager.check_limits(content, file_id)  # Raises ResourceLimitExceeded if exceeded
-```
-
----
-
-### SemanticSSIM
-
-**File:** `src/semantic_ssim.py`
-
-Calculate structural similarity between graphs.
-
-```python
-from src.semantic_ssim import calculate_ssim
-
-ssim_score = calculate_ssim(original_graph, compressed_graph)
-# Returns float in [0, 1], target > 0.7
-```
-
----
-
-### TOONSerializer
-
-**File:** `src/toon_serializer.py`
-
-Serialize outputs to TOON format for additional ~40% token savings.
-
-```python
-from src.toon_serializer import TOONSerializer, OutputFormat
-
-serializer = TOONSerializer()
-
-# Serialize search results
-toon_output = serializer.serialize_search_results(results)
-
-# Or use format_response helper
-from src.toon_serializer import format_response
-
-output = format_response(
-    data=results,
-    format_type=OutputFormat.TOON  # or JSON, TEXT
-)
-```
-
----
-
-## Type Definitions
-
-### Common Types
-
-```python
-from typing import List, Dict, Optional, Tuple, Any
-from dataclasses import dataclass
-from enum import Enum
-
-# Fidelity levels
-class FidelityLevel(Enum):
-    ABSTRACT = "ABSTRACT"
-    OUTLINE = "OUTLINE"
-    STRUCTURE = "STRUCTURE"
-    DETAILED = "DETAILED"
-    RAW = "RAW"
-
-# Ingestion result
-@dataclass
-class IngestionResult:
-    file_id: str
-    num_nodes: int
-    num_edges: int
-    compression_ratio: float
-    token_savings_pct: float
-    original_tokens: int
-    skeleton_tokens: int
-    processing_time: float
-
-# Search result
-@dataclass
-class SearchResult:
-    node_id: str
-    similarity: float
-    preview: str
-    importance: float
-    tokens: int
-
-# Chunk (node)
-@dataclass
-class Chunk:
-    id: str
-    text: str
-    embedding: np.ndarray
-    importance: float
-    tokens: int
-    metadata: Dict[str, Any]
-```
-
----
-
-## Example Workflows
-
-### Basic Document Compression
-
-```python
-from src.semantic_compressor import SemanticCompressor, FidelityLevel
-
-# Initialize
-compressor = SemanticCompressor()
-
-# Ingest
-result = compressor.ingest_file(document_text, "my_doc")
-print(f"Compressed: {result.compression_ratio:.1f}×")
-
-# Read skeleton
-skeleton = compressor.read_skeleton("my_doc")
-
-# Search
-results = compressor.search_semantic("error handling", "my_doc", top_k=3)
-
-# Retrieve details
-content = compressor.modulate_region(
-    node_ids=[r.node_id for r in results],
-    fidelity_level=FidelityLevel.STRUCTURE
-)
-```
-
-### Dialogue Memory with Documents
+[`src/semantic_compressor.py`](../../src/semantic_compressor.py)
 
 ```python
 from src.semantic_compressor import SemanticCompressor
-from src.afm import FocusManager, AFMConfig
+from src.semantic_compressor_types import FidelityLevel
 
-# Setup
-compressor = SemanticCompressor()
-manager = FocusManager(AFMConfig())
+compressor = SemanticCompressor(skeleton_ratio="auto")
 
-# User uploads document
-compressor.ingest_file(manual_text, "user_manual")
+with open("spec.md", encoding="utf-8") as source:
+    result = compressor.ingest_file(source.read(), file_id="spec")
 
-# Conversation
-manager.add_message("user", "I uploaded our company manual")
-manager.add_message("assistant", "Got it! What would you like to know?")
-manager.add_message("user", "What's the vacation policy?")
+print(result.total_tokens, result.skeleton_tokens)
+print(compressor.read_skeleton("spec"))
 
-# Build context with document augmentation
-dialogue_context, stats = manager.build_context(
-    current_query="What's the vacation policy?",
-    budget_tokens=1000
-)
-
-# Search relevant manual sections
-doc_results = compressor.search_semantic(
-    query="vacation policy",
-    file_id="user_manual",
-    top_k=3
-)
-
-doc_context = compressor.modulate_region(
-    node_ids=[r.node_id for r in doc_results],
-    fidelity_level=FidelityLevel.STRUCTURE
-)
-
-# Combine both contexts
-full_context = dialogue_context + "\n\n" + doc_context
+for node_id, score in compressor.search_semantic_with_scores("retry limit", file_id="spec", top_k=3):
+    print(node_id, round(score, 3))
+    print(compressor.modulate_region([node_id], FidelityLevel.RAW))
 ```
 
----
-
-## Performance Considerations
-
-### Embedding Caching
-
-Embeddings are computed once and cached:
+### `SemanticCompressor`
 
 ```python
-# First call: computes embeddings
-result1 = compressor.search_semantic("query 1", "doc")  # ~100ms
-
-# Subsequent calls: uses cached embeddings
-result2 = compressor.search_semantic("query 2", "doc")  # ~10ms
+SemanticCompressor(model_name="BAAI/bge-small-en-v1.5", similarity_threshold=0.75, skeleton_ratio=0.2)
 ```
 
-### Memory Usage
+`skeleton_ratio` is the share of nodes shown as anchors, or `"auto"`. The server uses `"auto"`. The constructor default is 0.2.
 
-Approximate memory per document:
+| Method | Returns | Description |
+| --- | --- | --- |
+| `ingest_file(text, file_id, metadata=None, *, max_chunk_size=None)` | `SkeletonResponse` | Stores a document in memory. Raises `RuntimeError` inside a running event loop |
+| `await ingest_file_async(text, file_id, metadata=None, chunking_strategy="auto")` | `SkeletonResponse` | The same for asynchronous code |
+| `diff_reingest(file_id, new_text)`, `await diff_reingest_async(...)` | `DiffReingestionResult` | Replaces a document and reuses the embeddings of unchanged nodes |
+| `read_skeleton(file_id, query=None, selection_strategy="auto")` | `str` | Skeleton text |
+| `read_skeleton_evidence_aware(file_id, query, top_k=5, min_similarity=0.35)` | `str` | Skeleton that keeps the evidence for the query |
+| `search_semantic(query, file_id=None, top_k=5)` | `list[str]` | Node identifiers, best match first |
+| `search_semantic_with_scores(query, file_id=None, top_k=5, file_filter=None)` | `list[tuple[str, float]]` | Node identifiers and scores |
+| `retrieve_evidence(query, file_id=None, top_k=5, min_similarity=0.35, expansion_factor=2)` | `EvidenceResult` | Results with a statement about the evidence threshold |
+| `modulate_region(node_ids, fidelity_level=FidelityLevel.RAW)` | `str` | Content of the nodes |
+| `set_file_skeleton_ratio(file_id, ratio)` | `None` | Ratio for one document |
+| `find_duplicates(threshold=0.95, timeout_seconds=30.0)` | `list[dict]` | Similar nodes in different documents |
+| `get_stats(file_id=None)` | `dict` | Statistics |
+
+The class keeps documents in memory only. Use [`PersistenceManager`](#storage) to store them.
+
+### Result types
+
+[`src/semantic_compressor_types.py`](../../src/semantic_compressor_types.py)
+
+| Type | Fields |
+| --- | --- |
+| `SkeletonResponse` | `file_id`, `total_nodes`, `total_tokens`, `skeleton_tokens`, `compression_ratio`, `skeleton_text`, `node_map` |
+| `EvidenceResult` | `node_ids`, `scores`, `sufficient`, `best_score`, `threshold`, `used_expanded_search`, `message`, `score_type` |
+| `DiffReingestionResult` | `file_id`, `chunks_unchanged`, `chunks_updated`, `chunks_added`, `chunks_removed` |
+| `SemanticNode` | `node_id`, `text`, `embedding`, `importance`, `metadata` |
+| `FidelityLevel` | `ABSTRACT`, `OUTLINE`, `STRUCTURE`, `DETAILED`, `RAW` |
+
+`compression_ratio` is the number of original tokens divided by the number of skeleton tokens. A value below 1 means that the skeleton is larger than the document.
+
+### Batches
+
+`BatchCompressionManager(compressor, max_concurrent=4)` in [`src/batch_manager.py`](../../src/batch_manager.py) ingests several documents concurrently:
 
 ```python
-document_memory_mb = (
-    num_nodes * embedding_dim * 4 bytes +  # Embeddings (float32)
-    num_edges * 16 bytes +                  # Graph edges
-    total_text_bytes                        # Original text
-) / 1024 / 1024
+import asyncio
 
-# Example: 100 nodes, 500 edges, 100KB text
-# = (100 * 384 * 4 + 500 * 16 + 100000) / 1024 / 1024
-# ≈ 0.24 MB per document
-```
+from src.batch_manager import BatchCompressionManager, BatchDocument
+from src.semantic_compressor import SemanticCompressor
 
-### Speed Optimization
 
-```python
-# Batch ingestion
-for doc in documents:
-    # Uses same model instance (faster)
-    compressor.ingest_file(doc.text, doc.id)
-
-# Parallel search (for multiple queries)
-from concurrent.futures import ThreadPoolExecutor
-
-with ThreadPoolExecutor(max_workers=4) as executor:
-    futures = [
-        executor.submit(compressor.search_semantic, query, "doc")
-        for query in queries
+async def main() -> None:
+    manager = BatchCompressionManager(SemanticCompressor())
+    documents = [
+        BatchDocument(file_id="a", text="The first document describes the release process.", metadata={}),
+        BatchDocument(file_id="b", text="The second document describes the backup process.", metadata={}),
     ]
-    results = [f.result() for f in futures]
+    for result in await manager.compress_batch(documents):
+        print(result.file_id, result.success, result.error)
+
+
+asyncio.run(main())
 ```
 
----
+## Code
 
-## Error Handling
+[`src/code_compressor.py`](../../src/code_compressor.py)
 
-### Common Exceptions
+`CodeSemanticCompressor` divides source code at functions and classes. The MCP ingestion tools do not use this class. See [Code and images](../guides/CODE_AND_IMAGES.md).
 
 ```python
-from src.semantic_compressor import (
-    DocumentNotFoundError,
-    NodeNotFoundError,
-    ResourceLimitExceeded
-)
-
-try:
-    skeleton = compressor.read_skeleton("unknown_doc")
-except DocumentNotFoundError as e:
-    print(f"Document not found: {e}")
-    available = compressor.list_documents()
-
-try:
-    content = compressor.modulate_region(["invalid_node"], FidelityLevel.RAW)
-except NodeNotFoundError as e:
-    print(f"Node not found: {e}")
-
-try:
-    result = compressor.ingest_file(huge_document, "big_doc")
-except ResourceLimitExceeded as e:
-    print(f"Resource limit exceeded: {e}")
+CodeSemanticCompressor(model_name="microsoft/codebert-base", similarity_threshold=0.7)
 ```
 
----
+| Method | Returns | Description |
+| --- | --- | --- |
+| `ingest_code_file(code, file_id, filepath=None, metadata=None)` | `dict` | Creates nodes. The extension of `filepath` selects the language |
+| `generate_code_skeleton(file_id, show_top_n=None, budget_tokens=None, query="")` | `str` | Imports, signatures and first documentation lines. With `budget_tokens`, the most important code that fits the budget |
+| `search_code(query, file_id=None, top_k=5)` | `list[tuple[str, float]]` | Node identifiers and scores |
+| `get_code_chunk(chunk_id, include_context=False)` | `str` | Code of one node |
 
-## For More Information
+Python is parsed with the `ast` module, and JavaScript and TypeScript with patterns. Other languages are divided every 50 lines. Python and JavaScript statements outside imports, functions and classes do not become nodes.
 
-- [**HOW_IT_WORKS.md**](../guides/HOW_IT_WORKS.md) - Technical deep dive
-- [**MCP_TOOLS_GUIDE.md**](../guides/MCP_TOOLS_GUIDE.md) - MCP tools reference
-- [**ARCHITECTURE.md**](ARCHITECTURE.md) - System architecture
-- [**Examples**](../../examples/) - Hands-on code examples
+## Dialogue memory
 
----
+[`src/afm.py`](../../src/afm.py)
 
-**Last Updated:** 2024-11-22
+```python
+from src.afm import AFMConfig, FocusManager
+
+manager = FocusManager(AFMConfig(half_life=12))
+manager.add_message("user", "I am allergic to peanuts.")
+manager.add_message("assistant", "Understood. I will exclude peanuts.")
+
+messages, stats = manager.build_context("Suggest a snack.", budget_tokens=200)
+print(messages)
+print(stats.full_count, stats.compressed_count, stats.placeholder_count, stats.dropped_count)
+```
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `add_message(role, content, metadata=None, tool_key=None, ...)` | `Message` | Adds a message and classifies it |
+| `build_context(current_query, budget_tokens, system_preamble=None)` | `tuple[list[tuple[str, str]], PackingStats]` | Role and text of the selected messages, and statistics |
+| `get_stats()` | `dict` | Counts for each importance level |
+| `clear_history()` | `None` | Removes all messages |
+
+`AFMConfig` has the thresholds `tau_high` (0.45) and `tau_mid` (0.25). The options `use_llm_importance` and `use_llm_compression` are reserved. They have no effect in this version, and no message text is sent to an external service. Histories are saved with `PersistenceManager.save_afm_history`.
+
+## Multimodal projects
+
+[`src/multimodal_compressor.py`](../../src/multimodal_compressor.py)
+
+`MultiModalCompressor(use_clip_for_images=True, use_codebert_for_code=False)` accepts text, code and image items:
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `ingest_mixed_content(content_items, project_id, similarity_threshold=0.7)` | `dict` | Items have `type` (`text`, `code` or `image`), `content` and optional `metadata`. Image content is given as bytes |
+| `search_cross_modal(query, query_type="text", project_id=None, top_k=5, filter_modality=None)` | `list[tuple[str, float, str]]` | Node identifier, score and type |
+| `get_node_content(node_id)` | `dict` | Content and metadata of one node |
+| `generate_multimodal_summary(project_id)` | `str` | Overview |
+
+Image support needs Pillow and the model `clip-ViT-B-32`. This model produces vectors with 512 dimensions, and the default text model produces vectors with 384 dimensions. Images and text can therefore not be combined in one project with the default models.
+
+## Answer checks
+
+[`src/blind_spot_detector.py`](../../src/blind_spot_detector.py)
+
+| Class and method | Returns |
+| --- | --- |
+| `BlindSpotDetector(compressor, similarity_threshold=0.7, urgency_threshold=0.5).analyze_response(ai_response, file_id, retrieved_node_ids, auto_inject_threshold=0.6)` | `BlindSpotReport` |
+| `HaloEffectDetector(compressor).detect_hallucination(ai_response, file_id, confidence_threshold=0.3)` | Whether the response is suspicious, and the reasons |
+
+Both classes compare embeddings. Read [Similarity checks](../guides/MCP_TOOLS_GUIDE.md#similarity-checks) for the limits.
+
+## Storage
+
+| Class | Source | Description |
+| --- | --- | --- |
+| `PersistenceManager(storage_dir=None)` | [`src/persistence.py`](../../src/persistence.py) | `save_document`, `load_document`, `list_documents`, `delete_document`, and the same for dialogue histories. Uses ChromaDB when it is installed, otherwise JSON |
+| `VersionManager(storage_dir=None, max_versions=10)` | [`src/version_manager.py`](../../src/version_manager.py) | `add_version`, `get_version_history`, `diff_versions`, `diff_with_current_file`, `prune_old_versions` |
+| `FileSyncManager(max_entries=1000)` | [`src/file_sync_manager.py`](../../src/file_sync_manager.py) | `register_file`, `check_file_sync`, `get_stale_documents`, `get_sync_summary` |
+| `ResourceManager(limits=None)` | [`src/resource_manager.py`](../../src/resource_manager.py) | `reserve_document`, `commit_document`, `release_document`, `check_health`, `get_stats` |
+
+Without `storage_dir`, files are written to the [data directory](ARCHITECTURE.md#storage). Use a temporary directory in tests.
+
+## Output formats
+
+`TOONSerializer` in [`src/toon_serializer.py`](../../src/toon_serializer.py) writes search results, document lists, statistics and handoff bundles in Token-Oriented Object Notation (TOON):
+
+```python
+from src.toon_serializer import TOONSerializer
+
+rows = [{"node_id": "spec_n1", "score": 0.81}, {"node_id": "spec_n4", "score": 0.77}]
+print(TOONSerializer().serialize_search_results(rows, fields=["node_id", "score"]))
+```
+
+The format is experimental. Compare the token counts with compact JSON for your own data before you use it.
+
+## Errors
+
+| Exception | Raised when |
+| --- | --- |
+| `ValueError` | A document or node is unknown, or an argument is not valid |
+| `RuntimeError` | A synchronous method is called in a running event loop |
+| `src.error_types.RateLimitExceededError` | A rate limiter is called without waiting and has no capacity |
+| `src.url_fetcher.URLFetchError` | A `file_url` cannot be fetched. The attribute `code` contains the reason |
+
+## Examples
+
+The directory [`examples/`](../../examples/) contains complete scripts for documents, code, dialogue memory, playbooks and observability.

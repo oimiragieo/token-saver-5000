@@ -1,65 +1,105 @@
-# MCP Proxy
+# MCP proxy
 
-Transparent MCP proxy that compresses upstream tool results before they reach the client.
+The proxy runs between an MCP client and another MCP server. It shortens the results of that server and can reduce the size of its tool list. Use it when you cannot change the other server and its results or tool schemas use too much of the context window.
 
-| Field | Value |
-|-------|-------|
-| **Package** | [`gotcontext-server`](../../pyproject.toml) |
-| **Version** | 0.12.0 |
+The proxy supports servers that use standard input and output. It forwards tools only. Prompts, resources and other functions of the upstream server are not available through the proxy.
 
-## Layout
+## Use the proxy
 
-| Module | Role |
-|--------|------|
-| `src/proxy/proxy_server.py` | `ProxyServer`, `ProxyConfig`, session metrics |
-| `src/proxy/upstream_client.py` | Subprocess upstream MCP client |
-| `src/proxy/schema_compressor.py` | Optional meta-tool schema compression |
-| `src/proxy/response_interceptor.py` | Tool-result refiner / meta-token stage |
-| [src/proxy_cli.py](../../src/proxy_cli.py) | `gotcontext-proxy` and `token-saver-proxy` entry points |
+[Install the server](../getting-started/GETTING_STARTED.md#install-from-source), which also installs the proxy. Put the command of the upstream server after the command of the proxy:
 
-## ProxyConfig
-
-| Field | Default | Meaning |
-|-------|---------|---------|
-| `upstream_command` | — | Executable for upstream MCP server |
-| `upstream_args` | `[]` | Arguments for upstream |
-| `enable_schema_compression` | `False` | Expose 3 meta-tools instead of full upstream list |
-| `refiner_ratio` | `0.7` | Fraction of tokens to keep per tool result |
-| `enable_meta_tokens` | `True` | Run meta-token compression stage |
-| `preserve_identifiers` | `False` | Keep paths, symbols, URLs in compressed results (default OFF) |
-| `provider` | `unknown` | Provider hint for future optimisations |
-
-## Flow
-
-```
-MCP client → ProxyServer (stdio) → upstream MCP subprocess
-                ↓
-         ResponseInterceptor compresses tool results
-                ↓
-         (optional) SchemaCompressor shrinks tools/list
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "gotcontext-proxy",
+      "args": ["--env", "GITHUB_TOKEN", "--", "github-mcp-server", "stdio"],
+      "env": {"GITHUB_TOKEN": "<token>"}
+    }
+  }
+}
 ```
 
-`ProxyServer` is unit-testable without a live subprocess. The async stdio loop lives in `scripts/token_saver_proxy.py`.
+The separator `--` makes clear which options belong to the proxy. `token-saver-proxy` is another name for the same command.
 
-## Metrics
-
-`ProxySessionMetrics` tracks per-session:
-
-- `total_calls`, `total_original_chars`, `total_compressed_chars`
-- `total_tokens_saved`, `by_tool` breakdown
-- `savings_pct` property
-
-## Usage
-
-After [installation](../getting-started/GETTING_STARTED.md), check which command the proxy would start. The dry run prints the configuration and exits.
+To check a configuration without starting the upstream server, add `--dry-run`:
 
 ```bash
-gotcontext-proxy --dry-run gotcontext-mcp
+gotcontext-proxy --dry-run -- gotcontext-mcp
 ```
 
-To run the proxy over stdio, configure the client to launch `gotcontext-proxy` with `["gotcontext-mcp"]` as its argument list. Use `gotcontext-proxy --help` for optional flags.
+## Options
 
-## Related
+| Option | Default | Description |
+| --- | --- | --- |
+| `--upstream-cwd <directory>` | Directory of the proxy | Working directory of the upstream server |
+| `--env <NAME>` or `--env <NAME>=<value>` |  | Environment variable for the upstream server. Can be repeated. With the name only, the proxy copies the value from its own environment, which keeps a secret out of the process list |
+| `--timeout <seconds>` | `300` | Maximum time to wait for an upstream response. `0` removes the limit |
+| `--blacklist <names>` |  | Comma-separated tools to refuse. Has precedence over all other options |
+| `--whitelist <names>` |  | Comma-separated tools to allow. Every other tool is refused |
+| `--refiner-ratio <number>` | `1.0` | Share of words to keep in prose, above 0 and at most 1. See [results](#results) |
+| `--no-meta-tokens` |  | Disables the phrase dictionary |
+| `--schema-level <level>` |  | See [tool list](#tool-list) |
+| `--schema-compression` |  | The same as `--schema-level L2_LAZY` |
+| `--max-schema-tokens <number>` | `4000` | Maximum size of the complete tool schemas in the modes that select tools |
+| `--pin-tools <names>` |  | Comma-separated tools whose complete schema always stays in the list |
+| `--provider <name>` | `unknown` | Label for the savings summary. It does not change the results |
+| `--verbose` |  | Writes the savings of each call to standard error |
+| `--dry-run` |  | Prints the configuration and exits |
 
-- [CLI output optimizer](../../src/cli_output_optimizer.py) — command-output filtering (separate from proxy)
-- [Filter Rules DSL](../guides/FILTER_RULES_DSL.md)
+The upstream server receives only basic variables such as `PATH`, `HOME` and `USER`, and the variables that you name with `--env`.
+
+## Results
+
+By default, the proxy changes only the representation of a result. No information is lost:
+
+- In JSON, whitespace without meaning is removed. Numbers and strings keep their spelling.
+- In other text, repeated phrases are replaced by markers such as `§1`. A list at the beginning of the result explains the markers. Use `--no-meta-tokens` if the model or a program has problems with this form.
+
+With a `--refiner-ratio` below `1.0`, the proxy also removes filler words from prose, including words such as "may" and "should". **This can change the meaning of a text.** Code, tables and indented lines are not changed, and file paths, error codes and symbols are kept.
+
+These results are never changed:
+
+- errors
+- results with `structuredContent`
+- images and other content that is not text
+- text of fewer than 100 characters
+- results of tools that read files: `read`, `read_file`, `view`, `open`, `cat`, `show` and `contents`
+- results that would not become shorter
+
+## Tool list
+
+Without `--schema-level`, the client receives the complete schemas of all tools.
+
+| Level | Content of the tool list |
+| --- | --- |
+| `L0_LOSSLESS` | All tools, with a compact form of the schemas |
+| `L1_SUMMARY` | All tools, with shortened descriptions and schemas |
+| `L2_LAZY` | Three tools: `search_tools`, `get_tool_schema` and `invoke_tool`. The model searches for a tool and then calls it |
+| `L3_ADAPTIVE_PINNED` | Complete schemas of pinned and selected tools within `--max-schema-tokens`, and the three tools of `L2_LAZY` for the others |
+| `DUAL_PATH_ROUTER` | Pinned tools, and the tool `internal_router` for the others |
+
+Tools for shell, file and search operations, for example `bash`, `read_file`, `edit_file` and `grep`, are always pinned.
+
+Modes that select tools save the most tokens when a server has many tools. They add a step before the first use of a tool.
+
+## Restrict tools
+
+`--blacklist` and `--whitelist` apply to every tool, including pinned tools, and to calls through `invoke_tool` and `internal_router`. Names are compared without case. A prefix before `:`, `.` or `/` is ignored, so `bash` also matches `local:bash`.
+
+The proxy checks the arguments of a call against the schema of the tool before it forwards the call.
+
+These lists reduce what a model can call. They do not replace the access control of the upstream server.
+
+## Savings
+
+When the client disconnects, the proxy writes a summary to standard error with the number of calls, the estimated tokens saved and the values for each tool. Token counts are estimates with four characters per token.
+
+## Use the proxy in Python
+
+[`ProxyServer` and `ProxyConfig`](../../src/proxy/proxy_server.py) contain the processing without input and output, so you can test a configuration without an upstream server. The defaults are the same as those of the command, except `preserve_identifiers`: set it to `True` when you set `refiner_ratio` below `1.0`.
+
+## Related pages
+
+- [Filter rules for command output](../guides/FILTER_RULES_DSL.md)
+- [Token use and budgets](TOKEN_ECONOMY.md)

@@ -1,16 +1,16 @@
-# Design decision — separate MCP registration and dispatch
+# Design decision: separate MCP registration and dispatch
 
-[Architecture](../reference/ARCHITECTURE.md) · [Routing](../reference/MCP_ROUTING.md) · [Tool profiles](../reference/MCP_TOOL_COUNTS.md)
+This record explains why the package `src/handlers/mcp_core` has separate modules for schemas, registration and dispatch. It is for contributors. [Request routing](../reference/MCP_ROUTING.md) describes the current structure.
 
 ## Context
 
-The original `src/handlers/mcp_core.py` defined tool schemas, profile membership and request dispatch in a single module. Splitting the module had to preserve imports and the client-facing tool catalogue. Independent tables for registration and routing could disagree about which handlers were available.
+The original `src/handlers/mcp_core.py` defined tool schemas, profile membership and request dispatch in a single module. Splitting the module had to preserve imports and the client-facing tool catalog. Independent tables for registration and routing could disagree about which handlers were available.
 
 ## Decision
 
 Keep [`src.handlers.mcp_core`](../../src/handlers/mcp_core/__init__.py) as the package entry point. Separate the input schemas by tool family and use [one registry](../../src/handlers/mcp_core/registry.py) to associate each tool with its handler.
 
-- [Setup](../../src/handlers/mcp_core/setup.py) returns the selected profile’s schemas.
+- [Setup](../../src/handlers/mcp_core/setup.py) returns the selected profile's schemas.
 - [Dispatch](../../src/handlers/mcp_core/dispatch.py) validates the request and invokes the registered handler.
 - [Shared constants](../../src/handlers/mcp_core/_constants.py) define scope properties and core profile membership.
 

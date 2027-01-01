@@ -1,29 +1,48 @@
-# Claude Skill Packaging
+# Compression scripts and the standalone skill
 
-The [standalone skill](../../skills/token-saver-context-compression/SKILL.md) runs without the server. To redistribute it, copy its directory and include [LICENSE](../../LICENSE), [NOTICE](../../NOTICE) and the [commercial guide](../../COMMERCIAL.md) next to `SKILL.md` from the same revision. Keep the full license visible in your distribution.
+This page describes two ways to compress text from the command line without an MCP client, and how to redistribute the skill. It is for developers of scripts and agent skills.
 
-The repository also provides these entry points:
+| Variant | Location | Method | Requirements |
+| --- | --- | --- | --- |
+| Standalone skill | [`skills/token-saver-context-compression/`](../../skills/token-saver-context-compression/SKILL.md) | Compares words. It does not use an embedding model | Python 3.10 or later |
+| Engine scripts | [`scripts/skills/`](../../scripts/skills/) | Uses the compression engine of the server with embeddings | A source checkout with the [development environment](../getting-started/GETTING_STARTED.md#python-environment-for-development) |
 
-- Skill file: `skills/token-saver-context-compression/SKILL.md`
-- Scripts:
-  - `scripts/skills/profile_tokens.py`
-  - `scripts/skills/compress_context.py`
-  - `scripts/skills/validate_evidence.py`
-  - `scripts/skills/run_skill_workflow.py`
+Both variants have scripts with the same names but different options and results. Use the engine scripts when texts use different words for the same subject.
 
-## Recommended Flow
+## Use the engine scripts
 
-1. Profile context size:
-   - `python scripts/skills/profile_tokens.py --file path/to/context.txt`
-2. Compress context:
-   - `python scripts/skills/compress_context.py --file path/to/context.txt --mode evidence_aware --query "your question"`
-3. Validate evidence sufficiency for high-stakes responses:
-   - `python scripts/skills/validate_evidence.py --file path/to/context.txt --query "your question"`
-4. Or run the full flow in one command:
-   - `python scripts/skills/run_skill_workflow.py --file path/to/context.txt --query "your question" --mode evidence_aware`
+1. Measure the text:
 
-## Integration Notes
+   ```bash
+   python scripts/skills/profile_tokens.py --file path/to/context.txt
+   ```
 
-- Use `query_guided` or `evidence_aware` mode when task intent is known.
-- Keep baseline mode for generic summarization.
-- In agent pipelines, treat non-zero exit from `validate_evidence.py` as a trigger to fetch more context or lower compression aggressiveness.
+2. Compress it for a question:
+
+   ```bash
+   python scripts/skills/compress_context.py --file path/to/context.txt --mode evidence_aware --query "your question"
+   ```
+
+3. Check whether the text contains sections that match the question:
+
+   ```bash
+   python scripts/skills/validate_evidence.py --file path/to/context.txt --query "your question"
+   ```
+
+`run_skill_workflow.py` runs the three steps together. With `--fail-on-insufficient-evidence`, it returns an error when no section matches. `validate_evidence.py` always does.
+
+| Mode | Use |
+| --- | --- |
+| `baseline` | General overview without a question |
+| `query_guided` | The question is known |
+| `evidence_aware` | The question is known and the result must report whether matching sections exist |
+
+The check compares similarity values with a limit. It does not prove that an answer is correct. With the default model and the default limit, texts on other subjects can also pass. See [similarity checks](MCP_TOOLS_GUIDE.md#similarity-checks).
+
+## Redistribute the skill
+
+1. Copy the complete directory `skills/token-saver-context-compression`.
+2. Add [LICENSE](../../LICENSE), [NOTICE](../../NOTICE) and [COMMERCIAL.md](../../COMMERCIAL.md) from the same revision next to `SKILL.md`.
+3. Keep the complete license visible in your distribution.
+
+The commands in the skill expect the directory structure of this repository. Adjust the paths when you install the skill in another location.

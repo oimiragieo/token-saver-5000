@@ -1,19 +1,19 @@
-# Kubernetes Deployment for Token Saver 5000
+# Kubernetes deployment
 
-These manifests run the Token Saver 5000 MCP server in Kubernetes. MCP clients connect over HTTP.
+These manifests run the Token Saver 5000 MCP server in Kubernetes. MCP clients connect over HTTP. This page is for administrators of a cluster. [Deployment](../../docs/deployment/DEPLOYMENT.md) describes the settings, limits, backup and upgrades that apply to every installation.
 
 ## Overview
 
 - **MCP over HTTP** at `/mcp` on port 8000, protected by a bearer token
 - **One pod with a persistent volume.** Documents are held in memory and in files, so several pods
-  would answer differently. Updates and restarts interrupt the service for some seconds; documents
+  would answer differently. Updates and restarts interrupt the service for a short time. Documents
   are kept
 - **Health checks and metrics** on port 8080, without authentication, for use inside the cluster only
 - **Security**: non-root, read-only root filesystem, no Kubernetes API access, network policy
 - **Optional monitoring** with the Prometheus Operator
 
 > **Everyone who has the token can read, change and delete all documents.** `workspace_id`,
-> `user_id` and similar tool arguments organise documents; they do not protect them. Run one
+> `user_id` and similar tool arguments organize documents. They do not protect them. Run one
 > deployment for each group of people who may not see each other's documents.
 
 ## Prerequisites
@@ -24,11 +24,16 @@ These manifests run the Token Saver 5000 MCP server in Kubernetes. MCP clients c
 - Optional: [Prometheus Operator](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
   for `servicemonitor.yaml` and `prometheusrule.yaml`
 
-## Quick Start
+## Quick start
 
-Install Python 3 and export `IMAGE_DIGEST` from a successful Build. Use the full
-SHA-256 digest including the `sha256:` prefix. Run `deployment/kubernetes/quickstart.sh`
-or follow these steps from the repository root.
+Install Python 3. Set `IMAGE_DIGEST` to the digest of the image that you want to deploy, including the
+prefix `sha256:`. The summary of a successful Build workflow shows it.
+
+```bash
+export IMAGE_DIGEST=sha256:<digest>
+```
+
+Then run `deployment/kubernetes/quickstart.sh`, or follow these steps from the repository root.
 
 ```bash
 kubectl apply -f deployment/kubernetes/namespace.yaml
@@ -51,8 +56,8 @@ kubectl rollout status deployment/token-saver-5000 -n token-saver-5000
 The Secret is not part of `kustomization.yaml`, so applying again never replaces the token. Without
 it, the pod waits with the status `CreateContainerConfigError`.
 
-If you applied the manifests before they could run a server, first remove that Deployment, because
-Kubernetes cannot change its selector:
+If an earlier Deployment has different selector labels, Kubernetes refuses the change. Remove it first.
+The documents are kept:
 `kubectl delete deployment token-saver-5000 -n token-saver-5000`
 
 ### Connect a client
@@ -86,8 +91,8 @@ kubectl label namespace <client-namespace> token-saver-5000/client=true
 
 ### Access from outside the cluster
 
-The server does not encrypt. Put an Ingress with TLS in front of it, or the token and all documents
-can be read on the way. Example for the NGINX Ingress controller and cert-manager:
+The server does not encrypt connections. Use an Ingress with TLS. Otherwise, the token and all
+documents can be read during the transfer. Example for the NGINX Ingress controller and cert-manager:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -98,7 +103,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     nginx.ingress.kubernetes.io/proxy-body-size: 4m       # The server accepts up to 4 MiB
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "300" # Large documents take a while
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300" # Time for large documents
 spec:
   ingressClassName: nginx
   tls:
@@ -118,24 +123,24 @@ spec:
               name: mcp
 ```
 
-Label the namespace of the controller as a client, as shown above. Publish only `/mcp`: the health
-and metrics port has no authentication. Browsers cannot connect; the server refuses requests with
-an `Origin` header.
+Label the namespace of the controller as a client, as shown above. Publish only `/mcp`, because the
+health and metrics port has no authentication. Browsers cannot connect: the server refuses requests
+with an `Origin` header.
 
-## Manifest Files
+## Manifest files
 
 | File | Content |
 |---|---|
 | `namespace.yaml` | Namespace `token-saver-5000` |
 | `configmap.yaml` | Settings of the server |
 | `secret.yaml` | Template for the token, with examples for External Secrets and Sealed Secrets. Not applied by `kustomization.yaml` |
-| `pvc.yaml` | 10 GB volume for the documents |
-| `deployment.yaml` | One pod; 1-2 GB memory, 0.5-2 CPU; startup, liveness and readiness probes |
+| `pvc.yaml` | Volume of 10 GiB for the documents |
+| `deployment.yaml` | One pod with 1 to 2 GiB of memory and 0.5 to 2 CPU cores, and startup, liveness and readiness probes |
 | `service.yaml` | Ports 8000 (MCP), 8080 (health) and 9090 (metrics), and a headless Service for debugging |
-| `networkpolicy.yaml` | MCP from this namespace and labelled ones, port 8080 from `monitoring` or `prometheus`; outgoing only DNS and public HTTPS |
+| `networkpolicy.yaml` | MCP from this namespace and labeled ones, port 8080 from `monitoring` or `prometheus`. Outgoing traffic only to DNS and public HTTPS |
 | `poddisruptionbudget.yaml` | Lets node drains move the pod |
 | `hpa.yaml` | Limits the Deployment to one pod |
-| `servicemonitor.yaml`, `prometheusrule.yaml` | Monitoring; need the Prometheus Operator |
+| `servicemonitor.yaml`, `prometheusrule.yaml` | Monitoring. Both need the Prometheus Operator |
 | `kustomization.yaml` | Applies everything except the Secret and the monitoring files |
 
 `./validate.sh` checks the manifests against your cluster without changing it.
@@ -146,7 +151,7 @@ an `Origin` header.
 |----------|-------|-------------|
 | `MCP_TRANSPORT` | `http` | Serve MCP over HTTP instead of stdin and stdout |
 | `MCP_HTTP_HOST`, `MCP_HTTP_PORT` | `0.0.0.0`, `8000` | Address of the MCP endpoint |
-| `MCP_HTTP_TOKEN` | from the Secret | Token that clients send; at least 32 characters |
+| `MCP_HTTP_TOKEN` | from the Secret | Token that clients send, with at least 32 characters |
 | `HTTP_ENABLED` | `true` | Serve health checks and metrics |
 | `HTTP_HOST`, `HTTP_PORT` | `0.0.0.0`, `8080` | Address of health checks and metrics |
 | `GOTCONTEXT_DATA_DIR` | `/data` | Where documents are saved |
@@ -159,13 +164,13 @@ files from a mounted volume, set `MCP_HTTP_FILES_DIR` to its path.
 
 **Replace the token.** Delete and create the Secret again, then restart the pod.
 
-**More capacity.** Raise the limits in `deployment.yaml`; do not add replicas.
+**More capacity.** Raise the limits in `deployment.yaml`. Do not add replicas.
 
-**Image version.** Use the digest printed in the successful Build summary. The renderer
-uses the GitHub repository `GITHUB_REPOSITORY` when set and otherwise uses
-`oimiragieo/token-saver-5000`. The raw manifest contains a placeholder.
+**Image version.** `scripts/render_release.py` replaces the placeholder in `deployment.yaml` with the
+image of `IMAGE_DIGEST`. It uses the repository in `GITHUB_REPOSITORY`, or
+`oimiragieo/token-saver-5000` when this variable is not set.
 
-## Production Checklist
+## Production checklist
 
 - [ ] Verify the selected build digest
 - [ ] Create the token with a secret manager, and give it only to people who may see all documents
@@ -176,97 +181,73 @@ uses the GitHub repository `GITHUB_REPOSITORY` when set and otherwise uses
 
 ## Monitoring
 
+With the Prometheus Operator, apply the monitoring files:
+
 ```bash
 kubectl apply -f deployment/kubernetes/servicemonitor.yaml -f deployment/kubernetes/prometheusrule.yaml
 ```
 
+The rules cover the availability and restarts of the pod, its use of CPU and memory, failed and slow
+tool calls, and the free space of the volume. Compare the limits with your own use before you rely on the alerts.
+Rules for the pod and the volume need the metrics of kube-state-metrics and the kubelet.
+
+[Monitoring](../../docs/deployment/DEPLOYMENT.md#monitoring) describes the health checks and the
+metrics of the server.
+
 ## Troubleshooting
 
-### Pods Not Starting
+### The pod does not start
 
 ```bash
-# Check pod events
 kubectl describe pod -n token-saver-5000 -l app=token-saver-5000
-
-# Check logs
 kubectl logs -n token-saver-5000 -l app=token-saver-5000 --tail=100
-
-# Common issues:
-# - Image pull errors: Check image name and imagePullSecrets
-# - Resource limits: Check node resources with kubectl describe node
-# - CreateContainerConfigError: The Secret is missing, see Quick Start
-# - "MCP_HTTP_TOKEN must have at least 32 characters": The token in the Secret is too short
-# - Pending: No default storage class; set storageClassName in pvc.yaml
 ```
 
-### Clients Cannot Connect
+| Status or message | Action |
+|---|---|
+| `CreateContainerConfigError` | The Secret is missing. See [Quick start](#quick-start) |
+| `MCP_HTTP_TOKEN must have at least 32 characters` | Create the Secret again with a longer token |
+| `ImagePullBackOff` or `InvalidImageName` | Check `IMAGE_DIGEST`, and `imagePullSecrets` for a private registry |
+| `Pending` | Set `storageClassName` in `pvc.yaml` when the cluster has no default storage class. Otherwise, check the free resources with `kubectl describe node` |
+
+### Clients cannot connect
 
 | Symptom | Cause |
 |---|---|
-| `401 Unauthorized` | The token is missing or wrong, or the pod was not restarted after it changed |
+| `401 Unauthorized` | The token is missing or wrong, or the pod was not restarted after the token changed |
 | `403` | The request has an `Origin` header, so it comes from a browser |
-| Timeout inside the cluster | The client's namespace is not labelled for the network policy |
 | `413` | The request is larger than 4 MiB |
+| Timeout inside the cluster | The namespace of the client has no label for the network policy |
 
-### Prometheus Not Scraping
-
-```bash
-# Check ServiceMonitor
-kubectl get servicemonitor -n token-saver-5000
-
-# Check Prometheus targets (Prometheus UI)
-# Navigate to Status > Targets, search for "token-saver-5000"
-
-# Common issues:
-# - ServiceMonitor label mismatch: Verify prometheus: kube-prometheus label
-# - Service port name mismatch: Ensure port names match between Service and ServiceMonitor
-# - Prometheus RBAC: Verify Prometheus ServiceAccount has RBAC to discover ServiceMonitors
-```
-
-### Alerts Not Firing
+### Tool calls fail
 
 ```bash
-# Check PrometheusRule
-kubectl get prometheusrule -n token-saver-5000
-
-# Check Prometheus rules (Prometheus UI)
-# Navigate to Status > Rules, search for "token-saver-5000"
-
-# Check AlertManager (AlertManager UI)
-# Verify alerts are routing to correct receivers
-
-# Common issues:
-# - PrometheusRule label mismatch: Verify prometheus: kube-prometheus label
-# - Alert expression errors: Check Prometheus logs for evaluation errors
-# - AlertManager routing: Verify alertmanager.yaml configuration
+kubectl logs -n token-saver-5000 -l app=token-saver-5000 --tail=1000 | grep tool_handler_error
 ```
 
-## Monitoring Dashboards
+Each entry contains the name of the tool and the message that the client received. The metric
+`tool_calls_total` counts the calls of each tool by `status`.
 
-### Grafana Dashboard
+### The server is slow or runs out of resources
 
-Import pre-built Grafana dashboard for Token Saver 5000:
+- Compare `active_documents` with its earlier values. All documents stay in memory until a client
+  deletes them with `delete_document`.
+- Find slow tools with the metric `tool_call_duration_seconds`.
+- Raise the limits in `deployment.yaml` or the size of the volume in `pvc.yaml`, and adjust
+  `prometheusrule.yaml` to the new limits. A volume can only grow when its storage class allows it.
 
-1. Navigate to Grafana UI
-2. Click **+ > Import**
-3. Use dashboard ID: **15759** (Kubernetes Pod Monitoring)
-4. Customize panels with Token Saver 5000 metrics:
-   - `compression_ratio`
-   - `compression_latency_seconds`
-   - `cache_hit_ratio`
-   - `errors_total`
+### Prometheus does not show the server
 
-### Key Metrics to Monitor
+```bash
+kubectl get servicemonitor,prometheusrule -n token-saver-5000
+```
 
-| Metric | Description | Good Value |
-|--------|-------------|------------|
-| `compression_ratio` | Token reduction ratio | > 0.7 (70%) |
-| `compression_latency_seconds` | P95 compression latency | < 0.5s (500ms) |
-| `cache_hit_ratio` | Embedding cache hit rate | > 0.6 (60%) |
-| `errors_total` | Total error count | < 10/min |
-| `kube_pod_status_ready` | Pod readiness status | 1 (ready) |
-| `container_memory_working_set_bytes` | Memory usage | < 1.8GB (90% of limit) |
-| `container_cpu_usage_seconds_total` | CPU usage rate | < 1.8 cores (90% of limit) |
+- Compare the label `prometheus: kube-prometheus` of both resources with the selectors of your
+  Prometheus installation.
+- Check that the namespace of Prometheus is `monitoring` or `prometheus`, or change the network policy.
+- Check that the service account of Prometheus may read Services and Endpoints in the namespace
+  `token-saver-5000`.
+- When alerts are active in Prometheus but do not arrive, check the routes of Alertmanager.
 
 ## Cleanup
 
@@ -283,13 +264,8 @@ Remove everything, **including all documents**:
 kubectl delete namespace token-saver-5000
 ```
 
-## Support
+## Related pages
 
-For issues and questions:
-- **GitHub Issues**: [token-saver-5000/issues](https://github.com/oimiragieo/token-saver-5000/issues)
-- **Documentation**: [DEPLOYMENT.md](../../docs/deployment/DEPLOYMENT.md)
-- **Runbooks**: [Upgrade and rollback](../../docs/deployment/DEPLOYMENT.md#upgrading)
-
-## License
-
-See [LICENSE](../../LICENSE) file.
+- [Upgrade and rollback](../../docs/deployment/DEPLOYMENT.md#upgrading)
+- [Security](../../docs/deployment/SECURITY.md)
+- [Overview diagram](MANIFEST_SUMMARY.md)

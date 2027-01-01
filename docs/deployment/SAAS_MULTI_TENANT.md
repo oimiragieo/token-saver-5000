@@ -1,74 +1,64 @@
-# Multi-Tenant SaaS Deployment
+# Multi-tenant deployment
 
-Use this guide when Token Saver 5000 is running as shared infrastructure for multiple teams, customers, or internal agents.
+This page is for teams that provide the server as shared infrastructure to several teams, customers or agents. It explains what the scope fields do, what they do not protect, and how to separate tenants.
 
-Internal production use is free under the [license](../../LICENSE). Before offering customers hosted or embedded compression or selective retrieval, check the [production use examples](../../COMMERCIAL.md).
+Internal production use is free under the [license](../../LICENSE). Before you offer compression or retrieval to customers as a hosted or embedded service, read the [production use examples](../../COMMERCIAL.md).
 
-## Scope Model
+## Isolation model
 
-The [HTTP server](SECURITY.md#mcp-over-http) uses one shared bearer token. Anyone with that token can access all documents stored by that server. Use a separate server, data directory and token for each group that needs isolation.
+The server has one bearer token and no user accounts. Everyone who has the token can read, change and delete all documents on that server. The only supported isolation between tenants is a separate server for each tenant, each with its own:
 
-Within a trusted group, use four scope fields to organize requests.
+- process or container
+- data directory or volume
+- token
 
-1. `workspace_id` identifies the workspace.
-2. `user_id` identifies the user within that workspace.
-3. `agent_id` identifies the automation or assistant.
-4. `session_id` identifies a conversation or workflow run.
+Use one server for several people only when they may see each other's documents.
 
-These fields appear across the MCP tool surface and should be forwarded consistently by any web tier, HTTP server, or job worker that fronts Token Saver 5000.
+## Scope fields
 
-## Isolation Rules
+Within one tenant, four optional fields organize documents, memories, prompt templates and reports:
 
-1. Select the tenant’s server using the authenticated identity. Set `workspace_id` for the workspace within that server.
-2. Use `user_id` to separate user-specific memories, prompt state, and personalization.
-3. Use `agent_id` when multiple assistants share one workspace but should not leak state.
-4. Use `session_id` for short-lived conversational state, imports, exports, and replayable workflows.
+| Field | Use |
+| --- | --- |
+| `workspace_id` | Project or workspace |
+| `user_id` | Person who owns the data |
+| `agent_id` | Assistant or automated worker |
+| `session_id` | Conversation or job |
 
-Resolve identity and permissions at the gateway. The caller can choose these fields, so a field value alone cannot establish identity or grant access.
+The fields prevent accidental mixing. They do not enforce access rights, because the caller chooses the values. [Scope fields](../guides/MCP_TOOLS_GUIDE.md#scope-fields) in the tool guide describes how tools compare them.
 
-## Recommended Request Routing
+Some features have no scope or are shared by the whole process. Dialogue memory has one history for the whole server, and connector feeds are visible to every caller. Check the [data that is kept in memory](../guides/MCP_TOOLS_GUIDE.md#data-that-is-kept-in-memory) before you use these features for several people.
 
-For HTTP or queue-based deployments:
+## Request routing
 
-1. Authenticate the caller at the API gateway or reverse proxy.
-2. Resolve the caller to a `workspace_id`.
-3. Attach `user_id` when the request is user-owned.
-4. Attach `agent_id` for automated workers or role-based assistants.
-5. Attach `session_id` when the operation belongs to a bounded conversation or job run.
+Place a gateway in front of the servers. It performs these steps for every request:
 
-This keeps downstream tools like memory, prompt registry, connector feeds, temporal exports, and handoff bundles aligned with the same isolation model.
+1. Authenticate the caller.
+2. Select the server of the tenant from the authenticated identity, never from a value in the request.
+3. Replace the caller's token with the token of that server. Callers must not receive it.
+4. Set the scope fields from the authenticated identity. Overwrite values that the caller has sent.
+5. Apply rate limits and quotas for each caller. The [rate limits](DEPLOYMENT.md#rate-limits) of the server apply to the whole process.
+6. Write an audit log with the identity, the tool and the scope.
 
-## Suggested Service Patterns
+The MCP request body contains the tool arguments in `params.arguments`. The gateway must parse the body to set the scope fields.
 
-### Single-tenant internal deployment
+## Example
 
-- One trusted team.
-- `workspace_id` can be fixed or omitted intentionally.
-- Good fit for stdio MCP plus local persistence.
+A company runs one server for each customer. Within a customer, `workspace_id` is the project, `user_id` is the signed-in person, and `agent_id` names the assistant. A report job uses its job number as `session_id`, so its documents can be listed by that field.
 
-### Multi-tenant web/API deployment
+## Operational checklist
 
-- Route callers through an authenticated gateway to the correct tenant’s server.
-- Derive `workspace_id`, `user_id` and `agent_id` from the authenticated request.
-- Put auth, rate limiting, and audit logging in front of the service.
+- Give each tenant a separate data directory, token, backup and encryption key for the disk.
+- Store tokens in a secret manager, and replace a token when a person with access leaves.
+- Keep port 8080 for health checks and metrics on a private network.
+- Test regularly that a caller of one tenant cannot reach the server of another tenant.
+- Set memory and processor limits for each server.
+- Define how to delete a tenant: stop the server, then delete its data directory and backups.
 
-### Agent platform deployment
+## Related pages
 
-- One workspace may have many agents.
-- Use `agent_id` to isolate memory and prompt state per agent role.
-- Use `session_id` to separate parallel runs and replay bundles.
-
-## Operational Checklist
-
-1. Validate scope fields at the edge before calling internal handlers.
-2. Log resolved `workspace_id`, `user_id`, `agent_id`, and `session_id` in structured request metadata.
-3. Keep customer-specific persistence paths and backups separated.
-4. Test cross-workspace isolation regularly with launch-readiness suites.
-5. Review the [workflow guide](../guides/WORKFLOW_ORCHESTRATION.md) so callers preserve the same scope across steps.
-
-## Related Docs
-
-- [Documentation index](../README.md)
-- [Docker configuration](DOCKER.md)
-- [Deployment and upgrades](DEPLOYMENT.md#upgrading)
+- [Security policy](SECURITY.md)
 - [MCP over HTTP](SECURITY.md#mcp-over-http)
+- [Docker](DOCKER.md)
+- [Kubernetes manifests](../../deployment/kubernetes/README.md)
+- [Workflow orchestration](../guides/WORKFLOW_ORCHESTRATION.md)

@@ -1,511 +1,110 @@
-# Using Token Saver 5000 with Claude Code
+# Use the server with Claude Code
 
-[Documentation](../README.md) · [Install the server](../getting-started/GETTING_STARTED.md) · [Tool profiles](../reference/MCP_TOOL_COUNTS.md)
+This page explains how to connect Claude Code to the server and how to make it use the tools. It is for developers who have [installed the server](../getting-started/GETTING_STARTED.md#install-from-source).
 
-## Quick start
+## Connect the server
 
-1. [Install the server](../getting-started/GETTING_STARTED.md#install-from-source) and open the project where you want to use it.
-2. Run `token-saver-install-mcp --print-config`. This prints JSON without changing the client configuration.
-3. Merge the `token-saver` entry into the `mcpServers` object in the project’s `.mcp.json`. Keep the other entries. For a machine-local setup, use the executable path printed by the installer. Review paths before committing a shared configuration.
-4. Restart Claude Code, check the connection with `claude mcp list` and try the [sample document](../getting-started/GETTING_STARTED.md#retrieve-a-source-passage).
+1. Open a terminal in the directory of your project.
 
-### Configuration options
+2. Write the configuration:
 
-- **Shared project**. When every team member has `gotcontext-mcp` on their command path, the project configuration can use `"command": "gotcontext-mcp"` with `"args": []`. Keep machine-specific paths out of the shared file.
-- **Local storage**. Use the server entry’s `env` object to set `GOTCONTEXT_DATA_DIR` to a persistent absolute path. Run only one writer per directory.
-- **Tool selection**. The examples below use the default `full` profile. Set `MCP_TOOL_PROFILE` to `core_stable` if you only need the seven document tools.
-- **Installer paths**. The project helpers write `.claude/.mcp.json`. If your client reads `.mcp.json` at the project root, use the manual steps above. Portable output uses `${workspaceFolder}` and runs `python -m src.server`, so it needs a Python environment with the package installed.
+   | Use | Command |
+   | --- | --- |
+   | Only on this computer | `gotcontext-setup --project` |
+   | Shared with a team | `gotcontext-setup --portable-project` |
 
-## Guide
+   Both commands write the entry `token-saver` to `.mcp.json` in the project and keep other entries. The first command writes absolute paths. Do not commit them. The second command writes only the name `token-saver-mcp`, so the server must be on the `PATH` of each computer that uses the file.
 
-- [Project instructions](#claudemd-configuration-copy-paste-ready)
-- [Slash commands](#slash-commands)
-- [Hooks](#hooks-for-automation)
-- [Prompt examples](#prompt-examples)
-- [Available tools](#available-tools)
-- [Troubleshooting](#troubleshooting)
+3. Restart Claude Code. Approve the server when Claude Code asks for permission to use the project configuration.
 
-## CLAUDE.md Configuration (Copy-Paste Ready)
+4. Check the connection:
 
-Add this to your project's `CLAUDE.md` or `~/.claude/CLAUDE.md` to teach Claude how to use Token Saver automatically:
+   ```bash
+   claude mcp list
+   ```
+
+5. Try the [sample document](../getting-started/GETTING_STARTED.md#retrieve-a-source-passage).
+
+To see the entry without writing a file, run `token-saver-install-mcp --project-config --print-config`. To remove it, run `gotcontext-setup --uninstall --project`.
+
+### Settings
+
+Add an `env` object to the entry for the settings of the server:
+
+```json
+{
+  "mcpServers": {
+    "token-saver": {
+      "command": "token-saver-mcp",
+      "args": [],
+      "env": {
+        "GOTCONTEXT_DATA_DIR": "/var/lib/gotcontext/my-project",
+        "MCP_TOOL_PROFILE": "core_stable"
+      }
+    }
+  }
+}
+```
+
+| Setting | Use |
+| --- | --- |
+| `GOTCONTEXT_DATA_DIR` | Directory for documents and indexes. Use a different directory for each server process |
+| `MCP_TOOL_PROFILE` | `full` offers all tools and is the default. `core_stable` offers the seven document tools, which use less of the context window |
+| `GOTCONTEXT_ALLOWED_DIRS` | Directories that the tools may read. See [readable directories](../deployment/SECURITY.md#readable-directories) |
+
+[Configure the server](../getting-started/GETTING_STARTED.md#configure-the-server) lists the other settings.
+
+## Project instructions
+
+Claude Code sees the descriptions of all tools. To make it use them consistently, add instructions to the `CLAUDE.md` file of the project:
 
 ```markdown
-## Token Saver 5000 - Semantic Compression
-
-### When to Use Token Saver
-- **ALWAYS** use `mcp__token-saver__should_compress` FIRST when:
-  - User mentions a file path (estimates tokens WITHOUT reading)
-  - Before reading ANY file to check if compression is needed
-  - Returns recommendation: SKIP, DIRECT_READ, COMPRESS, or CONVERT_THEN_COMPRESS
-  - v0.9.2: Detects binary files (PDF, DOCX, images) that need conversion
-
-- **ALWAYS** use `mcp__token-saver__ingest_context` when:
-  - `should_compress` returns COMPRESS
-  - User shares a document longer than 500 tokens
-  - User asks to analyze, summarize, or work with a large file
-  - User pastes code files, documentation, or research papers
-  - Context window is getting full and you need to compress
-
-- **ALWAYS** use `mcp__token-saver__search_semantic` when:
-  - Looking for specific information in compressed documents
-  - User asks questions about previously ingested content
-  - Need to find relevant sections without expanding everything
-
-- **ALWAYS** use `mcp__token-saver__check_blind_spots` when:
-  - After answering questions about compressed documents
-  - Before finalizing responses to ensure nothing was missed
-  - User asks for comprehensive analysis
-
-### Compression Workflow
-0. **Pre-check**: Use `should_compress` with file_path to estimate tokens (doesn't read file!)
-   - Check `needs_conversion` field - if true, use MarkItDown first
-   - Check `recommendation` field for action: SKIP, DIRECT_READ, COMPRESS
-1. **Convert (if binary)**: If `needs_conversion=true`, use MarkItDown or similar tool
-2. **Ingest**: Use `ingest_context` with the document text and a unique file_id
-3. **Review**: Use `read_skeleton` to see the compressed structure
-4. **Search**: Use `search_semantic` to find relevant sections
-5. **Expand**: Use `modulate_region` to get full detail when needed
-6. **Verify**: Use `check_blind_spots` to catch missed context
-
-### Handling Binary Files (v0.9.2)
-When `should_compress` returns `needs_conversion=true`:
-1. Use MarkItDown (or pandoc, pdftotext) to convert binary to text
-2. Call `ingest_context` with the converted text
-3. If conversion tool unavailable:
-   - Try alternative: pandoc, docx2txt, pdftotext
-   - Manual text extraction
-   - Document file as "skipped - no converter available"
-
-### Fidelity Levels (use progressively)
-- `ABSTRACT`: 1-sentence summary (~10 tokens) - start here
-- `STRUCTURE`: Headers + key points (~50 tokens) - for overview
-- `BALANCED`: Important details (~150 tokens) - most common
-- `DETAILED`: Full context (~300 tokens) - when needed
-- `RAW`: Original text - only when absolutely necessary
-
-### Dialogue Memory (AFM)
-For multi-turn conversations with critical information:
-- Use `afm_add_message` to store important user statements
-- Mark allergies, preferences, constraints as role="user" content
-- Use `afm_build_context` to retrieve relevant history
-- Critical safety info is NEVER compressed
-
-### Best Practices
-- Prefer compressed skeletons over raw text (80-95% token savings)
-- Use semantic search before expanding sections
-- Check blind spots after complex queries
-- Re-ingest files that have changed with `refresh_document`
+## Large documents
+- Call `mcp__token-saver__should_compress` with the path before you read a large file.
+- If it recommends compression, pass the text and a short `file_id` to
+  `mcp__token-saver__ingest_context`.
+- Find passages with `mcp__token-saver__search_semantic` and read them with
+  `mcp__token-saver__modulate_region` at `RAW` fidelity before you quote them.
+- When the file has changed, ingest it again.
 ```
 
-### Minimal CLAUDE.md (Quick Version)
+`should_compress` needs the `full` profile. Without it, remove the first line.
 
-For a simpler setup, add this minimal section:
+`should_compress` estimates the token count from the size of the file. Its `recommendation` is one of these values:
 
-```markdown
-## Token Compression Rules
-- Use `mcp__token-saver__should_compress` BEFORE reading any file (checks size without reading!)
-  - If `needs_conversion=true`: Use MarkItDown first (PDF, DOCX, images)
-  - If `recommendation=COMPRESS`: Use ingest_context
-  - If `recommendation=DIRECT_READ`: Read file directly
-  - If `recommendation=SKIP`: File too small for compression
-- Use `mcp__token-saver__ingest_context` for text files >500 tokens
-- Use `mcp__token-saver__search_semantic` to find relevant sections
-- Use `mcp__token-saver__check_blind_spots` after answering document questions
-- Start with ABSTRACT fidelity, expand only as needed
-- Target 80%+ token reduction on all large documents
-```
+| Value | Meaning |
+| --- | --- |
+| `SKIP` | Fewer than 100 tokens. Compression has no benefit |
+| `DIRECT_READ` | Between 100 and 500 tokens. Read the file |
+| `COMPRESS` | More than 500 tokens. Ingest the text |
+| `CONVERT_THEN_COMPRESS` | The file is binary, for example PDF or DOCX. Convert it to text with another program first |
 
----
+Short documents can become longer through compression. The benefit starts at approximately 1,000 tokens.
 
-## Slash Commands
+## Commands and hooks
 
-Create these files in your project's `.claude/commands/` directory for quick access to Token Saver workflows.
+- [Slash commands](../../templates/README.md): files for `/check-size`, `/compress`, `/search-docs`, `/expand`, `/analyze`, `/remember` and `/token-stats`. Copy them to `.claude/commands` in your project.
+- [Hooks](HOOK_RECIPES.md): calls that run automatically, for example at the end of a session.
 
-### `/compress` - Compress a Document
+## Example
 
-Create `.claude/commands/compress.md`:
+The following sequence answers a question about a large specification:
 
-```markdown
-Compress the following document for efficient token usage.
+1. `should_compress` with `file_path` returns `COMPRESS`.
+2. `ingest_context` with the text and `file_id` `spec` stores the document. The result contains the number of tokens before and after compression.
+3. `search_semantic` with the question returns matching sections, each with a node identifier such as `spec_n5`.
+4. `modulate_region` with `node_ids` `["spec_n5"]` and `fidelity_level` `RAW` returns the original text of the section.
+5. `check_blind_spots` with the answer in `ai_response` and the sections that were read in `retrieved_nodes` lists important sections that the answer does not use.
 
-Steps:
-1. Use `mcp__token-saver__ingest_context` with:
-   - text: The document content below
-   - file_id: Generate a short descriptive ID
-2. Use `mcp__token-saver__read_skeleton` to show the compressed structure
-3. Report compression stats (original tokens, compressed, ratio)
-
-Document to compress:
-$ARGUMENTS
-```
-
-### `/search-docs` - Semantic Search
-
-Create `.claude/commands/search-docs.md`:
-
-```markdown
-Search compressed documents for relevant information.
-
-Steps:
-1. Use `mcp__token-saver__search_semantic` with the query below
-2. Show top 5 results with relevance scores
-3. Offer to expand any section with more detail
-
-Query: $ARGUMENTS
-```
-
-### `/expand` - Expand Section
-
-Create `.claude/commands/expand.md`:
-
-```markdown
-Expand a compressed section to full detail.
-
-Steps:
-1. Parse the node ID from the arguments
-2. Use `mcp__token-saver__modulate_region` with:
-   - node_ids: The specified node(s)
-   - fidelity: "DETAILED" or "RAW" based on need
-3. Display the expanded content
-
-Section to expand: $ARGUMENTS
-```
-
-### `/analyze` - Full Document Analysis
-
-Create `.claude/commands/analyze.md`:
-
-```markdown
-Perform comprehensive document analysis with token optimization.
-
-Workflow:
-1. **Ingest**: Compress the document with `ingest_context`
-2. **Structure**: Show skeleton with `read_skeleton`
-3. **Key Topics**: Identify main themes from compressed view
-4. **Deep Dive**: Search for specific topics user might care about
-5. **Blind Spots**: Run `check_blind_spots` to ensure completeness
-6. **Summary**: Provide executive summary with token savings report
-
-Document:
-$ARGUMENTS
-```
-
-### `/remember` - Store Critical Information
-
-Create `.claude/commands/remember.md`:
-
-```markdown
-Store critical information in dialogue memory for future reference.
-
-Steps:
-1. Use `mcp__token-saver__afm_add_message` with:
-   - role: "user"
-   - content: The information to remember
-2. Confirm storage and explain retention priority
-
-Information to remember: $ARGUMENTS
-```
-
----
-
-## Hooks for Automation
-
-Create these hooks in `.claude/hooks/` to automate Token Saver usage.
-
-### Auto-Compress Large Files
-
-Create `.claude/hooks/auto-compress.yaml`:
-
-```yaml
-name: auto-compress-large-files
-description: Automatically compress large files when read
-trigger:
-  event: PostToolUse
-  tool: Read
-conditions:
-  - output_length > 2000
-actions:
-  - suggest: |
-      This file is large ({{output_length}} chars).
-      Consider compressing it with Token Saver:
-      Use `mcp__token-saver__ingest_context` to reduce token usage by 80-95%.
-```
-
-### Blind Spot Check Reminder
-
-Create `.claude/hooks/blind-spot-reminder.yaml`:
-
-```yaml
-name: blind-spot-reminder
-description: Remind to check blind spots after document queries
-trigger:
-  event: PostToolUse
-  tool: mcp__token-saver__search_semantic
-actions:
-  - remind: |
-      Remember to use `mcp__token-saver__check_blind_spots`
-      to verify no critical context was missed.
-```
-
-### Context Window Warning
-
-Create `.claude/hooks/context-warning.yaml`:
-
-```yaml
-name: context-window-warning
-description: Warn when context window is getting full
-trigger:
-  event: UserPromptSubmit
-conditions:
-  - context_usage > 0.7
-actions:
-  - suggest: |
-      Context window is {{context_usage}}% full.
-      Consider using Token Saver to compress documents:
-      - `mcp__token-saver__ingest_context` for new documents
-      - `mcp__token-saver__adapt_to_context_window` to fit budget
-```
-
----
-
-## Prompt Examples
-
-These dialogues illustrate tool sequences. For measured compression results, see the [public benchmark](../../BENCHMARK.md).
-
-### Example 1: Analyze a Research Paper
-
-```
-You: I have a 20-page research paper on transformer architectures.
-     Can you analyze it and tell me the key innovations?
-
-Claude: I'll compress this paper first to optimize our conversation.
-
-[Uses mcp__token-saver__ingest_context]
-Compressed: 8,500 tokens → 425 tokens (95% reduction)
-
-[Uses mcp__token-saver__read_skeleton]
-Key sections identified:
-- [paper_n0] Abstract: Novel attention mechanism
-- [paper_n3] Architecture: Multi-head sparse attention
-- [paper_n7] Results: 15% improvement on benchmarks
-- [paper_n12] Ablations: Component analysis
-
-The key innovations are:
-1. Sparse attention patterns reducing O(n²) to O(n log n)
-2. Dynamic head allocation based on input complexity
-3. Gradient checkpointing for memory efficiency
-
-[Uses mcp__token-saver__check_blind_spots]
-No critical blind spots detected.
-
-Would you like me to expand any section for more detail?
-```
-
-### Example 2: Code Review with Compression
-
-````text
-You: Review this 500-line Python file for issues.
-
-Claude: I'll compress and analyze this code systematically.
-
-[Uses mcp__token-saver__ingest_context with content_type="code"]
-Compressed: 2,100 tokens → 210 tokens
-
-[Uses mcp__token-saver__search_semantic query="error handling"]
-Found 3 sections with potential issues:
-- [code_n5] Missing exception handling in API calls
-- [code_n12] Bare except clauses
-- [code_n18] No timeout on network requests
-
-[Uses mcp__token-saver__modulate_region for code_n5, fidelity="DETAILED"]
-Here's the specific issue at line 45:
-```python
-response = requests.get(url)  # No error handling!
-```
-
-Recommendation: Add try/except with specific exceptions.
-
-Want me to check for other issue categories (security, performance)?
-````
-
-### Example 3: Multi-Document Analysis
-
-```
-You: I have 5 design documents. Find inconsistencies between them.
-
-Claude: I'll batch ingest all documents for cross-reference analysis.
-
-[Uses mcp__token-saver__batch_ingest_documents]
-Ingested 5 documents:
-- design_v1: 1,200 → 120 tokens
-- design_v2: 1,500 → 150 tokens
-- api_spec: 2,000 → 200 tokens
-- security_req: 800 → 80 tokens
-- deployment: 1,100 → 110 tokens
-Total savings: 6,600 → 660 tokens (90%)
-
-[Uses mcp__token-saver__search_semantic query="authentication" across all docs]
-Cross-referencing authentication approaches...
-
-Inconsistency found:
-- design_v1: "JWT with 24h expiry"
-- security_req: "JWT with 1h expiry, refresh tokens"
-- api_spec: "Session-based auth" (contradicts both!)
-
-[Uses mcp__token-saver__check_blind_spots]
-Additional concern: deployment.md doesn't mention auth at all.
-
-Shall I expand the relevant sections for detailed comparison?
-```
-
-### Example 4: Dialogue Memory for Preferences
-
-```
-You: I'm vegetarian and allergic to nuts. Remember this for recipe suggestions.
-
-Claude: I'll store this as critical information in dialogue memory.
-
-[Uses mcp__token-saver__afm_add_message]
-Stored with CRITICAL priority:
-- Vegetarian diet preference
-- Nut allergy (safety-critical)
-
-This information will be retained at full fidelity across our entire
-conversation and will never be compressed or forgotten.
-
-Later...
-
-You: What should I make for dinner?
-
-Claude: [Uses mcp__token-saver__afm_build_context]
-Retrieved your dietary requirements (vegetarian, nut-free).
-
-Here are safe dinner suggestions:
-1. Mushroom risotto (nut-free, vegetarian)
-2. Spinach and cheese stuffed shells
-3. Thai vegetable curry (no peanuts - using coconut)
-
-All suggestions verified against your stored preferences.
-```
-
----
-
-## Available Tools
-
-The categories below show examples. See [tool profiles](../reference/MCP_TOOL_COUNTS.md) for the current inventory.
-
-### Document Compression (9 tools)
-| Tool | Description |
-|------|-------------|
-| `ingest_context` | Compress and ingest a document |
-| `read_skeleton` | View compressed document structure |
-| `modulate_region` | Retrieve sections at variable fidelity |
-| `search_semantic` | Find relevant sections by meaning |
-| `check_blind_spots` | Detect missed critical context |
-| `detect_hallucination` | Verify responses against source |
-| `get_stats` | View compression statistics |
-| `adapt_to_context_window` | Fit content within token budget |
-| `multilevel_encode` | Generate multi-fidelity representations |
-
-### Dialogue Memory - AFM (6 tools)
-| Tool | Description |
-|------|-------------|
-| `afm_add_message` | Add message to dialogue history |
-| `afm_build_context` | Build context with adaptive fidelity |
-| `afm_get_stats` | View dialogue statistics |
-| `afm_clear_history` | Clear dialogue history |
-| `afm_export_history` | Export conversation state |
-| `afm_import_history` | Import conversation state |
-
-### Agentic Context Engineering - ACE (7 tools)
-| Tool | Description |
-|------|-------------|
-| `ace_create_context` | Create new ACE context |
-| `ace_add_bullet` | Add bullet to context |
-| `ace_remove_bullet` | Remove bullet from context |
-| `ace_get_context` | Retrieve context |
-| `ace_reflect` | Trigger reflection cycle |
-| `ace_curate` | Curate and deduplicate |
-| `ace_generate_summary` | Generate context summary |
-
-### File Sync & Versioning (4 tools)
-| Tool | Description |
-|------|-------------|
-| `refresh_document` | Re-ingest modified file |
-| `get_document_versions` | List version history |
-| `get_version_diff` | View changes between versions |
-| `check_file_staleness` | Check if file needs refresh |
-
-### Batch Processing (1 tool)
-| Tool | Description |
-|------|-------------|
-| `batch_ingest_documents` | Ingest 1-100 documents at once |
-
-### Visualization (4 tools)
-| Tool | Description |
-|------|-------------|
-| `export_graph_json` | Export graph as JSON |
-| `visualize_graph_html` | Generate interactive HTML (written to `GOTCONTEXT_EXPORT_DIR`) |
-| `export_graph_graphml` | Export for Gephi/Cytoscape (written to `GOTCONTEXT_EXPORT_DIR`) |
-| `explain_compression_decision` | Explain node compression |
-
-### Resource Management (5 tools)
-| Tool | Description |
-|------|-------------|
-| `should_compress` | **Estimate tokens WITHOUT reading file** (call FIRST!). Returns: SKIP/DIRECT_READ/COMPRESS/CONVERT_THEN_COMPRESS. v0.9.2: Detects binary files needing conversion |
-| `list_documents` | List all ingested documents |
-| `delete_document` | Remove a document |
-| `get_resource_usage` | View memory/storage usage |
-| `get_health` | Check server health |
-
----
+The levels of `fidelity_level` are `ABSTRACT`, `OUTLINE`, `STRUCTURE`, `DETAILED` and `RAW`. See [fidelity](HOW_IT_WORKS.md) for the differences and the [tools reference](MCP_TOOLS_GUIDE.md) for all parameters.
 
 ## Troubleshooting
 
-### "MCP server not found"
-1. Verify the path in `.mcp.json` is absolute
-2. Check Python is in your PATH: `which python`
-3. Restart Claude Code completely
+| Problem | Action |
+| --- | --- |
+| The server is not in the list | Run `claude mcp list` in the directory that contains `.mcp.json`. Entries in `.claude/.mcp.json`, which earlier releases wrote, are not read. Run the setup command again |
+| The connection fails | Run `token-saver-install-mcp --doctor --human` in the project. Start `token-saver-mcp` in a terminal. It must wait for input without an error. Stop it with Ctrl+C |
+| The first call takes long | The server downloads and loads the embedding model. Later calls are faster |
+| `Access denied` for a path | The file is outside the [readable directories](../deployment/SECURITY.md#readable-directories) |
 
-### "Module not found: src.server"
-1. Ensure you're using the full path to token-saver-5000
-2. Add PYTHONPATH to the env config
-
-### Server doesn't start
-```bash
-cd /path/to/token-saver-5000
-token-saver-mcp
-# Should hang (waiting for stdio) - this is correct!
-```
-
-### Check Claude Code MCP status
-```bash
-claude mcp list
-```
-
----
-
-## Quick Reference Card
-
-| Action | Command/Tool |
-|--------|--------------|
-| **Check file size first** | `mcp__token-saver__should_compress` ⚡ |
-| Compress document | `mcp__token-saver__ingest_context` |
-| View structure | `mcp__token-saver__read_skeleton` |
-| Search content | `mcp__token-saver__search_semantic` |
-| Expand section | `mcp__token-saver__modulate_region` |
-| Check coverage | `mcp__token-saver__check_blind_spots` |
-| Store preference | `mcp__token-saver__afm_add_message` |
-| Batch ingest | `mcp__token-saver__batch_ingest_documents` |
-
-**Fidelity Levels:** ABSTRACT → STRUCTURE → BALANCED → DETAILED → RAW
-
-**Expected Savings:** 80-95% on documents, 48-66% on dialogues
-
----
-
-## Next Steps
-
-- [MCP Tools Guide](MCP_TOOLS_GUIDE.md) - Detailed tool documentation
-- [How It Works](HOW_IT_WORKS.md) - Technical explanation
-- [Troubleshooting](TROUBLESHOOTING.md) - Common issues
+See [Troubleshooting](TROUBLESHOOTING.md) for other problems.

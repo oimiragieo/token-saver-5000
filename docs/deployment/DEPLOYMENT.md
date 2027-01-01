@@ -1,581 +1,171 @@
-# Deployment Guide - Token Saver 5000 MCP Server
+# Deployment and operations
 
-Complete guide for deploying and configuring the Semantic Modulator MCP Server for production use.
+This page is for operators who run a self-hosted server. It describes the deployment options, the configuration, the limits, monitoring, backups and upgrades. To install the server on your own computer, start with [Getting started](../getting-started/GETTING_STARTED.md).
 
-## Table of Contents
-
-- [Prerequisites](#prerequisites)
-- [Quick Start](#quick-start)
-- [Installation Methods](#installation-methods)
+- [Select a deployment](#select-a-deployment)
+- [Requirements](#requirements)
 - [Configuration](#configuration)
-- [Verification](#verification)
-- [Performance Tuning](#performance-tuning)
-- [Troubleshooting](#troubleshooting)
-- [Security Considerations](#security-considerations)
+- [Limits](#limits)
+- [Monitoring](#monitoring)
+- [Backup](#backup)
 - [Upgrading](#upgrading)
 
----
+## Select a deployment
 
-## Prerequisites
+| Situation | Deployment |
+| --- | --- |
+| One person, one computer | [Local installation](../getting-started/GETTING_STARTED.md). The MCP client starts the server |
+| Isolation from the host, or no Python installation | [Docker](DOCKER.md) with standard input and output |
+| Several clients of one trusted group | [Docker with MCP over HTTP](DOCKER.md#mcp-over-http) |
+| A Kubernetes cluster | [Kubernetes manifests](../../deployment/kubernetes/README.md) |
+| Several customers or groups that must not see each other's data | One server for each group. See [Multi-tenant deployment](SAAS_MULTI_TENANT.md) |
 
-### System Requirements
+Read the [security policy](SECURITY.md) before you make a server available over a network.
 
-- **Python**: 3.10, 3.11, 3.12, 3.13, or 3.14 (chromadb only works on 3.10-3.12)
-- **Disk Space**: ~100MB for embedding models (first-time setup)
-- **Memory**: 2GB RAM minimum, 4GB recommended
-- **Claude Desktop** or **Claude Code CLI**: Latest version
+One server process owns one data directory. The server keeps its documents in memory, so several instances with the same directory overwrite each other's data, and instances with different directories return different results. The server cannot be scaled horizontally.
 
-### Python Dependencies
+## Requirements
 
-The server automatically installs all required dependencies:
-
-```bash
-# Core dependencies
-sentence-transformers>=2.2.0  # Semantic embeddings
-networkx>=3.0                  # Graph operations
-mcp>=1.30.0                    # Model Context Protocol
-
-# Optional (auto-fallback if unavailable)
-chromadb>=0.4.0               # Vector storage (uses JSON fallback)
-tiktoken                      # Token counting (uses fallback)
-```
-
-**Note**: ChromaDB is optional. If unavailable, the server automatically uses JSON-based storage with no functionality loss.
-
----
-
-## Quick Start
-
-### One-Command Setup (Recommended)
-
-The fastest way to get started:
-
-```bash
-# Clone the repository
-git clone https://github.com/oimiragieo/token-saver-5000.git
-cd token-saver-5000
-
-# Run automated setup
-python scripts/quickstart.py
-```
-
-This script:
-1. ✅ Installs all dependencies
-2. ✅ Downloads embedding models (~100MB)
-3. ✅ Runs test suite (3,409+ tests)
-4. ✅ Runs demo proof (7.9× compression verified)
-5. ✅ Provides configuration instructions
-
-**Estimated time**: 2-3 minutes (depending on internet speed for model download)
-
----
-
-## Installation Methods
-
-### Method 1: Tool-Style Local Installation (Recommended for Most Users)
-
-```bash
-# 1. Clone repository
-git clone https://github.com/oimiragieo/token-saver-5000.git
-cd token-saver-5000
-
-# 2. Install the CLI/MCP tools
-uv tool install -e .
-
-# 3. Apply the recommended MCP config
-token-saver-setup --auto
-
-# 4. Optional deep verification
-python scripts/check_setup.py
-```
-
-Fallback with `pipx`:
-
-```bash
-pipx install .
-```
-
-Fallback for development/editable installs:
-
-```bash
-pip install -r requirements.txt
-pip install -e .
-```
-
----
+| Resource | Requirement |
+| --- | --- |
+| Python | 3.10 to 3.14 for a local installation. The `chromadb` extra supports 3.10 to 3.12 |
+| Memory | At least 1 GB. Plan 2 GB or more for many documents. All documents are kept in memory |
+| Disk | The embedding model needs about 130 MB. Each document is stored with its embeddings and up to 10 complete versions |
+| Network | Access to `huggingface.co` for the first start of a local installation. The container image contains the model |
 
 ## Configuration
 
-### Claude Desktop Configuration
-
-Claude Desktop uses stdio transport for local MCP servers. To run one server for several clients, see
-[MCP over HTTP](DOCKER.md#mcp-over-http).
-
-#### Configuration File Location
-
-- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
-- **Linux**: `~/.config/Claude/claude_desktop_config.json`
-
-#### Setup Steps
-
-1. **Open Configuration File**:
-   - **Via Claude Desktop**: Settings → Developer → Edit Config
-   - **Manually**: Navigate to the path above and open in text editor
-
-2. **Add Server Configuration**:
-
-```json
-{
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/absolute/path/to/token-saver-5000",
-      "env": {}
-    }
-  }
-}
-```
+The server reads environment variables when it starts. Set them in the `env` object of the client configuration, in the container or in the ConfigMap. [`.env.example`](../../.env.example) lists all variables. The server does not read `.env` files itself.
 
-**Simpler option**: run `token-saver-setup --desktop` or `token-saver-setup --auto` instead of editing this by hand.
+The most important settings are:
 
-**Example Paths**:
-- macOS/Linux: `/Users/username/projects/token-saver-5000`
-- Windows: `C:\\Users\\username\\projects\\token-saver-5000`
+| Variable | Default | Description |
+| --- | --- | --- |
+| `GOTCONTEXT_DATA_DIR` | `.semantic_modulator_data` in the working directory, `/data` in the container | Directory for all stored data. Set an absolute path |
+| `MCP_TOOL_PROFILE` | `full` | `full` for all tools, `core_stable` for the seven document tools |
+| `MCP_TRANSPORT` | `stdio` | `http` makes the server available over the network |
+| `MCP_HTTP_TOKEN` | None | Token for HTTP clients, at least 32 characters |
+| `MCP_HTTP_HOST`, `MCP_HTTP_PORT` | `127.0.0.1`, `8000` | Address of the MCP endpoint. The container uses `0.0.0.0` |
+| `MCP_HTTP_FILES_DIR` | None | The only directory that tools can read over HTTP |
+| `GOTCONTEXT_ALLOWED_DIRS` | See [Readable directories](SECURITY.md#readable-directories) | Directories that tools can read with the `stdio` transport |
+| `HTTP_ENABLED` | `false` | Starts the health and metrics server |
+| `HTTP_HOST`, `HTTP_PORT` | `127.0.0.1`, `8080` | Address of the health and metrics server. The container uses `0.0.0.0` |
+| `HTTP_METRICS_TOKEN` | None | Bearer token for `/metrics` |
+| `EMBEDDING_TIER` | `standard` | `standard` uses PyTorch, `onnx` uses ONNX Runtime. The container uses `onnx` |
+| `DEFAULT_TEXT_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model |
+| `F11_RANKER_PATH` | `a` | Search ranking. `a` uses vectors, `c` combines vectors and keywords, `g` uses keywords only for distinctive terms and is experimental |
 
-3. **Save and Restart**:
-   - Save the configuration file
-   - Completely quit and restart Claude Desktop
+### Embedding model
 
-#### Multiple MCP Servers
+To use another Sentence Transformers model, set `DEFAULT_TEXT_MODEL`. When a stored document was embedded with a different model, the server calculates its vectors again on first use. Before you change the model in production, test the search quality with your own documents. The similarity thresholds were chosen for the default model. The container image contains only the default model.
 
-If you already have other MCP servers configured:
+### Storage backend
 
-```json
-{
-  "mcpServers": {
-    "github": {
-      "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/github/github-mcp-server"]
-    },
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/absolute/path/to/token-saver-5000"
-    }
-  }
-}
-```
+Documents are stored as JSON files. When the `chromadb` package is installed, the server stores their text and embeddings in ChromaDB. Do not change the backend of an existing data directory, because documents are not converted. To change it, use an empty directory and ingest the documents again.
 
-### Claude Code CLI Configuration
+## Limits
 
-Claude Code CLI offers more flexible configuration scoping.
+| Limit | Value | Setting |
+| --- | --- | --- |
+| Text in one `ingest_context` call | 1,000,000 bytes | `MAX_TEXT_LENGTH_BYTES` |
+| One document | 100 MB | Fixed |
+| All documents | 1,024 MB of text, 1,000 documents | Fixed |
+| Documents in one batch | 100 | Fixed |
+| Files in one `ingest_directory` call | 50, at most 100 | Parameter `max_files` |
+| Response for `file_url` | 10 MB. The limit for the text applies as well | Fixed |
+| HTTP request | 4 MiB | Fixed |
+| Versions of a document | 10 | Fixed |
+| Tool result | 49,000 characters. Longer results are replaced by a preview of 2,000 characters | `TOOL_RESULT_HARD_LIMIT`, `TOOL_RESULT_PREVIEW` |
+| Saved originals of compressed outputs | 50 entries, 100 MB | `TEE_MAX_ENTRIES`, `TEE_MAX_SIZE_MB` |
+| Memories | 1,000 | `MAX_MEMORY_ENTRIES` |
+| Playbooks | 100 | `MAX_ACE_CONTEXTS` |
+| Prompt templates | 500 | `MAX_PROMPT_TEMPLATES` |
+| Connector feeds | 200 | `MAX_CONNECTOR_FEEDS` |
+| Handoff bundles | 500 | `MAX_HANDOFF_BUNDLES` |
 
-#### Method 1: Using claude mcp add-json (Recommended)
+When saved originals, memories, prompt templates, connector feeds or handoff bundles reach their limit, the server removes the oldest ones. For playbooks, it removes the one that was not used for the longest time.
 
-```bash
-# Navigate to your project directory
-cd /path/to/your-project
+The memory use of the process is measured and not limited. `check_resource_health` reports a warning at 2,048 MB. Use the limits of the container or the operating system to enforce a maximum.
 
-# Add the server (project-scoped by default)
-claude mcp add-json token-saver '{
-  "command": "token-saver-mcp",
-  "args": [],
-  "cwd": "/absolute/path/to/token-saver-5000"
-}'
+### Rate limits
 
-# Verify
-claude mcp list
-```
+The server delays calls that exceed a rate. It does not reject them. A burst of twice the rate is accepted at once.
 
-#### Method 2: Manual .mcp.json Edit
+| Variable | Default | Tools |
+| --- | --- | --- |
+| `RATE_LIMIT_INGEST` | 10 per second | `ingest_context` |
+| `RATE_LIMIT_BATCH` | 2 per second | `batch_ingest_documents` |
+| `RATE_LIMIT_COMPRESSION` | 5 per second | Dialogue memory, playbooks, `check_blind_spots` and `detect_hallucination` |
 
-Create or edit `.mcp.json` in your project directory:
+The limits apply to the whole process and not to individual callers. Limit requests for each caller in the gateway.
 
-```json
-{
-  "mcpServers": {
-    "token-saver": {
-      "command": "token-saver-mcp",
-      "args": [],
-      "cwd": "/absolute/path/to/token-saver-5000"
-    }
-  }
-}
-```
+## Monitoring
 
-Recommended guided setup:
+### Health checks
 
-```bash
-token-saver-setup --portable-project
-```
+With `HTTP_ENABLED=true`, a separate server provides these endpoints:
 
-Or generate the project-scoped `.claude/.mcp.json` automatically:
+| Endpoint | Result |
+| --- | --- |
+| `/health/liveness` | 200 while the process answers |
+| `/health/readiness` | 200 when the components are ready, 503 when one of them has failed. Checks the embedding model, the storage, the cache and free disk space |
+| `/health/diagnostics` | Readiness and the use of memory, disk and cache |
+| `/metrics` | Metrics in the Prometheus text format |
 
-```bash
-token-saver-install-mcp --project-config
-```
+Keep this port on a private network. Only `/metrics` can be protected with a token. Results are cached for 10 seconds.
 
-For a team-shared config that uses `${workspaceFolder}` instead of a machine-specific absolute path:
+### Metrics
 
-```bash
-token-saver-install-mcp --portable-project-config
-```
+| Metric | Type | Description |
+| --- | --- | --- |
+| `tool_calls_total` | Counter | Tool calls, with the labels `tool` and `status` (`success` or `failure`) |
+| `tool_call_duration_seconds` | Histogram | Duration of tool calls, with the label `tool` |
+| `documents_processed_total` | Counter | Processed documents and operations, with the labels `operation`, `fidelity_level` and `status` |
+| `compression_ratio` | Histogram | Original tokens divided by skeleton tokens, for each ingested document |
+| `active_documents` | Gauge | Documents in memory |
+| `processing_latency_seconds` | Histogram | Duration of operations on prompt templates and experiments |
+| `errors_total` | Counter | Failed operations on prompt templates and experiments |
+| `cache_hit_ratio` | Gauge | Share of cached tokens in the last telemetry of a model provider |
+| `provider_cache_*` | Counter | Cached tokens and estimated savings from the telemetry of a model provider |
 
-To inspect command availability plus desktop/project MCP wiring:
+`tool_calls_total` does not count calls with arguments that do not match the schema of the tool, because these never reach the tool.
 
-```bash
-token-saver-install-mcp --doctor --human
-```
+### Logs
 
-#### Configuration Scopes
+Logs are JSON objects on standard error. Known credential formats are removed, but logs can contain document identifiers and file paths.
 
-Claude Code supports three configuration scopes:
+### Traces
 
-- **Local** (default): `.mcp.json` - Current project only, not committed to git
-- **Project** (`-s project`): `.mcp.json` - Shared via git, team-wide
-- **User** (`-s user`): Global config - Available across all projects
+The tools for prompt templates, model providers, memories, connectors, handoff bundles and experiments create OpenTelemetry traces. They are exported over OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set or `OTEL_ENABLE_OTLP` is `true`. The export needs the `observability` extra. The container image does not contain the exporter.
 
-**Recommendation**: Use **local** scope for personal development, **project** scope for team projects.
+## Backup
 
-```bash
-# User-scoped (all projects)
-claude mcp add-json -s user token-saver '{...}'
+Stop the server and copy the complete data directory, or create a snapshot of the volume. A copy of a running server can contain incomplete changes. The [storage overview](../reference/ARCHITECTURE.md#storage) describes the content of the directory.
 
-# Project-scoped (shared via git)
-claude mcp add-json -s project token-saver '{...}'
-
-# Add .mcp.json to .gitignore for local scope
-echo ".mcp.json" >> .gitignore
-```
-
----
-
-## Verification
-
-### 1. Check Server Status
-
-**Claude Desktop**:
-- Look for "Token Saver 5000" in the MCP servers section
-- Check Claude Desktop logs: `~/Library/Logs/Claude/` (macOS) or `%APPDATA%\Claude\logs\` (Windows)
-
-**Claude Code CLI**:
-```bash
-claude mcp list           # List all configured servers
-claude mcp get token-saver       # Check specific server config
-```
-
-### 2. Test MCP Tools
-
-Start a conversation with Claude and test the available tools:
-
-```plaintext
-You: List available MCP tools for token-saver-5000
-
-Look for the following tools in either profile
-- ingest_context
-- read_skeleton
-- modulate_region
-- search_semantic
-```
-
-See [tool profiles](../reference/MCP_TOOL_COUNTS.md) for the complete inventory and how to verify it.
-
-### 3. Run Integration Test
-
-Test the core functionality:
-
-```plaintext
-You: Ingest this document into token-saver-5000:
-[Paste a medium-length document, 500+ words]
-
-Claude will:
-1. Use ingest_context tool
-2. Return compression stats
-3. Show semantic graph structure
-
-You: Now give me a skeleton summary
-
-Claude will:
-1. Use read_skeleton tool
-2. Return compressed overview (~80-90% reduction)
-```
-
-### 4. Verify Health Status
-
-```plaintext
-You: Check the health of token-saver-5000
-
-Claude will use check_resource_health tool and show:
-- Resource usage (documents, memory, disk)
-- System status (healthy/warning/critical)
-- Performance metrics
-```
-
----
-
-## Performance Tuning
-
-### Memory Management
-
-The server includes automatic memory management:
-
-**File Sync Metadata** (v0.4.2):
-- LRU eviction: 1000 entries max (~170KB total)
-- Automatic cleanup of oldest files
-
-**ACE Contexts** (v0.4.2):
-- LRU eviction: 100 contexts max (~7MB total)
-- Automatic cleanup of least-recently-used contexts
-
-**Version History** (v0.4.2):
-- Automatic pruning: 10 versions per document
-- 880KB saved per 50 → 10 version pruning
-
-### Resource Limits
-
-Default limits (configured in `src/resource_manager.py`):
-
-```python
-ResourceLimits(
-    max_document_size_mb=100.0,    # Per-document limit
-    max_total_storage_mb=1024.0,   # Total storage limit
-    max_documents=1000,            # Document count limit
-    max_memory_mb=2048.0,          # Memory usage limit
-)
-```
-
-To monitor resource usage:
-```plaintext
-You: Check resource health for token-saver-5000
-```
-
-### Disk Space
-
-**Storage Location**: `.semantic_modulator_data/` (in server directory)
-
-```bash
-# Check current disk usage
-du -sh token-saver-5000/.semantic_modulator_data
-
-# Clean old data (if needed)
-rm -rf token-saver-5000/.semantic_modulator_data/versions
-rm -rf token-saver-5000/.semantic_modulator_data/persistent_storage
-```
-
-**Typical Usage**:
-- Empty: ~10KB (metadata only)
-- 10 documents: ~50MB (with embeddings)
-- 100 documents: ~500MB (with full version history)
-
-### Embedding Model Cache
-
-**Location**: `~/.cache/huggingface/` (automatic)
-
-**Size**: ~100MB (one-time download for `all-MiniLM-L6-v2`)
-
-```bash
-# Check model cache size
-du -sh ~/.cache/huggingface
-
-# Clear cache (will re-download on next use)
-rm -rf ~/.cache/huggingface
-```
-
----
-
-## Troubleshooting
-
-### Server Not Starting
-
-**Symptom**: Claude shows "Server failed to start" or no tools available
-
-**Solutions**:
-
-1. **Check Python Version**:
-   ```bash
-   python --version  # Should be 3.10-3.14
-   ```
-
-2. **Verify Installation**:
-   ```bash
-   cd /path/to/token-saver-5000
-   python scripts/check_setup.py
-   ```
-
-3. **Test Server Manually**:
-   ```bash
-   token-saver-mcp
-   # Should output: "🚀 Starting Semantic Modulator MCP Server"
-   # Press Ctrl+C to stop
-   ```
-
-4. **Check Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-5. **Review Logs**:
-   - **Claude Desktop**: `~/Library/Logs/Claude/mcp-server-token-saver-5000.log` (macOS)
-   - **Windows**: `%APPDATA%\Claude\logs\mcp-server-token-saver-5000.log`
-
-### Configuration Issues
-
-**Symptom**: Server appears in list but tools don't work
-
-**Solutions**:
-
-1. **Validate JSON Syntax**:
-   - Use a JSON validator: https://jsonlint.com/
-   - Common error: Missing comma between server entries
-
-2. **Check Absolute Path**:
-   - Path must be absolute, not relative
-   - Windows: Use double backslashes `C:\\Users\\...` or forward slashes `C:/Users/...`
-   - macOS/Linux: Use full path `/Users/...` not `~/...`
-
-3. **Verify Working Directory**:
-   ```json
-   "cwd": "/absolute/path/to/token-saver-5000"  # MUST be absolute
-   ```
-
-### Permission Errors
-
-**Symptom**: "Access denied" or "Permission error" in logs
-
-**Solutions**:
-
-1. **Path Validation (v0.6.1 Security Feature)**:
-   - File paths must be within allowed directories (CWD + user home)
-   - Error message will show allowed directories
-   - Use absolute paths, not `../` sequences
-
-2. **File System Permissions**:
-   ```bash
-   # Check directory permissions
-   ls -la /path/to/token-saver-5000
-
-   # Fix if needed (macOS/Linux)
-   chmod -R u+rw /path/to/token-saver-5000
-   ```
-
-### Model Download Issues
-
-**Symptom**: "Failed to download model" or slow first startup
-
-**Solutions**:
-
-1. **Manual Download**:
-   ```bash
-   python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
-   ```
-
-2. **Check Internet Connection**:
-   - Model downloads from huggingface.co
-   - ~100MB download size
-
-3. **Firewall/Proxy**:
-   - Ensure huggingface.co is accessible
-   - Configure proxy if needed
-
-### ChromaDB Issues (Optional Dependency)
-
-**Symptom**: ChromaDB import warnings (non-critical)
-
-**Background**: ChromaDB is optional. The server automatically uses JSON fallback.
-
-**Solutions**:
-
-1. **Ignore Warning** (Recommended):
-   - JSON fallback works perfectly
-   - No functionality loss
-
-2. **Install ChromaDB** (Optional):
-   ```bash
-   pip install 'chromadb>=0.4.0'
-   ```
-
-   **Note**: Requires numpy<2.0, which conflicts with Python 3.13+
-
----
-
-## Security Considerations
-
-### Path Traversal Prevention (v0.6.1)
-
-**Security Feature**: All file paths are validated to prevent path traversal attacks (CWE-22).
-
-**Allowed Directories**:
-- Current working directory (where server runs)
-- User home directory
-
-**Blocked Paths**:
-- `../../etc/passwd` - Path traversal
-- `/etc/passwd` - Outside allowed directories
-- Symbolic links to restricted locations
-
-**Error Messages**:
-```
-ValueError: Access denied: file_path must be within allowed directories.
-Allowed directories: ['/path/to/server', '/home/user']
-Attempted path: /etc/passwd
-```
-
-### Data Privacy
-
-**Local-Only Processing**:
-- ✅ All semantic processing is local (no external API calls)
-- ✅ Uses `all-MiniLM-L6-v2` model (local embeddings)
-- ✅ No network requests (except initial model download)
-- ✅ No telemetry or usage tracking
-
-**Data Storage**:
-- Location: `.semantic_modulator_data/` (local directory)
-- Format: JSON files + embeddings
-- Encryption: Not encrypted at rest (use disk encryption if needed)
-
-### Best Practices
-
-1. **Run as Non-Root**: Never run as administrator/root
-2. **Limit File Access**: Use principle of least privilege
-3. **Review Documents**: Don't ingest sensitive documents without review
-4. **Regular Updates**: Keep server updated for security fixes
-5. **Monitor Logs**: Review logs for unexpected behavior
-
----
+The data is not encrypted. Protect backups in the same way as the original documents. Some data is [kept only in memory](../guides/MCP_TOOLS_GUIDE.md#data-that-is-kept-in-memory) and is not part of a backup.
 
 ## Upgrading
 
-### Upgrade Process
+Read the [release notes](../../CHANGELOG.md) first.
 
-1. Stop every server writing to the store. Record the current commit or image
-   digest, the backend, and the value of `GOTCONTEXT_DATA_DIR`. The default
-   directory is `.semantic_modulator_data` under the working directory. The
-   container uses `/data`.
-2. Snapshot the entire directory or volume, including SQLite journals, document
-   files, and the ChromaDB directory when present. Keep the snapshot separate
-   from the live store and check that it can be restored into an empty directory.
-3. Update the code and dependencies or the container image. Use the same
-   storage backend and a single server writer. If the old container stored
-   data under `/app/.semantic_modulator_data`, mount that volume at `/data`.
-4. Start with a copy of the backup. Verify that `list_documents`, `read_skeleton`,
-   and `search_semantic` return a known document in its original scope. Ingest
-   a disposable document, restart, read it back, and delete it. Check the
-   original document again before switching the live server.
+### Upgrade process
+
+1. Stop every server that writes to the data directory. Record the current version or image digest, the storage backend and the value of `GOTCONTEXT_DATA_DIR`.
+2. Create a [backup](#backup) of the entire directory. Keep it separate from the live data and check that it can be restored into an empty directory.
+3. Update the package or the container image. Use the same storage backend. If an old container stored data under `/app/.semantic_modulator_data`, mount that volume at `/data`.
+4. Start the new version with a copy of the backup. Check that `list_documents`, `read_skeleton` and `search_semantic` return a known document in its original scope. Ingest a test document, restart the server, read the document and delete it. Then switch the live server.
 
 ### Version Compatibility
 
 #### From 0.11.0
 
 The default embedding model changed from `all-MiniLM-L6-v2` to
-`BAAI/bge-small-en-v1.5`. Vectors from the two models cannot be compared, and
-both have 384 dimensions, so no error shows the mismatch: `search_semantic`
-ranks documents stored by 0.11.0 below unrelated new ones. Do one of these:
+`BAAI/bge-small-en-v1.5`. The server recalculates the vectors of a stored document
+before the first search that needs them and saves the result. Expect that search to
+take longer, especially with many documents. Nothing has to be ingested again.
 
-- Ingest those documents again under the same `file_id` and scope.
-- Set `DEFAULT_TEXT_MODEL=all-MiniLM-L6-v2` for the server, and keep it set. This
-  works for a local install. The container contains only the new model.
+To keep the previous model in a local installation, set
+`DEFAULT_TEXT_MODEL=all-MiniLM-L6-v2`. The container contains only the new model.
 
 #### Storage formats
 
@@ -590,113 +180,12 @@ process can leave an unpublished revision that is invisible to readers.
 
 ### Rollback
 
-Stop the server. Retain the post-upgrade store separately so that new writes
-can be recovered. Restore the pre-upgrade backup into a fresh directory or
-volume and point the prior version at that copy. Older versions may miss
-inline vectors or ChromaDB revisions written by this version. Verify the
-known document and its search results before resuming traffic. Reconcile
-any writes made since the backup before retiring the newer store.
-
----
-
-## Advanced Configuration
-
-### Custom Allowed Directories (v0.6.1+)
-
-To allow file access beyond CWD and home directory, modify `src/server.py`:
-
-```python
-# In SemanticModulatorServer.__init__() (line 172)
-allowed_dirs = [
-    os.getcwd(),
-    os.path.expanduser("~"),
-    "/custom/project/path",  # Add custom paths here
-]
-self.path_validator = PathValidator(allowed_base_dirs=allowed_dirs)
-```
-
-**Security Warning**: Only add trusted directories. Path traversal protection applies within these directories.
-
-### Embedding Model Customization
-
-To use a different Sentence-BERT model:
-
-```python
-# In src/server.py (line 128)
-self.compressor = SemanticCompressor(
-    model_name="all-mpnet-base-v2",  # Alternative: better quality, slower
-    # model_name="all-MiniLM-L6-v2",  # Default: fast, good quality
-    similarity_threshold=0.75,
-    skeleton_ratio=0.2,
-)
-```
-
-**Available Models**:
-- `all-MiniLM-L6-v2` (default): Fast, 384-dim embeddings, ~100MB
-- `all-mpnet-base-v2`: Better quality, 768-dim embeddings, ~420MB
-- `paraphrase-multilingual-MiniLM-L12-v2`: Multilingual support, ~420MB
-
-### Resource Limit Tuning
-
-Modify limits in `src/server.py` (line 154):
-
-```python
-self.resource_manager = ResourceManager(
-    ResourceLimits(
-        max_document_size_mb=200.0,   # Increase for large documents
-        max_total_storage_mb=2048.0,  # Increase for more documents
-        max_documents=2000,           # Increase document limit
-        max_memory_mb=4096.0,         # Increase memory limit
-    )
-)
-```
-
----
+1. Stop the server. Keep the current data directory, so that new documents can be recovered.
+2. Restore the backup from before the upgrade into an empty directory or volume.
+3. Start the earlier version with this copy. Do not use the directory of the newer version, because earlier versions may not read its format.
+4. Check the known document and its search results before you allow traffic.
+5. Ingest the documents again that were added after the backup.
 
 ## Support
 
-### Getting Help
-
-- [Documentation](../README.md) and [troubleshooting](../guides/TROUBLESHOOTING.md)
-- [GitHub Issues](https://github.com/oimiragieo/token-saver-5000/issues)
-- [Security reporting](SECURITY.md#reporting-a-vulnerability)
-
-### Reporting Issues
-
-When reporting issues, include:
-
-1. **Environment**:
-   - OS and version (macOS/Windows/Linux)
-   - Python version (`python --version`)
-   - Claude Desktop/Code CLI version
-
-2. **Configuration**:
-   ```bash
-   # Sanitize paths/secrets before sharing
-   cat ~/Library/Application\ Support/Claude/claude_desktop_config.json
-   ```
-
-3. **Logs**:
-   - Claude Desktop: `~/Library/Logs/Claude/mcp-server-token-saver-5000.log`
-   - Server output: `token-saver-mcp` (capture output)
-
-4. **Reproduction Steps**:
-   - Minimal example to reproduce the issue
-   - Expected vs actual behavior
-
----
-
-## Version History
-
-- **v0.6.1** (2025-01-26): Security hardening - Path traversal fix (CWE-22)
-- **v0.4.3**: Testing improvements, 427 comprehensive tests
-- **v0.4.2**: Memory management (LRU eviction, version pruning)
-- **v0.4.0**: File sync and version management
-- **v0.3.0**: ACE Framework, 30 MCP tools
-
-See `CHANGELOG.md` for detailed release notes.
-
----
-
-**Last Updated**: 2025-01-26 (v0.6.1)
-**Status**: ✅ Production-Ready (Beta Quality)
+See [Troubleshooting](../guides/TROUBLESHOOTING.md) for common problems. Open an [issue](https://github.com/oimiragieo/token-saver-5000/issues) for defects. Report vulnerabilities [privately](SECURITY.md#reporting-a-vulnerability).

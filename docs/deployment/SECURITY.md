@@ -1,197 +1,131 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+[Documentation](../README.md) · [Deployment](DEPLOYMENT.md) · [Multi-tenant deployment](SAAS_MULTI_TENANT.md)
 
-| Version | Supported          | Security Status |
-| ------- | ------------------ | --------------- |
-| 0.6.1+  | ✅ Yes             | Path traversal vulnerability fixed |
-| 0.6.0   | :x: No             | Critical path traversal (CWE-22) |
-| < 0.6   | :x: Unsupported    | Not recommended |
+This page is for the people who install, operate or assess Token Saver 5000. It states which versions are supported, what the server can reach, which controls exist, what they do not cover, and how to report a vulnerability.
 
-## Security Status
+## Supported versions
 
-**Current Status:** ✅ **v0.6.1 SECURITY FIX RELEASED**
+Security fixes are made in the latest release. Upgrade to it before you report a problem. Every version up to and including 0.6.0 contains the path traversal vulnerability described [below](#known-vulnerabilities) and must not be used.
 
-Critical path traversal vulnerability (CWE-22) has been **FIXED** in version 0.6.1.
+| Version | Supported |
+| --- | --- |
+| Latest release | Yes |
+| 0.6.1 and later | Upgrade to the latest release to receive fixes |
+| 0.6.0 and earlier | No |
 
-**Affected Versions:** All versions up to and including 0.6.0
+The package metadata classifies the project as beta software.
 
-**Fix Version:** v0.6.1 (released 2025-01-26)
+## Deployment model
 
-## Known Vulnerabilities
+The server is a process that runs with the file system permissions of the account that starts it. It can be reached in two ways:
 
-### 1. Path Traversal (CWE-22) - ✅ FIXED in v0.6.1
+- **Standard input and output (default).** An MCP client on the same machine starts the process. The server opens no MCP network port.
+- **HTTP.** With `MCP_TRANSPORT=http`, clients connect over the network. Read [MCP over HTTP](#mcp-over-http) first.
 
-**Severity:** HIGH (CVSS 7.5)
+Compression, search and storage run locally. The server makes outgoing requests only for the following purposes:
 
-**Status:** ✅ **FIXED** in v0.6.1 (2025-01-26)
+| Purpose | When |
+| --- | --- |
+| Download the embedding models from Hugging Face | On first use, unless the model is already cached or the ONNX image is used |
+| Fetch a page | `ingest_context` with `file_url` |
+| Read the product documentation | `gc_search_docs` and `gc_read_doc` |
+| Export traces | OpenTelemetry OTLP export is enabled |
 
-**Description:** The `ingest_context` MCP tool in v0.6.0 and earlier accepted a `file_path` parameter without proper validation. An attacker with MCP tool access could provide path traversal sequences (e.g., `../../etc/passwd`) to read arbitrary files accessible to the user running the MCP server.
-
-**Affected Components (v0.6.0 and earlier):**
-- `src/handlers/compression_handlers.py` - Entry point (now patched)
-- `src/file_sync_manager.py` - No path validation (now patched)
-- `src/version_manager.py` - No path validation (now patched)
-- `src/handlers/file_sync_handlers.py` - Exploit triggers (now patched)
-
-**Proof of Concept (v0.6.0 - NO LONGER WORKS in v0.6.1+):**
-```python
-# Step 1: Ingest with malicious path
-ingest_context(
-    text="dummy",
-    file_id="exploit",
-    file_path="../../etc/passwd"  # BLOCKED in v0.6.1+
-)
-
-# Step 2: Trigger file read
-refresh_document(file_id="exploit")
-# v0.6.0: Returns contents of /etc/passwd
-# v0.6.1: ValueError - Access denied
-```
-
-**Fix Implementation (v0.6.1):**
-- ✅ **PathValidator module** (`src/path_validator.py`) - 220 lines, 96% test coverage
-- ✅ **Entry point validation** - `handle_ingest()` validates all file paths
-- ✅ **Defense-in-depth** - Storage layers verify absolute paths
-- ✅ **Comprehensive testing** - 31 security tests covering exploit scenarios
-- ✅ **Whitelist-based security** - File access restricted to allowed directories
-
-**Timeline:**
-- Identified: 2025-01-26
-- Fix Released: v0.6.1 (2025-01-26)
-- Verification: 735 tests passing, 72.69% coverage
-
-## Threat Model
-
-### Deployment Context
-
-Token Saver 5000 is a **local MCP server** that runs on the user's machine and communicates via stdio transport with Claude Desktop. It has:
-
-- **Privileges:** Runs with user's file system permissions
-- **Access:** Can read/write files accessible to the user
-- **Network:** No network exposure by default (stdio-only communication); see the next section
-- **Attack Surface:** 30 MCP tool handlers accepting various inputs
-
-### MCP over HTTP
+## MCP over HTTP
 
 With `MCP_TRANSPORT=http` the server accepts requests from the network. Then:
 
-- **One token, one group of people.** Everyone who has `MCP_HTTP_TOKEN` can read, change and delete
-  all documents. `workspace_id`, `user_id` and similar arguments are chosen by the caller and protect
-  nothing. Run a separate server for each group that must not see the others' documents.
-- **No encryption.** Put a proxy with TLS in front of it. It listens on 127.0.0.1 unless
-  `MCP_HTTP_HOST` says otherwise; the Docker image listens on all interfaces of the container.
+- **One token, one group of people.** Everyone who has `MCP_HTTP_TOKEN` can read, change and delete all documents. `workspace_id`, `user_id` and similar arguments are chosen by the caller and protect nothing. Run a separate server for each group that must not see the others' documents.
+- **No encryption.** Put a proxy with TLS in front of it. It listens on 127.0.0.1 unless `MCP_HTTP_HOST` says otherwise. The Docker image listens on all interfaces of the container.
 - **No local files.** Tools that take a path refuse it, unless `MCP_HTTP_FILES_DIR` names a directory.
-- **No browsers.** Requests with an `Origin` header are refused, against DNS rebinding.
-- **Separate health port.** `HTTP_PORT` (8080) needs no token. Do not publish it.
+- **No browsers.** Requests with an `Origin` header are refused, which protects against DNS rebinding.
+- **Separate health port.** `HTTP_PORT` (8080) needs no token. Do not publish it. Set `HTTP_METRICS_TOKEN` to require a token for `/metrics`.
 
-### Primary Threats
+The token must have at least 32 characters, and the server refuses to start with a shorter one. A wrong or missing token returns status 401 before the request body is read.
 
-1. **Local Server Compromise** ✅ MITIGATED (v0.6.1)
-   - ~~Arbitrary file read (path traversal vulnerability)~~ **FIXED**
-   - Potential arbitrary code execution through malicious inputs ⚠️ ONGOING REVIEW
-   - Data exfiltration via file system access ✅ RESTRICTED to allowed directories
+## Controls
 
-2. **Resource Exhaustion** ✅ MITIGATED (v0.4.2)
-   - LRU eviction in place for file sync metadata (1000 entry limit)
-   - LRU eviction for ACE contexts (100 context limit)
-   - Automatic version pruning (10 versions per document)
+| Area | Control | Source |
+| --- | --- | --- |
+| File access | Every path is resolved, including `..` and symbolic links, and must lie in an allowed directory. See [readable directories](#readable-directories). | [`path_validator.py`](../../src/path_validator.py) |
+| File writes | Graph exports create new files with the expected extension in the export directory. They never overwrite a file. | [`export_paths.py`](../../src/export_paths.py) |
+| Outgoing requests | `file_url` accepts HTTPS only. Private, loopback, link-local and metadata addresses are refused, the checked address is pinned for the connection, redirects are not followed and responses are limited to 10 MB. | [`url_fetcher.py`](../../src/url_fetcher.py) |
+| Stored data | Documents are stored as JSON and NumPy data, without pickle. Pickle files written by old versions are refused; convert them with [`migrate_pickle.py`](../../scripts/migrate_pickle.py). | [`persistence.py`](../../src/persistence.py) |
+| Resource use | Document size, document count and storage are limited. The registries kept in memory are bounded, and only the last 10 versions of a document are kept. Memory use is measured and reported, not limited. See [limits](DEPLOYMENT.md#limits). | [`resource_manager.py`](../../src/resource_manager.py), [`constants.py`](../../src/constants.py) |
+| Input | Arguments are validated against the input schema of the tool before its handler runs. | [`router_binding.py`](../../src/semantic_modulator/app/router_binding.py), [`validation_hooks.py`](../../src/validation_hooks.py) |
+| Credentials in text | Credential-shaped values are removed from log messages and from the originals that the tee store keeps. | [`redaction.py`](../../src/redaction.py) |
 
-3. **Information Disclosure** ⚠️ MEDIUM RISK
-   - Full file paths displayed in error messages (non-critical for local stdio server)
-   - Potential sensitive data leakage in logs
+### Readable directories
 
-4. **Input Validation** ✅ IMPROVED (v0.6.1)
-   - ✅ Path validation with whitelist-based security
-   - String length limits not consistently enforced ⚠️ LOW PRIORITY
-   - Complex input structures need validation ⚠️ ONGOING
-   - Enum values partially validated ✅ ACCEPTABLE for stdio deployment
+Over standard input and output, tools may read the working directory of the server and the home directory of the account. The following locations are refused even there:
 
-## Security Best Practices for Users
+- hidden files and directories at the top of the home directory, such as `~/.ssh` and `~/.aws`, unless the server was started inside one of them
+- the server's own data directory
 
-### Current Recommendations (v0.6.1+)
+Set `GOTCONTEXT_ALLOWED_DIRS` to replace these defaults with your own list. Separate several absolute directories with `:` on Linux and macOS, or `;` on Windows. The server does not start if an entry does not exist. The data directory stays refused.
 
-**DO:**
-- ✅ Run the MCP server in a restricted user account (defense-in-depth)
-- ✅ Monitor file system access logs
-- ✅ Keep the software updated (subscribe to security advisories)
-- ✅ Review MCP tool calls in Claude Desktop before approval
-- ✅ **v0.6.1+:** File sync is now SAFE to use with path validation
-- ✅ **v0.6.1+:** Allowed directories: current working directory + user home directory
+Over HTTP, only `MCP_HTTP_FILES_DIR` can be read. Without it, no local file can be read.
 
-**DO NOT:**
-- ❌ Use v0.6.0 or earlier versions (path traversal vulnerability)
-- ❌ Disable path validation or modify allowed directories without review
-- ❌ Run as administrator/root (principle of least privilege)
-- ⚠️ Deploy to production environments (beta software, not yet production-ready)
+## Limits of these controls
 
-### Security Best Practices
+- **Scope arguments are not access control.** `workspace_id`, `user_id`, `agent_id` and `session_id` organize documents. The caller chooses them. See [multi-tenant deployment](SAAS_MULTI_TENANT.md).
+- **Data is not encrypted at rest.** Document text, embeddings, versions and dialogue histories are written in clear text to the data directory. Use file system permissions and disk encryption.
+- **Redaction recognizes known patterns only.** A password in ordinary prose is not recognized. Ingested documents are stored unchanged and are not redacted.
+- **Error messages can contain file paths.** Messages for a refused path name the attempted path and the allowed directories.
+- **Documents are untrusted input.** Text, source code and images are parsed by the server and by third-party libraries. Run the server with an ordinary account or in the container, not as an administrator.
+- **Returned text can contain instructions.** The server does not remove prompt injection from documents. The client and the person who uses it decide what to do with the content.
+- **Two optional programs are started when they are on the `PATH`.** `filter_cli_output` and the proxy pass output of more than 500 characters to `rtk`. Tools that search source code run `tg` from the `tensor-grep` package. Make sure that the `PATH` of the server contains only trusted directories.
+- **Limits are not quotas.** Size and count limits protect the process. They do not separate one caller from another.
 
-**Path Validation (v0.6.1+):**
-- File access restricted to allowed base directories (CWD + user home)
-- All paths validated at entry point and storage layers
-- Path traversal sequences (../, symlinks) blocked
-- Use absolute paths for clarity and security
+## Recommendations for operators
 
-**Data Protection:**
-- Regular backups of `.semantic_modulator_data/` directory
-- Review version history for sensitive data exposure
-- Monitor resource usage and disk space
+- Run the server with a dedicated, unprivileged account. The container image runs as a non-root user.
+- Restrict the data directory to that account and include it in your backups.
+- Set `GOTCONTEXT_ALLOWED_DIRS` to the projects that clients need.
+- Review the tool calls that your MCP client asks you to approve.
+- Use the `core_stable` [tool profile](../reference/MCP_TOOL_COUNTS.md) if clients only need the document tools.
+- Keep the health port on a private interface and terminate TLS in front of the MCP port.
+- Follow the [release notes](../../CHANGELOG.md) and [security advisories](https://github.com/oimiragieo/token-saver-5000/security/advisories) for updates.
 
-## Reporting a Vulnerability
+## Known vulnerabilities
 
-**Please DO NOT report security vulnerabilities through public GitHub issues.**
+### Path traversal in versions up to 0.6.0
+
+| | |
+| --- | --- |
+| Weakness | [CWE-22](https://cwe.mitre.org/data/definitions/22.html), path traversal |
+| Severity | High, CVSS 7.5 as assessed by the project |
+| Affected | All versions up to and including 0.6.0 |
+| Fixed | 0.6.1, 26 November 2025 |
+
+`ingest_context` accepted a `file_path` without validation, and `refresh_document` later read that path. A client with access to the tools could read any file that was readable for the account of the server.
+
+Since 0.6.1, paths are validated when a document is ingested, and the file sync and version components check them again. [`test_path_validator.py`](../../tests/test_path_validator.py) and [`test_export_path_confinement.py`](../../tests/test_export_path_confinement.py) cover traversal sequences, symbolic links and absolute paths.
+
+If you ran an affected version with untrusted clients, assume that files readable for that account may have been disclosed, and replace the credentials stored in them.
+
+## Reporting a vulnerability
+
+Please do not report security vulnerabilities in public GitHub issues.
 
 [Submit a private report through GitHub Security Advisories](https://github.com/oimiragieo/token-saver-5000/security/advisories/new).
 
-### What to Include
+Include:
 
-1. Description of the vulnerability
-2. Steps to reproduce
-3. Proof of concept (if available)
-4. Potential impact assessment
-5. Suggested fix (if available)
+1. a description of the vulnerability
+2. the steps to reproduce it, with the version and the transport you used
+3. a proof of concept, if you have one
+4. your assessment of the impact
+5. a suggested fix, if you have one
 
-### Response Timeline
+### Response times
 
-- **Initial Response:** Within 48 hours
-- **Severity Assessment:** Within 5 business days
-- **Fix Timeline:**
-  - Critical: Within 7 days
-  - High: Within 14 days
-  - Medium: Within 30 days
-  - Low: Next minor release
-
-## Security Audit History
-
-| Date | Auditor | Findings | Status |
-|------|---------|----------|--------|
-| 2025-01-26 | Claude Code | Path traversal (CWE-22, CVSS 7.5) | ✅ Fixed in v0.6.1 |
-
-## Changelog
-
-### Security Fixes
-
-#### v0.6.1 (2025-01-26) - SECURITY RELEASE
-- ✅ **CRITICAL FIX:** Path traversal vulnerability (CWE-22, CVSS 7.5 HIGH)
-- ✅ Added PathValidator with allowed directory whitelist (`src/path_validator.py`)
-- ✅ Entry point validation in `handle_ingest()`
-- ✅ Defense-in-depth checks in storage layers
-- ✅ Comprehensive security testing (31 tests, 96% coverage for PathValidator)
-- ✅ **Verification:** All 735 tests passing, 72.69% overall coverage
-
-#### v0.4.2 (2025-01-XX)
-- ✅ Added LRU eviction for file sync metadata (prevents DoS)
-- ✅ Added LRU eviction for ACE contexts (prevents memory exhaustion)
-- ✅ Added automatic version pruning (prevents unbounded growth)
-
-## Contact
-
-For security concerns, please contact:
-- Repository: https://github.com/oimiragieo/token-saver-5000
-- Security Issues: Use GitHub Security Advisories
-
----
-
-**Last Updated:** 2025-01-26 (v0.6.1 Security Release)
-**Security Status:** ✅ Critical Path Traversal Vulnerability Fixed - Beta Quality
+| Step | Target |
+| --- | --- |
+| First response | Within 48 hours |
+| Severity assessment | Within 5 business days |
+| Fix, critical severity | Within 7 days |
+| Fix, high severity | Within 14 days |
+| Fix, medium severity | Within 30 days |
+| Fix, low severity | Next minor release |

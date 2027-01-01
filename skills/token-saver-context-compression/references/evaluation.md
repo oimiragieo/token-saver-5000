@@ -1,43 +1,50 @@
-# Evaluation Guide
+# Evaluation
 
-Use this guide when you want to prove the skill is helping rather than just sounding helpful.
+Use this guide to check that the skill chooses the right command and that the compressed text still contains the necessary information.
 
-## Starter eval set
+## Sample prompts
 
-The file `evals\evals.json` contains a small realistic set of prompts that exercise:
+[`evals/evals.json`](../evals/evals.json) contains prompts with the expected behavior for these tasks:
 
-1. question-guided document compression
-2. evidence sufficiency checks
-3. framework JSON adaptation
+1. compress a document for a question
+2. check whether the result contains enough evidence
+3. compress the JSON output of a framework
 
-## What good outputs should show
+## Procedure
 
-- reduced token footprint
-- preserved query-relevant content
-- clear evidence status
-- no fake confidence when evidence is weak
+Run the commands from the root of the repository.
 
-## Cheap validation loop
+1. Run a prompt from `evals/evals.json` and compare the answer with the expectations in the file.
+2. Measure the token counts before and after compression:
 
-1. Run one of the sample prompts from `evals\evals.json`.
-2. Save the output.
-3. Compare raw token profile against compressed token profile.
-4. Verify that the returned content still answers the prompt.
-5. If evidence is insufficient, rerun with a less aggressive mode or broader retrieval.
+   ```bash
+   python skills/token-saver-context-compression/scripts/profile_tokens.py --file tests/fixtures/skill_context_sample.txt --output-format auto
+   ```
 
-## Useful commands
+3. Run the complete workflow:
+
+   ```bash
+   python skills/token-saver-context-compression/scripts/run_skill_workflow.py --file tests/fixtures/skill_context_sample.txt --mode evidence_aware --query "what are the retry rules?" --output-format auto --fail-on-insufficient-evidence
+   ```
+
+   For this sample, the command returns exit code 1, because the wording of the question and the text differ. This is the expected behavior of `--fail-on-insufficient-evidence`.
+
+4. Read the compressed text and check that it answers the question.
+5. If the evidence is not sufficient, use the words of the document in the question, or set a higher `--skeleton-ratio` or `--top-k`.
+
+To check the output formats, run:
 
 ```bash
-python skills\token-saver-context-compression\scripts\profile_tokens.py --file tests\fixtures\skill_context_sample.txt --output-format auto
-python skills\token-saver-context-compression\scripts\run_skill_workflow.py --file tests\fixtures\skill_context_sample.txt --mode evidence_aware --query "what are the retry rules?" --output-format auto --fail-on-insufficient-evidence
-python skills\token-saver-context-compression\scripts\benchmark_toon_vs_json.py
+python skills/token-saver-context-compression/scripts/benchmark_toon_vs_json.py
 ```
 
-## Success criteria
+## Expected results
 
-For most evals, the skill should:
+- The text has fewer tokens. Short texts can show a small difference or none.
+- The passages that support the answer are present.
+- The output states when the evidence is not sufficient.
+- The same input produces the same output.
 
-1. reduce token count materially
-2. keep the answer-supporting passages
-3. expose insufficiency instead of hiding it
-4. keep output formatting deterministic enough for repeated use
+## Limits
+
+The scripts compare words, not meaning. A low similarity does not prove that the answer is missing, and a high similarity does not prove that an answer is correct.

@@ -1,13 +1,13 @@
 # MCP tool profiles
 
-[Documentation](../README.md) · [MCP tool guide](../guides/MCP_TOOLS_GUIDE.md) · [Request routing](MCP_ROUTING.md)
+A profile selects the tools that the server offers to a client. Each tool definition uses part of the context window of the model, so a smaller profile leaves more room for content.
 
-Set `MCP_TOOL_PROFILE` in the server process environment or the `env` object of the MCP client configuration, then restart the server. The profiles in `gotcontext-server` share one registry.
+Set `MCP_TOOL_PROFILE` in the environment of the server or in the `env` object of the client configuration, and restart the server.
 
-| Profile | Registered tools | Use when |
+| Profile | Registered tools | Use |
 | --- | ---: | --- |
-| `full` (default) | 130 | You need additional tools such as batch ingestion, handoff bundles or budget reporting. |
-| `core_stable` | 7 | You want the document workflow with fewer tool definitions in the client. |
+| `full` (default) | 130 | All functions, for example batch ingestion, dialogue memory, handoff bundles and budget reports |
+| `core_stable` | 7 | The document workflow with few tool definitions |
 
 ## Core tools
 
@@ -23,7 +23,13 @@ Set `MCP_TOOL_PROFILE` in the server process environment or the `env` object of 
 
 ## Check your installation
 
-The MCP client’s `tools/list` response describes its connected server. From a checkout with the Python environment activated, run `python -m scripts.count_mcp_tools` to see the counts. To inspect the individual names, use the following code.
+The server returns the tools of the active profile in response to `tools/list`. In a source checkout with an activated Python environment, this command prints the count for each profile:
+
+```bash
+python -m scripts.count_mcp_tools
+```
+
+To print the names, run this code:
 
 ```python
 from src.handlers.mcp_core import setup_mcp_tools
@@ -34,4 +40,7 @@ for profile in ("full", "core_stable"):
     print(", ".join(tool.name for tool in tools))
 ```
 
-[The registry](../../src/handlers/mcp_core/registry.py) binds tool schemas to handlers. [Setup](../../src/handlers/mcp_core/setup.py) exposes the selected schemas, [the core list](../../src/handlers/mcp_core/_constants.py) defines profile membership, and [dispatch](../../src/handlers/mcp_core/dispatch.py) routes calls.
+## Related pages
+
+- [Tools reference](../guides/MCP_TOOLS_GUIDE.md)
+- [Request routing](MCP_ROUTING.md), for contributors who add a tool

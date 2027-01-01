@@ -1,76 +1,59 @@
-# MCP Routing
+# MCP request routing
 
-How MCP tool schemas are registered and dispatched to handler modules.
-
-[Documentation](../README.md) · [Tool profiles and counts](MCP_TOOL_COUNTS.md) · [Tool guide](../guides/MCP_TOOLS_GUIDE.md)
+This page describes how the server publishes its tools and how a tool call reaches its handler. It is for contributors who add or change a tool. Users of the tools find them in the [tools reference](../guides/MCP_TOOLS_GUIDE.md).
 
 ## Request flow
 
-```
-MCP client → src/server.py (stdio or HTTP)
-  → SemanticModulatorServer (src/semantic_modulator/app/)
-  → route_tool_call() in src/handlers/mcp_core/dispatch.py
-  → handler module (src/handlers/*_handlers.py)
-  → JSON-serializable dict / string response
-```
+1. The client connects to [`src/server.py`](../../src/server.py) through standard input and output or through HTTP.
+2. [`bind_mcp_handlers()`](../../src/semantic_modulator/app/router_binding.py) receives the requests for tools, prompts and resources.
+3. The MCP library validates the arguments of a tool call against the input schema.
+4. [`route_tool_call()`](../../src/handlers/mcp_core/dispatch.py) checks that the tool exists and belongs to the active profile, applies additional [input checks](../../src/validation_hooks.py), and calls the handler.
+5. The handler in `src/handlers/` returns a JSON text. The [response formatter](../../src/response_formatter.py) adds the common fields and limits the size.
 
-Bootstrap wiring: `ServerFactoryService.build_default()` → `bind_mcp_handlers()` in `router_binding.py`.
+Exceptions and results with the status `error` are returned as MCP tool errors, with `isError` set to true.
 
-## Package map (`src/handlers/mcp_core/`)
+## Modules
 
-| Module | Responsibility |
-|--------|----------------|
-| [registry.py](../../src/handlers/mcp_core/registry.py) | `registered_tools(profile)` selects schema and handler pairs. |
-| [setup.py](../../src/handlers/mcp_core/setup.py) | `setup_mcp_tools(profile)` exposes schemas from the selected registry entries. |
-| [dispatch.py](../../src/handlers/mcp_core/dispatch.py) | `route_tool_call(name, args, context, tool_profile)` validates the request and invokes the registered handler. |
-| `_constants.py` | `SCOPE_PROPERTIES`, `CORE_STABLE_TOOL_NAMES` |
-| `_profile.py` | Profile normalization and filtering |
-| `schemas_*.py` | Category `Tool(...)` literals (compression split into `schemas_compression_core.py` + `schemas_compression_batch.py`) |
+The registry and the schemas are in `src/handlers/mcp_core/`:
+
+| Module | Content |
+| --- | --- |
+| [`registry.py`](../../src/handlers/mcp_core/registry.py) | Associates each tool schema with its handler. `registered_tools(profile)` returns the entries of a profile |
+| [`setup.py`](../../src/handlers/mcp_core/setup.py) | `setup_mcp_tools(profile)` returns the schemas for the client |
+| [`dispatch.py`](../../src/handlers/mcp_core/dispatch.py) | `route_tool_call(name, args, context, tool_profile)` |
+| [`_constants.py`](../../src/handlers/mcp_core/_constants.py) | `SCOPE_PROPERTIES` and `CORE_STABLE_TOOL_NAMES` |
+| [`_profile.py`](../../src/handlers/mcp_core/_profile.py) | Names of the profiles |
+| [`tool_effects.py`](../../src/handlers/mcp_core/tool_effects.py) | Annotations that state whether a tool changes or deletes data |
+| `schemas_*.py` | Tool schemas, one module for each group of tools |
+
+The handlers for documents are divided into `compression_handlers_ingest.py` for ingestion, reading and search, and `compression_handlers_extended.py` for batches, directories and code. `compression_handlers.py` exports both groups under one name.
 
 ## Profiles
 
-| Profile | Env | Tools exposed |
-|---------|-----|----------------|
-| `full` | `MCP_TOOL_PROFILE=full` (default) | All registered tools |
-| `core_stable` | `MCP_TOOL_PROFILE=core_stable` | 7 essential compression tools |
-
-See [MCP_TOOL_COUNTS.md](./MCP_TOOL_COUNTS.md) for verification commands.
+`MCP_TOOL_PROFILE` selects the tools that the client receives: `full`, which is the default, or `core_stable`. A call to a tool outside the active profile returns an error. See [tool profiles](MCP_TOOL_COUNTS.md).
 
 ## Handler context
 
-Handlers receive `HandlerContext` (`src/types.py`) — a TypedDict with server components:
+Each handler is an `async` function with the parameters `context` and `args`. [`HandlerContext`](../../src/types.py) lists the components of the context, for example `compressor`, `persistence`, `resource_manager` and `path_validator`.
 
-- `compressor`, `persistence`, `resource_manager`, validators, detectors, etc.
+## Scope fields
 
-All handlers are `async def` and return JSON-serializable structures.
+Schemas with scope fields include `SCOPE_PROPERTIES`: `workspace_id`, `user_id`, `agent_id` and `session_id`. Handlers add the scope to the identifier of a document. The fields organize data. They are not access control, as described in [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md).
 
-## Multi-tenant scoping
+## Add a tool
 
-Tools that support scoping include fields from `SCOPE_PROPERTIES`.
+1. Write the handler in the module of its group in `src/handlers/`.
+2. Add the schema to the matching `schemas_*.py` module.
+3. Add the pair to `registry.py`.
+4. If the tool changes or deletes data, add it to `tool_effects.py`.
+5. Update the count in [tool profiles](MCP_TOOL_COUNTS.md) and describe the tool in the [tools reference](../guides/MCP_TOOLS_GUIDE.md).
+6. Run the contract tests:
 
-- `workspace_id`, `user_id`, `agent_id`, `session_id`
+   ```bash
+   python -m pytest -o addopts= -q tests/test_all_tools_have_handlers.py tests/test_mcp_routing.py tests/test_mcp_scope_properties.py tests/test_docs_contracts.py
+   ```
 
-Handlers use `identity_scope` helpers for file IDs. See [multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) for isolation requirements.
+## Related pages
 
-## Compression handler split (2026-08-28)
-
-| Module | Role |
-|--------|------|
-| `compression_handlers.py` | Re-export facade |
-| `compression_handlers_common.py` | Shared helpers and constants |
-| `compression_handlers_ingest.py` | ingest, read, search, manage |
-| `compression_handlers_extended.py` | batch, directory, codebase ops |
-
-## Tests
-
-| Test | Asserts |
-|------|---------|
-| `tests/test_all_tools_have_handlers.py` | `setup_mcp_tools('full')` names match `registered_tool_names('full')` |
-| `tests/test_mcp_routing.py` | Routing, profiles, critical tools |
-| `tests/test_mcp_scope_properties.py` | Scope fields on ACE/prompt/model schemas |
-
-## Related
-
-- [MCP_TOOL_COUNTS.md](./MCP_TOOL_COUNTS.md)
-- [MCP Tools Guide](../guides/MCP_TOOLS_GUIDE.md)
-- [Design note on the MCP core split](../design/2026-08-22-mcp-core-split.md)
+- [Design decision: separate registration and dispatch](../design/2026-08-22-mcp-core-split.md)
+- [Architecture](ARCHITECTURE.md)

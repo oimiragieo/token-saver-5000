@@ -1,73 +1,79 @@
-# Token Economy
+# Token use, savings and budgets
 
-How Token Saver 5000 tracks compression savings, enforces budgets, and exports team metrics.
+This page explains how the server counts tokens, estimates savings and compares usage with budgets. It is for people who evaluate the benefit of compression or who want to observe the token use of agents. The tools need the `full` profile.
 
-| Field | Value |
-|-------|-------|
-| **Package** | [`gotcontext-server`](../../pyproject.toml) |
-| **Version** | 0.12.0 |
+All values are estimates from the local token counter and from prices that are stored in the release. Do not use them for invoices.
 
-## Components
+## What is counted
 
-| Module | Role |
-|--------|------|
-| `src/savings_tracker.py` | Per-session event log and cumulative `SavingsReport` |
-| `src/savings_dashboard.py` | Cross-session CLI (`token-saver-stats`) |
-| `src/budget_monitor.py` | Per-session / daily / monthly budget caps |
-| `src/team_export.py` | JSON / CSV / Prometheus export with escaped `user_id` labels |
-| `src/metrics.py` | `compute_cost_savings()` used by compression handlers |
+| Operation | Effect on the savings |
+| --- | --- |
+| `ingest_context`, `batch_ingest_documents`, `ingest_directory`, `read_skeleton`, `filter_cli_output` | Adds the difference between the original and the shorter text |
+| `modulate_region`, `get_original_output` | Subtracts the tokens of the original text that is read again |
 
-## SavingsTracker
+`ingest_context` and `read_skeleton` both record the same document. Reading a skeleton several times therefore increases the reported savings each time. The values describe how many tokens the operations avoided in comparison with the complete text. They do not prove that the complete text would otherwise have been sent to a model.
 
-Each compression operation can emit a `SavingsEvent`:
+An operation that makes a text longer counts as zero. The total can become negative when original text is read again. `modulate_region` has no `session_id` parameter, so its subtraction always belongs to the session `default`.
 
-- `original_tokens`, `compressed_tokens`, `tokens_saved`
-- `model` — pricing key (default `claude-sonnet-4-6`)
-- `cost_without_compression`, `cost_with_compression`, `dollars_saved`
-- `compression_ratio`
+## Reports in a session
 
-Events persist via `SessionJournal` when available; the tracker degrades gracefully if journal I/O fails.
+| Tool | Result |
+| --- | --- |
+| `get_savings_report` | Tokens, ratios and estimated cost of the session, for each tool |
+| `get_savings_inline` | One line with the same totals |
+| `discover_savings` | Files or texts that would benefit most from compression |
+| `calculate_roi` | Monthly estimate from numbers that you supply |
 
-`SavingsReport` aggregates lifetime totals, averages, per-tool breakdown (`by_tool`), and ROI helpers:
+Pass the same `session_id` to the tools whose use you want to compare.
 
-- `monthly_projected_savings` — extrapolated from session usage rate
-- `roi_vs_pro_plan` — `dollars_saved / $29`
-- `breakeven_operations` — ops needed to offset Pro plan price
+When the recorded operations of a session cover at least 24 hours, `get_savings_report` also extrapolates the savings to 30 days and compares them with the price of the hosted product. The extrapolation assumes that the use stays the same.
 
-### MCP tools
+## Reports for several sessions
 
-| Tool | Handler |
-|------|---------|
-| `get_savings_report` | `token_optimization_handlers` |
-| `get_savings_dashboard` | `token_optimization_handlers` |
-| `export_team_savings` | `token_optimization_handlers` |
-
-## TokenBudgetMonitor
-
-Configurable limits (env-driven via `src/constants.py`):
-
-- Per-session token cap
-- Daily and monthly aggregates
-
-When a limit is exceeded, handlers return a structured refusal before expensive work runs.
-
-| Tool | Purpose |
-|------|---------|
-| `check_budget` | Query current budget headroom |
-| `set_budget_limit` | Set session/daily/monthly caps |
-
-## Pricing
-
-Rates come from `src/cli_benchmark/pricing.py` (`get_model_rates`). Unknown models fall back to conservative defaults and log a warning.
-
-## CLI
+The command `gotcontext-stats` reads the session journals in the data directory. `token-saver-stats` is another name for it.
 
 ```bash
-token-saver-stats          # aggregate dashboard across sessions
-token-saver-stats --json   # machine-readable output
+gotcontext-stats --by-tool
+gotcontext-stats --days 30 --json
 ```
 
-## Related
+| Option | Description |
+| --- | --- |
+| `--daily` | Values for each day |
+| `--weekly` | Only the last seven days |
+| `--days <number>` | Only the last days |
+| `--by-tool` | Values for each tool |
+| `--cost` | Estimated cost |
+| `--model <name>` | Model for the estimated cost. The default is `claude-sonnet-4-6` |
+| `--json`, `--csv` | Output for other programs |
+| `--storage-dir <directory>` | Another directory with session journals |
 
-- [MCP Tool Counts](./MCP_TOOL_COUNTS.md)
-- [MCP Tools Guide](../guides/MCP_TOOLS_GUIDE.md) — token-optimization tool category
+Set `GOTCONTEXT_DATA_DIR` to the same value as for the server.
+
+## Budgets
+
+`check_budget` adds tokens to counters and compares them with limits for a session, a day and a month. The [getting started guide](../getting-started/GETTING_STARTED.md#track-usage-and-budgets) contains an example and explains the scope and the reset of the counters.
+
+| Setting | Limit |
+| --- | --- |
+| `TOKEN_BUDGET_SESSION` | Tokens for each session |
+| `TOKEN_BUDGET_DAILY` | Tokens for each UTC day |
+| `TOKEN_BUDGET_MONTHLY` | Tokens for each UTC month |
+
+The value `0` means no limit and is the default. The result contains an alert level: `info` from 50%, `warning` from 75% and `critical` from 90% of a limit.
+
+A budget only reports. The server does not refuse a call when a limit is exceeded, and it counts only what the client passes in `record_tokens`. Enforce limits in your application or at the provider.
+
+## Team data
+
+`export_team_data` converts usage figures that you supply into JSON, CSV or Prometheus text. It does not collect figures from other servers.
+
+## Prices
+
+The prices are in [`pricing.py`](../../src/cli_benchmark/pricing.py). For a model that is not listed, the server uses 3 USD for one million input tokens. The prices can be outdated. Check the current prices of your provider.
+
+## Related pages
+
+- [Tools reference](../guides/MCP_TOOLS_GUIDE.md)
+- [Prompt caching](../guides/PROMPT_CACHING.md)
+- [Monitoring](../deployment/DEPLOYMENT.md#monitoring)

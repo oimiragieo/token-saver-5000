@@ -1,76 +1,60 @@
-# Workflow Guide
+# Workflow guide
 
-Use this guide when you need to decide which script or compression mode to run.
+Use this guide to choose a script and a compression mode. Run the commands from the root of the repository.
 
-## Default path
+## Choose a script
 
-1. Run `profile_tokens.py` to establish the raw token footprint.
-2. If the user has a question, prefer `query_guided`.
-3. If the answer needs stronger confidence, use `evidence_aware`.
-4. If the user wants one command, use `run_skill_workflow.py`.
-
-## Ground truth
-
-The bundled script commands in this skill are the canonical answers for command-style questions.
-
-- Prefer `compress_context.py`, `run_skill_workflow.py`, and `validate_evidence.py`.
-- Do not redirect to MCP flows or `python -m src.server` unless the user explicitly asks for MCP/server mode.
-- Do not invent alternate script names.
-- When in doubt, copy the command shapes from `SKILL.md` exactly and substitute only the path or query.
-
-## Script chooser
-
-| Need | Script | Notes |
+| Task | Script | Notes |
 | --- | --- | --- |
-| Raw vs compressed token profile | `profile_tokens.py` | Fastest first pass |
-| Produce compressed context | `compress_context.py` | Supports baseline, query-guided, and evidence-aware modes |
-| Check sufficiency only | `validate_evidence.py` | Exits non-zero when evidence is insufficient |
-| Run profile + compression + evidence together | `run_skill_workflow.py` | Best default for end-to-end use |
-| Check TOON vs JSON output policy | `benchmark_toon_vs_json.py` | Regression guard for structured output formatting |
+| Measure the token counts before and after compression | `profile_tokens.py` | |
+| Compress a text | `compress_context.py` | Supports all modes |
+| Check whether a text contains evidence for a question | `validate_evidence.py` | Returns exit code 1 when the evidence is not sufficient |
+| Measure, compress and check in one step | `run_skill_workflow.py` | Returns exit code 1 for insufficient evidence only with `--fail-on-insufficient-evidence` |
+| Compare the output formats | `benchmark_toon_vs_json.py` | |
 
-## Input types
+The names in this table are the only scripts of the skill. Do not replace them with MCP tools or `python -m src.server`, unless the user asks for the server.
 
-The skill supports:
+## Choose a mode
 
-- `--file` for local UTF-8 text files
-- `--text` for inline content
-- `--json` or `--json-file` for adapted framework payloads
+| Mode | Use |
+| --- | --- |
+| `baseline` | There is no specific question |
+| `query_guided` | There is a question |
+| `evidence_aware` | There is a question, and the result must state whether the evidence is sufficient |
 
-When compressing JSON payloads from frameworks, prefer `--input-adapter auto` unless the payload format is already known.
+## Choose the input
 
-## Command examples
+- `--file` reads a UTF-8 text file.
+- `--text` contains the text.
+- `--json` or `--json-file` contains JSON from a framework. Use `--input-adapter auto` unless the format is known.
 
-### Codebase or architecture review
+## Examples
 
-```bash
-python skills\token-saver-context-compression\scripts\compress_context.py --file <path> --mode query_guided --query "what changed and why?" --output-format auto
-```
-
-### Correctness-sensitive question
-
-```bash
-python skills\token-saver-context-compression\scripts\run_skill_workflow.py --file <path> --mode evidence_aware --query "<question>" --output-format auto --fail-on-insufficient-evidence
-```
-
-### Framework payload cleanup
+Compress a document for a question:
 
 ```bash
-python skills\token-saver-context-compression\scripts\compress_context.py --json-file <payload.json> --input-adapter auto --mode query_guided --query "<question>" --output-format auto
+python skills/token-saver-context-compression/scripts/compress_context.py --file <path> --mode query_guided --query "<question>" --output-format auto
 ```
 
-### Exact answer policy
+Run the complete workflow when the answer must be correct:
 
-If someone asks for the exact command:
+```bash
+python skills/token-saver-context-compression/scripts/run_skill_workflow.py --file <path> --mode evidence_aware --query "<question>" --output-format auto --fail-on-insufficient-evidence
+```
 
-1. give the command first
-2. then explain why that mode was chosen
-3. then state whether the output is safe enough to answer from
+Compress the JSON output of a framework:
 
-## Reporting pattern
+```bash
+python skills/token-saver-context-compression/scripts/compress_context.py --json-file <payload.json> --input-adapter auto --mode query_guided --query "<question>" --output-format auto
+```
 
-When you present results, include:
+## Report the result
 
-1. the compression mode used
-2. token savings or compression ratio
-3. whether evidence sufficiency passed
-4. the safest next step if evidence was weak
+When the user asks for a command, give the command first. Then state:
+
+1. the mode and the reason for the choice
+2. the token savings or the compression ratio
+3. whether the evidence was sufficient
+4. the next step, when the evidence was not sufficient
+
+Do not state that an answer is safe when the evidence check failed or was not run.

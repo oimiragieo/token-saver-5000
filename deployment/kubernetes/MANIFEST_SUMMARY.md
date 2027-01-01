@@ -1,13 +1,11 @@
-# Kubernetes Manifest Summary - Token Saver 5000
+# Overview of the Kubernetes deployment
 
-See [README.md](README.md) for the description of every file, the settings and the commands.
-
-## Deployment Architecture
+This diagram shows the resources that the manifests create and the connections that the network policy allows. The [Kubernetes guide](README.md) describes the files, settings and commands.
 
 ```
 MCP clients ──TLS──> Ingress (your own) ──┐
                                           │  bearer token
-Pods in labelled namespaces ──────────────┤
+Pods in labeled namespaces ───────────────┤
                                           v
 ┌─ Namespace: token-saver-5000 ─────────────────────────────────┐
 │                                                               │
@@ -20,7 +18,7 @@ Pods in labelled namespaces ──────────────┤
 │    token:    Secret token-saver-5000-secrets (create it once) │
 │    /data:    PersistentVolumeClaim token-saver-5000-data      │
 │                                                               │
-│  NetworkPolicy: MCP from labelled namespaces, 8080 from       │
+│  NetworkPolicy: MCP from labeled namespaces, 8080 from        │
 │                 monitoring; outgoing only DNS, public HTTPS   │
 └───────────────────────────────────────────────────────────────┘
       ^
