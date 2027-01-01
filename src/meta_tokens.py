@@ -23,7 +23,7 @@ SYMBOL_PREFIX = "\u00a7"  # §  (Unicode SECTION SIGN U+00A7)
 
 @dataclass
 class MetaTokenEntry:
-    """A single meta-token dictionary entry."""
+    """A symbol and the phrase that it replaces."""
 
     symbol: str
     expansion: list[str]
@@ -33,7 +33,7 @@ class MetaTokenEntry:
 
 @dataclass
 class MetaTokenResult:
-    """Result of a meta-token compression pass."""
+    """Output of :meth:`MetaTokenCompressor.compress`. Tokens are counted as words."""
 
     original_text: str
     compressed_text: str
@@ -45,13 +45,13 @@ class MetaTokenResult:
 
 
 class MetaTokenCompressor:
-    """Lossless meta-token compressor for repetitive text.
+    """Replace repeated phrases with symbols. The input can be restored exactly.
 
     Args:
-        min_length: Minimum n-gram length to consider (default 2).
-        min_frequency: Minimum occurrence count for substitution (default 2).
-        max_entries: Maximum dictionary entries (default 50).
-        symbol_prefix: Prefix for meta-token symbols (default '§').
+        min_length: Minimum number of words in a phrase.
+        min_frequency: Minimum number of occurrences of a phrase.
+        max_entries: Maximum number of phrases in the dictionary.
+        symbol_prefix: First character of the symbols.
     """
 
     def __init__(
@@ -66,22 +66,17 @@ class MetaTokenCompressor:
         self.max_entries = max_entries
         self.symbol_prefix = symbol_prefix
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     def find_repeated_subsequences(
         self, tokens: list[str], min_length: int | None = None
     ) -> dict[tuple[str, ...], list[int]]:
-        """Find repeated token n-grams using a sliding window.
+        """Return the phrases that occur at least ``self.min_frequency`` times.
 
         Args:
-            tokens: List of string tokens to scan.
-            min_length: Minimum n-gram length (overrides instance default).
+            tokens: The words of the text.
+            min_length: Minimum number of words, or None for the value of the instance.
 
         Returns:
-            Dict mapping ``tuple[str, ...]`` -> list of start indices.
-            Only entries with at least ``self.min_frequency`` occurrences.
+            Each phrase with the list of its start positions.
         """
         min_len = min_length if min_length is not None else self.min_length
         max_len = min(20, len(tokens) // 2 + 1)
@@ -93,7 +88,7 @@ class MetaTokenCompressor:
             for i in range(len(words) - length + 1):
                 starts[words[i : i + length]].append(i)
 
-            # Legacy negative slice bounds can produce the same key at different lengths.
+            # With a negative length, slices of different lengths can give the same phrase.
             if min_len < 0 and length < max_len:
                 continue
             matches = {
@@ -102,7 +97,7 @@ class MetaTokenCompressor:
                 if len(indices) >= self.min_frequency
             }
             if not matches:
-                break  # A longer match would have a matching prefix of this length.
+                break  # A longer repeated phrase would start with a phrase of this length.
             repeated.update(matches)
             starts.clear()
 
@@ -111,19 +106,17 @@ class MetaTokenCompressor:
     def rank_by_savings(
         self, subsequences: dict[tuple[str, ...], list[int]]
     ) -> list[tuple[tuple[str, ...], int, int]]:
-        """Rank subsequences by net token savings.
+        """Sort phrases by the number of words that they save.
 
-        Net savings = frequency * (length - 1) - length
-        where ``length`` is the dictionary overhead (expansion tokens only;
-        the symbol token itself replaces each occurrence so its cost is already
-        accounted for in the ``freq * 1`` replacement cost).
+        Each occurrence shrinks to one symbol, and the dictionary contains the phrase once:
+        savings = frequency * (length - 1) - length
 
         Args:
             subsequences: Output of :meth:`find_repeated_subsequences`.
 
         Returns:
-            List of ``(seq_tuple, frequency, savings)`` sorted descending by savings.
-            Entries with ``savings <= 0`` are excluded.
+            ``(phrase, frequency, savings)``, the highest savings first. Phrases that save
+            nothing are left out.
         """
         ranked = []
         for seq, indices in subsequences.items():
@@ -136,13 +129,10 @@ class MetaTokenCompressor:
         return ranked
 
     def compress(self, text: str) -> MetaTokenResult:
-        """Compress *text* by replacing repeated subsequences with meta-tokens.
-
-        Args:
-            text: Input text (may contain newlines).
+        """Replace the repeated phrases of *text* with symbols.
 
         Returns:
-            :class:`MetaTokenResult` with original, compressed text, and stats.
+            The compressed text, or the unchanged text when nothing can be saved.
         """
         if not text or not text.strip():
             return MetaTokenResult(

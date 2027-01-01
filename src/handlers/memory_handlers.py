@@ -1,4 +1,4 @@
-"""Handlers for explicit memory, personalization, and knowledge management APIs."""
+"""Handlers for the tools that store, search, compile and check memories."""
 
 from __future__ import annotations
 
@@ -188,13 +188,8 @@ async def handle_get_user_profile(context: dict[str, Any], args: dict[str, Any])
     return json.dumps({"status": "success", "profile": profile}, indent=2)
 
 
-# ---------------------------------------------------------------------------
-# Transcript ingestion (Phase 1)
-# ---------------------------------------------------------------------------
-
-
 async def handle_ingest_transcript(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Extract insights from a conversation transcript and store as memories."""
+    """Extract insights from a conversation transcript and store them as memories."""
     observe = get_observability()
     text = _required_string(args, "text", "ingest_transcript")
     mode = args.get("mode", "all")
@@ -223,13 +218,8 @@ async def handle_ingest_transcript(context: dict[str, Any], args: dict[str, Any]
     )
 
 
-# ---------------------------------------------------------------------------
-# Knowledge compilation (Phase 2)
-# ---------------------------------------------------------------------------
-
-
 async def handle_compile_knowledge(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Compile flat memories into cross-linked concept articles + index."""
+    """Group memories into articles with links between them, and create an index."""
     observe = get_observability()
     write_files = bool(args.get("write_files", False))
     output_dir = _optional_string(args, "output_dir")
@@ -275,7 +265,7 @@ async def handle_compile_knowledge(context: dict[str, Any], args: dict[str, Any]
 
 
 async def handle_get_knowledge_index(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Return the compiled knowledge index for index-first retrieval."""
+    """Return the index of the articles that the memories give."""
     observe = get_observability()
 
     with observe.trace("knowledge.get_index", **_scope_args(args)):
@@ -297,13 +287,8 @@ async def handle_get_knowledge_index(context: dict[str, Any], args: dict[str, An
     )
 
 
-# ---------------------------------------------------------------------------
-# Knowledge lint (Phase 3)
-# ---------------------------------------------------------------------------
-
-
 async def handle_lint_knowledge(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Run quality checks on stored memories and return a lint report."""
+    """Check the stored memories and return a report."""
     observe = get_observability()
     stale_days = args.get("stale_days", 30)
     if not isinstance(stale_days, int) or stale_days <= 0:
@@ -325,17 +310,8 @@ async def handle_lint_knowledge(context: dict[str, Any], args: dict[str, Any]) -
     )
 
 
-# ---------------------------------------------------------------------------
-# Index-first retrieval (Phase 4)
-# ---------------------------------------------------------------------------
-
-
 async def handle_search_memory_index(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Search memories via the compiled knowledge index.
-
-    Returns the full index markdown plus any articles matching the query,
-    enabling index-guided retrieval for small knowledge bases (<500 entries).
-    """
+    """Return the complete index and every article that contains a word of the query."""
     observe = get_observability()
     query = _required_string(args, "query", "search_memory_index")
 
@@ -347,7 +323,6 @@ async def handle_search_memory_index(context: dict[str, Any], args: dict[str, An
             write_files=False,
         )
 
-        # Filter articles whose content matches the query
         query_lower = query.lower()
         matched = []
         for article in result.articles:

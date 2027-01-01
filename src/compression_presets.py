@@ -1,9 +1,4 @@
-"""
-Compression profile presets for common use cases.
-
-Named presets map to fidelity/ratio combinations optimized
-for specific workflows like code review, chat, or research.
-"""
+"""Named compression settings for common tasks."""
 
 from dataclasses import dataclass
 from typing import List
@@ -11,19 +6,14 @@ from typing import List
 
 @dataclass
 class CompressionPreset:
-    """A named compression configuration."""
+    """A named set of compression settings."""
 
     name: str
     description: str
     skeleton_ratio: float
     fidelity: str
-    # B1 (modernization roadmap 2026-06-08): COMI/MIG redundancy weight applied by
-    # the query-guided skeleton selector (``_select_skeleton_nodes`` →
-    # ``MIGScorer``). Higher values penalise near-duplicate nodes more aggressively,
-    # surfacing more diverse evidence at the same skeleton size. ``0.5`` is the COMI
-    # default (arXiv 2602.01719); ``0.0`` disables redundancy-aware diversification
-    # (pure relevance + importance, the legacy behaviour). Only affects the
-    # query-present path; the no-query PageRank-only path ignores it.
+    # Penalty for near-duplicate nodes when a query selects the skeleton (COMI, arXiv 2602.01719).
+    # A higher value gives more varied nodes, and 0.0 turns the penalty off.
     lambda_redundancy: float = 0.5
 
     def to_dict(self) -> dict:
@@ -72,8 +62,7 @@ _PRESETS = {
         description="High fidelity, preserves structure and detail for thorough code review",
         skeleton_ratio=0.5,
         fidelity="DETAILED",
-        # Lower redundancy penalty: code review wants near-duplicate context kept
-        # (e.g. similar call sites) rather than diversified away.
+        # Similar passages, such as similar calls of a function, matter in a review.
         lambda_redundancy=0.3,
     ),
     "chat": CompressionPreset(
@@ -95,8 +84,7 @@ _PRESETS = {
         description="Maximum compression for large codebases, abstract summaries only",
         skeleton_ratio=0.1,
         fidelity="ABSTRACT",
-        # Aggressive compression keeps very few nodes, so diversity matters most:
-        # penalise redundancy harder to maximise distinct evidence per node.
+        # Few nodes remain, so each should add different information.
         lambda_redundancy=0.7,
     ),
     "balanced": CompressionPreset(
@@ -110,17 +98,7 @@ _PRESETS = {
 
 
 def get_preset(name: str) -> CompressionPreset:
-    """Get a compression preset by name.
-
-    Args:
-        name: Preset name (e.g., 'code-review', 'chat', 'research', 'aggressive')
-
-    Returns:
-        CompressionPreset with configured values
-
-    Raises:
-        ValueError: If preset name is unknown
-    """
+    """Return the preset with the given name. An unknown name raises ValueError."""
     preset = _PRESETS.get(name)
     if preset is None:
         available = ", ".join(sorted(_PRESETS.keys()))
@@ -129,5 +107,5 @@ def get_preset(name: str) -> CompressionPreset:
 
 
 def list_presets() -> List[CompressionPreset]:
-    """List all available compression presets."""
+    """Return all presets."""
     return list(_PRESETS.values())

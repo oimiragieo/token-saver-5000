@@ -1,31 +1,17 @@
-"""Execution-critical identifier preservation for compressed tool output.
+"""Keep identifiers in compressed tool output.
 
-Ported from the API tool-output endpoint so the compression ENGINE (and the
-``gotcontext wrap`` proxy's :class:`~src.proxy.response_interceptor.ResponseInterceptor`)
-can guarantee that file paths, error codes, symbols, URLs, stack frames, env var
-names, and UUIDs survive compression — the "amnesia tax" fix (openai/codex
-#18318): naive compression drops the very tokens an agent needs to avoid
-re-running a tool.
-
-This is the canonical home. ``api/app/routers/v1/compress_tool_output.py`` is
-being migrated to import ``extract_critical_identifiers`` / ``apply_identifier_guard``
-from here (DRY) so the REST endpoint and the proxy share one implementation.
-
-Hardening (codex 2026-07-10): the extraction regexes run under a bounded input
-window and skip absurdly long tokens, and the reinjection footer is byte-capped,
-so a pathological multi-MB blob cannot trigger catastrophic regex backtracking
-(ReDoS) or a multi-megabyte preservation footer.
+File paths, error codes, symbols, URLs, stack frames, environment variables, UUIDs and numbers
+that the compression removed are listed in a footer. Without them, an agent would have to run
+the tool again. The length of the scanned text, of a token and of the footer is limited, so that
+a very large input cannot take long or produce a long footer.
 """
 
 from __future__ import annotations
 
 import re
 
-# ---------------------------------------------------------------------------
-# Patterns that mark execution-critical tokens which MUST survive compression.
-# ---------------------------------------------------------------------------
 _IDENTIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    # Every pattern takes time proportional to the input, also on input without spaces:
+    # Every pattern must take time proportional to the input, even on input without spaces.
     # tests/test_regex_runtime.py measures this.
     # File paths with line and column: src/api/main.py:98 or app/main.py:12:3.
     # A match starts where a path segment starts, so a long word is scanned only once.
@@ -45,21 +31,9 @@ _IDENTIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("uuid", re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")),
     # Env var names: UPPERCASE_WITH_UNDERSCORES
     ("env_var", re.compile(r"\b[A-Z][A-Z0-9_]{2,}\b")),
-    # #137 (2026-07-21) — NOTABLE numeric literals an agent's tool output hinges
-    # on: currency ($1,234.50), scientific (1e-07), percentage (-0.001%),
-    # decimal (3.14), dotted version (1.58.7). Bare integers are deliberately
-    # NOT force-kept (they'd bloat the byte-capped footer on number-dense docs;
-    # `http_status` already covers 3-digit codes). EVERY quantifier is BOUNDED
-    # ({1,20}/{0,10}/{1,6}) so a long digit/comma blob cannot cause O(n^2)
-    # backtracking — the module's ReDoS-hardening contract (see TestHardeningBounds).
-    #
-    # ORDERED ABOVE `symbol` (moved 2026-07-21, #137): `symbol` matches ~any
-    # word and — since extraction order determines footer-reinjection order
-    # under the 4000-char `_MAX_FOOTER_CHARS` cap — running `symbol` first
-    # crowded high-value version/currency/scientific literals out of the
-    # footer on prose-heavy tool output. Extracting numeric_literal earlier
-    # guarantees it reaches the footer before the flood of generic word
-    # matches does.
+    # Numbers that carry meaning on their own: currency, scientific notation, percentages,
+    # decimals and dotted versions. Plain integers are left out, because a text with many
+    # numbers would fill the footer. Every repetition is bounded to keep the matching time low.
     (
         "numeric_literal",
         re.compile(
@@ -76,46 +50,31 @@ _IDENTIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("symbol", re.compile(r"\b(?:[a-z][a-zA-Z0-9_]*|[A-Z][a-zA-Z0-9_]*)\b")),
 ]
 
-# Minimum token length to preserve: we don't force-keep single chars.
+# Shorter tokens are not kept.
 _MIN_PRESERVE_TOKEN_LEN = 3
 
-# Maximum token length to preserve: real identifiers are short. A 256+ char
-# "token" is adversarial and would only bloat the footer — skip it.
+# Longer tokens are not identifiers and would fill the footer.
 _MAX_TOKEN_LEN = 256
 
-# Cap the text window scanned for identifiers so a pathological multi-MB blob
-# can't make the regex engine backtrack for seconds (ReDoS defense). Identifiers
-# an agent needs (paths, error codes) cluster near the top of tool output.
+# Only this many characters at the start of the text are searched.
 _MAX_EXTRACT_CHARS = 100_000
 
-# Maximum identifiers to re-inject (count bound).
+# Maximum number of identifiers in the footer.
 _MAX_REINJECT = 200
 
-# Cumulative character cap on the reinjection footer (byte bound), so 200 long
-# tokens can't produce a multi-megabyte footer.
+# Maximum number of characters in the footer.
 _MAX_FOOTER_CHARS = 4000
 
 
 def extract_critical_identifiers(text: str) -> list[str]:
-    """Extract all execution-critical identifier tokens from *text*.
+    """Return the identifiers in *text* without duplicates.
 
-    Returns a deduplicated list of tokens. These tokens MUST survive
-    compression. Only the first ``_MAX_EXTRACT_CHARS`` are scanned and
-    tokens outside ``[_MIN_PRESERVE_TOKEN_LEN, _MAX_TOKEN_LEN]`` are
-    skipped.
+    Only the first ``_MAX_EXTRACT_CHARS`` characters are searched. Tokens that are shorter than
+    ``_MIN_PRESERVE_TOKEN_LEN`` or longer than ``_MAX_TOKEN_LEN`` are skipped.
 
-    codex adversarial-gate finding 5 (2026-07-21): the returned list order
-    determines reinjection PRIORITY in :func:`apply_identifier_guard` under
-    the ``_MAX_REINJECT``/``_MAX_FOOTER_CHARS`` caps — a document dense in
-    ANY single pattern class (a flood of generic ``symbol`` matches, OR a
-    flood of ``numeric_literal`` matches) must never be able to crowd every
-    OTHER class out of the footer. Tokens are collected per-pattern-class
-    first (each its own first-seen-order, deduped bucket), then
-    ROUND-ROBIN interleaved across classes — one token per class per round
-    — so every class gets an order-of-discovery-independent, fair shot at
-    the reinjection budget before any single class can monopolize it. A
-    reorder of ``_IDENTIFIER_PATTERNS`` (e.g. #137's numeric_literal-above-
-    symbol fix) can no longer create a new class-starvation regression.
+    :func:`apply_identifier_guard` fills the footer in the order of this list. The list
+    therefore takes one token of each pattern in turn, so that a pattern with many matches
+    does not displace the others.
     """
     scan = text[:_MAX_EXTRACT_CHARS]
     seen: set[str] = set()
@@ -147,11 +106,10 @@ def apply_identifier_guard(
     compressed: str,
     critical_tokens: list[str],
 ) -> tuple[str, list[str]]:
-    """Ensure all *critical_tokens* appear in *compressed*.
+    """Append the *critical_tokens* that are missing in *compressed* as a footer.
 
-    For each missing token, appends a compact preservation footer. Reinjection
-    is bounded by BOTH a count cap (``_MAX_REINJECT``) and a cumulative byte cap
-    (``_MAX_FOOTER_CHARS``). Returns ``(final_text, list_of_reinjected_tokens)``.
+    ``_MAX_REINJECT`` limits the number of tokens and ``_MAX_FOOTER_CHARS`` their total length.
+    Returns ``(final_text, list_of_reinjected_tokens)``.
     """
     missing = [t for t in critical_tokens if t not in compressed]
     if not missing:
@@ -160,7 +118,7 @@ def apply_identifier_guard(
     to_reinject: list[str] = []
     used = 0
     for tok in missing[:_MAX_REINJECT]:
-        # +2 accounts for the ", " separator between tokens.
+        # 2 characters for the ", " separator between tokens.
         if used + len(tok) + 2 > _MAX_FOOTER_CHARS:
             break
         to_reinject.append(tok)

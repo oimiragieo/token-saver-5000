@@ -27,11 +27,11 @@ _JSON_START = re.compile(r'[-\d"{\[tfnNI]')
 
 
 class OutputFormat(Enum):
-    """Supported output formats for MCP tool responses"""
+    """Output formats of ``format_response``."""
 
-    JSON = "json"  # Standard JSON (default)
-    TOON = "toon"  # Token-optimized TOON format
-    TEXT = "text"  # Human-readable text (current default)
+    JSON = "json"
+    TOON = "toon"  # Compact format, see the module description
+    TEXT = "text"  # str() of the data
 
 
 class TOONSerializer:
@@ -39,15 +39,15 @@ class TOONSerializer:
 
     def __init__(self, indent_size: int = 1):
         """
-        Initialize TOON serializer.
+        Create a serializer.
 
         Args:
-            indent_size: Number of spaces for indentation (default: 1)
+            indent_size: Number of spaces that ``_indent`` adds per level
         """
         self.indent_size = indent_size
 
     def _indent(self, level: int) -> str:
-        """Generate indentation string"""
+        """Return the indentation of a level."""
         return " " * (level * self.indent_size)
 
     def serialize_rows(
@@ -113,46 +113,37 @@ class TOONSerializer:
 
     def serialize_document_inventory(self, documents: List[Dict[str, Any]]) -> str:
         """
-        Serialize document inventory to TOON format.
-
-        Optimized for the list_documents MCP tool output.
+        Write the size and compression ratio of documents as a table.
 
         Args:
             documents: List of document metadata dictionaries
-
-        Returns:
-            TOON-formatted document inventory
         """
         if not documents:
             return "documents[0]{}"
 
-        # Standard fields for documents
         fields = ["file_id", "total_nodes", "total_tokens", "skeleton_tokens", "compression_ratio"]
 
         return self.serialize_search_results(documents, fields)
 
     def serialize_afm_context(self, messages: List[tuple], stats: Dict[str, Any]) -> str:
         """
-        Serialize AFM context to TOON format.
+        Write a dialogue context and its statistics.
+
+        Messages are cut after 100 characters, and nested statistics are left out.
 
         Args:
             messages: List of (role, content) tuples
-            stats: AFM statistics dictionary
-
-        Returns:
-            TOON-formatted AFM context
+            stats: Statistics of the context
         """
         toon_lines = []
 
-        # Serialize statistics as nested structure
         toon_lines.append("afm_context:")
         toon_lines.append(" stats:")
         for key, value in stats.items():
             if isinstance(value, dict):
-                continue  # Skip nested dicts for now
+                continue
             toon_lines.append(f"  {key}: {value}")
 
-        # Serialize messages as tabular data
         message_dicts = [
             {"role": role, "content": content[:100] + "..." if len(content) > 100 else content}
             for role, content in messages
@@ -164,31 +155,26 @@ class TOONSerializer:
             + self.serialize_search_results(message_dicts, fields=["role", "content"]).replace(
                 "\n", "\n "
             )
-        )  # Indent for nesting
+        )
 
         return "\n".join(toon_lines)
 
     def serialize_skeleton(self, nodes: List[Dict[str, Any]], metadata: Dict[str, Any]) -> str:
         """
-        Serialize skeleton view to TOON format.
+        Write the nodes of a skeleton as a table below the document metadata.
 
         Args:
             nodes: List of semantic nodes
             metadata: Document metadata
-
-        Returns:
-            TOON-formatted skeleton
         """
         toon_lines = []
 
-        # Header with metadata
         toon_lines.append("skeleton:")
         toon_lines.append(f" file_id: {metadata.get('file_id', 'unknown')}")
         toon_lines.append(f" total_nodes: {metadata.get('total_nodes', 0)}")
         toon_lines.append(f" compression_ratio: {metadata.get('compression_ratio', 1.0):.1f}")
         toon_lines.append("")
 
-        # Nodes as tabular data
         node_fields = ["node_id", "importance", "type", "summary"]
         toon_lines.append(
             " " + self.serialize_search_results(nodes, fields=node_fields).replace("\n", "\n ")
@@ -198,41 +184,30 @@ class TOONSerializer:
 
     def serialize_stats(self, stats: Dict[str, Any]) -> str:
         """
-        Serialize statistics to TOON format.
-
-        Args:
-            stats: Statistics dictionary
-
-        Returns:
-            TOON-formatted statistics
+        Write a dictionary as one line per key. A list of objects becomes a table.
         """
         toon_lines = ["stats:"]
 
         for key, value in stats.items():
             if isinstance(value, dict):
-                # Nested dictionary
                 toon_lines.append(f" {key}:")
                 for sub_key, sub_value in value.items():
                     toon_lines.append(f"  {sub_key}: {sub_value}")
             elif isinstance(value, list):
-                # Array
                 if value and isinstance(value[0], dict):
-                    # Array of objects - use tabular format
                     toon_lines.append(f" {key}:")
                     toon_lines.append(
                         "  " + self.serialize_search_results(value).replace("\n", "\n  ")
                     )
                 else:
-                    # Simple array
                     toon_lines.append(f" {key}: [{','.join(map(str, value))}]")
             else:
-                # Simple value
                 toon_lines.append(f" {key}: {value}")
 
         return "\n".join(toon_lines)
 
     def serialize_handoff_bundle(self, artifact: Dict[str, Any]) -> str:
-        """Serialize a structured handoff bundle to a compact TOON-like format."""
+        """Write a handoff bundle as one line per field and a table of search results."""
         skeleton = artifact.get("skeleton", {})
         search_results = artifact.get("search_results", [])
         context_block = artifact.get("context_block", {})
@@ -342,29 +317,13 @@ def format_response(
     serializer: Optional[TOONSerializer] = None,
 ) -> str:
     """
-    Format response data according to requested format.
-
-    This is the main entry point for MCP tools to format their responses.
+    Return data in the requested format.
 
     Args:
-        data: Data to format (dict, list, or object)
-        format_type: Desired output format
-        serializer: Optional TOONSerializer instance (created if not provided)
-
-    Returns:
-        Formatted string
-
-    Example Usage in MCP tools:
-        # In server.py tool handler
-        from src.toon_serializer import format_response, OutputFormat
-
-        format_pref = args.get("format", "text")
-        format_type = OutputFormat(format_pref)
-
-        return format_response(
-            data={"results": search_results},
-            format_type=format_type
-        )
+        data: Data to format. The compact format supports lists of objects and dictionaries, and
+            uses JSON for other data.
+        format_type: Output format
+        serializer: Serializer for the compact format, or None for a new one
     """
     if format_type == OutputFormat.JSON:
         return json.dumps(data, indent=2)
@@ -373,7 +332,6 @@ def format_response(
         if serializer is None:
             serializer = TOONSerializer()
 
-        # Detect data type and serialize appropriately
         if isinstance(data, list):
             return serializer.serialize_search_results(data)
         elif isinstance(data, dict):
@@ -384,11 +342,9 @@ def format_response(
             else:
                 return serializer.serialize_stats(data)
         else:
-            # Fallback to JSON
             return json.dumps(data, indent=2)
 
-    else:  # TEXT format (default)
-        # Return as-is for existing text formatting
+    else:
         return str(data)
 
 
@@ -426,15 +382,18 @@ def _export_bound(dval: Decimal, prefer_int: bool) -> Any:
 
 
 def quantize_numeric_columns(rows: List[Dict[str, Any]], bits: int = 8) -> Dict[str, Any]:
-    """Uniformly quantize numeric columns in tabular rows (CompactPrompt).
+    """Replace the numbers of each column with integers of a fixed bit width.
+
+    The smallest number of a column becomes 0 and the largest the highest integer. The result
+    loses precision, up to ``eps_max`` per column.
 
     Args:
         rows: List of row dictionaries.
-        bits: Quantization bit-width in [2, 16].
+        bits: Bit width, 2 to 16.
 
     Returns:
-        Dictionary with ``bits``, per-column ``columns`` metadata
-        ``(min, max, bits, eps_max)``, and quantized ``rows``.
+        ``bits``, the ``columns`` with ``min``, ``max``, ``bits`` and ``eps_max`` each, and the
+        new ``rows``.
     """
     if not isinstance(bits, int) or isinstance(bits, bool) or bits < 2 or bits > 16:
         raise ValueError(f"bits must be an integer in [2, 16], got {bits!r}")
@@ -516,7 +475,7 @@ def quantize_numeric_columns(rows: List[Dict[str, Any]], bits: int = 8) -> Dict[
 
 
 def dequantize_numeric_columns(quantized_payload: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Reconstruct tabular rows from ``quantize_numeric_columns`` output."""
+    """Restore the approximate numbers from the output of ``quantize_numeric_columns``."""
     columns_meta = quantized_payload.get("columns", {})
     rows = quantized_payload.get("rows", [])
     restored: List[Dict[str, Any]] = []
@@ -558,65 +517,22 @@ def dequantize_numeric_columns(quantized_payload: Dict[str, Any]) -> List[Dict[s
     return restored
 
 
-# ============================================================================
-# Token Savings Calculator
-# ============================================================================
-
-
 def estimate_token_savings(json_str: str, toon_str: str) -> Dict[str, Any]:
     """
-    Estimate token savings from JSON → TOON conversion.
+    Compare the token counts of JSON data and of the same data in the compact format.
 
-    Counts with the engine's canonical ``TokenEstimator`` (tiktoken
-    ``cl100k_base``, with a ``len//4`` fallback if the encoder is unavailable).
-
-    WHY NOT THE OLD HEURISTIC (fixed 2026-08-22). This used to be:
-
-        json_tokens = int(len(json_str.split()) * 1.3)
-
-    a WORD count — and it overstated TOON's benefit by **30.7 percentage
-    points**, reporting 92.5% where a real tokenizer measures 61.8% against the
-    pretty-printed baseline that was in use at the time (~37% against the
-    compact baseline this function now normalizes to — see below). The
-    mechanism is self-inflicted: TOON's whole trick is packing a record onto one
-    line with commas and no spaces (``n0,0.900,src/module_0.py,function``), which
-    is ONE "word" to ``.split()``, while pretty-printed JSON is spaces
-    everywhere. So the estimate inflated in direct proportion to how well TOON
-    worked — it counted exactly what TOON removes.
-
-    That mattered because this number is CUSTOMER-FACING: ``toon_encode`` /
-    ``toon_decode`` are published MCP tools and this product sells token
-    savings. The real saving (~37% compact-baseline; ~62% against the pretty
-    baseline in use then) was always good; only the claim was wrong,
-    and overstatement is the dangerous direction here. ``tiktoken`` was already
-    a declared dependency in both this package and ``api/requirements.txt``, so
-    the correct counter cost nothing.
+    The JSON is counted without optional whitespace, so that indentation does not count as a
+    saving. Text that is not JSON is counted as it is.
 
     Args:
-        json_str: Original JSON string
-        toon_str: TOON-formatted string
+        json_str: The data as JSON
+        toon_str: The data in the compact format
 
     Returns:
         Dictionary with token counts and savings percentage
     """
     from src.token_estimation import TokenEstimator
 
-    # NORMALIZE THE BASELINE TO COMPACT JSON (2026-08-22). Whitespace in the
-    # caller's JSON is not a saving TOON produced; it is a saving our own
-    # json.dumps(indent=...) produced, and counting it inflates the claim in the
-    # flattering direction. Two callers were doing exactly that:
-    # bundle_distiller's handoff token_estimate (72.4% reported vs 57.9% true,
-    # 14.5pp) and the toon_encode MCP tool (23.2pp, fixed at its own call site).
-    #
-    # This is deliberately fixed HERE rather than in each caller. The same
-    # defect has now been found three times in this file's blast radius, each
-    # time in a different place, each time overstating; a rule that lives in one
-    # caller's comment does not survive a fourth caller. A caller that already
-    # passes compact JSON is unaffected — re-serializing it is a no-op.
-    #
-    # Non-JSON input is left exactly as given: this must never be a lossy
-    # transform of something it does not understand, and a caller comparing
-    # arbitrary text still gets an honest count of the string it passed.
     try:
         json_str = json.dumps(json.loads(json_str), sort_keys=True, separators=(",", ":"))
     except (ValueError, TypeError):

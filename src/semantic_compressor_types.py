@@ -1,8 +1,4 @@
-"""Types, constants, and helpers for semantic compression.
-
-Fidelity-Preserving Semantic Compressor — core encoding/decoding inspired by
-JSCCM (rate adaptation) and FPQE (structure preservation).
-"""
+"""Types, constants and helpers shared by the parts of the semantic compressor."""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -28,83 +24,40 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Memory-safety constants for graph construction (OOM fix)
-# ---------------------------------------------------------------------------
-
-# Process embeddings in row-blocks of this size when building the similarity
-# graph. Peak similarity memory is O(block × N) rather than O(N²).
-# Overridable via SIMILARITY_BLOCK_SIZE env var.
+# Number of rows per block when the similarity graph is built. Memory use grows with the block
+# size times the number of chunks, not with the square of the number of chunks.
 _SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
 
-# Hard ceiling on the number of chunks that participate in the dense edge-
-# building loop. Nodes above this index are still created (with uniform
-# PageRank) but no similarity edges are computed for them, bounding both
-# peak memory and O(N²) edge-build time for pathologically large documents.
-# Overridable via MAX_GRAPH_CHUNKS env var.
+# Maximum number of chunks that get similarity edges. Later chunks of a very large document are
+# still stored as nodes, but without edges, which limits the time and memory for the graph.
 _MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
-
-# NOTE (audit re-fix): the former _RRF_SUFFICIENCY_THRESHOLD constant was
-# removed. retrieve_evidence() once gated sufficiency on the RRF fusion score
-# under F11 Path C, but RRF encodes rank POSITION not relevance MAGNITUDE — the
-# rank-1 node of any non-empty doc has RRF >= 1/(k+1) ≈ 0.0164, so the bar was
-# cleared unconditionally (sufficient=True for every query, incl. irrelevant
-# ones). Sufficiency now thresholds on the dense COSINE magnitude of the
-# top-ranked candidate against min_similarity for BOTH paths; RRF remains the
-# Path C ranking/ordering method. See SemanticCompressor._max_dense_cosine.
 
 
 def _node_belongs_to_file(node_id: str, file_id: str) -> bool:
-    """Boundary-safe membership test for ``node_id`` against ``file_id``.
+    """Return whether a node belongs to a document.
 
-    Audit P1-5: a bare ``node_id.startswith(file_id)`` collides across file_ids
-    that share a prefix — ``"foobar_n0".startswith("foo")`` is True, so document
-    ``"foo"`` leaked ``"foobar"`` nodes into skeletons, search, stats and diff
-    re-ingestion. The fix compares the EXTRACTED file_id (boundary-aware for both
-    text ``"{file_id}_n{i}"`` and code ``"{file_id}::{symbol}"`` node formats)
-    against the target, which makes the membership test collision-proof.
+    The function compares the complete document identifier, because the identifier of one
+    document can be a prefix of another one, as with "foo" and "foobar".
     """
     return extract_file_id_from_node(node_id) == file_id
 
 
 def _gate_should_fuse_g(query: str) -> bool:
-    """F11 Path G gate (design memo idea #1, EXPERIMENTAL --
-    ``docs/audits/2026-07-08-f11-retrieval-fusion-ideas.md`` section 2):
-    should this query's ranking fuse BM25+RRF, or fall back to Path A
-    dense-only?
+    """Return whether ranking "g" combines embeddings with BM25 for this query.
 
-    Gate = query-shape ONLY: fuse only when the query itself carries a
-    provable lexical signal -- a digit-bearing token, an identifier-shaped
-    token, or a quoted phrase (``query_has_lexical_shape``). These are the
-    classes BM25 wins or ties-at-rank-1 on.
-
-    The former second predicate (``bm25_top1_is_discriminative``) was REMOVED
-    2026-07-10 (#267): the #266 scaled significance corpus (15 fixtures / 104
-    queries) proved it fires on 14/15 ``pure_paraphrase`` queries as a FALSE
-    POSITIVE -- a single incidental stemmed-term match on a small candidate
-    set reads as "discriminative" (high IDF), opens the gate, and RRF then
-    drops the true answer on a zero-overlap NL query. It regressed
-    ``pure_paraphrase`` top-1 67->20% to gain only +7pp on ``lexical_trap``.
-    Query-shape alone has ZERO false positives on NL in the corpus and keeps
-    the bare_numeric top-1 win (43->100%). See ``f11_fixture_harness --gac``
-    + memory ``compression-ranker-flipped-to-g``. The gate now takes ONLY the
-    query -- it is evaluated before BM25 is computed, so a closed NL query
-    never pays for (or can fail inside) BM25 scoring (#267 / codex 2026-07-10).
-
-    Pure function, no model dependency -- unit-testable in isolation (see
-    ``tests/test_f11_gated_fusion.py``).
+    It does so only when the query contains a token with a digit, an identifier or a quoted
+    phrase. For other queries, BM25 matches on common words can push the right passage down,
+    so the ranking uses the embeddings alone.
     """
     return _gate_query_has_lexical_shape(query)
 
 
 def _strip_admonition_markers(text: str) -> str:
-    """Remove leading mkdocs / python-markdown admonition markers.
+    """Remove the markers of MkDocs and Python-Markdown admonitions.
 
-    ``!!! note``, ``??? tip "Title"``, ``???+ warning`` otherwise fragment on the
-    sentence splitter (which treats ``!!!`` as a sentence end) into a bare "!!!"
-    summary (dogfood 2026-07-11: httpx's mkdocs docs surfaced ``Summary: "!!!"``).
-    Strips the marker + admonition type + optional quoted title, leaving the
-    admonition body as the first substantive text. Pure function, model-free.
+    For ``!!! note "Title"``, ``??? tip`` and ``???+ warning``, the function removes the marker,
+    the type and the quoted title. The sentence splitter would otherwise return ``!!!`` as a
+    sentence.
     """
     return re.sub(
         r'(?m)^[ \t]*[!?]{3}\+?[ \t]+[\w-]+(?:[ \t]+"[^"]*")?[ \t]*',
@@ -113,34 +66,24 @@ def _strip_admonition_markers(text: str) -> str:
     )
 
 
-# Sentence splitter for summary / anchor extraction. The ASCII branch
-# ``(?<=[.!?])\s+`` requires trailing whitespace so an internal dot ("Fly.io")
-# never splits; the CJK branch ``(?<=[。！？])`` splits immediately after a
-# full-width terminator because CJK/Japanese text has no inter-sentence space,
-# so a multi-sentence CJK paragraph would otherwise collapse into ONE candidate
-# and the summary would return the whole blob (dogfood 2026-07-12, #212). Latin
-# text has no ``。！？`` so its behavior is byte-identical.
+# Sentence boundaries. An ASCII mark counts only when a space follows, so that "Fly.io" stays
+# whole. The full-width marks of Chinese and Japanese need no space.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])")
 
 
 class FidelityLevel(Enum):
-    """
-    Semantic fidelity levels for adaptive transmission
+    """Levels of detail at which a node can be returned."""
 
-    Inspired by JSCCM's multi-rate allocation strategy.
-    5 levels provide fine-grained control over token budget vs. information fidelity.
-    """
-
-    ABSTRACT = 1  # 1-sentence summary (~10 tokens)
-    OUTLINE = 2  # Summary + section markers (~30 tokens)
-    STRUCTURE = 3  # Headers + key entities (~50 tokens)
-    DETAILED = 4  # Summary + entities + key excerpts (~100 tokens)
-    RAW = 5  # Full original text (variable, typically 200-500 tokens)
+    ABSTRACT = 1  # Summary of one sentence
+    OUTLINE = 2  # Summary, position and two key terms
+    STRUCTURE = 3  # Summary, entities, token count and importance
+    DETAILED = 4  # Summary, entities and the first sentences
+    RAW = 5  # Original text
 
 
 @dataclass
 class SemanticNode:
-    """Represents a chunk in the semantic graph"""
+    """A chunk of a document in the semantic graph."""
 
     node_id: str
     text: str
@@ -169,17 +112,16 @@ class CompressorState:
     _file_skeleton_ratio_overrides: Dict[str, float | str]
 
     def __init__(self) -> None:
-        # Sync callers create separate event loops. Async callers share the MCP loop.
+        # Each synchronous call has its own event loop, so an asyncio lock cannot protect it.
+        # Asynchronous callers share one loop and use the lock of their document.
         self._sync_lock = threading.Lock()
         self._doc_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self.graphs: Dict[str, nx.Graph] = {}
         self.chunks: Dict[str, SemanticNode] = {}
         self.file_metadata: Dict[str, Dict] = {}
         self._baseline_skeleton_cache: Dict[str, str] = {}
-        # Audit P2-4: cache the baseline skeleton's token counts at ingest so
-        # get_stats() can report skeleton_tokens / compression_ratio WITHOUT
-        # re-invoking _generate_skeleton (which had MIG-mutation + cost side
-        # effects). Keyed by file_id → {"skeleton_tokens": int, "ratio": float}.
+        # Token count and ratio of each baseline skeleton, so that get_stats() does not have to
+        # generate the skeleton again.
         self._baseline_skeleton_stats: Dict[str, Dict[str, float]] = {}
         # Documents whose stored vectors came from another embedding model.
         self.outdated_vectors: set[str] = set()
@@ -259,7 +201,7 @@ class CompressorState:
 
 @dataclass
 class SkeletonResponse:
-    """The compressed skeleton view of a document"""
+    """The skeleton of a document and its token counts."""
 
     file_id: str
     total_nodes: int
@@ -272,7 +214,7 @@ class SkeletonResponse:
 
 @dataclass
 class EvidenceResult:
-    """Evidence retrieval diagnostics for query-aware compression."""
+    """The nodes that match a query, and whether they are relevant enough."""
 
     node_ids: List[str]
     scores: List[Tuple[str, float]]
@@ -281,11 +223,7 @@ class EvidenceResult:
     threshold: float
     used_expanded_search: bool
     message: str
-    # Ranker score_type of ``scores`` -- "cosine" (Path A / Path G gate-closed)
-    # or "rrf" (Path C / Path G gate-open). Lets the handler label the wire
-    # `score_type` from what ACTUALLY ran, not a hardcoded path check
-    # (blocker-3 fix, 2026-07-08 codex review). Defaults to "cosine" so any
-    # older constructor path stays valid.
+    # Method behind ``scores``: "cosine" for embeddings or "rrf" for the combination with BM25.
     score_type: str = "cosine"
 
 
@@ -301,16 +239,15 @@ class DiffReingestionResult:
 
 
 def compute_adaptive_ratio(total_tokens: int) -> float:
-    """Compute skeleton ratio based on corpus size.
+    """Return the skeleton ratio for a document of the given size.
 
-    Smaller documents need less compression (keep more),
-    larger documents need more aggressive compression.
+    The ratio is lower for larger documents.
 
     Args:
-        total_tokens: Total token count of the corpus
+        total_tokens: Number of tokens in the document
 
     Returns:
-        Skeleton ratio (fraction of nodes to keep)
+        Fraction of the nodes that become anchors
 
     Raises:
         ValueError: If total_tokens is negative

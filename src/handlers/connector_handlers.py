@@ -1,4 +1,4 @@
-"""Handlers for managed connector feeds."""
+"""Handlers for the tools that manage and synchronize connector feeds."""
 
 from __future__ import annotations
 
@@ -157,12 +157,12 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
                     logger.error(f"Failed to persist synced document {visible_file_id}: {e}")
                 if not doc_persisted:
                     logger.warning(
-                        f"[WARN] Failed to persist synced document {visible_file_id}, will be lost on restart"
+                        f"Synchronized document {visible_file_id} was not saved and will be lost on restart"
                     )
             else:
                 graph_missing = True
                 logger.warning(
-                    f"[WARN] Synced document {visible_file_id} has no semantic graph; persistent storage save skipped"
+                    f"Synchronized document {visible_file_id} has no semantic graph and was not saved"
                 )
 
             context["sync_manager"].register_file(
@@ -199,9 +199,9 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
             }
             if not doc_persisted:
                 item_result["persistence_warning"] = (
-                    "Document synced in memory, but semantic graph was missing so persistent storage save was skipped."
+                    "The document is in memory only. It was not saved, because its semantic graph was missing."
                     if graph_missing
-                    else "Document synced in memory, but persistent storage save was not confirmed."
+                    else "The document is in memory only, because saving it failed."
                 )
             results.append(item_result)
 
@@ -215,7 +215,7 @@ async def handle_sync_connector_feed(context: dict[str, Any], args: dict[str, An
         except Exception as e:
             logger.warning(f"Failed to save connector sync metadata: {e}")
         if not sync_persisted:
-            logger.warning("[WARN] Failed to persist connector file sync metadata")
+            logger.warning("Failed to save connector sync metadata")
         updated_feed = _registry(context).mark_synced(feed_name, ingested_ids)
     return json.dumps(
         {

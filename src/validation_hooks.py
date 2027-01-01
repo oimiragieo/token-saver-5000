@@ -1,20 +1,14 @@
-"""
-Input validation hooks for MCP tool calls.
-
-Pre-execute validation that catches common errors before
-they reach handlers, providing clearer error messages.
-"""
+"""Checks of tool arguments that run before the handlers."""
 
 from typing import Any, Dict, List
 
 from .safe_identifier import validate_safe_storage_id
 
-# Validation rules per tool
 _VALIDATORS = {}
 
 
 def _register(tool_name: str):
-    """Decorator to register a validator for a tool."""
+    """Register the decorated function as the check of a tool."""
 
     def decorator(func):
         _VALIDATORS[tool_name] = func
@@ -24,15 +18,7 @@ def _register(tool_name: str):
 
 
 def validate_tool_input(tool_name: str, args: Dict[str, Any]) -> List[str]:
-    """Validate tool input before execution.
-
-    Args:
-        tool_name: Name of the MCP tool
-        args: Tool arguments dict
-
-    Returns:
-        List of error messages (empty if valid)
-    """
+    """Return the errors in the arguments of a tool. The list is empty for valid arguments."""
     validator = _VALIDATORS.get(tool_name)
     if validator is None:
         return []
@@ -56,10 +42,7 @@ def _validate_ingest(args: Dict[str, Any]) -> List[str]:
     errors = []
     text = args.get("text", "")
     file_url = args.get("file_url")
-    # 'text' is only required when 'file_url' is absent. handle_ingest fetches
-    # remote content for file_url and enforces text/file_url mutual exclusivity
-    # itself, so requiring non-empty text here would 422 every legitimate
-    # file_url-only ingest before the URL is ever fetched (v1.43 dogfood bug).
+    # With file_url, the handler loads the text and checks that only one of them is given.
     if not file_url and (not text or len(text.strip()) == 0):
         errors.append("text cannot be empty or whitespace-only")
     file_id = args.get("file_id", "")
@@ -75,11 +58,7 @@ def _validate_ingest(args: Dict[str, Any]) -> List[str]:
 @_register("modulate_region")
 def _validate_modulate(args: Dict[str, Any]) -> List[str]:
     errors = []
-    # Honor the documented singular `node_id` convenience alias (schema says it
-    # wraps to [node_id] and satisfies the requirement on its own). Pre-fix this
-    # hook read only `node_ids`, so a caller passing node_id="X" alone was
-    # rejected with "node_ids must not be empty" even though the handler accepts
-    # it — a broken shortcut on the core zoom-in tool (dogfood 2026-07-04).
+    # node_id is a short form for a list with one node.
     node_ids = args.get("node_ids") or ([args["node_id"]] if args.get("node_id") else [])
     if not node_ids:
         errors.append("node_ids (or node_id) must not be empty")

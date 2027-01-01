@@ -1,14 +1,8 @@
-"""Typed source of truth for the engine MCP tool catalogue.
+"""Registry of the MCP tools.
 
-``setup_mcp_tools`` and ``route_tool_call`` used to carry separate schema and
-router tables.  That made adding a tool a two-edit operation and allowed the
-two tables to drift.  The registry keeps the existing ``Tool`` objects and
-handler module names, while giving both consumers one typed metadata record.
-
-Handlers are bound through a tiny live proxy rather than capturing the
-function object at import time.  This is intentional: the test suite and
-hosted reload path patch handler module attributes, and routing must continue
-to observe those patches exactly as it did before the registry was introduced.
+Each entry connects the schema of a tool with its handler and properties. ``setup_mcp_tools`` and
+``route_tool_call`` both read this registry. An error at import time reports a tool that has only a
+schema or only a handler.
 """
 
 from __future__ import annotations
@@ -64,16 +58,10 @@ ToolHandler = Callable[[dict[str, Any], dict[str, Any]], Awaitable[Any]]
 
 @dataclass(frozen=True, slots=True)
 class RegisteredTool:
-    """All runtime metadata needed to expose and execute one MCP tool.
+    """Schema, handler and properties of an MCP tool.
 
-    The boolean fields deliberately describe behavior independently from
-    profile membership.  A tool may be experimental, state-changing, or
-    model-dependent without those facts changing which client profile exposes
-    it.  ``timeout`` and ``deps`` are intentionally conservative in this
-    tranche; they provide typed homes for later execution policy without
-    changing today's call behavior.  Every entry carries a nonempty fixture
-    and test policy identifier so future execution policy cannot silently lose
-    its characterization contract.
+    ``profiles`` decides which clients see the tool. The other fields describe its behavior and do
+    not change the profile. ``fixture_id`` and ``test_policy`` must not be empty.
     """
 
     schema: Tool
@@ -119,7 +107,7 @@ class RegisteredTool:
 
     @property
     def tool(self) -> Tool:
-        """Compatibility/readability alias for the owned MCP schema."""
+        """The same as ``schema``."""
         return self.schema
 
     @property
@@ -132,7 +120,7 @@ class RegisteredTool:
 
     @property
     def fixture(self) -> str:
-        """Compatibility alias for callers that use the shorter name."""
+        """The same as ``fixture_id``."""
         return self.fixture_id
 
     @property
@@ -161,20 +149,21 @@ class RegisteredTool:
 
 
 def _live_handler(module: ModuleType, attribute: str) -> ToolHandler:
-    """Return an async handler proxy that resolves the module attribute live."""
+    """Return a handler that looks up the module attribute at each call.
+
+    A function that replaces the attribute later, for example in a test, is therefore used.
+    """
 
     async def invoke(context: dict[str, Any], args: dict[str, Any]) -> Any:
         return await getattr(module, attribute)(context, args)
 
-    # Preserve the observable identity used by structured logging and tests.
+    # Logs and tests show the name of the real handler.
     invoke.__name__ = attribute
     invoke.__module__ = module.__name__
     return invoke
 
 
-# This is the former dispatch table, moved here so schema and handler metadata
-# cannot be registered independently.  Values are module/attribute pairs so a
-# monkeypatch or a hot reload of a handler remains visible to the proxy.
+# The module and function of each tool
 _HANDLER_SPECS: dict[str, tuple[ModuleType, str]] = {
     "gc_read_doc": (doch, "handle_gc_read_doc"),
     "gc_search_docs": (doch, "handle_gc_search_docs"),
@@ -396,7 +385,7 @@ _BY_NAME = {entry.name: entry for entry in REGISTERED_TOOLS}
 
 
 def registered_tools(profile: str = "full") -> tuple[RegisteredTool, ...]:
-    """Return registry entries enabled by ``profile`` in stable name order."""
+    """Return the tools of a profile, sorted by name."""
     normalized = _normalize_tool_profile(profile)
     return tuple(entry for entry in REGISTERED_TOOLS if normalized in entry.profiles)
 

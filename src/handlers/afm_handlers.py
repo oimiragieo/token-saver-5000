@@ -1,19 +1,7 @@
-"""
-AFM (Adaptive Focus Memory) Handler Functions
+"""Handlers for the adaptive focus memory (AFM) tools.
 
-This module contains handler functions for AFM-related MCP tools:
-- afm_add_message: Add messages to dialogue history
-- afm_build_context: Build optimized context for current query
-- afm_get_stats: Get dialogue statistics
-- afm_clear_history: Clear dialogue history
-- afm_export_history: Export dialogue history to JSON
-- afm_import_history: Import dialogue history from JSON
-
-These handlers implement the AFM system (arXiv:2511.12712v1) which manages
-multi-turn conversations with adaptive fidelity based on recency, semantic
-relevance, and importance classification.
-
-Version: 0.7.0 - Added rate limiting
+AFM keeps the messages of a dialogue and builds a context for a query within a token budget
+(arXiv:2511.12712). See ``src/afm.py`` for the method.
 """
 
 from collections import OrderedDict
@@ -37,13 +25,11 @@ _ACCOUNT_FOCUS_MANAGERS: WeakKeyDictionary[Any, OrderedDict[Any, FocusManager]] 
 
 
 def _resolve_afm_owner(context: Dict[str, Any], args: Dict[str, Any]) -> Any:
-    """Resolve the isolation owner for AFM memory and persistence.
+    """Return the account that owns the dialogue, or None when no account is active.
 
-    Uses only trusted server-bound account context (``context['_registry_account']``
-    or ``registry_account.get()``) and never trusts caller-supplied ``args['user_id']``.
-    Returns ``None`` when no account scope is active so legacy single-tenant callers
-    and unit tests keep using ``context['focus_manager']`` and the root AFM
-    persistence directory directly.
+    Only the account that the server set counts. ``args['user_id']`` comes from the caller and
+    is ignored. Without an account, callers share ``context['focus_manager']`` and the root
+    directory for saved dialogues.
     """
     return (
         context.get("_registry_account")
@@ -53,7 +39,7 @@ def _resolve_afm_owner(context: Dict[str, Any], args: Dict[str, Any]) -> Any:
 
 
 def _get_focus_manager(context: HandlerContext, args: Dict[str, Any]) -> Any:
-    """Return an account-isolated FocusManager when tenant/account scope is active."""
+    """Return the FocusManager of the active account, or the shared one without an account."""
     base = context["focus_manager"]
     owner = _resolve_afm_owner(context, args)
     if owner is None:
@@ -80,7 +66,7 @@ def _get_focus_manager(context: HandlerContext, args: Dict[str, Any]) -> Any:
 
 @contextmanager
 def _afm_persistence_scope(context: HandlerContext, args: Dict[str, Any]):
-    """Bind ``registry_account`` for AFM disk persistence when account/user scope is active."""
+    """Save and load dialogues in the directory of the active account."""
     owner = _resolve_afm_owner(context, args)
     if owner is None:
         yield
@@ -96,8 +82,8 @@ async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) 
     """
     Handle afm_add_message tool call.
 
-    Adds a message to the AFM dialogue history with automatic importance
-    classification (CRITICAL/RELEVANT/TRIVIAL).
+    Adds a message to the dialogue history and classifies its importance as CRITICAL,
+    RELEVANT or TRIVIAL.
 
     Args:
         context: Server context containing focus_manager
@@ -109,20 +95,18 @@ async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) 
     Raises:
         ValueError: If role is invalid
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
+            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
         )
 
     role = args["role"]
     content = args["content"]
     focus_manager = _get_focus_manager(context, args)
 
-    # Validation
     if role not in ["user", "assistant", "system"]:
         raise ValueError(f"Invalid role: {role}. Must be 'user', 'assistant', or 'system'")
 
@@ -136,16 +120,14 @@ async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) 
 
     logger.info(f"AFM: Adding {role} message (turn {focus_manager.turn_counter})")
 
-    # Add message
     msg = focus_manager.add_message(
         role,
         content,
         **extra_kwargs,
     )
 
-    # Return confirmation with importance classification
     return f"""
-[MSG] Message Added to Dialogue History
+Message Added to Dialogue History
 
 Turn: {msg.turn_index}
 Role: {msg.role}
@@ -156,7 +138,7 @@ Dialogue Stats:
   Total messages: {len(focus_manager.messages)}
   Current turn: {focus_manager.turn_counter}
 
-[TIP] Use afm_build_context(query, budget_tokens) to build optimized context
+Call afm_build_context(current_query, budget_tokens) to build a context from the history.
 """
 
 
@@ -164,9 +146,8 @@ async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]
     """
     Handle afm_build_context tool call.
 
-    Builds optimized context for current query using semantic similarity,
-    recency weighting, and importance classification. Achieves ~66% token
-    reduction while preserving safety-critical information.
+    Builds a context for the query within the token budget. The similarity to the query, the age
+    and the importance of a message decide how much of it is included.
 
     Args:
         context: Server context containing focus_manager
@@ -178,13 +159,12 @@ async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]
     Raises:
         ValueError: If budget_tokens is invalid
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
+            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
         )
 
     current_query = args["current_query"]
@@ -192,20 +172,17 @@ async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]
     system_preamble = args.get("system_preamble")
     focus_manager = _get_focus_manager(context, args)
 
-    # Validation
     if budget_tokens <= 0:
         raise ValueError(f"budget_tokens must be positive, got {budget_tokens}")
 
     logger.info(f"AFM: Building context for query (budget: {budget_tokens} tokens)")
 
-    # Build context
     ctx, stats = focus_manager.build_context(
         current_query=current_query,
         budget_tokens=budget_tokens,
         system_preamble=system_preamble,
     )
 
-    # Format context for display
     context_display = []
     for i, (role, content) in enumerate(ctx):
         preview = content[:150] + "..." if len(content) > 150 else content
@@ -214,11 +191,11 @@ async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]
     context_display_text = "\n".join(context_display)
 
     result = f"""
-[AFM] AFM Context Built Successfully
+AFM Context Built Successfully
 
 Query: {current_query[:100]}{'...' if len(current_query) > 100 else ''}
 
-[STATS] Packing Statistics:
+Packing Statistics:
   Total messages processed: {stats.total_messages}
   |- FULL fidelity:         {stats.full_count}
   |- COMPRESSED:            {stats.compressed_count}
@@ -228,11 +205,11 @@ Query: {current_query[:100]}{'...' if len(current_query) > 100 else ''}
   Tokens used:              {stats.total_tokens} / {stats.budget_tokens}
   Budget utilization:       {stats.compression_ratio:.1%}
 
-[TEXT] Context Messages ({len(ctx)} total):
+Context Messages ({len(ctx)} total):
 {context_display_text}
 
-[OK] Ready to send to LLM
-[TIP] AFM achieved ~{100 * (1 - stats.compression_ratio):.0f}% token savings vs naive replay
+Ready to send to LLM
+The context stays below the budget: ~{100 * (1 - stats.compression_ratio):.0f}% token savings compared with using all of it.
 
 ---
 Paper: Adaptive Focus Memory (arXiv:2511.12712v1)
@@ -245,40 +222,37 @@ async def handle_afm_get_stats(context: HandlerContext, args: Dict[str, Any]) ->
     """
     Handle afm_get_stats tool call.
 
-    Returns dialogue statistics including total messages, current turn,
-    and importance breakdown (critical/relevant/trivial counts).
-
     Args:
         context: Server context containing focus_manager
         args: Tool arguments (unused)
 
     Returns:
-        Formatted statistics report
+        Report with the number of messages, the current turn and the counts per importance
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
+            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
         )
 
     focus_manager = _get_focus_manager(context, args)
     stats = focus_manager.get_stats()
 
     return f"""
-[STATS] AFM Dialogue Statistics
+AFM Dialogue Statistics
 
 Total messages: {stats['total_messages']}
 Current turn:   {stats['current_turn']}
 
 Importance Breakdown:
-  [WARN]  CRITICAL:  {stats['importance_breakdown']['critical']} messages
-  [PIN] RELEVANT:  {stats['importance_breakdown']['relevant']} messages
-  [TEXT] TRIVIAL:   {stats['importance_breakdown']['trivial']} messages
+  CRITICAL:  {stats['importance_breakdown']['critical']} messages
+  RELEVANT:  {stats['importance_breakdown']['relevant']} messages
+  TRIVIAL:   {stats['importance_breakdown']['trivial']} messages
 
-[TIP] CRITICAL messages (e.g., allergies) are always preserved at full fidelity
+CRITICAL messages, such as allergies, are always preserved before RELEVANT and TRIVIAL ones.
+Only the latest message has a higher priority.
 """
 
 
@@ -286,7 +260,7 @@ async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]
     """
     Handle afm_clear_history tool call.
 
-    Clears all dialogue history and resets turn counter.
+    Deletes all messages and resets the turn counter.
 
     Args:
         context: Server context containing focus_manager
@@ -295,13 +269,12 @@ async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]
     Returns:
         Confirmation message with previous state
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
+            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
         )
 
     focus_manager = _get_focus_manager(context, args)
@@ -313,7 +286,7 @@ async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]
     logger.info(f"AFM: Cleared dialogue history ({prev_count} messages)")
 
     return f"""
-[DELETED] AFM Dialogue History Cleared
+AFM Dialogue History Cleared
 
 Previous state:
   Messages: {prev_count}
@@ -323,7 +296,7 @@ Current state:
   Messages: 0
   Turns:    0
 
-[OK] Ready for new conversation
+Ready for new conversation
 """
 
 
@@ -331,9 +304,8 @@ async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any
     """
     Handle afm_export_history tool call.
 
-    Exports dialogue history to persistent storage with session ID.
-    Saves current conversation state including all messages, turn counter,
-    and metadata for later resume.
+    Saves the messages and the turn counter under a session ID, so that the dialogue can be
+    restored later.
 
     Args:
         context: Server context containing focus_manager and persistence
@@ -342,13 +314,12 @@ async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any
     Returns:
         Export confirmation or error message
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
+            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
         )
 
     session_id = args.get("session_id", "default")
@@ -357,20 +328,18 @@ async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any
 
     logger.info(f"Exporting AFM history to session: {session_id}")
 
-    # Get current state
     messages = focus_manager.messages
     turn_counter = focus_manager.turn_counter
 
     if not messages:
         return """
-[SAVE] AFM Export
+AFM Export
 
 No dialogue history to export.
 
-Tip: Add messages with afm_add_message() first.
+Add messages with afm_add_message() first.
 """
 
-    # Save to persistence
     metadata = {
         "exported_at": __import__("datetime").datetime.now().isoformat(),
         "message_count": len(messages),
@@ -385,13 +354,13 @@ Tip: Add messages with afm_add_message() first.
 
     if success:
         return f"""
-[SAVE] AFM Export Complete
+AFM Export Complete
 
 Session ID: {session_id}
 Messages exported: {len(messages)}
 Current turn: {turn_counter}
 
-[TIP] This conversation can be restored later with:
+Restore this conversation with:
    afm_import_history(session_id="{session_id}")
 
 Available sessions: {', '.join(available_sessions)}
@@ -402,7 +371,7 @@ Available sessions: {', '.join(available_sessions)}
 
 Could not save dialogue history to persistent storage.
 
-[TIP] Check logs for details.
+Check logs for details.
 """
 
 
@@ -410,8 +379,7 @@ async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any
     """
     Handle afm_import_history tool call.
 
-    Imports dialogue history from persistent storage and restores
-    conversation state. This replaces the current dialogue history.
+    Loads a saved dialogue. It replaces the current dialogue history.
 
     Args:
         context: Server context containing focus_manager and persistence
@@ -420,13 +388,12 @@ async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any
     Returns:
         Import confirmation or error message
     """
-    # Rate limiting (v0.7.0 security hardening)
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "Tip: The server allows ~5 AFM operations/second to prevent resource exhaustion."
+            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
         )
 
     session_id = args.get("session_id", "default")
@@ -435,7 +402,6 @@ async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any
 
     logger.info(f"Importing AFM history from session: {session_id}")
 
-    # Load from persistence (scoped to active account/user)
     with _afm_persistence_scope(context, args):
         data = persistence.load_afm_history(session_id)
         available_sessions = persistence.list_afm_sessions() if not data else []
@@ -448,22 +414,18 @@ Session '{session_id}' not found.
 
 Available sessions: {', '.join(available_sessions) if available_sessions else '(none)'}
 
-Tip: Use afm_export_history() to save conversations first.
+Use afm_export_history() to save conversations first.
 """
 
-    # Validate data structure before importing
     try:
-        # Required fields
         if "messages" not in data:
             raise ValueError("Missing 'messages' field in AFM export")
         if "turn_counter" not in data:
             raise ValueError("Missing 'turn_counter' field in AFM export")
 
-        # Validate messages structure
         if not isinstance(data["messages"], list):
             raise ValueError("'messages' must be a list")
 
-        # Validate each message has required fields
         for i, msg in enumerate(data["messages"]):
             if not hasattr(msg, "role"):
                 raise ValueError(f"Message {i} missing 'role' field")
@@ -472,7 +434,6 @@ Tip: Use afm_export_history() to save conversations first.
             if msg.role not in ["user", "assistant", "system"]:
                 raise ValueError(f"Message {i} has invalid role: {msg.role}")
 
-        # Validate turn_counter is a number
         if not isinstance(data["turn_counter"], int):
             raise ValueError("'turn_counter' must be an integer")
 
@@ -484,30 +445,29 @@ Tip: Use afm_export_history() to save conversations first.
 Session '{session_id}' contains invalid data: {str(e)}
 
 This may be due to:
-  -Corrupted export file
-  -Incompatible version
-  -Manual editing of export file
+  - Corrupted export file
+  - Incompatible version
+  - Manual editing of export file
 
-[TIP] Try re-exporting from the source session.
+Try re-exporting from the source session.
 """
 
-    # Restore to focus manager
     focus_manager.messages = data["messages"]
     focus_manager.turn_counter = data["turn_counter"]
 
     metadata = data.get("metadata", {})
 
-    logger.info(f"[OK] Imported {len(data['messages'])} messages from {session_id}")
+    logger.info(f"Imported {len(data['messages'])} messages from {session_id}")
 
     return f"""
-[LOAD] AFM Import Complete
+AFM Import Complete
 
 Session ID: {session_id}
 Messages restored: {len(data['messages'])}
 Turn counter restored: {data['turn_counter']}
 Exported at: {metadata.get('exported_at', 'unknown')}
 
-[OK] Conversation state has been restored.
+Conversation state has been restored.
 
-[TIP] Use afm_get_stats() to see current state.
+Use afm_get_stats() to see the current state.
 """
