@@ -164,9 +164,19 @@ def tracked_files() -> list[str]:
 
 
 def main(arguments: list[str]) -> int:
-    """Check the given files, or all files in version control."""
+    """Check the given files and the tracked files in the given directories, or all tracked files."""
     findings = []
-    for path in arguments or tracked_files():
+    paths = [argument for argument in arguments if not (ROOT / argument).is_dir()]
+    directories = [
+        f"{Path(argument).as_posix()}/" for argument in arguments if argument not in paths
+    ]
+    if directories or not arguments:
+        paths += [
+            path
+            for path in tracked_files()
+            if not arguments or "./" in directories or path.startswith(tuple(directories))
+        ]
+    for path in dict.fromkeys(paths):
         findings += check_file(path, (ROOT / path).read_text(encoding="utf-8"))
     for finding in findings:
         print(finding)

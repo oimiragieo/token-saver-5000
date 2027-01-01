@@ -2,6 +2,7 @@
 
 import pytest
 
+from scripts import check_language
 from scripts.check_language import check_file, tracked_files, ROOT
 
 
@@ -49,3 +50,23 @@ def test_code_and_sample_data_are_not_checked(path, text):
 def test_comments_of_configuration_files_are_checked():
     finding = check_file("deployment/example.yaml", "replicas: 1  # Don't increase\n")[0]
     assert (finding.line, finding.rule) == (1, "contraction")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ([], ["docs/guide.md", "src/module.py"]),
+        (["src"], ["src/module.py"]),
+        (["docs/", "docs/guide.md"], ["docs/guide.md"]),
+    ],
+)
+def test_arguments_select_files_and_directories(monkeypatch, capsys, tmp_path, arguments, expected):
+    for path in ("docs/guide.md", "src/module.py"):
+        (tmp_path / path).parent.mkdir()
+        (tmp_path / path).write_text("# Use the blacklist\n")
+    monkeypatch.setattr(check_language, "ROOT", tmp_path)
+    monkeypatch.setattr(check_language, "tracked_files", lambda: ["docs/guide.md", "src/module.py"])
+
+    assert check_language.main(arguments) == 1
+    found = [line.split(":")[0] for line in capsys.readouterr().out.splitlines()]
+    assert sorted(found) == expected
