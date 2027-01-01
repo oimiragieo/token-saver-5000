@@ -16,12 +16,9 @@ So the cached-model path now builds its session with
 Measured old-vs-new on the real class: worst per-element difference 1.49e-08
 (float32 precision) with `torch_loaded` False vs True.
 
-THE TRAP THIS LOCKS. A first port used CLS pooling for every model and drifted
-4.68e-02 cosine on bge-small, which is MEAN-pooled -- one step from being filed
-as "raw onnxruntime is not equivalent" when the probe was what was wrong.
-`_uses_cls_pooling` must therefore be honoured on the raw path too: a single
-global pooling choice is right for whichever family you tested and silently
-wrong for the other, and nothing about the output SHAPE reveals it.
+Model families differ in pooling: BGE and granite use the CLS token, MiniLM the
+mean of all tokens. Both encoding paths must honour `_uses_cls_pooling`, because
+the wrong choice still returns vectors of the expected shape.
 """
 
 from __future__ import annotations
@@ -107,7 +104,7 @@ def _manager_with_stubs(
 
 
 def test_raw_path_honours_the_per_model_pooling_selector() -> None:
-    """CLS for granite, mask-weighted MEAN for bge -- on the RAW path too.
+    """CLS for BGE and granite, mask-weighted mean for MiniLM.
 
     Built so the two poolings CANNOT coincide: token 0 is all ones and the rest
     are all zeros, so CLS gives 1.0 and mean over 3 tokens gives 1/3.
@@ -118,15 +115,13 @@ def test_raw_path_honours_the_per_model_pooling_selector() -> None:
     granite = _manager_with_stubs("onnx-community/granite-embedding-small-english-r2-ONNX", hidden)
     bge = _manager_with_stubs("BAAI/bge-small-en-v1.5", hidden)
 
-    assert _uses_cls_pooling(granite.model_name) is True
-    assert _uses_cls_pooling(bge.model_name) is False
+    minilm = _manager_with_stubs("sentence-transformers/all-MiniLM-L6-v2", hidden)
 
-    cls_vec = granite._encode_raw(["x"])
-    mean_vec = bge._encode_raw(["x"])
-
-    assert np.allclose(cls_vec, 1.0), f"granite must use CLS pooling, got {cls_vec}"
-    assert np.allclose(mean_vec, 1.0 / 3.0), f"bge must use MEAN pooling, got {mean_vec}"
-    assert not np.allclose(cls_vec, mean_vec), "the fixture cannot discriminate the two poolings"
+    for model in (granite, bge):
+        assert _uses_cls_pooling(model.model_name) is True
+        assert np.allclose(model._encode_raw(["x"]), 1.0)
+    assert _uses_cls_pooling(minilm.model_name) is False
+    assert np.allclose(minilm._encode_raw(["x"]), 1.0 / 3.0)
 
 
 def test_token_type_ids_are_sent_only_when_the_session_declares_them() -> None:

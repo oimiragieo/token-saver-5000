@@ -44,6 +44,7 @@ import numpy as np
 from src.code_compressor import CodeSemanticCompressor
 from src.intra_doc_dedup import collapse_redundant_nodes, find_intra_duplicates
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 from src.structured_content import detect_structured_content, split_json_records
 
 # ---------------------------------------------------------------------------
@@ -57,6 +58,7 @@ _CJK_CORE = _CJK_SENTENCE[:-1]  # strip the trailing full-width period for subst
 
 def _bare_semantic_compressor() -> SemanticCompressor:
     c = object.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     # Deterministic, whitespace-independent token proxy (CJK has no spaces, so
     # the real _count_tokens's word-count fallback would misreport a single
     # dense blob as "1 token" -- character count scales correctly instead).

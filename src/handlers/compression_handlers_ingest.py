@@ -16,6 +16,7 @@ from .compression_handlers_common import (
     _resolve_chunking_strategy,
     _scoped_file_id,
     _scoped_global_stats,
+    _scope_file_filter,
     _scope_filtered_file_ids,
     _scope_filtered_results,
     _scope_kwargs,
@@ -34,6 +35,7 @@ from .ingest_state import (
     release_capacity,
     reserve_capacity,
     save_document,
+    save_refreshed_documents,
     save_sync_metadata,
 )
 
@@ -538,6 +540,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
             raw_text=raw_text_for_auto,
         )
         skeleton_response = pipeline["final_skeleton"]
+        await save_refreshed_documents(context)
 
         # Phase 5: Record access for decay tracking
         try:
@@ -819,9 +822,11 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
     top_k = args.get("top_k", 5)
     evidence_aware = args.get("evidence_aware", False)
     min_similarity = args.get("min_similarity", 0.35)
-    search_top_k = max(top_k * 5, top_k) if _has_scope_args(args) and not file_id else top_k
+    file_filter = _scope_file_filter(args)
 
-    logger.info(f"Semantic search: '{query}' in {scoped_file_id or 'scoped files'}")
+    logger.info(
+        "Semantic search: %d characters in %s", len(query), scoped_file_id or "scoped files"
+    )
 
     # A3: offload the synchronous CPU-bound retrieval (query encode + cosine /
     # RRF ranking) onto a worker thread so the event loop is not blocked while
@@ -844,8 +849,9 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
             compressor.retrieve_evidence,
             query=query,
             file_id=scoped_file_id,
-            top_k=search_top_k,
+            top_k=top_k,
             min_similarity=min_similarity,
+            file_filter=file_filter,
         )
         search_results = _scope_filtered_results(evidence.scores, args)
         # retrieve_evidence surfaces the per-call ranker label (Path G gate may
@@ -862,7 +868,9 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
         raw_results = None
         _ranker_score_type = _fallback_score_type
         if callable(typed_fn):
-            typed_out = await asyncio.to_thread(typed_fn, query, scoped_file_id, search_top_k)
+            typed_out = await asyncio.to_thread(
+                typed_fn, query, scoped_file_id, top_k, file_filter=file_filter
+            )
             if (
                 isinstance(typed_out, tuple)
                 and len(typed_out) == 2
@@ -874,12 +882,13 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
                 compressor.search_semantic_with_scores,
                 query,
                 scoped_file_id,
-                search_top_k,
+                top_k,
             )
             _ranker_score_type = _fallback_score_type
         search_results = _scope_filtered_results(raw_results, args)
 
     search_results = _temporal_filter_search_results(context, search_results, args)[:top_k]
+    await save_refreshed_documents(context)
 
     # Council patch P2: score_type field distinguishes RRF from cosine scores.
     # Callers must NOT treat RRF scores as cosine similarity values.

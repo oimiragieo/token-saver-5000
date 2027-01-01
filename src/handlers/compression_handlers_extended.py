@@ -4,13 +4,18 @@ from .compression_handlers_common import (
     display_file_id,
     scope_matches,
     validate_file_id,
-    _has_scope_args,
+    _scope_file_filter,
     _scope_kwargs,
     _scoped_file_id,
     _scope_filtered_duplicates,
 )
 from .compression_handlers_common import *  # noqa: F403, F401
-from .ingest_state import ingest_batch, replacement_capacity, save_document
+from .ingest_state import (
+    ingest_batch,
+    replacement_capacity,
+    save_document,
+    save_refreshed_documents,
+)
 
 
 def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
@@ -552,11 +557,14 @@ async def handle_find_duplicates(context: HandlerContext, args: Dict[str, Any]) 
 
     try:
         compressor = context["compressor"]
-        duplicates = compressor.find_duplicates(
-            threshold=threshold, timeout_seconds=timeout_seconds
+        duplicates = await asyncio.to_thread(
+            compressor.find_duplicates,
+            threshold=threshold,
+            timeout_seconds=timeout_seconds,
+            file_filter=_scope_file_filter(args),
         )
-        if _has_scope_args(args):
-            duplicates = _scope_filtered_duplicates(duplicates, args)
+        duplicates = _scope_filtered_duplicates(duplicates, args)
+        await save_refreshed_documents(context)
         return json.dumps(
             {
                 "status": "success",

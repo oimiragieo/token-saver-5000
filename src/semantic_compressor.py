@@ -84,6 +84,10 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
             # ONNX-only mode: use a thin wrapper that adapts
             # EmbeddingManager.encode() to accept SentenceTransformer kwargs
             self.model = _EmbeddingManagerAdapter(self._embedding_manager)
+        # Identifies the vector space. The ONNX adapter always runs the default model.
+        self.embedding_model = (
+            DEFAULT_TEXT_MODEL if isinstance(self.model, _EmbeddingManagerAdapter) else model_name
+        )
         self.similarity_threshold = similarity_threshold
         self.skeleton_ratio = skeleton_ratio
 

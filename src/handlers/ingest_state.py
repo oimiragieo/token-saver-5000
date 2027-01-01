@@ -105,6 +105,16 @@ async def save_document(context: HandlerContext, scoped_file_id: str) -> bool:
     return persisted
 
 
+async def save_refreshed_documents(context: HandlerContext) -> None:
+    """Save documents whose vectors were replaced while answering a query."""
+    take = getattr(context["compressor"], "take_refreshed_documents", None)
+    refreshed = take() if callable(take) else None
+    if not isinstance(refreshed, list):
+        return
+    for file_id in refreshed:
+        await save_document(context, file_id)
+
+
 async def record_source(
     context: HandlerContext,
     scoped_file_id: str,

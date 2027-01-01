@@ -35,11 +35,11 @@ class _RecordingCompressor:
         self.thread_ids = {}
 
     # --- search_semantic path ------------------------------------------------
-    def search_semantic_with_scores(self, query, file_id, top_k):
+    def search_semantic_with_scores(self, query, file_id, top_k, file_filter=None):
         self.thread_ids["search_semantic_with_scores"] = threading.get_ident()
         return [("doc_n0", 0.9)]
 
-    def retrieve_evidence(self, query, file_id, top_k, min_similarity):
+    def retrieve_evidence(self, query, file_id, top_k, min_similarity, file_filter=None):
         self.thread_ids["retrieve_evidence"] = threading.get_ident()
         ev = MagicMock()
         ev.scores = [("doc_n0", 0.9)]

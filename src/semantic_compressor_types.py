@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 import os
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Protocol, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Protocol, Tuple
 from enum import Enum
 
 import numpy as np
@@ -162,6 +162,7 @@ class CompressorState:
 
     model: _TextEncoder
     model_name: str
+    embedding_model: str
     _embedding_manager: "EmbeddingManager"
     similarity_threshold: float
     skeleton_ratio: float | str
@@ -180,11 +181,70 @@ class CompressorState:
         # re-invoking _generate_skeleton (which had MIG-mutation + cost side
         # effects). Keyed by file_id → {"skeleton_tokens": int, "ratio": float}.
         self._baseline_skeleton_stats: Dict[str, Dict[str, float]] = {}
+        # Documents whose stored vectors came from another embedding model.
+        self.outdated_vectors: set[str] = set()
+        # Documents with replaced vectors that the caller has yet to save.
+        self._refreshed_documents: set[str] = set()
+        self._refresh_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4))
 
     def model_for_file(self, file_id: str) -> _TextEncoder:
         """Text documents use the compressor's configured encoder."""
         return self.model
+
+    def note_vector_model(self, file_id: str) -> None:
+        """Mark a restored document when another embedding model made its vectors.
+
+        Vectors of two models cannot be compared, and equal dimensions hide the
+        mismatch. Files written before the model was recorded count as outdated.
+        """
+        if self.graphs[file_id].graph.get("embedding_model") == self.embedding_model:
+            self.outdated_vectors.discard(file_id)
+        else:
+            self.outdated_vectors.add(file_id)
+
+    def refresh_vectors(
+        self,
+        file_id: Optional[str] = None,
+        file_filter: Optional[Callable[[str], bool]] = None,
+    ) -> None:
+        """Embed outdated documents again before a query is compared with them."""
+        if not self.outdated_vectors:
+            return
+        with self._refresh_lock:
+            wanted = {
+                candidate
+                for candidate in list(self.outdated_vectors)
+                if (file_id is None or candidate == file_id)
+                and (file_filter is None or file_filter(candidate))
+            }
+            if not wanted:
+                return
+            nodes: Dict[str, List[SemanticNode]] = {candidate: [] for candidate in wanted}
+            for node_id, node in list(self.chunks.items()):
+                owner = extract_file_id_from_node(node_id)
+                if owner in wanted:
+                    nodes[owner].append(node)
+            logger.info(
+                "Embedding %d stored document(s) again with %s", len(wanted), self.embedding_model
+            )
+            for candidate, document in nodes.items():
+                graph = self.graphs.get(candidate)
+                if document:
+                    vectors = self.model.encode([node.text for node in document])
+                    for node, vector in zip(document, vectors):
+                        node.embedding = np.asarray(vector)
+                if graph is not None:
+                    graph.graph["embedding_model"] = self.embedding_model
+                    self._refreshed_documents.add(candidate)
+                self.outdated_vectors.discard(candidate)
+
+    def take_refreshed_documents(self) -> List[str]:
+        """Return the documents whose new vectors still have to be saved."""
+        with self._refresh_lock:
+            refreshed = sorted(self._refreshed_documents & set(self.graphs))
+            self._refreshed_documents.clear()
+        return refreshed
 
     async def _encode_async(self, texts: List[str]) -> np.ndarray:
         """Run model inference on the compressor's bounded worker pool."""

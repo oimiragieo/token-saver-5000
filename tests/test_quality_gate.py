@@ -78,6 +78,7 @@ from src.quality_gate import (
     identity_compressor,
 )
 from src.semantic_compressor import FidelityLevel, SemanticCompressor, SemanticNode
+from src.semantic_compressor_types import CompressorState
 from tests.fixtures.quality_gate_fixtures import (
     ALL_FIXTURES,
     CODE_FIXTURE,
@@ -243,6 +244,7 @@ def _make_compressor_with_raw_chunks(chunks: Dict[str, str]) -> SemanticCompress
     ``test_audit_compression_correctness.py``.
     """
     compressor = object.__new__(SemanticCompressor)
+    CompressorState.__init__(compressor)
     compressor.chunks = {}
     for node_id, text in chunks.items():
         node = object.__new__(SemanticNode)

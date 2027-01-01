@@ -14,7 +14,7 @@ Coverage target: 85%+ of compression_handlers.py
 
 import json
 import os
-from unittest.mock import AsyncMock, Mock, call, patch
+from unittest.mock import ANY, AsyncMock, Mock, call, patch
 from types import SimpleNamespace
 
 import pytest
@@ -1288,6 +1288,7 @@ class TestHandleSearchSemantic:
             file_id=None,
             top_k=3,
             min_similarity=0.4,
+            file_filter=ANY,
         )
         assert data["evidence_aware"] is True
         assert data["evidence"]["used_expanded_search"] is True

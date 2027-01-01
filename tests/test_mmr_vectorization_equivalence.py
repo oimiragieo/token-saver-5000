@@ -32,6 +32,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.semantic_compressor import SemanticCompressor, SemanticNode
+from src.semantic_compressor_types import CompressorState
 
 # ---------------------------------------------------------------------------
 # Reference: the ORIGINAL per-pair cosine_similarity greedy loop.
@@ -162,6 +163,7 @@ def _random_unit(n, dim, seed):
 
 def _build_compressor(query_vec):
     c = SemanticCompressor.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     c.model = _FakeModel(query_vec)
     return c
 

@@ -2,7 +2,7 @@
 
 import math
 import re
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -64,6 +64,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         top_k: int = 5,
         min_similarity: float = 0.35,
         expansion_factor: int = 2,
+        file_filter: Optional[Callable[[str], bool]] = None,
     ) -> EvidenceResult:
         """
         Retrieve evidence with insufficiency detection.
@@ -90,9 +91,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         effective_threshold = min_similarity
 
         initial_scores, initial_score_type = self.search_semantic_with_scores_typed(
-            query, file_id=file_id, top_k=top_k
+            query, file_id=file_id, top_k=top_k, file_filter=file_filter
         )
-        best_cosine = self._max_dense_cosine(query, file_id=file_id)
+        best_cosine = self._max_dense_cosine(query, file_id, file_filter)
         sufficient = best_cosine >= effective_threshold
         used_expanded_search = False
         final_scores = initial_scores
@@ -105,11 +106,12 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 query,
                 file_id=file_id,
                 top_k=expanded_k,
+                file_filter=file_filter,
             )
             # Broadening top_k cannot change the document-wide max cosine, but the
             # re-query keeps the contract (more candidates surfaced) and a fresh
             # cosine read guards against any candidate-set drift between calls.
-            best_cosine = self._max_dense_cosine(query, file_id=file_id)
+            best_cosine = self._max_dense_cosine(query, file_id, file_filter)
             sufficient = best_cosine >= effective_threshold
 
         node_ids = [node_id for node_id, _ in final_scores[:top_k]]
@@ -215,7 +217,12 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                     scores.append(float(similarity))
         return scores
 
-    def _max_dense_cosine(self, query: str, file_id: Optional[str] = None) -> float:
+    def _max_dense_cosine(
+        self,
+        query: str,
+        file_id: Optional[str] = None,
+        file_filter: Optional[Callable[[str], bool]] = None,
+    ) -> float:
         """Return the max dense cosine similarity of ``query`` vs candidate nodes.
 
         This is the relevance-MAGNITUDE signal the sufficiency gate thresholds on
@@ -227,15 +234,12 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         Args:
             query: Search query.
             file_id: Optional file to scope the candidate set.
+            file_filter: Optional test for the documents that may be ranked.
 
         Returns:
             Max cosine similarity in [-1.0, 1.0], or 0.0 when no candidates exist.
         """
-        candidate_nodes = [
-            node
-            for node_id, node in self.chunks.items()
-            if not (file_id and not _node_belongs_to_file(node_id, file_id))
-        ]
+        candidate_nodes = [node for _, node in self._candidate_nodes(file_id, file_filter)]
         if not candidate_nodes:
             return 0.0
 
@@ -458,8 +462,32 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     # Public search interface
     # ------------------------------------------------------------------
 
+    def _candidate_nodes(
+        self,
+        file_id: Optional[str] = None,
+        file_filter: Optional[Callable[[str], bool]] = None,
+    ) -> List[Tuple[str, SemanticNode]]:
+        """Return the nodes a query is ranked against, with vectors of the active model."""
+        self.refresh_vectors(file_id, file_filter)
+        allowed: Dict[str, bool] = {}
+        candidates: List[Tuple[str, SemanticNode]] = []
+        # Copy first: an ingest or a deletion may run on another thread.
+        for node_id, node in list(self.chunks.items()):
+            owner = extract_file_id_from_node(node_id)
+            if owner not in allowed:
+                allowed[owner] = (not file_id or owner == file_id) and (
+                    file_filter is None or file_filter(owner)
+                )
+            if allowed[owner]:
+                candidates.append((node_id, node))
+        return candidates
+
     def search_semantic_with_scores_typed(
-        self, query: str, file_id: Optional[str] = None, top_k: int = 5
+        self,
+        query: str,
+        file_id: Optional[str] = None,
+        top_k: int = 5,
+        file_filter: Optional[Callable[[str], bool]] = None,
     ) -> Tuple[List[Tuple[str, float]], str]:
         """Ranker dispatch that ALSO reports what it actually ran.
 
@@ -487,13 +515,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             score_type the scores are cosine similarity in [-1.0, 1.0]; under
             "rrf" they are RRF scores (NOT bounded to [0, 1]).
         """
-        # --- Build file_id-filtered candidate list (shared by all paths) ---
-        candidate_nodes: List[Tuple[str, SemanticNode]] = []
-        for node_id, node in self.chunks.items():
-            if file_id and not _node_belongs_to_file(node_id, file_id):
-                continue
-            candidate_nodes.append((node_id, node))
-
+        candidate_nodes = self._candidate_nodes(file_id, file_filter)
         if not candidate_nodes:
             return [], "cosine"
 
@@ -578,7 +600,11 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             return ranked
 
     def search_semantic_with_scores(
-        self, query: str, file_id: Optional[str] = None, top_k: int = 5
+        self,
+        query: str,
+        file_id: Optional[str] = None,
+        top_k: int = 5,
+        file_filter: Optional[Callable[[str], bool]] = None,
     ) -> List[Tuple[str, float]]:
         """Ranker dispatch — respects F11_RANKER_PATH env var.
 
@@ -610,7 +636,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                           closed (Path A fallback), or RRF score when the
                           gate opened (same caveat as Path C).
         """
-        ranked, _score_type = self.search_semantic_with_scores_typed(query, file_id, top_k)
+        ranked, _score_type = self.search_semantic_with_scores_typed(
+            query, file_id, top_k, file_filter
+        )
         return ranked
 
     def search_semantic(
@@ -778,12 +806,18 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             else:
                 yield line
 
-    def find_duplicates(self, threshold: float = 0.95, timeout_seconds: float = 30.0) -> List[Dict]:
+    def find_duplicates(
+        self,
+        threshold: float = 0.95,
+        timeout_seconds: float = 30.0,
+        file_filter: Optional[Callable[[str], bool]] = None,
+    ) -> List[Dict]:
         """Find semantically duplicate chunks across all documents.
 
         Args:
             threshold: Minimum cosine similarity to consider duplicate
             timeout_seconds: Maximum time in seconds before aborting (default 30s)
+            file_filter: Optional test for the documents to compare
 
         Returns:
             List of dicts with node_a, node_b, similarity
@@ -791,7 +825,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         import numpy as np
         import time
 
-        all_nodes = list(self.chunks.items())
+        all_nodes = self._candidate_nodes(file_filter=file_filter)
         if len(all_nodes) < 2:
             return []
 

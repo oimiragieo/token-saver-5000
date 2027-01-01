@@ -11,6 +11,7 @@ These tests verify the bug fixes for v0.9.0:
 v0.9.0 - Semantic Fidelity Encoding & Programmer UX
 """
 
+import asyncio
 from unittest.mock import Mock, patch
 import numpy as np
 
@@ -166,35 +167,18 @@ class TestFileIdWithSlashes:
     """Test that file_id with slashes (like src/main.py) works correctly (P2-2 fix)"""
 
     def test_search_filters_text_nodes_correctly(self):
-        """Test search filters correctly with file_id containing slashes (text nodes)"""
-        with patch("src.code_compression_adapter.SemanticCompressor") as mock_text_cls:
-            mock_text = Mock()
-            mock_text.chunks = {
-                "src/module_n0": Mock(embedding=np.array([0.1] * 384)),
-                "src/module.py_n0": Mock(embedding=np.array([0.2] * 384)),
-                "src/module.py_n1": Mock(embedding=np.array([0.3] * 384)),
-                "other/file_n0": Mock(embedding=np.array([0.4] * 384)),
-            }
-            mock_text.model = Mock()
-            mock_text.model.encode.return_value = [np.array([0.2] * 384)]
-            mock_text.graphs = {}
-            mock_text_cls.return_value = mock_text
+        """A file ID that is a prefix of another one only matches its own nodes."""
+        from src.code_compression_adapter import CodeCompressionAdapter
 
-            from src.code_compression_adapter import CodeCompressionAdapter
-
-            adapter = CodeCompressionAdapter()
-
-            # Search with file_id that has slashes
-            results = adapter.search_semantic_with_scores(
-                query="test query", file_id="src/module.py", top_k=5
+        adapter = CodeCompressionAdapter()
+        for file_id in ("src/module", "src/module.py", "other/file"):
+            asyncio.run(
+                adapter._text_compressor.ingest_file_async(f"Notes about {file_id}.", file_id)
             )
 
-            # Get returned node IDs
-            node_ids = [r[0] for r in results]
+        results = adapter.search_semantic_with_scores("notes", file_id="src/module.py", top_k=5)
 
-            # With P2-2 fix, only nodes starting with "src/module.py_" should match
-            for node_id in node_ids:
-                assert node_id.startswith("src/module.py_"), f"Unexpected node: {node_id}"
+        assert [node_id for node_id, _ in results] == ["src/module.py_n0"]
 
     def test_search_filters_code_nodes_with_double_colon(self):
         """Test search filters correctly with code node IDs using :: separator"""

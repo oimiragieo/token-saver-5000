@@ -63,8 +63,10 @@ def _make_compressor_with_chunks(
 ) -> Any:
     """Minimal SemanticCompressor backed by the fake embedder (no live models)."""
     from src.semantic_compressor import SemanticCompressor, SemanticNode
+    from src.semantic_compressor_types import CompressorState
 
     compressor = object.__new__(SemanticCompressor)
+    CompressorState.__init__(compressor)
     compressor.model = embedder
     compressor.chunks = {}
     for node_id, data in chunks.items():

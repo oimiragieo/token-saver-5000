@@ -181,8 +181,10 @@ def _plain_semantic_compressor(chunks: dict, graphs: dict, file_metadata: dict |
     CodeCompressionAdapter has it), so `handle_delete_document` takes the
     bare-dict-mutation branch this test targets."""
     from src.semantic_compressor import SemanticCompressor
+    from src.semantic_compressor_types import CompressorState
 
     c = object.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     c.chunks = chunks
     c.graphs = graphs
     c.file_metadata = file_metadata or {}

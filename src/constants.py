@@ -9,6 +9,7 @@ Many constants support environment variable overrides for production
 configuration without code changes.
 """
 
+import logging
 import os
 
 from . import __version__
@@ -725,7 +726,21 @@ RERANK_POOL_SIZE = int(os.getenv("GOTCONTEXT_RERANK_POOL_SIZE", "50"))
 # + codex review.
 STRUCTURED_CHUNKING_ENABLED = os.getenv("GOTCONTEXT_STRUCTURED_CHUNKING", "0").strip() == "1"
 
-F11_RANKER_PATH = os.getenv("F11_RANKER_PATH", "a").lower().strip()
+RANKER_PATHS = frozenset({"a", "c", "g"})
+
+
+def ranker_path_from_env() -> str:
+    """Return the configured ranking, or dense ranking when the value is unknown."""
+    path = os.getenv("F11_RANKER_PATH", "a").lower().strip() or "a"
+    if path not in RANKER_PATHS:
+        logging.getLogger(__name__).warning(
+            "F11_RANKER_PATH=%r is not one of %s; using 'a'", path, sorted(RANKER_PATHS)
+        )
+        return "a"
+    return path
+
+
+F11_RANKER_PATH = ranker_path_from_env()
 """
 F11 ranker path selector.
 - "a" (default): dense cosine similarity only (backward-compatible Path A).

@@ -18,6 +18,7 @@ import numpy as np
 from unittest.mock import MagicMock, AsyncMock, patch
 
 from src.semantic_compressor import compute_adaptive_ratio, SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 from src.metrics import compute_cost_savings
 
 # =========================================================================
@@ -78,6 +79,7 @@ class TestComputeCostSavingsNegative:
 class TestFindDuplicatesNullGuard:
     def test_skips_none_embeddings(self):
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         node_a = MagicMock()
         node_a.embedding = None
         node_b = MagicMock()
@@ -89,6 +91,7 @@ class TestFindDuplicatesNullGuard:
 
     def test_works_with_valid_embeddings(self):
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         node_a = MagicMock()
         node_a.embedding = np.array([1.0, 0.0, 0.0])
         node_b = MagicMock()
@@ -100,6 +103,7 @@ class TestFindDuplicatesNullGuard:
     def test_skips_dimension_mismatch(self):
         """Embeddings with different dimensions (e.g. MiniLM 384 vs CodeBERT 768) should be skipped."""
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         node_a = MagicMock()
         node_a.embedding = np.array([1.0, 0.0, 0.0])  # 3-dim
         node_b = MagicMock()
@@ -118,6 +122,7 @@ class TestFindDuplicatesNullGuard:
 class TestDiffReingestNullGuard:
     def test_preserves_only_non_null_embeddings(self):
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         compressor.graphs = {"test": MagicMock()}
 
         node_with_emb = MagicMock()
@@ -567,6 +572,7 @@ class TestFindDuplicatesTimeout:
     def test_timeout_returns_partial_results(self):
         """find_duplicates should abort and return partial results on timeout."""
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         # Create many chunks across two files to trigger timeout
         compressor.chunks = {}
         for i in range(200):
@@ -584,6 +590,7 @@ class TestFindDuplicatesTimeout:
     def test_no_timeout_with_small_dataset(self):
         """Small datasets should complete without timeout."""
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         node_a = MagicMock()
         node_a.embedding = np.array([1.0, 0.0, 0.0])
         node_b = MagicMock()
@@ -615,6 +622,7 @@ class TestFindDuplicatesTenantScoping:
         from src.identity_scope import compose_scoped_file_id
 
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
 
         # Two near-duplicate docs for tenant A, two near-duplicate docs for
         # tenant B — all four chunks share the same embedding so every
@@ -656,6 +664,7 @@ class TestFindDuplicatesTenantScoping:
         from src.handlers.compression_handlers import handle_find_duplicates
 
         compressor = SemanticCompressor.__new__(SemanticCompressor)
+        CompressorState.__init__(compressor)
         node_a = MagicMock()
         node_a.embedding = np.array([1.0, 0.0, 0.0])
         node_b = MagicMock()

@@ -9,10 +9,12 @@ fallback — no model load, no HF cache (see the `compression-engine-sota` skill
 from __future__ import annotations
 
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 
 
 def _bare() -> SemanticCompressor:
     svc = object.__new__(SemanticCompressor)
+    CompressorState.__init__(svc)
     svc.use_tiktoken = False  # force _count_tokens' word-count fallback (model-free)
     svc.tokenizer = None
     return svc

@@ -19,7 +19,7 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 import networkx as nx
 import numpy as np
@@ -301,6 +301,7 @@ class CodeCompressionAdapter:
         tc.chunks.update(chunks)
         tc.graphs[file_id] = graph
         tc.file_metadata[file_id] = dict(metadata or {})
+        tc.note_vector_model(file_id)
         self._code_file_ids.discard(file_id)
 
     def delete_document_from_memory(self, file_id: str) -> int:
@@ -324,6 +325,7 @@ class CodeCompressionAdapter:
         tc = self._text_compressor
         removed = drop_document_chunks(tc.chunks, file_id)
         tc.graphs.pop(file_id, None)
+        tc.outdated_vectors.discard(file_id)
         tc.file_metadata.pop(file_id, None)
         # 2026-07-06 knob-honesty fix: clear any per-document skeleton_ratio
         # override so a deleted-then-re-ingested file_id without an explicit
@@ -706,6 +708,7 @@ class CodeCompressionAdapter:
         query: str,
         file_id: Optional[str] = None,
         top_k: int = 5,
+        file_filter: Optional[Callable[[str], bool]] = None,
     ) -> List[Tuple[str, float]]:
         """
         Semantic search with similarity scores.
@@ -714,6 +717,7 @@ class CodeCompressionAdapter:
             query: Search query
             file_id: Optional file to search within
             top_k: Number of results to return
+            file_filter: Optional test for the documents that may be ranked
 
         Returns:
             List of (node_id, similarity_score) tuples ranked by relevance
@@ -722,6 +726,18 @@ class CodeCompressionAdapter:
             P1-2 fix: Uses appropriate embedding model per domain.
             Text chunks use text model embedding, code chunks use code model embedding.
         """
+        ranked, _ = self.search_semantic_with_scores_typed(query, file_id, top_k, file_filter)
+        return ranked
+
+    def _rank_text_and_code(
+        self,
+        query: str,
+        file_id: Optional[str],
+        top_k: int,
+        file_filter: Optional[Callable[[str], bool]],
+    ) -> List[Tuple[str, float]]:
+        """Rank text and code nodes, each with the vectors of its own model."""
+        self._text_compressor.refresh_vectors(file_id, file_filter)
         candidates: list[tuple[str, float]] = []
         compressors: tuple[SemanticCompressor | CodeSemanticCompressor | None, ...] = (
             self._text_compressor,
@@ -736,6 +752,7 @@ class CodeCompressionAdapter:
                 (node_id, node.embedding)
                 for node_id, node in list(chunks.items())
                 if (not file_id or extract_file_id_from_node(node_id) == file_id)
+                and (file_filter is None or file_filter(extract_file_id_from_node(node_id)))
                 and node.embedding is not None
             ]
             if not nodes:
@@ -758,14 +775,18 @@ class CodeCompressionAdapter:
         query: str,
         file_id: Optional[str] = None,
         top_k: int = 5,
+        file_filter: Optional[Callable[[str], bool]] = None,
     ) -> Tuple[List[Tuple[str, float]], str]:
-        """Typed ranker for parity with ``SemanticCompressor`` (blocker-3 fix,
-        2026-07-08 codex review). The adapter joins text+code nodes with a plain
-        cosine ranking and NEVER applies BM25+RRF fusion, so the score_type is
-        ALWAYS "cosine". Defined explicitly (not left to ``__getattr__``
-        delegation) so the handler's typed call routes through the adapter's own
-        code+text join, not the text compressor's F11 dispatch."""
-        return self.search_semantic_with_scores(query, file_id=file_id, top_k=top_k), "cosine"
+        """Return ranked nodes and the kind of score they carry.
+
+        Text documents use the configured ranking. Code nodes have vectors of
+        another model, so a store that holds both is ranked by cosine similarity.
+        """
+        if self._code_compressor is None or not self._code_compressor.chunks:
+            return self._text_compressor.search_semantic_with_scores_typed(
+                query, file_id, top_k, file_filter
+            )
+        return self._rank_text_and_code(query, file_id, top_k, file_filter), "cosine"
 
     def _generate_summary(self, text: str, max_length: int = 100) -> str:
         """Generate summary for text (delegates to text compressor)."""

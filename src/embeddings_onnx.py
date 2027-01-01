@@ -39,21 +39,15 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Per-model pooling policy
 # ---------------------------------------------------------------------------
-# granite-r2 (ibm-granite/ModernBERT architecture) uses CLS pooling —
-# the model card and sentence-transformers Pooling config both confirm
-# pooling_mode_cls_token=True, pooling_mode_mean_tokens=False.
-# All other models we ship (bge-small, MiniLM) use mean pooling.
+# BGE and granite-r2 use CLS pooling: their 1_Pooling/config.json sets
+# pooling_mode_cls_token=true. MiniLM uses mean pooling. The wrong choice still
+# returns plausible vectors, which differ from those of sentence-transformers.
 # Key = any substring that uniquely identifies the model family.
-_CLS_POOLING_SUBSTRINGS = frozenset(
-    [
-        "granite-embedding",
-        "granite-embedding-small-english-r2",
-    ]
-)
+_CLS_POOLING_SUBSTRINGS = frozenset(["granite-embedding", "baai/bge-"])
 
 
 def _uses_cls_pooling(model_name: str) -> bool:
-    """Return True when *model_name* is a granite/ModernBERT CLS-pooling model."""
+    """Return True when *model_name* belongs to a family that uses CLS pooling."""
     name_lower = model_name.lower()
     return any(sub in name_lower for sub in _CLS_POOLING_SUBSTRINGS)
 

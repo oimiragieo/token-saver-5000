@@ -11,7 +11,7 @@ import networkx as nx
 
 from .constants import DEFAULT_CHUNK_SIZE
 from .intra_doc_dedup import pick_diverse
-from .node_identity import drop_document_chunks
+from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .semantic_compressor_types import (
     CompressorState,
     DiffReingestionResult,
@@ -217,7 +217,9 @@ class SemanticCompressorIngestMixin(CompressorState):
                 )
             edge_chunk_count = min(n_chunks, _MAX_GRAPH_CHUNKS)
 
-            graph = nx.Graph(source_bytes=len(text.encode("utf-8")))
+            graph = nx.Graph(
+                source_bytes=len(text.encode("utf-8")), embedding_model=self.embedding_model
+            )
 
             staged: Dict[str, SemanticNode] = {}
 
@@ -307,6 +309,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             drop_document_chunks(self.chunks, file_id)
             self.chunks.update(staged)
             self.graphs[file_id] = graph
+            self.outdated_vectors.discard(file_id)
             self.file_metadata[file_id] = metadata or {}
             self._baseline_skeleton_cache[file_id] = skeleton_response.skeleton_text
             # Audit P2-4: cache numeric stats so get_stats() need not re-generate.
@@ -514,6 +517,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         node_ids = [node_id for node_id, _ in file_nodes]
 
         # Query-guided selection
+        self.refresh_vectors(extract_file_id_from_node(node_ids[0]))
         query_embedding = self.model.encode([query])[0]
         # A degenerate (NaN/Inf) query embedding would make q_unit (and the whole
         # relevance_vec) NaN — a NaN norm is truthy, so the ``q_norm_val != 0.0``

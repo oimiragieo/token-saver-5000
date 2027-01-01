@@ -19,7 +19,7 @@ import math
 import asyncio
 import json
 import logging
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 import hashlib
 import inspect
 import re
@@ -194,6 +194,16 @@ def _scope_filtered_results(
 def _scope_filtered_file_ids(file_ids: List[str], args: Dict[str, Any]) -> List[str]:
     scope_kwargs = _scope_kwargs(args)
     return [file_id for file_id in file_ids if scope_matches(file_id, **scope_kwargs)]
+
+
+def _scope_file_filter(args: Dict[str, Any]) -> Callable[[str], bool]:
+    """Return a test for the documents the caller may see.
+
+    Ranking applies it before the result limit. Filtering afterwards would let
+    documents of other scopes use up the limit.
+    """
+    scope_kwargs = _scope_kwargs(args)
+    return lambda file_id: scope_matches(file_id, **scope_kwargs)
 
 
 def _has_scope_args(args: Dict[str, Any]) -> bool:

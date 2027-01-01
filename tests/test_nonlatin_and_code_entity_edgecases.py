@@ -19,10 +19,12 @@ All model-free via object.__new__(SemanticCompressor) (no model load / HF cache)
 """
 
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 
 
 def _c() -> SemanticCompressor:
     c = object.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     # _extractive_anchor_content -> _count_tokens reads these; the word-count
     # fallback keeps the function model-free (no tiktoken / no model load).
     c.use_tiktoken = False

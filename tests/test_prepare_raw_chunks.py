@@ -14,10 +14,12 @@ from threading import Lock
 import pytest
 
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import CompressorState
 
 
 def _bare_compressor():
     c = object.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     # Instance attrs shadow the class methods for this stubbed instance.
     c._count_tokens = lambda t: len(t.split())
     c._chunk_text = lambda text, **kwargs: ["<TEXT_CHUNKER>"]
@@ -89,6 +91,7 @@ def test_ingest_applies_chunk_target_before_embedding(monkeypatch):
         pass
 
     c = object.__new__(SemanticCompressor)
+    CompressorState.__init__(c)
     c._sync_lock = Lock()
     c._count_tokens = lambda text: len(text.split())
     c._clear_cache_for_doc = lambda file_id: None

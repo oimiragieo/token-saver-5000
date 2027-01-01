@@ -201,7 +201,7 @@ class TestONNXEmbeddingManager:
         mgr._session = mock_session
 
         with patch.object(mgr, "_initialize"):
-            with patch.object(mgr, "_mean_pooling") as mock_pool:
+            with patch.object(mgr, "_cls_pooling") as mock_pool:
                 mock_tensor = MagicMock()
                 mock_tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array(
                     [[0.1, 0.2]]
@@ -218,7 +218,7 @@ class TestONNXEmbeddingManager:
         mgr._session = MagicMock()
 
         with patch.object(mgr, "_initialize"):
-            with patch.object(mgr, "_mean_pooling") as mock_pool:
+            with patch.object(mgr, "_cls_pooling") as mock_pool:
                 mock_tensor = MagicMock()
                 mock_tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array(
                     [[0.5]]
@@ -235,7 +235,7 @@ class TestONNXEmbeddingManager:
         mgr._session = MagicMock()
 
         with patch.object(mgr, "_initialize"):
-            with patch.object(mgr, "_mean_pooling") as mock_pool:
+            with patch.object(mgr, "_cls_pooling") as mock_pool:
                 mock_tensor = MagicMock()
                 mock_tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array(
                     [[3.0, 4.0]]
