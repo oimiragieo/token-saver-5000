@@ -87,13 +87,16 @@ def test_estimate_all_gemini_is_non_negative(estimator):
 
 
 def test_proportional_truncation_preserves_head_and_tail():
-    fmt = ResponseFormatter(soft_limit=50, hard_limit=100, truncation_strategy="proportional")
-    original = {"content": "AAAAA" * 50 + "ZZZZZ" * 50}
-    out = fmt.format_response(original)
+    fmt = ResponseFormatter(soft_limit=250, hard_limit=400, truncation_strategy="proportional")
+    out = fmt.format_response({"content": "AAAAA" * 50 + "ZZZZZ" * 50})
 
+    header, rest = out["_preview"].split("\n", 1)
+    head, tail = rest.split("\n...\n")
     assert out["_truncated"] is True
-    out_str = str(out)
-    assert "Truncated" in out_str or out["_truncated"] is True
+    assert header.startswith("[Truncated by Token Saver")
+    assert head.startswith('{"content":"AAAAA')
+    assert tail.endswith('ZZZZZ"}')
+    assert len(out["_preview"]) <= 400
 
 
 def test_proportional_truncation_sets_truncated_true():
@@ -145,13 +148,14 @@ def test_head_strategy_small_response_passes_through():
     assert out["result"] == "head-test"
 
 
-def test_proportional_response_contains_truncation_prefix():
-    fmt = ResponseFormatter(soft_limit=50, hard_limit=100, truncation_strategy="proportional")
-    big_data = {"content": "T" * 400}
-    out = fmt.format_response(big_data)
-
-    out_str = str(out)
-    assert "Token Saver" in out_str or out["_truncated"] is True
+@pytest.mark.parametrize("hard_limit", [60, 100, 250])
+def test_proportional_preview_stays_within_the_hard_limit(hard_limit):
+    fmt = ResponseFormatter(
+        soft_limit=50, hard_limit=hard_limit, truncation_strategy="proportional"
+    )
+    preview = fmt.format_response({"content": "T" * 400})["_preview"]
+    assert len(preview) <= hard_limit
+    assert preview.startswith("[Truncated by Token Saver")
 
 
 def test_header_added_when_tool_name_provided():

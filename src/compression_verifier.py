@@ -119,11 +119,12 @@ class CompressionContract:
         """
         result = ContractResult()
 
-        result.add_check("non_empty_document", len(document) > 0, "The document must not be empty")
+        is_string = isinstance(document, str)
+        result.add_check("document_is_string", is_string, "The document must be a string")
+        if not is_string:
+            return result
 
-        result.add_check(
-            "document_is_string", isinstance(document, str), "The document must be a string"
-        )
+        result.add_check("non_empty_document", len(document) > 0, "The document must not be empty")
 
         try:
             document.encode("utf-8")
@@ -131,7 +132,7 @@ class CompressionContract:
         except UnicodeEncodeError as e:
             result.add_check("valid_utf8", False, f"The document cannot be encoded as UTF-8: {e}")
 
-        doc_size_mb = len(document.encode("utf-8")) / (1024 * 1024)
+        doc_size_mb = len(document.encode("utf-8", errors="surrogatepass")) / (1024 * 1024)
         result.add_check(
             "document_size_limit",
             doc_size_mb <= MAX_DOCUMENT_SIZE_MB,
@@ -288,7 +289,7 @@ class CompressionContract:
         )
 
         # A reference has the form [node ID] or (node_...).
-        node_refs = re.findall(r"\[([^\[\]]+)\]|\(node_([^()]+)\)", skeleton_text)
+        node_refs = re.findall(r"\[([^\[\]]+)\]|\((node_[^()]+)\)", skeleton_text)
         if node_refs:
             flat_refs = [r[0] or r[1] for r in node_refs if r[0] or r[1]]
             invalid_refs = [r for r in flat_refs if r not in node_set]

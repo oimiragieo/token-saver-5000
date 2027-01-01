@@ -264,33 +264,18 @@ class TestTokenSavings:
         # The introduction is about half of the document and is read in full.
         assert progressive_savings >= 35, "Progressive retrieval should save at least 35%"
 
-    def test_semantic_search_efficiency(self):
-        """A search does not return more tokens than all nodes together."""
+    def test_search_result_is_smaller_than_the_document(self):
         self.compressor.ingest_file(LARGE_DOCUMENT, "search_doc")
-
-        all_nodes = list(self.compressor.chunks.keys())
-        baseline_tokens = self.compressor._count_tokens(
-            self.compressor.modulate_region(all_nodes, FidelityLevel.STRUCTURE)
+        nodes = self.compressor.search_semantic(
+            "error threshold and syndrome extraction", "search_doc", top_k=1
         )
+        assert len(nodes) == 1
 
-        query = "error threshold and syndrome extraction"
-        relevant_nodes = self.compressor.search_semantic(query, "search_doc", top_k=3)
+        def tokens(node_ids):
+            text = self.compressor.modulate_region(list(node_ids), FidelityLevel.STRUCTURE)
+            return self.compressor._count_tokens(text)
 
-        assert len(relevant_nodes) > 0, "Search should return at least one relevant node"
-        assert len(relevant_nodes) <= 3, "Search should respect top_k limit"
-
-        search_tokens = self.compressor._count_tokens(
-            self.compressor.modulate_region(relevant_nodes, FidelityLevel.STRUCTURE)
-        )
-
-        search_savings = (1 - search_tokens / baseline_tokens) * 100 if baseline_tokens > 0 else 0
-
-        print("\nSemantic Search Efficiency:")
-        print(f"   Baseline (all nodes): {baseline_tokens} tokens")
-        print(f"   Search (top {len(relevant_nodes)}): {search_tokens} tokens")
-        print(f"   Search savings: {search_savings:.1f}%")
-
-        assert search_tokens <= baseline_tokens, "Search should not use more tokens than baseline"
+        assert tokens(nodes) < 0.7 * tokens(self.compressor.chunks)
 
 
 class TestSCARTokenSavings:
@@ -334,33 +319,19 @@ class TestSCARTokenSavings:
         assert compression_ratio >= 3.5, "Should achieve at least 3.5× compression"
         assert memory_savings >= 70, "Should save at least 70% memory"
 
-    def test_scar_alignment_improves_relevance(self):
-        """Both searches return results with scores between 0 and 1.
-
-        The ranking is not compared.
-        """
+    def test_alignment_weight_zero_keeps_the_order_of_the_similarity_search(self):
         self.base.ingest_file(LARGE_DOCUMENT, "alignment_test")
-
         query = "What are the implementation challenges?"
 
-        baseline_results = self.base.search_semantic(query, "alignment_test", top_k=5)
-
-        scar_results = self.scar.search_with_alignment(
-            query=query, file_id="alignment_test", top_k=5, alignment_weight=0.5
+        expected = self.base.search_semantic(query, "alignment_test", top_k=5)
+        results = self.scar.search_with_alignment(
+            query=query, file_id="alignment_test", top_k=5, alignment_weight=0.0
         )
 
-        print("\nSCAR Alignment Search Comparison:")
-        print(f"   Query: '{query}'")
-        print(f"\n   Baseline top result: {baseline_results[0]}")
-        print(f"   SCAR top result: {scar_results[0][0]} (score: {scar_results[0][1]:.3f})")
-
-        assert len(baseline_results) > 0, "Baseline should return at least one result"
-        assert len(scar_results) > 0, "SCAR should return at least one result"
-        assert len(baseline_results) <= 5, "Should not exceed top_k"
-        assert len(scar_results) <= 5, "Should not exceed top_k"
-
-        for node_id, score in scar_results:
-            assert 0 <= score <= 1, "Alignment scores should be between 0 and 1"
+        assert expected
+        assert [node_id for node_id, _ in results] == list(expected)
+        scores = [score for _, score in results]
+        assert scores == sorted(scores, reverse=True)
 
 
 class TestEndToEndSavings:

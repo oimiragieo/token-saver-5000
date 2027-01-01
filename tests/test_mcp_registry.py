@@ -7,6 +7,7 @@ from src.handlers import mcp_core
 from src.handlers.mcp_core.registry import (
     _HANDLER_SPECS,
     REGISTERED_TOOLS,
+    get_registered_tool,
     RegisteredTool,
     _build_registry,
 )
@@ -153,3 +154,20 @@ def test_registered_tool_rejects_non_coroutine_handler():
             fixture_id="test_fix",
             test_policy="test_pol",
         )
+
+
+def test_every_tool_states_whether_it_changes_data():
+    unclear = [tool.name for tool in REGISTERED_TOOLS if tool.read_only == tool.mutates_state]
+    assert unclear == []
+
+
+def test_effect_lists_contain_only_registered_tools():
+    from src.handlers.mcp_core import tool_effects
+
+    names = {tool.name for tool in REGISTERED_TOOLS}
+    for effect in ("_DESTRUCTIVE", "_MUTATING", "_READ_ONLY", "_IDEMPOTENT", "_OPEN_WORLD"):
+        assert getattr(tool_effects, f"{effect}_NAMES") - names == set()
+
+
+def test_clearing_the_history_is_marked_as_destructive():
+    assert get_registered_tool("afm_clear_history").destructive

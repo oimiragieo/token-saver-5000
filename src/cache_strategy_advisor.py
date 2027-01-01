@@ -6,9 +6,11 @@ the prices and the minimum cacheable length of each model.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
 from .client_config import _detect_provider
+from .provider_profiles import get_provider_profile
 
 
 @dataclass
@@ -26,14 +28,37 @@ class CacheStrategy:
     supports_cache: bool
 
 
+def _gemini_caches_automatically(model_id: str) -> bool:
+    """Return whether the Gemini version is 2.5 or later. A name without a version is current."""
+    version = re.search(r"(\d+)(?:[.-](\d)(?!\d))?", model_id)
+    return version is None or (int(version[1]), int(version[2] or 0)) >= (2, 5)
+
+
 def advise_cache_strategy(model_id: str) -> CacheStrategy:
     """Return advice on prompt caching for a model.
 
-    The result depends on the provider and not on the model, except for the Gemini versions. A model
-    name without a known provider gives a strategy with the provider ``"unknown"``.
+    The minimum prefix and the discount come from the profile of the model. A model without a
+    profile gets the typical values of its provider. A model name without a known provider gives a
+    strategy with the provider ``"unknown"``.
     """
+    strategy = _provider_strategy(model_id)
+    try:
+        profile = get_provider_profile(model_id.lower())
+    except ValueError:
+        return strategy
+    if not strategy.supports_cache or profile.provider != strategy.provider:
+        return strategy
+    price = profile.cached_input_cost_per_million / profile.input_cost_per_million
+    return replace(
+        strategy,
+        min_prefix_tokens=profile.minimum_cacheable_tokens,
+        cache_discount_pct=round((1 - price) * 100),
+    )
+
+
+def _provider_strategy(model_id: str) -> CacheStrategy:
+    """Return the advice for the provider of a model, with typical values for the numbers."""
     provider = _detect_provider(model_id)
-    model_lower = model_id.lower()
 
     if provider == "anthropic":
         return CacheStrategy(
@@ -81,8 +106,7 @@ def advise_cache_strategy(model_id: str) -> CacheStrategy:
         )
 
     if provider == "google":
-        is_25_plus = any(v in model_lower for v in ["2.5", "3.0", "3.1"])
-        if is_25_plus:
+        if _gemini_caches_automatically(model_id):
             return CacheStrategy(
                 provider="google",
                 model=model_id,

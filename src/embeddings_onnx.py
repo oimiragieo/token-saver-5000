@@ -384,17 +384,8 @@ class ONNXEmbeddingManager:
         return sum_embeddings / sum_mask
 
     def get_embedding_dim(self) -> int:
-        """Return the embedding dimension of the model.
-
-        With a tokenizer of transformers the result is 384, without a check of the model.
-        """
-        self._initialize()
-
-        if hasattr(self._tokenizer, "model_max_length"):
-            return 384
-
-        dummy_embedding = self.encode("test")
-        return dummy_embedding.shape[1]
+        """Return the embedding dimension of the model."""
+        return self.encode([]).shape[1]
 
     def get_memory_usage(self) -> dict:
         """Return the memory use of the process in MB and in percent of the system memory.

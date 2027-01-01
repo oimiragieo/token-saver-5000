@@ -220,6 +220,7 @@ class SCAREnhancedCompressor:
         use_learnable_compression: bool = True,
         use_alignment_guidance: bool = True,
         compression_ratio: float = 4.0,
+        compressed_dim: Optional[int] = None,
     ):
         """Create the networks for the embedding dimension of the compressor.
 
@@ -228,13 +229,23 @@ class SCAREnhancedCompressor:
             use_learnable_compression: Whether to create the compression network
             use_alignment_guidance: Whether to create the alignment network
             compression_ratio: Factor by which the dimension of the embeddings is reduced
+            compressed_dim: Dimension of the compressed embeddings, used instead of the factor
+
+        Raises:
+            ValueError: If ``compressed_dim`` is not between 1 and the embedding dimension
         """
         self.base_compressor = base_compressor
         self.use_learnable_compression = use_learnable_compression
         self.use_alignment_guidance = use_alignment_guidance
 
         embedding_dim = embedding_dimension(base_compressor.model)
-        compressed_dim = int(embedding_dim / compression_ratio)
+        if compressed_dim is None:
+            compressed_dim = int(embedding_dim / compression_ratio)
+        elif not 1 <= compressed_dim <= embedding_dim:
+            raise ValueError(
+                f"The compressed dimension must be between 1 and {embedding_dim}, "
+                f"got {compressed_dim}"
+            )
 
         if use_learnable_compression:
             self.learnable_compressor = LearnableSemanticCompressor(

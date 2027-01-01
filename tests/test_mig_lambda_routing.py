@@ -112,4 +112,4 @@ class TestA2VectorizedPathPreserved:
         ):
             skel = compressor._generate_skeleton("mig_doc", query=_QUERY, selection_strategy="auto")
         assert skel.skeleton_tokens > 0
-        assert skel.total_nodes > 0
+        assert skel.node_map

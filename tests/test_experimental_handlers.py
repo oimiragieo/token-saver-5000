@@ -217,6 +217,36 @@ class TestSCARCompress:
         assert result.get("experimental") is True
 
 
+class TestSCARTargetDimension:
+    @pytest.fixture
+    def context(self, mock_handler_context):
+        pytest.importorskip("torch")
+        compressor = mock_handler_context["compressor"]
+        compressor.model = MagicMock(spec=["get_sentence_embedding_dimension"])
+        compressor.model.get_sentence_embedding_dimension.return_value = 384
+        compressor.graphs = {"doc": MagicMock()}
+        compressor.chunks = {"doc_n0": {"embedding": [0.1] * 384}}
+        return mock_handler_context
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("args", "dimension"), [({}, 128), ({"target_dim": 7}, 7)])
+    async def test_result_has_the_requested_dimension(self, context, args, dimension):
+        from src.handlers.experimental_handlers import handle_scar_compress
+
+        result = json.loads(await handle_scar_compress(context, {"doc_id": "doc", **args}))
+        assert result["compressed_dim"] == dimension
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("dimension", [0, 385])
+    async def test_dimension_outside_the_range_is_an_error(self, context, dimension):
+        from src.handlers.experimental_handlers import handle_scar_compress
+
+        result = json.loads(
+            await handle_scar_compress(context, {"doc_id": "doc", "target_dim": dimension})
+        )
+        assert "between 1 and 384" in result["error"]
+
+
 class TestSCARGetStats:
     @pytest.mark.asyncio
     async def test_stats_returns_experimental_flag(self, mock_handler_context):

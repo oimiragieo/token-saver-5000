@@ -139,7 +139,7 @@ async def test_search_semantic_help_output_fields_cover_runtime_keys():
     node = SimpleNamespace(text="Auth token logic", importance=0.93, metadata={"tokens": 42})
     compressor = SimpleNamespace(
         chunks={"doc1_n0": node},
-        search_semantic_with_scores=lambda query, file_id, top_k: [("doc1_n0", 0.87)],
+        search_semantic_with_scores=lambda query, file_id, top_k, file_filter: [("doc1_n0", 0.87)],
         _generate_summary=lambda text, max_length: text[:max_length],
     )
     runtime_result = await handle_search_semantic(
@@ -306,6 +306,14 @@ async def test_check_environment_names_the_configured_models():
         {"name": "code", "type": "code", "status": "not_loaded"},
     ]
     assert result["process_memory_mb"] > 10
+
+    text._embedding_manager = Mock()
+    text._embedding_manager.get_cache_stats.return_value = {"lru_cache": {"hit_rate": 0.75}}
+    result = json.loads(await handle_check_environment(context, {}))
+    assert result["cache_hit_ratio"] == 0.75
+    assert result["cache_stats"] == {"hit_rate": 0.75}
+    result = json.loads(await handle_check_environment(context, {"workspace_id": "team"}))
+    assert "cache_stats" not in result
 
     text.model = None
     result = json.loads(await handle_check_environment(context, {}))

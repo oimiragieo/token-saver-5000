@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from src.meta_tokens import MetaTokenCompressor, MetaTokenEntry, MetaTokenResult
 
 
@@ -211,33 +213,21 @@ class TestDecompress:
         result = c.decompress(text)
         assert result == text
 
-    def test_compress_decompress_roundtrip_simple(self):
-        c = make_compressor()
-        text = "the cat sat the cat ran the cat jumped"
-        compressed = c.compress(text)
-        decompressed = c.decompress(compressed.compressed_text)
-        for word in ["cat", "sat", "ran", "jumped"]:
-            assert word in decompressed
-
-    def test_compress_decompress_roundtrip_multiline(self):
-        c = make_compressor()
-        text = "neural network training\nneural network inference\nneural network deployment"
-        compressed = c.compress(text)
-        decompressed = c.decompress(compressed.compressed_text)
-        assert "neural" in decompressed
-        assert "network" in decompressed
-
-    def test_compress_decompress_roundtrip_technical(self):
-        c = make_compressor()
-        text = (
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "the cat sat the cat ran the cat jumped",
+            "neural network training\nneural network inference\nneural network deployment",
             "the python interpreter executes the python code "
             "the python interpreter parses the python syntax "
-            "the python interpreter optimizes the python bytecode"
-        )
-        compressed = c.compress(text)
-        decompressed = c.decompress(compressed.compressed_text)
-        assert "python" in decompressed
-        assert "interpreter" in decompressed
+            "the python interpreter optimizes the python bytecode",
+        ],
+    )
+    def test_decompress_restores_the_text(self, text):
+        compressor = make_compressor()
+        compressed = compressor.compress(text).compressed_text
+        assert compressed != text
+        assert compressor.decompress(compressed) == text
 
     def test_decompress_empty_string(self):
         c = make_compressor()

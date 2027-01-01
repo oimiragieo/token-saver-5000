@@ -494,6 +494,8 @@ _ALIASES = {
     "claude-opus-4.5": "claude-opus-4.6",
     "claude-opus-4-6": "claude-opus-4.6",
     "claude-sonnet-4": "claude-sonnet-4.6",
+    "claude-sonnet-4-6": "claude-sonnet-4.6",
+    "claude-sonnet-4-5": "claude-sonnet-4.6",
     "claude-sonnet-4.5": "claude-sonnet-4.6",
     # All Haiku names resolve to Haiku 4.5.
     "claude-haiku": "claude-haiku-4.5",

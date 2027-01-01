@@ -2,7 +2,11 @@
 
 import math
 import time
+from collections import deque
 from typing import Any, Dict, List, Optional
+
+# Number of events that an AccessTracker keeps. Older events are removed.
+MAX_ACCESS_EVENTS = 10_000
 
 
 class AccessTracker:
@@ -10,7 +14,7 @@ class AccessTracker:
 
     def __init__(self):
         self._access_log: Dict[str, dict] = {}
-        self._events: List[dict[str, Any]] = []
+        self._events: deque[dict[str, Any]] = deque(maxlen=MAX_ACCESS_EVENTS)
 
     def record_access(
         self,
@@ -41,7 +45,10 @@ class AccessTracker:
 
     def forget_document(self, doc_id: str) -> None:
         self._access_log.pop(doc_id, None)
-        self._events = [event for event in self._events if event["doc_id"] != doc_id]
+        self._events = deque(
+            (event for event in self._events if event["doc_id"] != doc_id),
+            maxlen=MAX_ACCESS_EVENTS,
+        )
 
     def get_access_info(self, doc_id: str) -> Optional[dict]:
         """Return the first access, the last access and the number of accesses, or None."""

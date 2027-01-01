@@ -244,7 +244,8 @@ class Database:
                 },
             )
             result = json.loads(result_str)
-            assert result.get("status") == "success" or "file_id" in result
+            assert result["status"] == "success"
+            assert f"codebase_file_{i}" in handler_context["compressor"].graphs
 
     @pytest.mark.asyncio
     async def test_codebase_code_and_comments_separation(self, handler_context, temp_dir):
@@ -431,7 +432,8 @@ class TestDialogueWorkflow:
         context_str = await afm_handlers.handle_afm_build_context(
             handler_context, {"current_query": "Summary?", "budget_tokens": 200}
         )
-        assert len(context_str) > 0
+        assert "Message 9" in context_str
+        assert "Message 0" not in context_str
 
     @pytest.mark.asyncio
     async def test_dialogue_multi_session_persistence(self, handler_context):

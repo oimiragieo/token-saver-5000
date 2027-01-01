@@ -1432,7 +1432,7 @@ Projects the embeddings of a document to fewer dimensions with an untrained netw
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `doc_id` | string | Yes |  | Identifier of the document |
-| `target_dim` | integer | No | `128` | Requested number of dimensions |
+| `target_dim` | integer | No | `128` | Number of dimensions of the result, at most that of the embeddings |
 
 ### `scar_get_stats`
 

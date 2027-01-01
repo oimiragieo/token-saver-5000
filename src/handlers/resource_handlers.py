@@ -438,16 +438,10 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     # to a caller with a scope.
     cache_stats: Dict[str, Any] = {}
     cache_hit_ratio = 0.0
-    if not is_scoped and hasattr(compressor, "_text_compressor"):
-        tc = compressor._text_compressor
-        if hasattr(tc, "embedding_cache") and tc.embedding_cache:
-            cache = tc.embedding_cache
-            if hasattr(cache, "get_stats"):
-                cache_stats = cache.get_stats()
-                hits = cache_stats.get("hits", 0)
-                misses = cache_stats.get("misses", 0)
-                if hits + misses > 0:
-                    cache_hit_ratio = hits / (hits + misses)
+    embedding_manager = getattr(text_compressor, "_embedding_manager", None)
+    if not is_scoped and hasattr(embedding_manager, "get_cache_stats"):
+        cache_stats = embedding_manager.get_cache_stats().get("lru_cache") or {}
+        cache_hit_ratio = cache_stats.get("hit_rate", 0.0)
 
     # A document is stale when its source file changed after the ingestion.
     stale_documents = []

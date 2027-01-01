@@ -174,10 +174,15 @@ class CodeSemanticCompressor:
         """Detect the programming language from the file extension."""
         ext_map = {
             ".py": CodeLanguage.PYTHON,
+            ".pyw": CodeLanguage.PYTHON,
             ".js": CodeLanguage.JAVASCRIPT,
             ".jsx": CodeLanguage.JAVASCRIPT,
+            ".mjs": CodeLanguage.JAVASCRIPT,
+            ".cjs": CodeLanguage.JAVASCRIPT,
             ".ts": CodeLanguage.TYPESCRIPT,
             ".tsx": CodeLanguage.TYPESCRIPT,
+            ".mts": CodeLanguage.TYPESCRIPT,
+            ".cts": CodeLanguage.TYPESCRIPT,
             ".java": CodeLanguage.JAVA,
             ".cpp": CodeLanguage.CPP,
             ".cc": CodeLanguage.CPP,
@@ -188,11 +193,7 @@ class CodeSemanticCompressor:
             ".rs": CodeLanguage.RUST,
         }
 
-        for ext, lang in ext_map.items():
-            if filepath.endswith(ext):
-                return lang
-
-        return CodeLanguage.UNKNOWN
+        return ext_map.get(os.path.splitext(filepath)[1].lower(), CodeLanguage.UNKNOWN)
 
     def chunk_python_code(self, code: str, file_id: str) -> List[CodeChunk]:
         """Split Python code into chunks with the ``ast`` module.

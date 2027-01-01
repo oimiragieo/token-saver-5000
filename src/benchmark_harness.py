@@ -239,6 +239,12 @@ def run_benchmark_cases_detailed(
     return details
 
 
+def _mean(values: Iterable[float]) -> float:
+    """Return the mean, or 0.0 if there are no values."""
+    numbers = list(values)
+    return mean(numbers) if numbers else 0.0
+
+
 def run_benchmark_cases(
     cases: Iterable[BenchmarkCase],
     mode: str = "baseline",
@@ -260,11 +266,11 @@ def run_benchmark_cases(
         total_cases=len(results),
         passed_cases=passed,
         failed_cases=failed,
-        avg_compression_ratio=mean(item.compression_ratio for item in results),
-        avg_token_savings_pct=mean(item.token_savings_pct for item in results),
-        avg_precision_at_k=mean(item.precision_at_k for item in results) if results else 0.0,
-        avg_recall_at_k=mean(item.recall_at_k for item in results) if results else 0.0,
-        avg_f1_at_k=mean(item.f1_at_k for item in results) if results else 0.0,
+        avg_compression_ratio=_mean(item.compression_ratio for item in results),
+        avg_token_savings_pct=_mean(item.token_savings_pct for item in results),
+        avg_precision_at_k=_mean(item.precision_at_k for item in results),
+        avg_recall_at_k=_mean(item.recall_at_k for item in results),
+        avg_f1_at_k=_mean(item.f1_at_k for item in results),
         quality_cases_count=sum(1 for item in results if item.quality_metrics_available),
         results=results,
     )

@@ -214,6 +214,7 @@ class LRUEmbeddingCache:
                         {
                             "key": key,
                             "embedding": embedding.tolist(),
+                            "dtype": str(embedding.dtype),
                             "metadata": metadata,
                             "timestamp": timestamp,
                         }
@@ -239,15 +240,16 @@ class LRUEmbeddingCache:
                 entries = msgpack.unpack(f, raw=False)
 
             with self._lock:
-                for entry in entries:
+                # The newest entries are the last ones.
+                for entry in entries[-self.max_entries :]:
                     key = entry["key"]
-                    embedding = np.array(entry["embedding"])
+                    embedding = np.array(entry["embedding"], dtype=entry.get("dtype", "float32"))
                     metadata = entry["metadata"]
                     timestamp = entry["timestamp"]
 
                     self._cache[key] = (embedding, metadata, timestamp)
 
-            logger.info(f"Loaded {len(entries)} cache entries from {self.persist_path}")
+            logger.info(f"Loaded {len(self._cache)} cache entries from {self.persist_path}")
 
         except Exception as e:
             logger.error(f"Cannot load the embedding cache: {e}")

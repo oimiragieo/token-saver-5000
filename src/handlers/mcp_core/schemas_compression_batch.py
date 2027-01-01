@@ -408,7 +408,8 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "type": ["array", "object"],
                     "description": (
                         "Functions that should change, as a list of names or as an object with "
-                        "constraints for each function"
+                        "constraints for each function. The value false means that the function must "
+                        "not change"
                     ),
                 },
                 **SCOPE_PROPERTIES,

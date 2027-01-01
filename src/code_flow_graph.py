@@ -339,7 +339,8 @@ def verify_code_flow_delta(
         after_code: Code after the change
         expected_changes: Names of functions that must be new or changed, or a dictionary with
             constraints by function name. The constraints are ``min_branches``, ``min_returns``,
-            ``required_calls``, ``required_returns`` and ``required_defs``.
+            ``required_calls``, ``required_returns`` and ``required_defs``. The value False means
+            that the function must not change.
 
     Raises:
         ValueError: If the code cannot be parsed or ``expected_changes`` is invalid
@@ -389,6 +390,9 @@ def verify_code_flow_delta(
                 for req_def in spec.get("required_defs", ()):
                     if req_def not in summary.defs:
                         missing_expected.append(f"expected_def:{fn_name}:{req_def}")
+            elif spec is False:
+                if fn_name in touched:
+                    missing_expected.append(f"unexpected_change:{fn_name}")
             elif fn_name not in touched:
                 missing_expected.append(f"expected_change:{fn_name}")
     elif expected_changes is not None:

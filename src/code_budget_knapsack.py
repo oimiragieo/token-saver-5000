@@ -280,20 +280,46 @@ def _finalize_blocks(
     return blocks
 
 
+def _first_line(node: ast.stmt) -> int:
+    """Return the first line of a statement including its decorators."""
+    decorators = getattr(node, "decorator_list", [])
+    return min([node.lineno, *(decorator.lineno for decorator in decorators)])
+
+
+def _collect_signature(
+    pending: List[tuple[str, str, int, int, str, ast.AST | None]],
+    lines: List[str],
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    qualname: str,
+) -> bool:
+    """Add the decorators and the signature, and return whether the body starts on a later line.
+
+    If the body starts on the last line of the signature, the block contains the whole definition.
+    """
+    body_start = _first_line(node.body[0])
+    body_is_separate = body_start > node.lineno and not _shares_line_with_signature(lines, node)
+    end = body_start - 1 if body_is_separate else node.end_lineno or node.lineno
+    _collect_block(pending, lines, "signature", qualname, _first_line(node), end, None)
+    return body_is_separate
+
+
+def _shares_line_with_signature(
+    lines: List[str], node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+) -> bool:
+    """Return whether code of the signature stands before the first statement of the body."""
+    first = node.body[0]
+    line = lines[_first_line(first) - 1].encode("utf-8")
+    return _first_line(first) == first.lineno and bool(line[: first.col_offset].strip())
+
+
 def _partition_function(
     pending: List[tuple[str, str, int, int, str, ast.AST | None]],
     lines: List[str],
     fn_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
 ) -> None:
-    fn_start = fn_node.lineno
-    if fn_node.body:
-        first_body_line = fn_node.body[0].lineno
-        sig_end = max(fn_start, first_body_line - 1)
-    else:
-        sig_end = fn_node.end_lineno or fn_start
-
-    _collect_block(pending, lines, "signature", qualname, fn_start, sig_end, None)
+    if not _collect_signature(pending, lines, fn_node, qualname):
+        return
 
     for stmt in fn_node.body:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -332,12 +358,8 @@ def partition_ast_blocks(source_code: str, query: str = "") -> List[CodeBlockIte
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             _partition_function(pending, lines, stmt, stmt.name)
         elif isinstance(stmt, ast.ClassDef):
-            cls_start = stmt.lineno
-            if stmt.body:
-                cls_sig_end = max(cls_start, stmt.body[0].lineno - 1)
-            else:
-                cls_sig_end = stmt.end_lineno or cls_start
-            _collect_block(pending, lines, "signature", stmt.name, cls_start, cls_sig_end, None)
+            if not _collect_signature(pending, lines, stmt, stmt.name):
+                continue
             for member in stmt.body:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     _partition_function(pending, lines, member, f"{stmt.name}.{member.name}")

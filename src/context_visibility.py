@@ -89,11 +89,12 @@ class ContextVisibilityManager:
         scoped_key = (workspace_id, session_id, tool_key)
         if scoped_key in self._handles:
             return self._handles[scoped_key]
+        # Both errors have the same text, so that the caller cannot find out which keys exist in
+        # other scopes.
+        message = f"Unknown context key '{tool_key}'"
         if any(k[2] == tool_key for k in self._handles):
-            raise PermissionError(
-                f"Access denied for key '{tool_key}' from scope ({workspace_id}, {session_id})"
-            )
-        raise KeyError(f"Unknown context key '{tool_key}'")
+            raise PermissionError(message)
+        raise KeyError(message)
 
     def register(
         self,

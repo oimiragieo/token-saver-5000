@@ -596,7 +596,7 @@ class TestHandleAceGetPlaybook:
     async def test_get_playbook_error_handling(self, mock_context):
         mock_context["ace_contexts"]["existing_context"].bullets = None
 
-        args = {}
+        args = {"context_id": "existing_context"}
         result = await handle_ace_get_playbook(mock_context, args)
 
         parsed = json.loads(result)

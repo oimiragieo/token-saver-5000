@@ -6,6 +6,7 @@ others and can be retried.
 
 import asyncio
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -335,8 +336,8 @@ async def batch_ingest_from_files(
 ) -> List[BatchResult]:
     """Ingest text files and return one result for each file that could be read.
 
-    The document ID is the file name without its directory, so files with the same name replace
-    each other. Missing and unreadable files are logged and have no result. Files must be UTF-8.
+    The document ID is the file name without its directory, or the given path if several files have
+    the same name. Missing and unreadable files are logged and have no result. Files must be UTF-8.
 
     Args:
         compressor: Compressor that stores the documents
@@ -353,6 +354,7 @@ async def batch_ingest_from_files(
     import os
 
     documents = []
+    names = Counter(os.path.basename(path) for path in dict.fromkeys(file_paths))
 
     for file_path in file_paths:
         if not os.path.exists(file_path):
@@ -363,7 +365,8 @@ async def batch_ingest_from_files(
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            file_id = os.path.basename(file_path)
+            name = os.path.basename(file_path)
+            file_id = name if names[name] == 1 else file_path
             metadata = {"file_path": file_path}
 
             documents.append(BatchDocument(file_id=file_id, text=content, metadata=metadata))

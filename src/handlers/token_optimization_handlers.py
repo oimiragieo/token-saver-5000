@@ -629,11 +629,17 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
 
     if directory:
         path_validator = context.get("path_validator")
-        if path_validator:
-            try:
-                directory = path_validator.validate(directory)
-            except Exception as e:
-                return json.dumps({"status": "error", "error": str(e)})
+        if path_validator is None:
+            logger.warning(
+                "path_validator missing from server context. The directory was not read (CWE-22)."
+            )
+            return json.dumps(
+                {"status": "error", "error": "path_validator missing from server context"}
+            )
+        try:
+            directory = path_validator.validate(directory)
+        except Exception as e:
+            return json.dumps({"status": "error", "error": str(e)})
 
         max_files = args.get("max_files", 500)
         report = analyzer.scan_directory(directory, max_files=max_files)
@@ -882,6 +888,6 @@ async def handle_manage_context(context: Dict[str, Any], args: Dict[str, Any]) -
     try:
         result = manager.manage(req)
     except (PermissionError, KeyError, ValueError) as exc:
-        return json.dumps({"status": "error", "error": str(exc)})
+        return json.dumps({"status": "error", "error": str(exc.args[0]) if exc.args else str(exc)})
 
     return json.dumps({"status": "success", **result})

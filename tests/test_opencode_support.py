@@ -99,9 +99,11 @@ class TestCacheStrategyAdvisor(unittest.TestCase):
         assert strategy.cache_type == "automatic"
         assert strategy.provider == "openai"
 
-    def test_openai_strategy_discount_50(self) -> None:
-        strategy = self.advise("gpt-4.1-mini")
-        assert strategy.cache_discount_pct == 50
+    def test_openai_discount_comes_from_the_profile_of_the_model(self) -> None:
+        assert self.advise("gpt-4.1-mini").cache_discount_pct == 75
+
+    def test_openai_model_without_a_profile_has_the_typical_discount(self) -> None:
+        assert self.advise("gpt-4o").cache_discount_pct == 50
 
     def test_openai_supports_cache(self) -> None:
         strategy = self.advise("gpt-4o")

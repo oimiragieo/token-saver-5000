@@ -344,7 +344,7 @@ Original tokens: {stats['total_tokens']:,}
 Skeleton tokens: {stats['skeleton_tokens']:,}
 Compression ratio: {stats['compression_ratio']:.1f}x
 
-Token savings: {stats['total_tokens'] - stats['skeleton_tokens']:,} ({(1 - stats['skeleton_tokens'] / stats['total_tokens']) * 100:.1f}%)
+Token savings: {stats['total_tokens'] - stats['skeleton_tokens']:,} ({(1 - stats['skeleton_tokens'] / max(1, stats['total_tokens'])) * 100:.1f}%)
 
 Metadata: {json.dumps(stats['metadata'], indent=2)}
 """
@@ -604,6 +604,10 @@ Tip: Use list_documents() to see all documents.
         warnings.append("Warning: File sync metadata deletion was not confirmed.")
 
     storage_summary = "Cleared from:\n" + "\n".join(cleared_items)
+    # The number of documents in other scopes is not the business of the caller.
+    remaining = _scope_filtered_file_ids(
+        list(collect_file_ids(context["compressor"].chunks.keys())), args
+    )
     if warnings:
         storage_summary += "\n" + "\n".join(warnings)
 
@@ -612,10 +616,9 @@ Tip: Use list_documents() to see all documents.
 
 File ID: {file_id}
 Nodes removed: {node_count}
-Memory freed: ~{node_count * 2}KB (estimated)
 
 {storage_summary}
 
-Remaining documents: {len(collect_file_ids(context["compressor"].chunks.keys()))}
+Remaining documents: {len(remaining)}
 Tip: Use list_documents() to see them.
 """

@@ -417,6 +417,7 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
                 query,
                 scoped_file_id,
                 top_k,
+                file_filter=file_filter,
             )
             _ranker_score_type = _fallback_score_type
         search_results = _scope_filtered_results(raw_results, args)
