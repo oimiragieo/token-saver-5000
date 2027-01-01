@@ -1,20 +1,21 @@
-"""SSRF-hardened URL fetcher for ingest_context file_url parameter.
+"""Downloads the document that the file_url argument of ingest_context names.
 
-Implements 8 mitigations against Server-Side Request Forgery (SSRF):
-  1. HTTPS-ONLY — rejects any non-https scheme
-  2. BLOCKED HOSTNAMES — denies metadata endpoints, *.internal TLD, bare 'metadata'
-  3. PUBLIC IP ONLY — blocks RFC1918, loopback, link-local, IPv6-private after DNS resolution
-     (includes IPv4-mapped IPv6 normalisation — ::ffff:127.0.0.1 collapses to 127.0.0.1)
-  4. DNS REBINDING — re-resolves after pre-connect check; rejects if IP set changes,
-     then PINS the validated IP into the connection (URL host -> IP + sni_hostname) so
-     httpx performs no third connect-time resolution an attacker could rebind (TOCTOU close)
-  5. NO REDIRECTS — follow_redirects=False
-  6. SIZE CAP — 10 MB hard limit checked via Content-Length header + streaming counter
-  7. TIMEOUT — connect=10s, read=30s
-  8. CONTENT-TYPE ALLOWLIST — text/*, application/json, application/xml, application/yaml, application/x-yaml
+The URL comes from the client, so the module protects the internal network against server-side
+request forgery (SSRF):
 
-Address classification is shared through the stdlib-only src.outbound_address_policy.
-Hostname rules, error contracts, DNS checks and transport behavior remain local.
+1. Only HTTPS URLs are allowed.
+2. Hostnames of metadata services and the ``.internal`` domain are blocked.
+3. All addresses of the host must be public. An IPv6 address that contains an IPv4 address is
+   checked as the IPv4 address.
+4. The host is resolved twice, and the addresses must be the same. The connection then uses the
+   checked address, so that the HTTP client does not resolve the name again.
+5. Redirects are not followed.
+6. Responses are limited to 10 MB. Both the Content-Length header and the received bytes are
+   checked.
+7. Connecting, reading and the whole request have time limits.
+8. Only text, JSON, XML and YAML content types are accepted.
+
+``src.outbound_address_policy`` decides which addresses are public.
 """
 
 import asyncio
@@ -27,10 +28,6 @@ from typing import Optional
 import httpx
 
 from .outbound_address_policy import normalize_address, rejection_reason
-
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
 
 _MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -47,29 +44,22 @@ _DNS_RESOLVE_TIMEOUT_S = 5.0
 _FETCH_TOTAL_TIMEOUT_S = 30.0
 _DNS_SLOTS = BoundedSemaphore(8)
 
-# Vendored from api/app/services/url_validator.py — _METADATA_HOSTNAMES
-# Plus bare 'metadata' hostname used by some cloud environments.
 _BLOCKED_HOSTNAMES: frozenset[str] = frozenset(
     {
-        "169.254.169.254",  # AWS/GCP/Azure IMDS endpoint
-        "169.254.169.254.nip.io",  # nip.io wildcard bypass
-        "metadata.google.internal",  # GCP metadata server
-        "metadata.aws.internal",  # AWS metadata server
-        "metadata",  # bare hostname (some private clouds)
+        "169.254.169.254",  # Metadata service of AWS, Google Cloud and Azure
+        "169.254.169.254.nip.io",  # Public DNS name that resolves to the same address
+        "metadata.google.internal",
+        "metadata.aws.internal",
+        "metadata",
     }
 )
 
 
-# ---------------------------------------------------------------------------
-# Error class
-# ---------------------------------------------------------------------------
-
-
 class URLFetchError(Exception):
-    """Raised when URL fetching fails due to SSRF mitigation or network error.
+    """Raised when a URL is not allowed or cannot be downloaded.
 
     Attributes:
-        code: Machine-readable error code for upstream handlers.
+        code: Error code for the caller.
     """
 
     def __init__(self, message: str, code: str) -> None:
@@ -77,56 +67,48 @@ class URLFetchError(Exception):
         self.code = code
 
 
-# ---------------------------------------------------------------------------
-# Private transport adapters
-# ---------------------------------------------------------------------------
+# --- Address checks ---
 
 
 def _normalize_ip_address(ip_str: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
-    """Return an ip_address object, collapsing IPv4-mapped IPv6 to pure IPv4.
+    """Return the address object. An IPv4-mapped IPv6 address becomes an IPv4 address.
 
-    ::ffff:127.0.0.1 maps to 127.0.0.1 so is_loopback() fires correctly.
-    Without this normalisation, ipaddress.ip_address('::ffff:127.0.0.1').is_loopback
-    returns False (Python stdlib bug-by-design).
+    Python does not treat ``::ffff:127.0.0.1`` as a loopback address, so it must be converted before
+    the check.
     """
     return normalize_address(ipaddress.ip_address(ip_str))
 
 
 def _is_private_ip(addr: str) -> bool:
-    """Return True if *addr* resolves to a private/reserved IP address.
-
-    Handles IPv4-mapped IPv6 by normalising first.
-    """
+    """Check whether an address is not public."""
     try:
         ip = _normalize_ip_address(addr)
     except ValueError:
-        # addr is a hostname — not expected here but treat as non-private
+        # Not an IP address
         return False
 
     return rejection_reason(ip) is not None
 
 
 def _is_blocked_hostname(host: str) -> bool:
-    """Return True if *host* is an explicitly blocked metadata/internal hostname.
+    """Check whether a hostname belongs to a metadata service or an internal network.
 
-    Blocks:
-    - Any host in _BLOCKED_HOSTNAMES (exact match, case-insensitive, trailing-dot normalized)
-    - Any host with a .internal TLD (covers Fly.io internal networking and GCP)
+    This covers _BLOCKED_HOSTNAMES and the ``.internal`` domain, which cloud providers use for
+    internal names. Case and a trailing dot are ignored.
     """
     lower = host.lower().rstrip(".")
     if lower in _BLOCKED_HOSTNAMES:
         return True
-    # Block *.internal TLD — Fly.io, GCP, and most private-cloud internal DNS zones
     if lower.endswith(".internal") or lower == "internal":
         return True
     return False
 
 
 def _resolve_host(host: str) -> set[str]:
-    """DNS-resolve *host* and return the set of IP address strings.
+    """Return the IP addresses of a host.
 
     Raises:
-        URLFetchError(code="private_ip") if DNS resolution fails.
+        URLFetchError(code="private_ip"): If the host cannot be resolved.
     """
     try:
         results = socket.getaddrinfo(host, None)
@@ -139,10 +121,10 @@ def _resolve_host(host: str) -> set[str]:
 
 
 def _check_resolved_ips(host: str, ips: set[str]) -> None:
-    """Raise URLFetchError if any IP in *ips* is private/reserved.
+    """Check that all addresses are public.
 
     Raises:
-        URLFetchError(code="private_ip") if any address is private.
+        URLFetchError(code="private_ip"): If an address is not public.
     """
     for ip_addr in ips:
         if _is_private_ip(ip_addr):
@@ -154,13 +136,11 @@ def _check_resolved_ips(host: str, ips: set[str]) -> None:
 
 
 def _resolve_and_check_host(host: str) -> set[str]:
-    """DNS-resolve *host*, assert all IPs are public, return the IP set.
-
-    Returns the resolved IP set for use in the optional DNS-rebinding check.
+    """Return the IP addresses of a host after checking that all of them are public.
 
     Raises:
-        URLFetchError(code="private_ip") if any resolved IP is private/reserved or
-        DNS resolution fails.
+        URLFetchError(code="private_ip"): If an address is not public or the host cannot be
+            resolved.
     """
     ips = _resolve_host(host)
     _check_resolved_ips(host, ips)
@@ -168,15 +148,14 @@ def _resolve_and_check_host(host: str) -> set[str]:
 
 
 def _check_dns_rebinding(host: str, first_ips: set[str]) -> None:
-    """Re-resolve *host* and raise if the IP set has changed (DNS rebinding).
+    """Resolve the host again and check that the addresses are the same.
 
-    Attackers can make a hostname resolve to a public IP during the check, then
-    switch the DNS record to 127.0.0.1 just before the actual connection is made.
-    A second resolution with comparison catches this race.
+    An attacker can change the DNS record after the first check to make the server connect to an
+    internal address.
 
     Raises:
-        URLFetchError(code="dns_rebinding") if IPs changed between resolutions.
-        URLFetchError(code="private_ip") if second resolution yields a private IP.
+        URLFetchError(code="dns_rebinding"): If the addresses changed.
+        URLFetchError(code="private_ip"): If a new address is not public.
     """
     second_ips = _resolve_host(host)
     _check_resolved_ips(host, second_ips)
@@ -192,33 +171,23 @@ def _check_dns_rebinding(host: str, first_ips: set[str]) -> None:
 def _pin_request(
     url: str, host: str, validated_ips: set[str]
 ) -> tuple[httpx.URL, dict[str, str], dict[str, str]]:
-    """Pin the connection to a validated IP, preserving Host + TLS SNI (mitigation 4b).
+    """Build a request that connects to a checked IP address.
 
-    Rewrites the URL host to a deterministic validated IP so httpx connects to the exact
-    IP that passed the SSRF check. There is NO third DNS resolution at connect time, which
-    closes the DNS-rebinding TOCTOU: the gap between ``_check_dns_rebinding`` (resolution #2)
-    and httpx's own connect-time resolution (#3) an attacker could rebind through.
+    The URL contains the address instead of the hostname. Otherwise the HTTP client would resolve
+    the name again, and the result could be a different address.
 
-    The original hostname is preserved for:
-      - the ``Host`` header (virtual-host routing), and
-      - the TLS SNI + certificate hostname check, via httpx's ``sni_hostname`` request
-        extension — so certificate verification still targets the real hostname, not the IP.
-        A naive URL-host->IP rewrite WITHOUT ``sni_hostname`` would break TLS verification
-        (cert is issued for the hostname, not the IP) or, worse, weaken it.
+    The hostname is still sent in the ``Host`` header. The ``sni_hostname`` extension of httpx makes
+    TLS verify the certificate for the hostname and not for the address. It must be a ``str``,
+    because the ``ssl`` module does not accept bytes.
 
-    ``sni_hostname`` is a ``str`` because httpcore forwards it to the stdlib ssl
-    ``server_hostname`` argument, which rejects bytes.
-
-    Returns ``(pinned_url, headers, extensions)`` for
-    ``client.stream("GET", pinned_url, headers=headers, extensions=extensions)``.
+    Returns:
+        (pinned_url, headers, extensions) for ``httpx.AsyncClient.stream``
     """
-    pinned_ip = sorted(validated_ips)[0]  # deterministic across processes
+    pinned_ip = sorted(validated_ips)[0]  # The same address on every call
     parsed = httpx.URL(url)
     pinned_url = parsed.copy_with(host=pinned_ip)
-    port = parsed.port  # None for the default port (443/80); the int otherwise
-    # Bracket an IPv6-literal host so the Host authority is well-formed (RFC 3986
-    # host = IP-literal in brackets): [::1]:8443, not ::1:8443. A ':' in host
-    # reliably means IPv6 — DNS hostnames never contain colons.
+    port = parsed.port  # None for the default port
+    # An IPv6 address needs brackets in the Host header. Hostnames never contain a colon.
     header_host = f"[{host}]" if ":" in host else host
     host_header = f"{header_host}:{port}" if port else header_host
     headers = {"Host": host_header}
@@ -229,7 +198,11 @@ def _pin_request(
 
 
 async def _run_dns(function, *args):
-    """Observe DNS in a bounded daemon lane; cancellation does not free a running slot."""
+    """Run a DNS lookup in a separate thread and wait for the result.
+
+    A lookup cannot be interrupted. It keeps its slot until it ends, even if the caller stops
+    waiting.
+    """
     slots = _DNS_SLOTS
     if not slots.acquire(blocking=False):
         raise URLFetchError("DNS observation capacity is exhausted.", code="timeout")
@@ -252,7 +225,7 @@ async def _run_dns(function, *args):
             try:
                 loop.call_soon_threadsafe(publish, *outcome)
             except RuntimeError:
-                pass  # The originating loop may have closed after caller cancellation.
+                pass  # The event loop was closed while the lookup was running.
         finally:
             slots.release()
 
@@ -274,25 +247,28 @@ async def _stream_response_body(
     deadline: float,
     total_timeout_s: float,
 ) -> tuple[bytes, str]:
-    """Open the HTTP stream, validate headers, and read the raw body within *deadline*."""
+    """Send the request, check the response and read the body before the deadline.
+
+    Returns:
+        (body, encoding)
+    """
     async with client.stream(
         "GET", request_url, headers=headers, extensions=extensions
     ) as response:
-        # --- Mitigation 5: NO REDIRECTS — reject 3xx ---
+        # Redirects could lead to an internal address.
         if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
             raise URLFetchError(
                 f"Redirects are not followed. Got HTTP {response.status_code} from '{url}'.",
                 code="redirect_blocked",
             )
 
-        # Surface non-2xx as generic errors (not an SSRF mitigation, but good hygiene)
         if response.status_code < 200 or response.status_code >= 300:
             raise URLFetchError(
                 f"HTTP {response.status_code} from '{url}'.",
                 code="private_ip",
             )
 
-        # --- Mitigation 8: CONTENT-TYPE ALLOWLIST & NO COMPRESSED RESPONSES ---
+        # A compressed response could expand beyond the size limit.
         content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if content_encoding != "identity":
             raise URLFetchError(
@@ -301,7 +277,7 @@ async def _stream_response_body(
             )
 
         content_type = response.headers.get("content-type", "")
-        # Strip parameters (e.g. "text/html; charset=utf-8" → "text/html")
+        # Remove parameters such as "charset=utf-8".
         ct_base = content_type.split(";")[0].strip().lower()
         if not any(ct_base.startswith(p) for p in _ALLOWED_CONTENT_TYPE_PREFIXES):
             raise URLFetchError(
@@ -311,7 +287,6 @@ async def _stream_response_body(
                 code="content_type_not_allowed",
             )
 
-        # --- Mitigation 6a: SIZE CAP — Content-Length header pre-check (fast reject) ---
         content_length_header = response.headers.get("content-length")
         if content_length_header is not None:
             try:
@@ -323,13 +298,10 @@ async def _stream_response_body(
                         code="too_large",
                     )
             except ValueError:
-                pass  # Malformed header — the streaming counter below still bounds us
+                pass  # The size of the body is checked below.
 
-        # --- Mitigation 6b: SIZE CAP — raw streaming byte counter (bounds memory, no decompression) ---
-        # Use aiter_raw() so no transparent Content-Encoding decompression runs
-        # before the byte cap is enforced. MockTransport responses constructed
-        # with literal `content=b"..."` arrive already materialized on `_content`
-        # with `is_stream_consumed=True`, so handle that in-memory test shape too.
+        # aiter_raw() does not decompress the data, so the limit applies to the received bytes.
+        # A response of httpx.MockTransport can already contain the whole body.
         if response.is_stream_consumed and hasattr(response, "_content"):
             raw_content = response._content
             if len(raw_content) > _MAX_BYTES:
@@ -357,14 +329,11 @@ async def _stream_response_body(
                     )
                 chunks.append(chunk)
             body_bytes = b"".join(chunks)
-        # Charset comes from the Content-Type header (available without the body).
         encoding = response.encoding or "utf-8"
         return body_bytes, encoding
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
+# --- Download ---
 
 
 async def fetch_url(
@@ -374,31 +343,25 @@ async def fetch_url(
     _transport: Optional[httpx.AsyncBaseTransport] = None,
     _skip_dns: Optional[bool] = None,
 ) -> str:
-    """Fetch *url* with SSRF hardening and return the response body as text.
-
-    The ``_transport`` parameter is for testing only (allows MockTransport injection).
+    """Download a URL and return the body as text.
 
     Args:
-        url: The URL to fetch. Must use https scheme.
-        timeout_s: Overall timeout in seconds including DNS and body reads.
-        _transport: Optional httpx transport override (test hook only). When set, DNS
-            resolution + IP pinning are skipped by default (the mock has no real socket).
-        _skip_dns: Test hook to force-enable or force-disable DNS resolution + IP pinning
-            independent of ``_transport``. When ``None`` (default) it follows
-            ``_transport is not None``. Pass ``False`` alongside a capturing ``_transport``
-            to exercise the pin path (resolve -> validate -> rewrite URL to IP + sni_hostname)
-            without a real network call.
+        url: HTTPS URL to download.
+        timeout_s: Time limit in seconds for the whole request, including DNS lookups.
+        _transport: httpx transport for tests. It also disables the DNS lookups and the use of the
+            checked address, unless ``_skip_dns`` is ``False``.
+        _skip_dns: Whether tests disable the DNS lookups (default: if ``_transport`` is set).
 
     Returns:
-        The response body decoded as UTF-8 text (or best-effort charset decoding).
+        Body of the response, decoded with its charset or as UTF-8.
 
     Raises:
-        URLFetchError: If any SSRF mitigation is triggered or a network error occurs.
+        URLFetchError: If the URL is not allowed or the download fails.
     """
     total_timeout_s = _FETCH_TOTAL_TIMEOUT_S if timeout_s is None else float(timeout_s)
     deadline = time.monotonic() + total_timeout_s
     task = asyncio.create_task(_fetch_url(url, total_timeout_s, deadline, _transport, _skip_dns))
-    # asyncio.wait_for can swallow an external cancellation on Python 3.10.
+    # asyncio.wait_for can lose a cancellation by the caller on Python 3.10.
     try:
         done, _ = await asyncio.wait({task}, timeout=total_timeout_s)
         if not done:
@@ -420,7 +383,6 @@ async def _fetch_url(
     _transport: Optional[httpx.AsyncBaseTransport],
     _skip_dns: Optional[bool],
 ) -> str:
-    # --- Mitigation 1: HTTPS-ONLY ---
     from urllib.parse import urlparse
 
     parsed = urlparse(url)
@@ -449,7 +411,6 @@ async def _fetch_url(
             code="private_ip",
         )
 
-    # --- Mitigation 2: BLOCKED HOSTNAMES (pre-DNS, hostname-level check) ---
     if _is_blocked_hostname(host):
         raise URLFetchError(
             f"Host '{host}' is a blocked metadata or internal-network hostname. "
@@ -457,13 +418,10 @@ async def _fetch_url(
             code="blocked_hostname",
         )
 
-    # --- Mitigations 3 + 4: PUBLIC IP ONLY + DNS REBINDING + PIN ---
-    # Skip DNS resolution + pinning when a mock transport is injected (unit tests),
-    # unless a test explicitly forces it via _skip_dns=False.
     skip_dns = _skip_dns if _skip_dns is not None else (_transport is not None)
     first_ips: Optional[set[str]] = None
     if not skip_dns:
-        # Bound each lookup as well as the full fetch.
+        # Each lookup has its own time limit within the limit of the whole request.
         try:
             first_ips = await asyncio.wait_for(
                 _run_dns(_resolve_and_check_host, host),
@@ -475,26 +433,20 @@ async def _fetch_url(
                 code="timeout",
             ) from exc
 
-    # --- Build client ---
     client_kwargs: dict = {
-        "follow_redirects": False,  # Mitigation 5: NO REDIRECTS
-        "timeout": _TIMEOUT,  # Mitigation 7: TIMEOUT
-        "trust_env": False,  # Ignore HTTP(S)_PROXY / ALL_PROXY env vars
+        "follow_redirects": False,
+        "timeout": _TIMEOUT,
+        "trust_env": False,  # A proxy from the environment would resolve the host itself.
     }
     if _transport is not None:
         client_kwargs["transport"] = _transport
 
     async with httpx.AsyncClient(**client_kwargs) as client:
-        # --- Mitigation 4: DNS REBINDING — second resolution just before connect ---
-        # --- Mitigation 4b: PIN the validated IP into the request so httpx does not
-        #     perform its own (rebind-able) third resolution at connect time. The URL
-        #     host becomes the validated IP; the original hostname is preserved for the
-        #     Host header and the TLS SNI/certificate check (sni_hostname extension).
         request_url: httpx.URL | str = url
         request_headers: dict[str, str] = {"Accept-Encoding": "identity"}
         request_extensions: Optional[dict[str, str]] = None
         if not skip_dns and first_ips is not None:
-            # Second resolution (rebind check) — bounded off the event loop (#219).
+            # Check the addresses again shortly before the connection.
             try:
                 await asyncio.wait_for(
                     _run_dns(_check_dns_rebinding, host, first_ips),
@@ -535,7 +487,6 @@ async def _fetch_url(
                 code="private_ip",
             ) from exc
 
-    # Decode: prefer charset from Content-Type, fall back to UTF-8 replacement.
     try:
         return body_bytes.decode(encoding)
     except (UnicodeDecodeError, LookupError):

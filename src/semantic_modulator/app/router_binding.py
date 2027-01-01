@@ -1,4 +1,4 @@
-"""MCP router binding helper for server protocol registration."""
+"""Registers the tool, prompt and resource handlers with an MCP server."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from src.metrics import get_metrics
 from src.response_formatter import ResponseFormatter
 from src.semantic_modulator.app.contract_validation import validate_contract_keys
 
-# Module-level formatter instance (lazy singleton).
 _formatter: ResponseFormatter | None = None
 
 
@@ -28,7 +27,7 @@ def _get_formatter() -> ResponseFormatter:
 
 
 def _format_result(result: Any, tool_name: str) -> tuple[str, bool]:
-    """Format structured payloads once and retain the handler's error signal."""
+    """Return the response text and whether the tool failed."""
     payload = result
     if isinstance(result, str):
         try:
@@ -46,7 +45,7 @@ def _format_result(result: Any, tool_name: str) -> tuple[str, bool]:
 
 
 class BindRequest(TypedDict):
-    """Router binding request envelope."""
+    """Arguments of bind_mcp_handlers."""
 
     server: Any
     tooling: Any
@@ -77,7 +76,7 @@ def bind_mcp_handlers(
     logger: Any,
     text_content_cls: Any,
 ) -> None:
-    """Bind list-tools and call-tool handlers to an MCP server instance."""
+    """Register the tool, prompt and resource handlers with an MCP server."""
     request = validate_bind_request_map(
         {
             "server": server,

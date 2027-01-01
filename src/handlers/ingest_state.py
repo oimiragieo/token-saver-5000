@@ -99,9 +99,9 @@ async def save_document(context: HandlerContext, scoped_file_id: str) -> bool:
         logger.error(f"Failed to persist {scoped_file_id}: {e}")
         return False
     if persisted:
-        logger.info(f"[OK] Persisted document {scoped_file_id}")
+        logger.info(f"Persisted document {scoped_file_id}")
     else:
-        logger.warning(f"[WARN]  Failed to persist {scoped_file_id}, will be lost on restart")
+        logger.warning(f"Failed to persist {scoped_file_id}. It will be lost on restart.")
     return persisted
 
 
@@ -130,7 +130,6 @@ async def record_source(
     """
     context["sync_manager"].register_file(scoped_file_id, file_path, text)
     try:
-        # v0.8.0 audit fix: use async wrapper to avoid blocking event loop
         await context["version_manager"].add_version_async(
             doc_id=scoped_file_id,
             content=text,
@@ -143,9 +142,9 @@ async def record_source(
                 "compression_ratio": skeleton.compression_ratio,
             },
         )
-        logger.info(f"[OK] Registered version history for {scoped_file_id}")
+        logger.info(f"Registered version history for {scoped_file_id}")
     except Exception as e:
-        logger.warning(f"[WARN]  Failed to save version history for {scoped_file_id}: {e}")
+        logger.warning(f"Failed to save version history for {scoped_file_id}: {e}")
 
 
 async def save_sync_metadata(context: HandlerContext) -> bool:
@@ -159,9 +158,9 @@ async def save_sync_metadata(context: HandlerContext) -> bool:
         logger.error(f"Failed to save file sync metadata: {e}")
         return False
     if saved:
-        logger.info(f"[OK] Saved file sync metadata for {len(metadata)} documents")
+        logger.info(f"Saved file sync metadata for {len(metadata)} documents")
     else:
-        logger.warning("[WARN]  Failed to save file sync metadata")
+        logger.warning("Failed to save file sync metadata")
     return saved
 
 

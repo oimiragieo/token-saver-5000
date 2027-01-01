@@ -6,13 +6,12 @@ import numpy as np
 
 
 def serialize_message(msg: Any) -> Dict[str, Any]:
-    """Serialize a Message object to JSON-safe format (v0.8.0 - CWE-502 fix)."""
-    # Handle ImportanceLevel enum - store as string value
+    """Convert a Message into a dictionary that JSON can represent."""
+    # The enums are stored by value.
     importance_val = msg.importance
     if hasattr(importance_val, "value"):
-        importance_val = importance_val.value  # Enum.value -> "critical", "relevant", etc.
+        importance_val = importance_val.value
 
-    # Handle FidelityLevel enum - store as string value
     fidelity_val = getattr(msg, "intended_fidelity", None)
     if fidelity_val is not None and hasattr(fidelity_val, "value"):
         fidelity_val = fidelity_val.value
@@ -32,7 +31,6 @@ def serialize_message(msg: Any) -> Dict[str, Any]:
         "workspace_id": getattr(msg, "workspace_id", "default"),
         "session_id": getattr(msg, "session_id", "default"),
     }
-    # Handle embedding
     if hasattr(msg, "embedding") and msg.embedding is not None:
         if isinstance(msg.embedding, np.ndarray):
             safe_msg["embedding"] = msg.embedding.tolist()
@@ -42,17 +40,15 @@ def serialize_message(msg: Any) -> Dict[str, Any]:
 
 
 def deserialize_message(msg_data: Dict[str, Any]) -> Any:
-    """Deserialize JSON message back to Message object (v0.8.0 - CWE-502 fix)."""
+    """Create a Message from a dictionary. Unknown enum values become the lowest level."""
     from .afm import Message, ImportanceLevel, FidelityLevel
 
     embedding = None
     if "embedding" in msg_data and msg_data["embedding"] is not None:
         embedding = np.array(msg_data["embedding"])
 
-    # Reconstruct ImportanceLevel enum from string value
     importance_val = msg_data.get("importance", "trivial")
     if isinstance(importance_val, str):
-        # Map string values to ImportanceLevel enum
         importance_map = {
             "critical": ImportanceLevel.CRITICAL,
             "relevant": ImportanceLevel.RELEVANT,
@@ -60,7 +56,6 @@ def deserialize_message(msg_data: Dict[str, Any]) -> Any:
         }
         importance_val = importance_map.get(importance_val, ImportanceLevel.TRIVIAL)
 
-    # Reconstruct FidelityLevel enum from string value
     fidelity_val = msg_data.get("intended_fidelity", "placeholder")
     if isinstance(fidelity_val, str):
         fidelity_map = {

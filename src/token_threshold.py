@@ -1,9 +1,4 @@
-"""
-Token threshold monitoring for proactive compression suggestions.
-
-Monitors context size and recommends compression actions
-at configurable thresholds (40%, 60%, 75% of context limit).
-"""
+"""Recommendations for compression that depend on how full the context window is."""
 
 from dataclasses import dataclass, asdict
 
@@ -27,13 +22,10 @@ def check_context_budget(
     current_tokens: int,
     context_limit: int = 200_000,
 ) -> ContextBudgetResult:
-    """Check context usage against thresholds and recommend action.
+    """Classify the context usage and recommend an action.
 
-    Thresholds (percentage of context_limit):
-    - < 40%: ok (no action needed)
-    - 40-60%: warning (suggest compression)
-    - 60-75%: urgent (strongly recommend compression)
-    - >= 75%: critical (compress immediately)
+    The status is "ok" below 40%, "warning" from 40%, "urgent" from 60% and "critical" from 75% of
+    context_limit.
 
     Args:
         current_tokens: Current token usage

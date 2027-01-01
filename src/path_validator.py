@@ -1,22 +1,7 @@
-"""
-Path Validator for File Sync Operations
+"""Checks that a path from a client is inside an allowed directory (CWE-22).
 
-Prevents path traversal attacks (CWE-22) by validating file paths against
-an allowed directory whitelist. This is critical for security when accepting
-file paths from MCP tool calls.
-
-Security Features:
-- Resolves path traversal sequences (.., symlinks)
-- Validates paths are within allowed directories
-- Returns absolute paths for consistent storage
-- Detailed error messages for debugging
-
-- Refuses the engine's own data and hidden entries of the home directory
-
-Usage:
-    validator = PathValidator(allowed_base_dirs=["/home/user/documents"])
-    safe_path = validator.validate("/home/user/documents/file.txt")  # OK
-    safe_path = validator.validate("../../etc/passwd")  # ValueError
+Relative paths and symbolic links are resolved before the check. The stored documents of the server
+are always refused, and the default rules also refuse hidden entries of the home directory.
 """
 
 import logging
@@ -77,27 +62,16 @@ def default_path_validator(cwd: str, home_dir: str) -> "PathValidator":
 
 
 class PathValidator:
-    """
-    Validates file paths to prevent path traversal attacks (CWE-22).
+    """Checks that paths are inside the allowed directories.
 
-    Ensures all file paths are within allowed base directories by:
-    1. Resolving relative paths, .., and symlinks to absolute paths
-    2. Checking if the resolved path starts with an allowed base directory
-    3. Rejecting any path outside the whitelist
-
-    This prevents attacks like:
-    - Path traversal: ../../etc/passwd
-    - Symlink traversal: ln -s /etc/passwd safe.txt
-    - Absolute path injection: /etc/passwd
-
-    Args:
-        allowed_base_dirs: List of allowed base directories (default: current working directory)
+    Relative paths, ``..`` and symbolic links are resolved first, so they cannot lead outside.
 
     Example:
-        >>> validator = PathValidator(allowed_base_dirs=[os.getcwd()])
-        >>> validator.validate("docs/file.txt")  # OK - within cwd
+        >>> validator = PathValidator(allowed_base_dirs=["/home/user/project"])
+        >>> validator.validate("/home/user/project/docs/file.txt")
         '/home/user/project/docs/file.txt'
-        >>> validator.validate("../../etc/passwd")  # ValueError - outside cwd
+        >>> validator.validate("../../etc/passwd")
+        ValueError: Access denied: file_path must be within allowed directories
     """
 
     def __init__(
@@ -106,78 +80,49 @@ class PathValidator:
         is_refused: Optional[Callable[[str], bool]] = None,
     ):
         """
-        Initialize path validator with allowed base directories.
-
         Args:
-            allowed_base_dirs: List of allowed base directories
-                              None = current working directory only
-            is_refused: Optional test that refuses a resolved path inside those directories
+            allowed_base_dirs: Allowed directories (default: current working directory)
+            is_refused: Test that refuses a resolved path inside those directories
         """
         self._is_refused = is_refused
         if allowed_base_dirs is None:
-            # Default: only allow files in current working directory
             self.allowed_base_dirs = [os.getcwd()]
         else:
-            # Resolve all base dirs to absolute paths and normalize
             self.allowed_base_dirs = [
                 os.path.normpath(os.path.abspath(d)) for d in allowed_base_dirs
             ]
 
-        # Sort by length (longest first) to match most specific directories first
+        # Longer paths first, so that the most specific directory comes first
         self.allowed_base_dirs.sort(key=len, reverse=True)
 
         logger.info(
             f"PathValidator initialized with {len(self.allowed_base_dirs)} allowed directories"
         )
         for base_dir in self.allowed_base_dirs:
-            logger.debug(f"  Allowed: {base_dir}")
+            logger.debug(f"Allowed directory: {base_dir}")
 
     def validate(self, file_path: str) -> str:
-        """
-        Validate file path and return absolute path if safe.
-
-        Security checks:
-        1. Path cannot be empty
-        2. Resolve to absolute path (resolves .., symlinks)
-        3. Path must be within allowed directories
+        """Return the absolute path if it is allowed.
 
         Args:
-            file_path: Path to validate (relative or absolute)
+            file_path: Relative or absolute path
 
         Returns:
-            Absolute normalized path if valid
+            Absolute path with symbolic links resolved
 
         Raises:
-            ValueError: If path is invalid or outside allowed directories
-
-        Example:
-            >>> validator.validate("docs/file.txt")
-            '/home/user/project/docs/file.txt'
-            >>> validator.validate("../../etc/passwd")
-            ValueError: Access denied - path outside allowed directories
+            ValueError: If the path is empty, invalid or not allowed
         """
-        # Check 1: Path cannot be empty
         if not file_path or not isinstance(file_path, str):
             raise ValueError("file_path cannot be empty or non-string")
 
-        # Check 2: Resolve to absolute path
-        # This resolves:
-        # - Relative paths (./file.txt, ../file.txt)
-        # - Path traversal (.., ../..)
-        # - Symlinks (ln -s /etc/passwd safe.txt)
-        # - Redundant separators (foo//bar)
         try:
-            # os.path.realpath resolves symlinks AND converts to absolute
-            # os.path.normpath normalizes path separators and removes redundant parts
             abs_path = os.path.normpath(os.path.realpath(file_path))
         except (OSError, ValueError) as e:
             raise ValueError(
-                f"Invalid file path: {e}\n" f"Tip: Ensure the path is valid and accessible"
+                f"Invalid file path: {e}\n" f"Check that the path exists and can be read."
             ) from e
 
-        # Check 3: Path must be within allowed directories
-        # Use startswith to check if path is within allowed directory tree
-        # Note: We normalized both allowed_base_dirs and abs_path, so this is safe
         is_allowed = any(
             abs_path.startswith(base_dir + os.sep) or abs_path == base_dir
             for base_dir in self.allowed_base_dirs
@@ -186,48 +131,32 @@ class PathValidator:
         if not self.allowed_base_dirs:
             raise ValueError(
                 "Access denied: this server does not read local files\n"
-                "Tip: Send the content itself instead of a path"
+                "Send the content instead of a path."
             )
 
-        # Every tenant's documents are stored there.
+        # The data directory holds the documents of all accounts.
         in_data_dir = _is_within(abs_path, os.path.realpath(data_path()))
         if is_allowed and (in_data_dir or (self._is_refused and self._is_refused(abs_path))):
             raise ValueError(
                 "Access denied: this path holds credentials, settings or stored documents\n"
-                f"   Attempted path: {file_path}\n"
-                f"Tip: Name the directories that may be read in {ALLOWED_DIRS_VARIABLE}"
+                f"Attempted path: {file_path}\n"
+                f"Name the directories that may be read in {ALLOWED_DIRS_VARIABLE}."
             )
 
         if not is_allowed:
-            # Provide detailed error message for debugging
             allowed_str = "\n   ".join(self.allowed_base_dirs)
             raise ValueError(
                 f"Access denied: file_path must be within allowed directories\n"
-                f"   Allowed directories:\n   {allowed_str}\n"
-                f"   Attempted path: {file_path}\n"
-                f"Tip: Use relative paths or paths within the current directory"
+                f"Allowed directories:\n   {allowed_str}\n"
+                f"Attempted path: {file_path}\n"
+                f"Use a path in one of the allowed directories."
             )
 
         logger.debug(f"Path validated: {file_path} → {abs_path}")
         return abs_path
 
     def is_allowed(self, file_path: str) -> bool:
-        """
-        Check if a path is allowed without raising an exception.
-
-        This is useful for conditional logic where you want to check
-        if a path is valid without handling exceptions.
-
-        Args:
-            file_path: Path to check
-
-        Returns:
-            True if path is allowed, False otherwise
-
-        Example:
-            >>> if validator.is_allowed("docs/file.txt"):
-            ...     safe_path = validator.validate("docs/file.txt")
-        """
+        """Check whether a path is allowed without raising an exception."""
         try:
             self.validate(file_path)
             return True
@@ -235,29 +164,17 @@ class PathValidator:
             return False
 
     def get_allowed_directories(self) -> List[str]:
-        """
-        Get list of allowed base directories.
-
-        Returns:
-            List of absolute paths for allowed directories
-        """
+        """Return the absolute paths of the allowed directories."""
         return self.allowed_base_dirs.copy()
 
     def add_allowed_directory(self, directory: str) -> None:
-        """
-        Add a new allowed base directory.
-
-        This can be used to dynamically expand the allowed directories
-        during runtime (e.g., when user selects a new project folder).
+        """Allow another directory.
 
         Args:
-            directory: Directory path to add
+            directory: Path of the directory
 
         Raises:
-            ValueError: If directory doesn't exist or is invalid
-
-        Example:
-            >>> validator.add_allowed_directory("/home/user/new_project")
+            ValueError: If the directory does not exist
         """
         if not os.path.isdir(directory):
             raise ValueError(f"Directory does not exist: {directory}")
@@ -266,12 +183,11 @@ class PathValidator:
 
         if abs_dir not in self.allowed_base_dirs:
             self.allowed_base_dirs.append(abs_dir)
-            # Re-sort by length (longest first)
             self.allowed_base_dirs.sort(key=len, reverse=True)
             logger.info(f"Added allowed directory: {abs_dir}")
 
     def validate_web_url(self, url: str) -> str:
-        """Validate an HTTP(S) URL for connector ingestion."""
+        """Return the URL if a connector may use it. It must be HTTP(S) without credentials."""
         if not url or not isinstance(url, str):
             raise ValueError("url cannot be empty or non-string")
         parsed = urlparse(url)
@@ -282,7 +198,7 @@ class PathValidator:
         return url
 
     def validate_github_repo(self, repo: str) -> str:
-        """Validate GitHub repo identifier format."""
+        """Return the repository name if it has the form ``owner/repo``."""
         if not repo or not isinstance(repo, str):
             raise ValueError("repo cannot be empty or non-string")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo.strip()):
@@ -290,7 +206,7 @@ class PathValidator:
         return repo.strip()
 
     def validate_s3_bucket(self, bucket: str) -> str:
-        """Validate S3 bucket naming used by connector feeds."""
+        """Return the S3 bucket name if it is valid."""
         if not bucket or not isinstance(bucket, str):
             raise ValueError("bucket cannot be empty or non-string")
         bucket = bucket.strip()
@@ -299,17 +215,13 @@ class PathValidator:
         return bucket.strip()
 
     def remove_allowed_directory(self, directory: str) -> None:
-        """
-        Remove an allowed base directory.
+        """Stop allowing a directory.
 
         Args:
-            directory: Directory path to remove
+            directory: Path of the directory
 
         Raises:
-            ValueError: If directory is not in allowed list
-
-        Example:
-            >>> validator.remove_allowed_directory("/home/user/old_project")
+            ValueError: If the directory is not in the list
         """
         abs_dir = os.path.normpath(os.path.abspath(directory))
 

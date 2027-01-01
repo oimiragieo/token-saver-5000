@@ -1,8 +1,4 @@
-"""Tool schemas: Token Optimization (toh). Split from mcp_core.py (N2 slice 2).
-
-Each list is verbatim `Tool(...)` schema literals moved from the original
-monolithic `setup_mcp_tools`, unchanged.
-"""
+"""Schemas of the tools that estimate tokens, choose settings and report savings."""
 
 from mcp.types import Tool
 
@@ -13,17 +9,15 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="estimate_tokens",
         description=(
-            "Estimate token count for a given text using multiple methods. "
-            "Returns accurate count (tiktoken), fast estimate (bytes/4), "
-            "JSON-optimized estimate (bytes/2), and raw byte count. "
-            "Useful for budgeting context window usage before ingestion."
+            "Estimate the number of tokens in a text with several methods: tiktoken, characters "
+            "divided by 4, and characters divided by 2 for JSON. Also returns the number of bytes."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "Text to estimate token count for",
+                    "description": "Text to count",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -33,10 +27,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="configure_for_client",
         description=(
-            "Configure compression parameters for a specific LLM client or model. "
-            "Accepts a model identifier (e.g. claude-opus-4-6, gpt-4o) or explicit "
-            "context window size. Auto-tunes skeleton ratio, chunk sizes, and "
-            "fidelity defaults to maximize token efficiency for the target model."
+            "Store the model that the session uses. Returns the size of its context window and a "
+            "recommended skeleton ratio for it. The savings report uses the price of this model."
         ),
         inputSchema={
             "type": "object",
@@ -47,7 +39,9 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 },
                 "context_window_tokens": {
                     "type": "integer",
-                    "description": "Explicit context window size in tokens (overrides model lookup)",
+                    "description": (
+                        "Size of the context window in tokens (default: looked up by model)"
+                    ),
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -56,11 +50,9 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="set_compression_profile",
         description=(
-            "Set a named compression profile for the session. "
-            "Profiles bundle skeleton_ratio, fidelity, and chunk_size into presets: "
-            "minimal (max compression), summary (quick overview), balanced (default), "
-            "detailed (deep analysis), full (near-original). "
-            "Explicit parameters in subsequent tool calls override profile defaults."
+            "Store a compression profile for the session: minimal, summary, balanced (default), "
+            "detailed or full. Returns the skeleton_ratio, fidelity and chunk_size of the profile. "
+            "Pass these values to the compression tools, because they do not read the profile."
         ),
         inputSchema={
             "type": "object",
@@ -68,7 +60,9 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 "profile_name": {
                     "type": "string",
                     "enum": ["minimal", "summary", "balanced", "detailed", "full"],
-                    "description": "Compression profile to activate",
+                    "description": (
+                        "Profile, from minimal (shortest output) to full (almost the original)"
+                    ),
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -78,9 +72,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="get_compression_profile",
         description=(
-            "Get the active compression profile for the session. "
-            "Returns the profile name and its parameter values "
-            "(skeleton_ratio, fidelity, chunk_size)."
+            "Return the compression profile of the session with its skeleton_ratio, fidelity and "
+            "chunk_size."
         ),
         inputSchema={
             "type": "object",
@@ -92,28 +85,27 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="compress_meta_tokens",
         description=(
-            "[COMPRESS] Lossless meta-token compression (arXiv 2506.00307). "
-            "Finds repeated token subsequences and replaces them with compact "
-            "dictionary symbols (§1, §2, …). Fully reversible. "
-            "Best for repetitive text with recurring phrases. "
-            "Returns compressed_text, dictionary, and token savings."
+            "Replace repeated phrases in a text with symbols (§1, §2, …) and add a dictionary that "
+            "explains them. The original text can be restored exactly. Use it for text that "
+            "repeats the same phrases often. Returns compressed_text, the dictionary and the "
+            "number of saved tokens."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "Text to compress using meta-token substitution",
+                    "description": "Text to compress",
                 },
                 "min_length": {
                     "type": "integer",
-                    "description": "Minimum n-gram length to substitute (default: 2)",
+                    "description": "Minimum number of words in a phrase (default: 2)",
                     "default": 2,
                     "minimum": 2,
                 },
                 "min_frequency": {
                     "type": "integer",
-                    "description": "Minimum occurrence count for substitution (default: 2)",
+                    "description": "Minimum number of times that a phrase occurs (default: 2)",
                     "default": 2,
                     "minimum": 2,
                 },
@@ -130,17 +122,16 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="recommend_compression",
         description=(
-            "[ADVISE] Recommend the optimal compression profile for a document. "
-            "Simulates each profile, predicts quality (entity retention + coverage), "
-            "and returns the most compressed profile meeting your quality floor. "
-            "Useful before ingesting to choose between minimal/summary/balanced/detailed/full."
+            "Recommend a compression profile for a text before you ingest it. Predicts the quality "
+            "of each profile from the names and sentences that it keeps, and returns the one with "
+            "the shortest output that meets quality_floor."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "Text to evaluate compression profiles for",
+                    "description": "Text to evaluate",
                 },
                 "quality_floor": {
                     "type": "number",
@@ -151,7 +142,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 },
                 "query": {
                     "type": "string",
-                    "description": "Optional query for relevance-aware quality scoring",
+                    "description": "Query whose answer the compressed text should keep",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -161,14 +152,13 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="recover_session",
         description=(
-            "Recover session state after conversation compaction. "
-            "Returns a compact summary of all prior ingestions, configurations, "
-            "and tool calls for the given session."
+            "Return the ingested files, settings and tool calls of a session. Use it to continue "
+            "after the conversation was compacted."
         ),
         inputSchema={
             "type": "object",
             "properties": {
-                "session_id": {"type": "string", "description": "Session ID to recover"},
+                "session_id": {"type": "string", "description": "ID of the session"},
                 **SCOPE_PROPERTIES,
             },
         },
@@ -176,21 +166,20 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="filter_cli_output",
         description=(
-            "Filter CLI command output to reduce token usage. "
-            "Auto-detects command type (git, pytest, npm, lint, etc.) and applies "
-            "optimal filtering strategy. Strips ANSI codes, extracts stats, groups "
-            "errors, removes progress bars."
+            "Shorten the output of a command. Detects the type of the command, such as git, "
+            "pytest, npm or a linter, and keeps the results and errors. Removes ANSI codes and "
+            "progress bars."
         ),
         inputSchema={
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "Raw CLI output to filter"},
+                "text": {"type": "string", "description": "Output of the command"},
                 "command_hint": {
                     "type": "string",
                     "description": (
-                        "Optional hint: git_diff, git_status, test_output, "
-                        "install_output, lint_output, json_output, ansi_output, "
-                        "progress_output, tree_output, log_output"
+                        "Type of the output, if known: git_diff, git_status, test_output, "
+                        "install_output, lint_output, json_output, ansi_output, progress_output, "
+                        "tree_output, log_output"
                     ),
                 },
                 **SCOPE_PROPERTIES,
@@ -201,17 +190,16 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="get_savings_report",
         description=(
-            "Get a detailed report of token savings for this session. "
-            "Shows total tokens saved, dollars saved, compression ratios, "
-            "and a breakdown by tool. Costs are estimates from the list price of input tokens. "
-            "A monthly projection is included after 24 hours of data."
+            "Return the token savings of this session, the estimated cost savings, the compression "
+            "ratios and the values for each tool. Costs are estimates from the list price of input "
+            "tokens. A monthly projection is included after 24 hours of data."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "model": {
                     "type": "string",
-                    "description": "Model for cost calculation (default: from session config)",
+                    "description": "Model whose price is used (default: the model of the session)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -220,9 +208,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="get_savings_inline",
         description=(
-            "Get a compact one-line savings summary. "
-            "Embed this in other tool responses to show real-time savings. "
-            "Example: 'Saved 3,400 tokens ($0.01) across 12 operations'"
+            "Return the token savings of this session in one line. Example: 'Saved 3,400 tokens "
+            "($0.01) across 12 operations'"
         ),
         inputSchema={
             "type": "object",
@@ -234,10 +221,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="advise_cache_strategy",
         description=(
-            "Get the optimal prompt caching strategy for your model. "
-            "Each LLM provider handles caching differently -- Anthropic uses explicit markers, "
-            "OpenAI is automatic, Gemini has implicit+explicit modes. "
-            "Returns specific tips for maximizing cache hits and cost savings."
+            "Explain how to use prompt caching with a model. Returns the type of caching, the "
+            "minimum prefix size, the discount and tips for the provider."
         ),
         inputSchema={
             "type": "object",
@@ -256,25 +241,22 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="generate_structural_summary",
         description=(
-            "Generate a compact structural outline of a code file. "
-            "Extracts imports, class definitions, and function signatures (with type hints). "
-            "Replaces function bodies with `...`. Achieves ~80-90% token reduction while "
-            "preserving the full API surface. Ideal for codebase exploration, "
-            "API discovery, and context-window-efficient code review. "
-            "Supports Python (AST-based) and other languages (regex fallback)."
+            "Return an outline of a source file with its imports, classes and function signatures. "
+            "Function bodies are replaced with `...`. Python files are parsed, and other languages "
+            "are read with regular expressions."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "Source code text to summarize",
+                    "description": "Source code",
                 },
                 "file_path": {
                     "type": "string",
                     "description": (
-                        "Optional file path (used to detect language from extension "
-                        "and to label the output header)"
+                        "Path of the file. Its extension selects the language, and the outline "
+                        "shows it."
                     ),
                 },
                 **SCOPE_PROPERTIES,
@@ -285,18 +267,17 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="detect_dead_code",
         description=(
-            "Detect Python files in a directory that are never imported by other files. "
-            "Uses regex-based import graph analysis to identify unreachable modules. "
-            "Entry points (main.py, server.py, __init__.py, test_*.py, etc.) are always "
-            "considered live. Returns dead file list with estimated token savings -- "
-            "useful for excluding dead code before compression to reduce noise."
+            "List the Python files in a directory that no other file imports, and the number of "
+            "tokens in them. Entry points such as main.py, server.py and __init__.py and test "
+            "files always count as used. Imports are found with regular expressions, so check a "
+            "file before you delete it."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "directory": {
                     "type": "string",
-                    "description": "Directory path to scan for Python files (scans recursively)",
+                    "description": "Directory to scan, including its subdirectories",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -325,20 +306,19 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="list_tee_entries",
         description=(
-            "List recent tee entries with metadata. "
-            "Shows what original content has been preserved for recovery. "
-            "Filter by source (cli_optimizer, proxy, compression)."
+            "List the saved originals of shortened outputs, without their text. Use "
+            "get_original_output to read one of them."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "limit": {
                     "type": "integer",
-                    "description": "Max entries to return (default 20)",
+                    "description": "Maximum number of entries (default: 20)",
                 },
                 "source": {
                     "type": "string",
-                    "description": "Filter by source: cli_optimizer, proxy, compression",
+                    "description": "Show only entries from this source, for example cli_optimizer",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -347,8 +327,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="tee_store_stats",
         description=(
-            "Get tee store statistics: entry count, total size, mode, thresholds. "
-            "Use to monitor tee storage usage."
+            "Return the number and total size of the saved originals, and the settings of the "
+            "store."
         ),
         inputSchema={
             "type": "object",
@@ -361,9 +341,9 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="manage_context",
         description=(
-            "Dynamic Tool Output Control (DTOC): hide verbose tool outputs behind compact "
-            "[CTX_HIDDEN ...] handles or restore exact SHA-256-verified originals with "
-            "honest SavingsTracker expansion debits."
+            "Hide long tool outputs behind short [CTX_HIDDEN ...] handles, or restore them. A "
+            "SHA-256 checksum verifies each restored original. Restored tokens are subtracted in "
+            "the savings report."
         ),
         inputSchema={
             "type": "object",
@@ -373,13 +353,13 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                     "type": "array",
                     "maxItems": 100,
                     "items": {"type": "string", "minLength": 1, "maxLength": 256},
-                    "description": "Context keys to restore to full visibility",
+                    "description": "Keys of the outputs to restore",
                 },
                 "disable": {
                     "type": "array",
                     "maxItems": 100,
                     "items": {"type": "string", "minLength": 1, "maxLength": 256},
-                    "description": "Context keys to hide behind compact handles",
+                    "description": "Keys of the outputs to hide",
                 },
                 "workspace_id": {
                     "type": "string",

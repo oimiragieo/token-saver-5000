@@ -1,17 +1,7 @@
-"""
-Code Compression Adapter - Unified Interface for Text and Code Compression
+"""Common interface of the text compressor and the code compressor.
 
-This adapter provides transparent routing between SemanticCompressor (text) and
-CodeSemanticCompressor (code) based on file type detection. It presents a unified
-interface to handlers while leveraging AST-aware chunking for code files.
-
-Key Features:
-- Lazy loading of CodeBERT model (~400MB) on first code file
-- Automatic file type detection based on extension
-- Graceful fallback to text model if code model fails
-- Unified node ID namespace for persistence compatibility
-
-v0.9.0 - Programmer UX Improvements
+Files with a known source code extension go to CodeSemanticCompressor, and everything else goes to
+SemanticCompressor. Code files use the text compressor if the code model cannot be loaded.
 """
 
 import asyncio
@@ -33,7 +23,7 @@ from .similarity import cosine_similarity
 logger = logging.getLogger(__name__)
 
 
-# Code file extensions that should use CodeSemanticCompressor
+# Extensions of the files that CodeSemanticCompressor handles.
 CODE_EXTENSIONS = {
     ".py",
     ".pyw",  # Python
@@ -67,11 +57,7 @@ CODE_EXTENSIONS = {
 
 @dataclass
 class AdapterNode:
-    """
-    Unified node representation that wraps both SemanticNode and CodeChunk.
-
-    Provides consistent interface for handlers regardless of source compressor.
-    """
+    """Common form of SemanticNode and CodeChunk."""
 
     node_id: str
     text: str  # 'text' for SemanticNode, 'code' for CodeChunk
@@ -80,7 +66,7 @@ class AdapterNode:
     metadata: Dict[str, Any]
     source_type: str  # 'text' or 'code'
 
-    # Code-specific fields (None for text nodes)
+    # Set for code nodes only
     chunk_type: Optional[str] = None  # 'function', 'class', 'import', etc.
     name: Optional[str] = None
     docstring: Optional[str] = None
@@ -90,23 +76,10 @@ class AdapterNode:
 
 
 class CodeCompressionAdapter:
-    """
-    Unified compressor adapter that transparently routes text vs code files.
+    """Sends documents to the text or code compressor and merges their results.
 
-    This adapter provides:
-    1. Automatic file type detection based on extension
-    2. Lazy loading of CodeBERT model (~400MB) to minimize baseline RAM
-    3. Graceful fallback to text model if code model unavailable
-    4. Unified interface compatible with existing handlers
-    5. Consistent persistence format across both compressor types
-
-    Environment Variables:
-        PRELOAD_CODE_MODEL: Set to "true" to pre-load CodeBERT at startup
-
-    Usage:
-        adapter = CodeCompressionAdapter()
-        # Routes automatically based on file_path extension
-        skeleton = await adapter.ingest_file_async(text, file_id, file_path="main.py")
+    The code model (about 400 MB) is loaded with the first code file. Set the environment variable
+    PRELOAD_CODE_MODEL to "true" to load it at startup.
     """
 
     def __init__(
@@ -118,47 +91,38 @@ class CodeCompressionAdapter:
         skeleton_ratio: Union[float, str] = 0.2,
     ):
         """
-        Initialize the code compression adapter.
-
         Args:
-            text_model: Model for text compression (default: bge-small-en-v1.5)
-            code_model: Model for code compression (default: microsoft/codebert-base)
-            preload_code_model: If True, load code model immediately instead of lazily
+            text_model: Embedding model for text
+            code_model: Embedding model for code
+            preload_code_model: If True, load the code model immediately
             similarity_threshold: Minimum similarity for graph edges
-            skeleton_ratio: Fraction of nodes to include in the skeleton, or the
-                string ``"auto"`` to adapt the ratio to corpus size via
-                ``compute_adaptive_ratio`` (the production default — see
-                ServerFactoryService.code_adapter_config).
+            skeleton_ratio: Fraction of nodes to include in the skeleton, or ``"auto"`` to let
+                ``compute_adaptive_ratio`` choose it from the size of the document
         """
-        # Text compressor - always loaded
         self._text_compressor = SemanticCompressor(
             model_name=text_model,
             similarity_threshold=similarity_threshold,
             skeleton_ratio=skeleton_ratio,
         )
 
-        # Code compressor - lazy loaded
         self._code_model_name = code_model
-        self._code_similarity_threshold = 0.70  # Slightly lower for code
+        self._code_similarity_threshold = 0.70
         self._code_compressor: Optional[CodeSemanticCompressor] = None
-        self._code_model_available: Optional[bool] = None  # None = not tried, True/False = result
+        self._code_model_available: Optional[bool] = None  # None until the first attempt to load
         self._code_model_error: Optional[str] = None
 
-        # Thread pool for async operations
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="code_compress_")
 
-        # Track which file_ids use code compression
+        # Documents that the code compressor holds
         self._code_file_ids: set = set()
 
-        # Expose text compressor attributes that other modules access directly
-        # (graph_visualizer, context_window_adapter, etc.)
+        # Other modules read these attributes directly.
         self.skeleton_ratio = skeleton_ratio
         self.similarity_threshold = similarity_threshold
 
-        # Optional eager-load of CodeBERT (~400MB) — otherwise lazy via first ingest.
         env_preload = os.environ.get("PRELOAD_CODE_MODEL", "").lower() == "true"
         if preload_code_model or env_preload:
-            logger.info("Pre-warming CodeBERT model (~400MB, one-time)...")
+            logger.info("Loading the code model at startup...")
             self._load_code_compressor()
 
         logger.info(
@@ -168,15 +132,10 @@ class CodeCompressionAdapter:
             preload_code_model or env_preload,
         )
 
-    # ------------------------------------------------------------------
-    # Proxy properties and methods — CodeCompressionAdapter wraps
-    # SemanticCompressor but many modules (graph_visualizer, context
-    # window adapter, compression handlers) access compressor attributes
-    # directly.  These proxies delegate to the underlying text compressor
-    # so the adapter is a drop-in replacement everywhere.  The richer
-    # unified versions of `graphs`, `chunks`, and `file_metadata` below
-    # merge results from both the text and code compressors.
-    # ------------------------------------------------------------------
+    # --- Access to the compressors ---
+    #
+    # Other modules read compressor attributes directly, so these methods and properties pass them
+    # on. `graphs`, `chunks` and `file_metadata` merge the data of both compressors.
 
     def read_skeleton(self, file_id, **kwargs):
         return self._text_compressor.read_skeleton(file_id, **kwargs)
@@ -193,8 +152,7 @@ class CodeCompressionAdapter:
     async def diff_reingest_async(self, *args, **kwargs):
         return await self._text_compressor.diff_reingest_async(*args, **kwargs)
 
-    # Handler capability checks use inspect.getattr_static to avoid fabricating
-    # optional hooks on mocks. Expose the three live stores explicitly.
+    # Handlers look up these attributes with inspect.getattr_static, which ignores __getattr__.
     @property
     def _temporal_graph(self):
         return self._text_compressor._temporal_graph
@@ -208,19 +166,15 @@ class CodeCompressionAdapter:
         return self._text_compressor._compression_replay
 
     def __getattr__(self, name):
-        """Delegate other text-only operations to the underlying compressor."""
-        # Avoid recursion during init (before _text_compressor is set)
+        """Pass any other attribute on to the text compressor."""
+        # Prevents infinite recursion while _text_compressor is not set.
         if name == "_text_compressor":
             raise AttributeError(name)
         return getattr(self._text_compressor, name)
 
-    # =========================================================================
-    # Property Proxies - Required for handler compatibility
-    # =========================================================================
-
     @property
     def graphs(self) -> Dict[str, nx.Graph]:
-        """Unified graph storage from both compressors."""
+        """Graphs of both compressors by document."""
         result = dict(self._text_compressor.graphs)
         if self._code_compressor:
             result.update(self._code_compressor.graphs)
@@ -228,7 +182,7 @@ class CodeCompressionAdapter:
 
     @property
     def chunks(self) -> Dict[str, Union[SemanticNode, CodeChunk]]:
-        """Unified chunk storage from both compressors."""
+        """Nodes of both compressors by node ID."""
         result: dict[str, SemanticNode | CodeChunk] = dict(self._text_compressor.chunks)
         if self._code_compressor:
             result.update(self._code_compressor.chunks)
@@ -236,7 +190,7 @@ class CodeCompressionAdapter:
 
     @property
     def file_metadata(self) -> Dict[str, Dict]:
-        """Unified metadata storage from both compressors."""
+        """Metadata of both compressors by document."""
         result = dict(self._text_compressor.file_metadata)
         if self._code_compressor:
             result.update(self._code_compressor.file_metadata)
@@ -249,7 +203,7 @@ class CodeCompressionAdapter:
         graph_data: Any,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Restore a persisted document into real underlying compressor storage."""
+        """Put a saved document into the text compressor."""
         for chunk_key, chunk in chunks.items():
             if getattr(chunk, "node_id", None) != chunk_key:
                 raise ValueError(f"Chunk '{chunk_key}' node_id does not match chunk key")
@@ -305,18 +259,16 @@ class CodeCompressionAdapter:
         self._code_file_ids.discard(file_id)
 
     def delete_document_from_memory(self, file_id: str) -> int:
-        """Delete a document from in-memory storage of both underlying compressors.
+        """Delete a document from both compressors.
 
-        The chunks, graphs, and file_metadata properties return
-        *copies* of the underlying dicts, so callers cannot mutate them
-        directly via del compressor.chunks[key].  This method deletes
-        directly from the source dicts to make in-memory deletion permanent.
+        The ``chunks``, ``graphs`` and ``file_metadata`` properties return copies, so deleting from
+        them has no effect.
 
         Args:
-            file_id: The scoped file identifier to delete.
+            file_id: Scoped ID of the document
 
         Returns:
-            Number of chunk keys removed.
+            Number of deleted nodes
         """
         return self._forget_text_document(file_id) + self._forget_code_document(file_id)
 
@@ -327,9 +279,7 @@ class CodeCompressionAdapter:
         tc.graphs.pop(file_id, None)
         tc.outdated_vectors.discard(file_id)
         tc.file_metadata.pop(file_id, None)
-        # 2026-07-06 knob-honesty fix: clear any per-document skeleton_ratio
-        # override so a deleted-then-re-ingested file_id without an explicit
-        # skeleton_ratio doesn't silently inherit a stale prior request.
+        # A later document with the same ID must not inherit the skeleton_ratio of this one.
         tc._file_skeleton_ratio_overrides.pop(file_id, None)
         if hasattr(tc, "purge_document_caches"):
             tc.purge_document_caches(file_id)
@@ -342,7 +292,6 @@ class CodeCompressionAdapter:
         if cc is None:
             return 0
         removed = drop_document_chunks(cc.chunks, file_id)
-        # CodeSemanticCompressor may store graphs/metadata differently
         if hasattr(cc, "graphs"):
             cc.graphs.pop(file_id, None)
         if hasattr(cc, "file_metadata"):
@@ -350,67 +299,56 @@ class CodeCompressionAdapter:
         return removed
 
     def model_for_file(self, file_id: str):
-        """Match query vectors to the model that indexed this document."""
+        """Return the embedding model that created the vectors of this document."""
         if self._code_compressor is not None and file_id in self._code_file_ids:
             return self._code_compressor.model
         return self._text_compressor.model
 
     @property
     def model(self):
-        """Access to embedding model (delegates to text compressor)."""
+        """Embedding model of the text compressor."""
         return self._text_compressor.model
 
-    # =========================================================================
-    # Code Model Management
-    # =========================================================================
+    # --- Code model ---
 
     def _load_code_compressor(self) -> Optional[CodeSemanticCompressor]:
-        """
-        Lazy-load CodeSemanticCompressor on first code file.
-
-        Returns:
-            CodeSemanticCompressor instance, or None if load failed
-        """
+        """Return the code compressor, loading it if needed, or None if that failed once."""
         if self._code_compressor is not None:
             return self._code_compressor
 
         if self._code_model_available is False:
-            # Already tried and failed
             return None
 
         try:
-            logger.info("Loading CodeBERT model (~400MB, one-time)...")
+            logger.info("Loading the code model (about 400 MB)...")
             self._code_compressor = CodeSemanticCompressor(
                 model_name=self._code_model_name,
                 similarity_threshold=self._code_similarity_threshold,
             )
             self._code_model_available = True
-            logger.info("CodeBERT model loaded successfully")
+            logger.info("Code model loaded")
             return self._code_compressor
         except Exception as e:
             self._code_model_available = False
             self._code_model_error = str(e)
-            logger.warning(
-                f"CodeBERT load failed: {e}. Code files will use text model as fallback."
-            )
+            logger.warning(f"Cannot load the code model: {e}. Code files will use the text model.")
             return None
 
     def _is_code_file(self, filepath: str) -> bool:
-        """Detect if file is code based on extension."""
+        """Check whether the extension belongs to a source code file."""
         if not filepath:
             return False
         ext = os.path.splitext(filepath)[1].lower()
         return ext in CODE_EXTENSIONS
 
     def is_code_model_available(self) -> bool:
-        """Check if code model is available (loaded or loadable)."""
+        """Check whether the code model can be used. Tries to load it once."""
         if self._code_model_available is None:
-            # Not tried yet - try to load
             return self._load_code_compressor() is not None
         return self._code_model_available
 
     def get_code_model_status(self) -> Dict[str, Any]:
-        """Get detailed status of code model for diagnostics."""
+        """Return the state of the code model."""
         return {
             "available": self._code_model_available,
             "loaded": self._code_compressor is not None,
@@ -419,9 +357,7 @@ class CodeCompressionAdapter:
             "code_files_ingested": len(self._code_file_ids),
         }
 
-    # =========================================================================
-    # Core Compression Methods
-    # =========================================================================
+    # --- Compression ---
 
     async def ingest_file_async(
         self,
@@ -431,29 +367,26 @@ class CodeCompressionAdapter:
         file_path: Optional[str] = None,
         chunking_strategy: str = "auto",
     ):
-        """
-        Ingest content with automatic routing based on file type.
+        """Ingest a document with the compressor that fits its file type.
 
         Args:
             text: Content to ingest
             file_id: Unique identifier for the document
-            metadata: Optional metadata dict
-            file_path: Optional file path for type detection
+            metadata: Metadata to store with the document
+            file_path: Path whose extension selects the compressor
+            chunking_strategy: Chunking strategy of the text compressor
 
         Returns:
-            SkeletonResponse from text compressor or stats dict from code compressor
+            SkeletonResponse
         """
-        # Determine if this is a code file
         is_code = file_path and self._is_code_file(file_path)
 
         if is_code:
-            # Try to use code compressor
             code_compressor = self._load_code_compressor()
 
             if code_compressor:
-                logger.info("ingesting_code_file: %s (path=%s, model=CodeBERT)", file_id, file_path)
+                logger.info("ingesting_code_file: %s (path=%s)", file_id, file_path)
 
-                # Run code ingestion in thread pool (it's synchronous)
                 loop = asyncio.get_running_loop()
                 stats = await loop.run_in_executor(
                     self._executor,
@@ -465,21 +398,19 @@ class CodeCompressionAdapter:
                     ),
                 )
 
-                # A document lives in one compressor only. Its previous version may be in
-                # the other one (first sent as text, or restored from disk).
+                # The text compressor can hold a previous version that was sent as text or restored
+                # from disk.
                 self._forget_text_document(file_id)
                 self._code_file_ids.add(file_id)
 
-                # Convert to SkeletonResponse-like format for consistency
                 return self._convert_code_stats_to_skeleton(stats, file_id)
             else:
-                # Fallback to text model
                 logger.warning(
-                    f"Using text model for {file_path} (CodeBERT unavailable: {self._code_model_error})"
+                    f"Using the text model for {file_path} "
+                    f"(code model unavailable: {self._code_model_error})"
                 )
 
-        # Use text compressor (default path)
-        logger.info("ingesting_text_file: %s (path=%s, model=MiniLM)", file_id, file_path)
+        logger.info("ingesting_text_file: %s (path=%s)", file_id, file_path)
         skeleton = await self._text_compressor.ingest_file_async(
             text, file_id, metadata, chunking_strategy=chunking_strategy
         )
@@ -487,24 +418,16 @@ class CodeCompressionAdapter:
         return skeleton
 
     def _convert_code_stats_to_skeleton(self, stats: Dict, file_id: str, *, exclude_node_ids=None):
-        """
-        Convert CodeSemanticCompressor stats to SkeletonResponse format.
-
-        This ensures handlers get a consistent response format.
-        """
-        # Import here to avoid circular dependency
+        """Build a SkeletonResponse from the chunks and statistics of a code file."""
         from .semantic_compressor import SkeletonResponse
 
-        # Build skeleton text from code chunks
         skeleton_lines = [f"## Code Structure: {file_id}", ""]
 
-        # Build node_map from code chunks (P1-1 fix)
         node_map: Dict[str, str] = {}
 
         if self._code_compressor and file_id in self._code_compressor.graphs:
             graph = self._code_compressor.graphs[file_id]
 
-            # Group by type
             imports = []
             classes = []
             functions = []
@@ -515,7 +438,6 @@ class CodeCompressionAdapter:
                     continue
                 if node_id in self._code_compressor.chunks:
                     chunk = self._code_compressor.chunks[node_id]
-                    # Build node_map entry
                     if hasattr(chunk, "name") and chunk.name:
                         desc = f"{chunk.chunk_type}: {chunk.name}"
                     else:
@@ -558,21 +480,18 @@ class CodeCompressionAdapter:
 
         skeleton_text = "\n".join(skeleton_lines)
 
-        # P0-1 fix: Use correct SkeletonResponse field names
-        # Note: skeleton_tokens uses word count as approximation (not actual tokens).
-        # For code files, compression_ratio is approximate since code tokenization differs.
         return SkeletonResponse(
             file_id=file_id,
             total_nodes=stats.get("total_chunks", 0),
             total_tokens=stats.get("total_tokens", 0),
-            skeleton_tokens=len(skeleton_text.split()),  # Word count approximation
+            skeleton_tokens=len(skeleton_text.split()),  # Number of words as an approximation
             compression_ratio=stats.get("compression_ratio", 1.0),
             skeleton_text=skeleton_text,
             node_map=node_map,
         )
 
     def _generate_skeleton(self, file_id: str, *, exclude_node_ids=None, **kwargs):
-        """Generate skeleton for a document (routes to appropriate compressor)."""
+        """Generate a skeleton with the compressor that holds the document."""
         if file_id in self._code_file_ids and self._code_compressor:
             return self._generate_code_skeleton(file_id, exclude_node_ids=exclude_node_ids)
         if exclude_node_ids:
@@ -580,7 +499,7 @@ class CodeCompressionAdapter:
         return self._text_compressor._generate_skeleton(file_id, **kwargs)
 
     def _generate_code_skeleton(self, file_id: str, *, exclude_node_ids=None):
-        """Generate skeleton from code compressor."""
+        """Generate the skeleton of a code file."""
 
         if not self._code_compressor or file_id not in self._code_compressor.graphs:
             raise ValueError(f"Code file {file_id} not found")
@@ -600,12 +519,7 @@ class CodeCompressionAdapter:
         node_ids: List[str],
         fidelity: FidelityLevel = FidelityLevel.STRUCTURE,
     ) -> str:
-        """
-        Modulate content fidelity for specified nodes.
-
-        Routes to appropriate compressor based on node source.
-        """
-        # Determine which compressor owns these nodes
+        """Return the nodes at the given fidelity, text nodes first."""
         text_nodes = []
         code_nodes = []
 
@@ -630,16 +544,12 @@ class CodeCompressionAdapter:
         node_ids: List[str],
         fidelity: FidelityLevel,
     ) -> str:
-        """Modulate code nodes with fidelity level.
+        """Return code nodes as Markdown.
 
-        Output format varies by fidelity level:
-        - RAW: Full code with Markdown fences (```), docstrings, line numbers
-        - DETAILED: Headers, docstrings, and first 5 lines of code with Markdown fences
-        - STRUCTURE: Inline code (`) with docstring preview
-        - ABSTRACT/OUTLINE: Simple bullet points with name and type
-
-        Note: Output is intentionally Markdown-formatted for downstream MCP tool consumption.
-        Code is displayed in Markdown code fences for proper rendering.
+        - RAW: complete code with docstring and line numbers
+        - DETAILED: docstring and the first five lines of code
+        - STRUCTURE: name, type, line numbers and the start of the docstring
+        - ABSTRACT, OUTLINE: name and type
         """
         if not self._code_compressor:
             return "Error: Code compressor not available"
@@ -653,7 +563,6 @@ class CodeCompressionAdapter:
             chunk = self._code_compressor.chunks[node_id]
 
             if fidelity == FidelityLevel.RAW:
-                # Full code
                 output_lines.append(f"### {chunk.name} ({chunk.chunk_type})")
                 if chunk.docstring:
                     output_lines.append(f"Docstring: {chunk.docstring}")
@@ -662,27 +571,22 @@ class CodeCompressionAdapter:
                 output_lines.append(chunk.code)
                 output_lines.append("```")
             elif fidelity == FidelityLevel.STRUCTURE:
-                # Structure only
                 output_lines.append(
                     f"- `{chunk.name}` ({chunk.chunk_type}, L{chunk.start_line}-{chunk.end_line})"
                 )
                 if chunk.docstring:
                     output_lines.append(f"  Doc: {chunk.docstring[:100]}...")
             elif fidelity == FidelityLevel.DETAILED:
-                # P0-2 fix: BALANCED doesn't exist, use DETAILED for rich output
-                # Detailed - signature + docstring + preview
                 output_lines.append(f"### {chunk.name} ({chunk.chunk_type})")
                 if chunk.docstring:
                     output_lines.append(f"Doc: {chunk.docstring}")
-                # First few lines of code
                 code_lines = chunk.code.split("\n")[:5]
                 output_lines.append("```")
                 output_lines.append("\n".join(code_lines))
                 if len(chunk.code.split("\n")) > 5:
                     output_lines.append("...")
                 output_lines.append("```")
-            else:  # ABSTRACT or SKELETON
-                # Just name and type
+            else:
                 output_lines.append(f"- {chunk.name} ({chunk.chunk_type})")
 
             output_lines.append("")
@@ -695,12 +599,7 @@ class CodeCompressionAdapter:
         file_id: Optional[str] = None,
         top_k: int = 5,
     ) -> List[str]:
-        """
-        Semantic search across all documents (legacy method for compatibility).
-
-        Returns:
-            List of node IDs ranked by relevance
-        """
+        """Return the IDs of the most relevant nodes, best first."""
         return [node_id for node_id, _ in self.search_semantic_with_scores(query, file_id, top_k)]
 
     def search_semantic_with_scores(
@@ -710,21 +609,18 @@ class CodeCompressionAdapter:
         top_k: int = 5,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> List[Tuple[str, float]]:
-        """
-        Semantic search with similarity scores.
+        """Search the nodes of all documents or of one document.
+
+        Text and code nodes are each compared with a query vector of the model that embedded them.
 
         Args:
             query: Search query
-            file_id: Optional file to search within
+            file_id: Document to search (default: all documents)
             top_k: Number of results to return
-            file_filter: Optional test for the documents that may be ranked
+            file_filter: Test for the documents that may be ranked
 
         Returns:
-            List of (node_id, similarity_score) tuples ranked by relevance
-
-        Note:
-            P1-2 fix: Uses appropriate embedding model per domain.
-            Text chunks use text model embedding, code chunks use code model embedding.
+            List of (node_id, score), best first
         """
         ranked, _ = self.search_semantic_with_scores_typed(query, file_id, top_k, file_filter)
         return ranked
@@ -758,14 +654,13 @@ class CodeCompressionAdapter:
             if not nodes:
                 continue
             query_vector = compressor.model.encode([query])[0]
-            # Bound the dense normalization buffers even for a whole workspace.
+            # Batches limit the memory that cosine_similarity needs for a large store.
             batch_size = 512
             for start in range(0, len(nodes), batch_size):
                 ids, vectors = zip(*nodes[start : start + batch_size])
                 scores = cosine_similarity([query_vector], vectors)[0]
                 candidates.extend((node_id, float(score)) for node_id, score in zip(ids, scores))
 
-        # Sort by similarity
         candidates.sort(key=lambda x: x[1], reverse=True)
 
         return candidates[:top_k]
@@ -789,18 +684,16 @@ class CodeCompressionAdapter:
         return self._rank_text_and_code(query, file_id, top_k, file_filter), "cosine"
 
     def _generate_summary(self, text: str, max_length: int = 100) -> str:
-        """Generate summary for text (delegates to text compressor)."""
+        """Summarize text with the text compressor."""
         return self._text_compressor._generate_summary(text, max_length)
 
     def get_stats(self, file_id: Optional[str] = None) -> Dict:
-        """Get statistics for documents."""
+        """Return the statistics of one document or of all documents."""
         if file_id:
-            # Route to appropriate compressor
             if file_id in self._code_file_ids and self._code_compressor:
                 return self._get_code_stats(file_id)
             return self._text_compressor.get_stats(file_id)
 
-        # Aggregate stats
         text_stats = self._text_compressor.get_stats()
 
         result = {
@@ -817,7 +710,6 @@ class CodeCompressionAdapter:
             result["total_documents"] += len(self._code_file_ids)
             for fid in self._code_file_ids:
                 if fid in self._code_compressor.graphs:
-                    # Use delimiter-aware check: code nodes use :: separator
                     result["total_nodes"] += len(
                         [
                             n
@@ -829,12 +721,11 @@ class CodeCompressionAdapter:
         return result
 
     def _get_code_stats(self, file_id: str) -> Dict:
-        """Get statistics for a code file."""
+        """Return the statistics of a code file."""
         if not self._code_compressor or file_id not in self._code_compressor.graphs:
             raise ValueError(f"Code file {file_id} not found")
 
         graph = self._code_compressor.graphs[file_id]
-        # Use delimiter-aware check: code nodes use :: separator
         nodes = [nid for nid in graph.nodes() if nid.startswith(f"{file_id}::")]
 
         total_lines = 0
@@ -860,7 +751,7 @@ class CodeCompressionAdapter:
         }
 
     def delete_document(self, file_id: str) -> bool:
-        """Delete a document from the appropriate compressor."""
+        """Delete a document. Returns whether it existed."""
         deleted = False
         if file_id in self._text_compressor.graphs:
             self._forget_text_document(file_id)
@@ -871,5 +762,5 @@ class CodeCompressionAdapter:
         return deleted
 
     def cleanup(self):
-        """Cleanup resources."""
+        """Stop the thread pool."""
         self._executor.shutdown(wait=False)

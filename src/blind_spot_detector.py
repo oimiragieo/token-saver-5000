@@ -1,14 +1,8 @@
 """
-Blind Spot Detector - Self-Correcting Context Loop
+Detection of relevant passages that an AI response did not take into account.
 
-Implements the "Holodeck Context" concept:
-When an AI generates a response, this detector:
-1. Embeds the AI's answer
-2. Compares it to hidden nodes in the local graph
-3. Alerts if relevant context was missed
-4. Auto-injects critical missing information
-
-This prevents hallucination by ensuring fidelity preservation.
+The detector compares the embedding of a response with the nodes of the document. Nodes that are
+similar to the response but were not retrieved are reported as blind spots.
 """
 
 from dataclasses import dataclass
@@ -21,7 +15,7 @@ from .semantic_compressor import SemanticCompressor
 
 @dataclass
 class BlindSpot:
-    """Represents a detected blind spot in AI reasoning"""
+    """A node that is relevant to the response."""
 
     node_id: str
     similarity_to_response: float
@@ -32,26 +26,22 @@ class BlindSpot:
 
 @dataclass
 class BlindSpotReport:
-    """Report of detected blind spots"""
+    """Result of a blind spot analysis."""
 
     response_analyzed: str
     total_blind_spots: int
     critical_blind_spots: int
     blind_spots: List[BlindSpot]
     recommendations: List[str]
-    auto_inject: List[str]  # Node IDs to auto-inject
+    auto_inject: List[str]  # IDs of critical nodes that should be retrieved
 
 
 class BlindSpotDetector:
     """
-    Detects when an AI response might be missing critical context.
+    Finds relevant nodes that an AI response did not use.
 
-    Algorithm:
-    1. Embed the AI's response
-    2. Compare to all nodes in the document graph
-    3. Find nodes with high similarity that weren't retrieved
-    4. Rank by urgency (importance × similarity)
-    5. Generate alerts and recommendations
+    A node is a blind spot when it is similar to the response and was not retrieved. Its urgency
+    is the product of this similarity and the importance of the node in the document.
     """
 
     def __init__(
@@ -61,12 +51,10 @@ class BlindSpotDetector:
         urgency_threshold: float = 0.50,
     ):
         """
-        Initialize blind spot detector.
-
         Args:
             compressor: The semantic compressor with document graphs
-            similarity_threshold: Minimum similarity to consider relevant
-            urgency_threshold: Combined score threshold for critical alerts
+            similarity_threshold: Minimum similarity to consider a node relevant
+            urgency_threshold: Stored on the instance. The analysis does not use it.
         """
         self.compressor = compressor
         self.similarity_threshold = similarity_threshold
@@ -74,11 +62,11 @@ class BlindSpotDetector:
 
     def _calculate_urgency(self, similarity: float, importance: float) -> Tuple[str, float]:
         """
-        Calculate urgency score and level.
+        Calculate the urgency of a node as similarity times importance.
 
-        Urgency = similarity × importance
-        - similarity: How relevant is this node to the response?
-        - importance: How central is this node to the document?
+        Args:
+            similarity: Similarity of the node to the response
+            importance: Importance of the node in the document
 
         Returns:
             (urgency_level, urgency_score)
@@ -102,49 +90,46 @@ class BlindSpotDetector:
         auto_inject_threshold: float = 0.6,
     ) -> BlindSpotReport:
         """
-        Analyze an AI response for blind spots.
+        Find the relevant nodes that an AI response did not use.
 
         Args:
             ai_response: The AI's generated response
-            file_id: Which document was being discussed
-            retrieved_node_ids: Which nodes the AI actually saw
-            auto_inject_threshold: Urgency threshold for auto-injection
+            file_id: Document that the response is about
+            retrieved_node_ids: Nodes that the AI received
+            auto_inject_threshold: Not used. Nodes of critical urgency are suggested.
 
         Returns:
-            BlindSpotReport with detected issues and recommendations
+            BlindSpotReport with the missed nodes and recommendations
+
+        Raises:
+            ValueError: If the document does not exist
         """
-        # 1. Embed the AI response
         response_embedding = self.compressor.model.encode([ai_response])[0]
 
-        # 2. Get all nodes for this file
         graph = self.compressor.graphs.get(file_id)
         if not graph:
             raise ValueError(f"File {file_id} not found")
 
         file_nodes = [nid for nid in graph.nodes() if nid.startswith(file_id)]
 
-        # 3. Compare response to each node
         blind_spots = []
         retrieved_set = set(retrieved_node_ids)
 
         for node_id in file_nodes:
             node = self.compressor.chunks[node_id]
 
-            # Calculate similarity
             similarity = cosine_similarity([response_embedding], [node.embedding])[0][0]
 
-            # Is this node relevant but missed?
             if similarity >= self.similarity_threshold:
                 was_retrieved = node_id in retrieved_set
                 urgency_level, urgency_score = self._calculate_urgency(similarity, node.importance)
 
-                # Determine reason
                 if not was_retrieved and urgency_level in ["critical", "high"]:
                     reason = "High-relevance content not retrieved"
                 elif not was_retrieved:
                     reason = "Potentially relevant context missed"
                 elif urgency_level == "critical":
-                    reason = "Critical content was retrieved (good)"
+                    reason = "Critical content was retrieved"
                 else:
                     reason = "Relevant content was retrieved"
 
@@ -156,14 +141,11 @@ class BlindSpotDetector:
                     reason=reason,
                 )
 
-                # Only report if it's a real blind spot (not retrieved + relevant)
                 if not was_retrieved and urgency_level != "low":
                     blind_spots.append(blind_spot)
 
-        # 4. Sort by urgency
         blind_spots.sort(key=lambda x: x.similarity_to_response, reverse=True)
 
-        # 5. Generate recommendations
         recommendations = []
         auto_inject = []
 
@@ -172,32 +154,30 @@ class BlindSpotDetector:
 
         if critical_spots:
             recommendations.append(
-                f"[CRITICAL] Found {len(critical_spots)} highly relevant nodes that were NOT retrieved!"
+                f"Critical: {len(critical_spots)} highly relevant nodes were not retrieved"
             )
             for spot in critical_spots:
                 node = self.compressor.chunks[spot.node_id]
                 summary = self.compressor._generate_summary(node.text, max_length=60)
                 recommendations.append(
-                    f"  -[{spot.node_id}] similarity={spot.similarity_to_response:.2f}, "
+                    f"  - [{spot.node_id}] similarity={spot.similarity_to_response:.2f}, "
                     f"importance={node.importance:.2f}: {summary}"
                 )
                 auto_inject.append(spot.node_id)
 
         if high_spots:
             recommendations.append(
-                f"[HIGH] Found {len(high_spots)} relevant nodes that might improve the answer"
+                f"High: {len(high_spots)} relevant nodes might improve the answer"
             )
-            for spot in high_spots[:3]:  # Show top 3
+            for spot in high_spots[:3]:
                 node = self.compressor.chunks[spot.node_id]
                 summary = self.compressor._generate_summary(node.text, max_length=60)
                 recommendations.append(
-                    f"  -[{spot.node_id}] similarity={spot.similarity_to_response:.2f}: {summary}"
+                    f"  - [{spot.node_id}] similarity={spot.similarity_to_response:.2f}: {summary}"
                 )
 
         if not blind_spots:
-            recommendations.append(
-                "[OK] No significant blind spots detected. Response appears well-grounded."
-            )
+            recommendations.append("No significant blind spots detected.")
 
         return BlindSpotReport(
             response_analyzed=(
@@ -212,16 +192,15 @@ class BlindSpotDetector:
 
     def check_blind_spots(self, ai_response: str, file_id: str, retrieved_nodes: List[str]) -> dict:
         """
-        Wrapper method for analyze_response that returns a dict instead of BlindSpotReport.
-        Provided for backwards compatibility with tests.
+        Run analyze_response and return the result as a dictionary.
 
         Args:
             ai_response: The AI's generated response
-            file_id: Which document was being discussed
-            retrieved_nodes: Which nodes the AI actually saw
+            file_id: Document that the response is about
+            retrieved_nodes: Nodes that the AI received
 
         Returns:
-            Dictionary with blind spot analysis results
+            Dictionary with the counts, the missed nodes and the recommendations
         """
         report = self.analyze_response(ai_response, file_id, retrieved_nodes)
 
@@ -237,18 +216,16 @@ class BlindSpotDetector:
         self, ai_response: str, file_id: str, confidence_threshold: float = 0.3
     ) -> dict:
         """
-        Detect potential hallucination in AI response.
-        Wrapper for HaloEffectDetector that returns a dict.
+        Check a response with HaloEffectDetector and return the result as a dictionary.
 
         Args:
             ai_response: The AI's generated response
-            file_id: Which document was being discussed
-            confidence_threshold: Minimum similarity threshold
+            file_id: Document that the response is about
+            confidence_threshold: Minimum similarity to at least one node
 
         Returns:
-            Dictionary with hallucination analysis results
+            Dictionary with is_grounded, hallucination_score (0.0 or 1.0) and suspicious_claims
         """
-        # Import here to avoid circular dependency
         from .blind_spot_detector import HaloEffectDetector
 
         detector = HaloEffectDetector(self.compressor)
@@ -256,7 +233,6 @@ class BlindSpotDetector:
             ai_response, file_id, confidence_threshold
         )
 
-        # Convert tuple result to dict format expected by tests
         return {
             "is_grounded": not is_hallucinating,
             "hallucination_score": 1.0 if is_hallucinating else 0.0,
@@ -264,29 +240,28 @@ class BlindSpotDetector:
         }
 
     def format_report(self, report: BlindSpotReport) -> str:
-        """Format a blind spot report for display"""
+        """Format a blind spot report for display."""
         lines = []
         lines.append("=" * 60)
         lines.append("BLIND SPOT ANALYSIS REPORT")
         lines.append("=" * 60)
         lines.append(f"\nAnalyzed Response: {report.response_analyzed}\n")
 
-        lines.append("[SUMMARY]")
-        lines.append(f"  -Total blind spots detected: {report.total_blind_spots}")
-        lines.append(f"  -Critical blind spots: {report.critical_blind_spots}")
+        lines.append("Summary:")
+        lines.append(f"  - Total blind spots: {report.total_blind_spots}")
+        lines.append(f"  - Critical blind spots: {report.critical_blind_spots}")
 
         if report.auto_inject:
-            lines.append(f"  -Auto-injecting {len(report.auto_inject)} critical nodes\n")
+            lines.append(f"  - Critical nodes to retrieve: {len(report.auto_inject)}\n")
 
-        lines.append("\n[RECOMMENDATIONS]")
+        lines.append("\nRecommendations:")
         for rec in report.recommendations:
             lines.append(rec)
 
         if report.auto_inject:
-            lines.append("\n[AUTO-INJECTION]")
-            lines.append("The following nodes should be retrieved immediately:")
+            lines.append("\nRetrieve these nodes:")
             for node_id in report.auto_inject:
-                lines.append(f"  -{node_id}")
+                lines.append(f"  - {node_id}")
             lines.append(f"\nUse: modulate_region({report.auto_inject}, fidelity_level='RAW')")
 
         lines.append("\n" + "=" * 60)
@@ -300,17 +275,17 @@ class BlindSpotDetector:
         retrieved_node_ids: List[str],
     ) -> Tuple[bool, Optional[str]]:
         """
-        Quick validation: Is the response safe or does it need correction?
+        Check whether a response missed critical nodes.
 
         Returns:
-            (is_valid, correction_message)
+            (is_valid, correction_message). The message is None for a valid response.
         """
         report = self.analyze_response(ai_response, file_id, retrieved_node_ids)
 
         if report.critical_blind_spots > 0:
-            correction = "[WARN] Response may be incomplete or inaccurate!\n"
+            correction = "The response may be incomplete or inaccurate.\n"
             correction += f"Found {report.critical_blind_spots} critical blind spots.\n"
-            correction += f"Recommend retrieving: {report.auto_inject}\n"
+            correction += f"Retrieve these nodes: {report.auto_inject}\n"
             return False, correction
 
         return True, None
@@ -318,10 +293,10 @@ class BlindSpotDetector:
 
 class HaloEffectDetector:
     """
-    Detects when AI might be hallucinating based on:
-    1. Claiming content that doesn't exist in any node
-    2. Contradicting high-importance nodes
-    3. Overconfident statements without evidence
+    Flags responses that are not similar to any node of the document.
+
+    The check compares the embedding of the whole response. It does not extract single claims and
+    does not detect contradictions.
     """
 
     def __init__(self, compressor: SemanticCompressor):
@@ -334,30 +309,24 @@ class HaloEffectDetector:
         confidence_threshold: float = 0.3,
     ) -> Tuple[bool, List[str]]:
         """
-        Detect potential hallucination.
+        Check whether a response is similar to at least one node of the document.
 
-        Algorithm:
-        1. Extract key claims from AI response (simple: look for definitive statements)
-        2. Check if each claim has supporting evidence in the graph
-        3. Flag claims with low similarity to any node
+        Args:
+            ai_response: The AI's generated response
+            file_id: Document that the response is about
+            confidence_threshold: Similarity below which the response is flagged
 
         Returns:
-            (is_hallucinating, list_of_suspicious_claims)
+            (is_hallucinating, reasons). An unknown document is never flagged.
         """
-        # This is a simplified version - real implementation would use
-        # more sophisticated claim extraction
-
-        # Embed the response
         response_embedding = self.compressor.model.encode([ai_response])[0]
 
-        # Get all nodes for the file
         graph = self.compressor.graphs.get(file_id)
         if not graph:
             return False, []
 
         file_nodes = [nid for nid in graph.nodes() if nid.startswith(file_id)]
 
-        # Find maximum similarity to any node
         max_similarities = []
         for node_id in file_nodes:
             node = self.compressor.chunks[node_id]
@@ -366,11 +335,10 @@ class HaloEffectDetector:
 
         max_sim = max(max_similarities) if max_similarities else 0
 
-        # If the response has very low similarity to ALL nodes, it might be hallucinating
         if max_sim < confidence_threshold:
             return True, [
                 f"Response has low similarity to all document nodes (max: {max_sim:.2f})",
-                "AI may be generating content not present in the source document",
+                "The response may contain content that is not in the source document",
             ]
 
         return False, []

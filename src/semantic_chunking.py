@@ -1,9 +1,6 @@
-"""
-Semantic chunking for context ingestion.
+"""Splits text into chunks where the topic changes.
 
-Based on SCOPE (ACL 2025) — replaces fixed-size chunking with
-embedding-based boundary detection that keeps semantically coherent
-units together.
+A new chunk starts where the embeddings of two consecutive sentences are not similar.
 """
 
 from typing import Callable, List, Optional
@@ -12,7 +9,7 @@ import numpy as np
 
 
 def _word_token_count(text: str) -> int:
-    """Cheap word-count token proxy (whitespace split)."""
+    """Count the words as an estimate of the number of tokens."""
     return len(text.split())
 
 
@@ -21,18 +18,16 @@ def detect_semantic_boundaries(
     encode_fn: Callable[[List[str]], np.ndarray],
     threshold: float = 0.5,
 ) -> List[int]:
-    """Detect semantic boundaries between consecutive sentences.
-
-    A boundary is placed where cosine similarity between consecutive
-    sentence embeddings drops below the threshold.
+    """Find the positions where the topic changes.
 
     Args:
         sentences: List of sentences
         encode_fn: Function that encodes texts to embeddings
-        threshold: Similarity threshold below which a boundary is placed
+        threshold: A boundary is placed where the cosine similarity of two consecutive sentences is
+            below this value
 
     Returns:
-        List of boundary indices (where new chunks start)
+        Indices of the sentences that start a new chunk
     """
     if len(sentences) <= 1:
         return []
@@ -64,24 +59,19 @@ def chunk_by_semantics(
     max_chunk_size: int = 512,
     token_count_fn: Optional[Callable[[str], int]] = None,
 ) -> List[List[str]]:
-    """Group semantically similar sentences into chunks.
+    """Group consecutive sentences or paragraphs about the same topic.
 
-    A boundary is opened whenever consecutive-unit similarity drops below
-    ``threshold`` OR the accumulated chunk would exceed ``max_chunk_size``
-    TOKENS. The token-budget cap is load-bearing: when the embedding model
-    rates a long run of paragraphs as mutually similar (no boundary fires),
-    the chunk MUST still be split so it does not exceed the budget — otherwise
-    a coherent single-topic doc collapses into one giant node, which destroys
-    downstream skeleton/retrieval fidelity (A1 calibration, 2026-06-08).
+    A new chunk starts where the similarity drops below ``threshold`` or where the chunk would
+    exceed ``max_chunk_size`` tokens. Without the size limit, a long document about one topic would
+    become a single chunk, and a skeleton or search could not select parts of it.
 
     Args:
-        sentences: List of sentences / paragraphs.
+        sentences: List of sentences or paragraphs.
         encode_fn: Function that encodes texts to embeddings.
-        threshold: Similarity threshold for boundary detection.
-        max_chunk_size: Maximum TOKENS per chunk (not sentence count). The
-            running token total uses ``token_count_fn`` (default: whitespace
-            word count).
-        token_count_fn: Optional token counter; defaults to a word-count proxy.
+        threshold: Similarity below which a new chunk starts.
+        max_chunk_size: Maximum number of tokens per chunk. A longer sentence or paragraph becomes
+            a chunk of its own.
+        token_count_fn: Function that counts tokens (default: number of words).
 
     Returns:
         List of chunks (each chunk is a list of sentences).
@@ -101,16 +91,12 @@ def chunk_by_semantics(
     for i, sentence in enumerate(sentences):
         sent_tokens = counter(sentence)
 
-        # Open a new chunk on a semantic boundary.
         if i in boundary_set and current_chunk:
             chunks.append(current_chunk)
             current_chunk = []
             current_tokens = 0
 
-        # Token-budget cap: if appending this unit would overflow the budget
-        # AND the chunk already holds at least one unit, flush first. A single
-        # unit larger than the budget is kept whole (the caller's
-        # _split_oversized_section handles further sub-splitting downstream).
+        # The caller splits a single sentence or paragraph that is above the limit.
         if current_chunk and current_tokens + sent_tokens > max_chunk_size:
             chunks.append(current_chunk)
             current_chunk = []

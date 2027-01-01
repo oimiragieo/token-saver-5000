@@ -1,14 +1,9 @@
 """
-Code-Specific Semantic Compressor
+Semantic compression of source code.
 
-Optimized for compressing source code using:
-- AST (Abstract Syntax Tree) parsing for intelligent chunking
-- Function/class boundaries as natural semantic units
-- Import dependency graphs
-- Code-aware similarity metrics
-- Documentation extraction
-
-Supports: Python, JavaScript, TypeScript, Java, C++, Go, Rust
+Python is split into functions and classes with the ``ast`` module, JavaScript and TypeScript with
+regular expressions. Other languages are split into blocks of lines. The graph of a file connects
+its chunks by calls and by semantic similarity.
 """
 
 import ast
@@ -29,27 +24,18 @@ from .similarity import build_similarity_edges, cosine_similarity
 
 logger = logging.getLogger(__name__)
 
-# Code-graph memory-safety bounds (task #236 rank11). Defined locally rather than
-# imported from semantic_compressor so `import code_compressor` does NOT eagerly
-# import the heavy semantic_compressor module (which pulls the embedding stack) --
-# same env vars + defaults as semantic_compressor._MAX_GRAPH_CHUNKS /
-# _SIMILARITY_BLOCK_SIZE, so an operator override affects both paths identically.
+# Limits that bound the memory of the similarity graph. semantic_compressor reads the same
+# environment variables. They are not imported from there, because that would load the embedding
+# packages.
 _SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
 _MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
 
 
 def _ast_qualname(node: ast.AST) -> str:
-    """Full dotted qualname from the ``_tsk_parent`` chain.
+    """Return the dotted name of a node, such as ``A.foo`` or ``deco.wrapper``.
 
-    #195 qualified a node by its enclosing class only when the IMMEDIATE parent
-    was a ``ClassDef`` (``A.foo``), leaving a bare name otherwise. BUG-3 (droid
-    review 2026-07-11): a function nested in a FUNCTION (``def deco(): def
-    wrapper(): ...``) then fell through to the bare ``wrapper`` and collided
-    across decorators in the ``chunk_id``-keyed dict, silently dropping all but
-    the last. Walking the whole ClassDef/FunctionDef parent chain gives every
-    nesting site a distinct id (``deco.wrapper``, ``A.outer.inner``) while
-    preserving the existing shapes: a method stays ``A.foo`` and a top-level
-    def/class stays its bare name (its parent is the Module, not in the chain).
+    The name follows the ``_tsk_parent`` chain through every enclosing class and function. Chunk
+    IDs need it, because several classes or functions in a file can define the same inner name.
     """
     parts = [getattr(node, "name", "<anon>")]
     parent = getattr(node, "_tsk_parent", None)
@@ -60,7 +46,7 @@ def _ast_qualname(node: ast.AST) -> str:
 
 
 class CodeLanguage(Enum):
-    """Supported programming languages"""
+    """Supported programming languages."""
 
     PYTHON = "python"
     JAVASCRIPT = "javascript"
@@ -74,48 +60,40 @@ class CodeLanguage(Enum):
 
 @dataclass
 class CodeChunk:
-    """Represents a semantic code unit"""
+    """One unit of a source file, such as a function or a class."""
 
     chunk_id: str
-    chunk_type: str  # "function", "class", "import", "comment", "block"
+    chunk_type: str  # "function", "class", "import" or "block"
     code: str
-    name: str  # Function/class name
+    name: str
     docstring: Optional[str]
     start_line: int
     end_line: int
-    dependencies: List[str]  # Imports, function calls, etc.
+    dependencies: List[str]  # Called names, method names of a class, or imported modules
     embedding: Optional[np.ndarray] = None
     importance: float = 0.0
 
 
 class CodeSemanticCompressor:
     """
-    Semantic compressor optimized for source code.
+    Semantic compressor for source code.
 
-    Key differences from text compressor:
-    1. AST-based chunking (functions, classes) instead of paragraph splitting
-    2. Dependency graph (imports, calls) in addition to semantic similarity
-    3. Code-specific importance (public vs private, entry points, etc.)
-    4. Documentation extraction and indexing
+    Chunks are functions and classes instead of paragraphs. The graph contains dependencies in
+    addition to semantic similarity.
     """
 
     def __init__(
         self,
-        model_name: str = "microsoft/codebert-base",  # Code-specific model
+        model_name: str = "microsoft/codebert-base",
         similarity_threshold: float = 0.70,
     ):
         """
-        Initialize code compressor.
-
         Args:
-            model_name: Embedding model optimized for code
-                       - "microsoft/codebert-base" (recommended)
-                       - "all-MiniLM-L6-v2" (general, faster)
+            model_name: Embedding model, for example "microsoft/codebert-base"
             similarity_threshold: Minimum similarity for edges
         """
-        # Use EmbeddingManager for shared model caching (handles fallback internally).
-        # In ONNX-only mode, get_code_embedder() raises ImportError —
-        # fall back to the manager's encode() with tier fallback.
+        # EmbeddingManager shares loaded models. Without sentence-transformers the adapter uses
+        # the ONNX or TF-IDF embeddings of the manager.
         from .embeddings import _EmbeddingManagerAdapter
 
         embedding_manager = EmbeddingManager()
@@ -125,13 +103,12 @@ class CodeSemanticCompressor:
             self.model = _EmbeddingManagerAdapter(embedding_manager)
         self.similarity_threshold = similarity_threshold
 
-        # Storage
         self.chunks: Dict[str, CodeChunk] = {}
-        self.graphs: Dict[str, nx.DiGraph] = {}  # Directed graph for code dependencies
+        self.graphs: Dict[str, nx.DiGraph] = {}
         self.file_metadata: Dict[str, Dict] = {}
 
     def detect_language(self, filepath: str) -> CodeLanguage:
-        """Detect programming language from file extension"""
+        """Detect the programming language from the file extension."""
         ext_map = {
             ".py": CodeLanguage.PYTHON,
             ".js": CodeLanguage.JAVASCRIPT,
@@ -156,34 +133,25 @@ class CodeSemanticCompressor:
 
     def chunk_python_code(self, code: str, file_id: str) -> List[CodeChunk]:
         """
-        Parse Python code using AST to extract semantic chunks.
+        Split Python code into chunks with the ``ast`` module.
 
-        Returns chunks for:
-        - Import statements (grouped)
-        - Functions (with docstrings)
-        - Classes (with docstrings and methods)
-        - Top-level code blocks
+        The chunks are the import statements (as one chunk) and every function, method and class.
+        Other statements at module level are not part of a chunk. Code that cannot be parsed is
+        split by lines.
         """
         chunks = []
 
         try:
             tree = ast.parse(code)
         except (SyntaxError, RecursionError, MemoryError, ValueError) as exc:
-            # #237 rank-1 HIGH (DoS): a crafted deeply-nested payload (e.g.
-            # chained unary operators or bracket nesting) can blow CPython's
-            # parser recursion/stack guards, raising RecursionError or
-            # MemoryError instead of SyntaxError -- neither is a parse-time
-            # syntax problem, but both mean "can't parse this safely," so we
-            # degrade to the same line-based fallback rather than let the
-            # exception crash the worker for every tenant sharing this
-            # process. ValueError covers null-byte source.
+            # Deeply nested code can raise RecursionError or MemoryError in the parser, and null
+            # bytes raise ValueError. Such input must not stop the server.
             logger.warning(
                 f"Failed to parse {file_id} as Python ({type(exc).__name__}), "
                 "falling back to line-based chunking"
             )
             return self._chunk_by_lines(code, file_id)
 
-        # Extract imports
         imports = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -209,26 +177,18 @@ class CodeSemanticCompressor:
                 )
             )
 
-        # #195: ast.walk recurses INTO classes, so a method is chunked as a
-        # FunctionDef. Track each node's parent so a method can be qualified by
-        # its class — an unqualified f"{file_id}::{method}" collides across
-        # classes (and with a same-named top-level function), and self.chunks is
-        # a dict keyed by chunk_id, so the collision silently OVERWRITES.
+        # ast.walk also visits nested definitions. The parent links let _ast_qualname build a
+        # unique chunk ID for each of them.
         for _parent in ast.walk(tree):
             for _child in ast.iter_child_nodes(_parent):
                 _child._tsk_parent = _parent
 
-        # Extract functions and classes
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                # Extract function (async def is a sibling type, not a subclass — #194)
                 func_code = ast.get_source_segment(code, node)
-                # #195 + BUG-3: qualify by the FULL parent chain (A.foo vs B.foo,
-                # and deco.wrapper vs another_deco.wrapper for function-nested fns).
                 _qualified_name = _ast_qualname(node)
                 docstring = ast.get_docstring(node)
 
-                # Find dependencies (function calls)
                 deps = []
                 for child in ast.walk(node):
                     if isinstance(child, ast.Call):
@@ -251,20 +211,11 @@ class CodeSemanticCompressor:
                 )
 
             elif isinstance(node, ast.ClassDef):
-                # Extract class
                 class_code = ast.get_source_segment(code, node)
                 docstring = ast.get_docstring(node)
 
-                # #220 rank 5: qualify a NESTED class by its enclosing class,
-                # mirroring the FunctionDef fix above. ast.walk recurses into
-                # classes, so two same-named nested classes (e.g. Django's
-                # `class Meta` inside two different outer classes) both produced
-                # f"{file_id}::Meta" and the second silently OVERWROTE the first
-                # in the chunk_id-keyed dict — dropping it from the skeleton.
-                # #220 rank5 + BUG-3: full parent chain (A.Meta, deco.LocalClass).
                 _qualified_class_name = _ast_qualname(node)
 
-                # Get method names
                 methods = [
                     n.name
                     for n in node.body
@@ -288,14 +239,12 @@ class CodeSemanticCompressor:
 
     def chunk_javascript_code(self, code: str, file_id: str) -> List[CodeChunk]:
         """
-        Parse JavaScript/TypeScript code using regex patterns.
+        Split JavaScript or TypeScript code into chunks with regular expressions.
 
-        Note: For production, use a proper JS parser like esprima or babel parser.
-        This is a simplified regex-based approach.
+        The chunks are the import statements (as one chunk) and the outermost functions.
         """
         chunks = []
 
-        # Extract imports
         import_pattern = r'(?:import|require)\s+.*?(?:from\s+[\'"](.+?)[\'"]|[\'"](.+?)[\'"])'
         imports = re.findall(import_pattern, code)
 
@@ -316,11 +265,8 @@ class CodeSemanticCompressor:
                 )
             )
 
-        # Extract functions. Match only the SIGNATURE up to the opening brace, then scan
-        # for the matching close brace with a string/comment-aware depth counter. The old
-        # `\{([^}]*)\}` stopped at the first inner `}`, truncating every function with a
-        # nested block (if/for/object-literal/nested-fn) and SILENTLY dropping its tail
-        # from the chunk's `code` (#212b, backlog master-plan Wave 1, 2026-07-12).
+        # The pattern matches a function up to its opening brace. The end is found by counting
+        # braces, because a regular expression cannot match nested blocks.
         sig_pattern = (
             r"(?:function|const|let|var)\s+(\w+)\s*=?\s*"
             r"(?:\([^)]*\)|async\s*\([^)]*\))\s*(?:=>)?\s*\{"
@@ -331,14 +277,14 @@ class CodeSemanticCompressor:
         last_end = 0
         for match in re.finditer(sig_pattern, code, re.MULTILINE | re.DOTALL):
             if match.start() < last_end:
-                continue  # nested inside an already-captured function
-            open_idx = match.end() - 1  # index of the opening '{'
+                continue  # Nested in the previous function
+            open_idx = match.end() - 1
             close_idx = self._find_matching_brace(code, open_idx)
             if close_idx is None:
-                continue  # unbalanced / truncated source -> skip gracefully
+                continue  # Incomplete source
             func_name = match.group(1)
             full = code[match.start() : close_idx + 1]
-            # Accept only the comment attached to this declaration.
+            # Only a comment directly before the declaration belongs to it.
             jsdoc_match = jsdoc_pattern.search(code, last_end, match.start())
             docstring = jsdoc_match.group(1) if jsdoc_match else None
             last_end = close_idx + 1
@@ -358,7 +304,7 @@ class CodeSemanticCompressor:
 
         return chunks
 
-    # Keywords after which a `/` begins a regex literal, not division (JS lexer rule).
+    # A "/" after one of these keywords starts a regular expression, not a division.
     _REGEX_PRECEDING_KEYWORDS = frozenset(
         {
             "return",
@@ -380,20 +326,12 @@ class CodeSemanticCompressor:
 
     @staticmethod
     def _find_matching_brace(code: str, open_idx: int):
-        """Index of the '}' matching ``code[open_idx] == '{'``, skipping braces inside JS
-        strings ('', "", ``), // and /* */ comments, AND regex literals (whose `{`/`}` and
-        `/*`-looking bytes must NOT be read as structural). Returns None if unbalanced.
-        Regex-vs-division is resolved with the standard heuristic (previous significant
-        token is not a value, or is a regex-preceding keyword). (#212b codex round 2.)
+        """Return the index of the brace that closes the one at ``open_idx``, or None.
 
-        Known limitation (codex round-2, out of scope for this non-parser chunker): a
-        BARE regex in statement position after `)` -- e.g. ``if (x) /[}]/`` -- reads the
-        `)` as a value and treats the `/` as division, so a `}` inside such a regex could
-        still be miscounted. Fully resolving it needs a real JS tokenizer (see the
-        chunk_javascript_code docstring). This is rare code and NOT a regression: the
-        pre-fix regex truncated EVERY nested-brace function; this scanner fixes the common
-        cases (nested blocks, object literals, strings, comments, and regex literals in
-        expression/keyword position)."""
+        Braces in strings, comments and regular expressions are skipped. A "/" counts as a
+        division when the text before it looks like a value. A regular expression directly after
+        ")", as in ``if (x) /[}]/``, is therefore read as a division, and a brace in it is counted.
+        """
         depth = 0
         i = open_idx
         n = len(code)
@@ -414,15 +352,15 @@ class CodeSemanticCompressor:
                 continue
             if ch == "/" and i + 1 < n:
                 nxt = code[i + 1]
-                if nxt == "/":  # line comment (always)
+                if nxt == "/":  # Line comment
                     nl = code.find("\n", i)
                     i = n if nl == -1 else nl
                     continue
-                if nxt == "*":  # block comment (always)
+                if nxt == "*":  # Block comment
                     end = code.find("*/", i + 2)
                     i = n if end == -1 else end + 2
                     continue
-                # regex vs division: look back to the previous significant char.
+                # Regular expression or division: look at the previous visible character.
                 j = i - 1
                 while j >= 0 and code[j] in " \t\r\n":
                     j -= 1
@@ -434,7 +372,7 @@ class CodeSemanticCompressor:
                         k -= 1
                     if code[k + 1 : j + 1] in CodeSemanticCompressor._REGEX_PRECEDING_KEYWORDS:
                         is_value = False
-                if not is_value:  # regex literal -> skip to the unescaped closing '/'
+                if not is_value:  # Skip to the end of the regular expression
                     i += 1
                     in_class = False
                     while i < n:
@@ -450,10 +388,9 @@ class CodeSemanticCompressor:
                             i += 1
                             break
                         elif c == "\n":
-                            break  # unterminated regex -> bail
+                            break  # Not terminated
                         i += 1
                     continue
-                # else: division operator -> fall through and advance one char
             if ch == "{":
                 depth += 1
             elif ch == "}":
@@ -466,9 +403,7 @@ class CodeSemanticCompressor:
     def _chunk_by_lines(
         self, code: str, file_id: str, lines_per_chunk: int = 50
     ) -> List[CodeChunk]:
-        """
-        Fallback chunking strategy: split by lines when AST parsing fails.
-        """
+        """Split code into blocks of lines. Used when no parser is available."""
         lines = code.split("\n")
         chunks = []
 
@@ -493,16 +428,10 @@ class CodeSemanticCompressor:
 
     @staticmethod
     def _build_dependency_edges(chunks: List[CodeChunk]) -> List[Tuple[str, str]]:
-        """Resolve chunk.dependencies into (src_chunk_id, dst_chunk_id) edges.
+        """Resolve the dependencies of all chunks into (src_chunk_id, dst_chunk_id) edges.
 
-        Task #236 rank11 — builds a name -> [chunk_id] index once (O(C)), then
-        looks each dependency up in O(1), replacing the previous nested
-        ``for dep in chunk.dependencies: for other_chunk in chunks`` scan that
-        was O(C x D x C). Behaviour-identical to the nested-loop version:
-        every chunk whose ``name`` equals a dependency string gets an edge from
-        the depending chunk, self-edges are excluded, and duplicate dependency
-        mentions collapse to the same edge set (nx.add_edge was already
-        idempotent, so de-duplicating here changes nothing downstream).
+        A chunk is connected to every other chunk whose name equals one of its dependencies. The
+        name index keeps the cost linear in the number of dependencies.
         """
         name_index: Dict[str, List[str]] = {}
         for chunk in chunks:
@@ -529,7 +458,10 @@ class CodeSemanticCompressor:
         block_size: int = _SIMILARITY_BLOCK_SIZE,
         max_chunks: int = _MAX_GRAPH_CHUNKS,
     ) -> List[Tuple[str, str, float]]:
-        """Normalize code embeddings before scoring because CodeBERT can emit non-unit vectors."""
+        """Return pairs of similar chunks.
+
+        CodeBERT does not return unit vectors, so the embeddings are normalized first.
+        """
         return build_similarity_edges(
             embeddings, chunk_ids, similarity_threshold, block_size, max_chunks, normalize=True
         )
@@ -542,20 +474,19 @@ class CodeSemanticCompressor:
         metadata: Optional[Dict] = None,
     ) -> Dict:
         """
-        Ingest source code file and create semantic graph.
+        Split a source file into chunks and create its graph.
 
         Args:
             code: Source code content
             file_id: Unique identifier
-            filepath: Optional file path for language detection
+            filepath: File path that determines the language
             metadata: Optional metadata
 
         Returns:
-            Compression statistics
+            Number of chunks by type and the size of the graph
         """
         logger.info(f"Ingesting code file: {file_id}")
 
-        # Detect language
         if filepath:
             language = self.detect_language(filepath)
         else:
@@ -563,22 +494,18 @@ class CodeSemanticCompressor:
 
         logger.info(f"  Language: {language.value}")
 
-        # Chunk code based on language
         if language == CodeLanguage.PYTHON:
             chunks = self.chunk_python_code(code, file_id)
         elif language in [CodeLanguage.JAVASCRIPT, CodeLanguage.TYPESCRIPT]:
             chunks = self.chunk_javascript_code(code, file_id)
         else:
-            # Fallback to line-based chunking
             chunks = self._chunk_by_lines(code, file_id)
 
         logger.info(f"  Created {len(chunks)} code chunks")
 
-        # Generate embeddings
         logger.info("  Generating embeddings...")
         chunk_texts = []
         for chunk in chunks:
-            # Combine code + docstring for better semantic representation
             text = chunk.code
             if chunk.docstring:
                 text = f"{chunk.docstring}\n\n{text}"
@@ -586,16 +513,15 @@ class CodeSemanticCompressor:
 
         embeddings = self.model.encode(chunk_texts, show_progress_bar=True)
 
-        # Build dependency graph
         logger.info("  Building dependency graph...")
         graph = nx.DiGraph(source_bytes=len(code.encode("utf-8")))
-        # Replace the whole file, once encoding has succeeded: removed symbols must go.
+        # Remove all chunks of the file first, so that deleted symbols disappear. This happens
+        # after encoding, so that a failure keeps the previous state.
         drop_document_chunks(self.chunks, file_id)
         for i, chunk in enumerate(chunks):
             chunk.embedding = embeddings[i]
             self.chunks[chunk.chunk_id] = chunk
 
-            # Add node
             graph.add_node(
                 chunk.chunk_id,
                 **{
@@ -605,29 +531,17 @@ class CodeSemanticCompressor:
                 },
             )
 
-        # Add dependency edges via a name index — O(C + total_deps), not the
-        # former O(C x D x C) repeated list-scan (task #236 rank11; ports the
-        # #30 indexing discipline to the dependency-edge pass). A function
-        # body's ast.Call walk can emit hundreds of dependency names, so the
-        # nested rescan of `chunks` per dependency was quadratic in input size.
         for src_id, dst_id in self._build_dependency_edges(chunks):
             graph.add_edge(src_id, dst_id, type="dependency")
 
-        # Add semantic similarity edges.
-        # Memory-safety (task #236 rank11 OOM fix, mirrors the #30 fix in
-        # semantic_compressor.py): never materialise the full N x N
-        # cosine-similarity matrix, and cap the number of chunks that
-        # participate in dense edge-building so a pathologically large source
-        # file cannot blow up peak RSS. Chunks beyond the cap still exist
-        # (uniform PageRank fallback) but are not densely connected.
+        # Similarity edges are limited to the first _MAX_GRAPH_CHUNKS chunks, because their number
+        # grows with the square of the number of chunks.
         n_chunks = len(chunks)
         if n_chunks > 1:
             if n_chunks > _MAX_GRAPH_CHUNKS:
                 logger.warning(
-                    f"  Code file '{file_id}' has {n_chunks} chunks, exceeding "
-                    f"_MAX_GRAPH_CHUNKS={_MAX_GRAPH_CHUNKS}. Similarity edges will "
-                    f"only be built for the first {_MAX_GRAPH_CHUNKS} chunks to bound "
-                    f"peak memory; remaining chunks receive uniform PageRank."
+                    f"  Code file '{file_id}' has {n_chunks} chunks. Similarity edges are built "
+                    f"for the first {_MAX_GRAPH_CHUNKS} chunks only (MAX_GRAPH_CHUNKS)."
                 )
             edge_chunk_count = min(n_chunks, _MAX_GRAPH_CHUNKS)
             chunk_ids = [c.chunk_id for c in chunks]
@@ -638,15 +552,11 @@ class CodeSemanticCompressor:
                 block_size=_SIMILARITY_BLOCK_SIZE,
                 max_chunks=edge_chunk_count,
             ):
-                # Undirected similarity edge -- mirrors the pre-fix behaviour of
-                # adding both directions on the DiGraph.
                 graph.add_edge(src, dst, type="semantic", weight=weight)
                 graph.add_edge(dst, src, type="semantic", weight=weight)
 
-        # Calculate importance using PageRank
         logger.info("  Calculating importance scores...")
         if len(graph.nodes) > 0:
-            # Convert to undirected for PageRank
             undirected = graph.to_undirected()
             pagerank = compute_pagerank(undirected)
 
@@ -654,11 +564,9 @@ class CodeSemanticCompressor:
                 if chunk_id in self.chunks:
                     self.chunks[chunk_id].importance = score
 
-        # Store graph and metadata
         self.graphs[file_id] = graph
         self.file_metadata[file_id] = metadata or {}
 
-        # Generate statistics
         total_lines = sum(c.end_line - c.start_line for c in chunks)
 
         stats = {
@@ -676,7 +584,7 @@ class CodeSemanticCompressor:
             "graph_edges": graph.number_of_edges(),
         }
 
-        logger.info(f"  [OK] Parsed {len(chunks)} chunks:")
+        logger.info(f"  Parsed {len(chunks)} chunks:")
         logger.info(f"     Functions: {stats['chunk_types']['functions']}")
         logger.info(f"     Classes: {stats['chunk_types']['classes']}")
         logger.info(f"     Dependencies: {graph.number_of_edges()}")
@@ -691,13 +599,16 @@ class CodeSemanticCompressor:
         query: str = "",
     ) -> str:
         """
-        Generate code skeleton showing high-importance functions/classes.
+        Generate an overview of a source file.
 
-        Similar to semantic skeleton but code-aware:
-        - Shows import statements
-        - Shows function signatures (not bodies)
-        - Shows class definitions (not implementations)
-        - Indicates dependencies
+        The overview lists the imports and the most important functions and classes with their
+        signatures, the first line of their documentation and their line numbers.
+
+        Args:
+            file_id: Document identifier
+            show_top_n: Number of chunks to show (default: a quarter of all chunks)
+            budget_tokens: If set, return the code of the best chunks that fit into this budget
+            query: Text that influences the selection when budget_tokens is set
         """
         graph = self.graphs.get(file_id)
         if not graph:
@@ -730,20 +641,17 @@ class CodeSemanticCompressor:
             ]
             return solve_knapsack_exact(items, budget_tokens).reconstructed_code
 
-        # Get chunks sorted by importance
         file_chunks = [(cid, self.chunks[cid]) for cid in graph.nodes() if cid.startswith(file_id)]
         file_chunks.sort(key=lambda x: x[1].importance, reverse=True)
 
-        # Determine how many to show
         if show_top_n is None:
-            show_top_n = max(1, len(file_chunks) // 4)  # Top 25%
+            show_top_n = max(1, len(file_chunks) // 4)
 
         skeleton_lines = []
         skeleton_lines.append(f"=== CODE SKELETON: {file_id} ===")
         skeleton_lines.append(f"Total chunks: {len(file_chunks)} | Showing: {show_top_n}")
         skeleton_lines.append("")
 
-        # Always show imports first
         import_chunks = [c for cid, c in file_chunks if c.chunk_type == "import"]
         if import_chunks:
             skeleton_lines.append("[IMPORTS]")
@@ -753,22 +661,14 @@ class CodeSemanticCompressor:
                     skeleton_lines.append(f"   ... and {len(chunk.dependencies) - 5} more")
             skeleton_lines.append("")
 
-        # Show top N important chunks. SELECTION is by importance (top-N of the
-        # importance-sorted file_chunks); RENDER order is document/source order
-        # (world-class compression audit #2, 2026-07-07 — same fix as the text
-        # skeleton in semantic_compressor.py). Rendering code in importance order
-        # scrambles structure: a helper can print above the function that uses it,
-        # or after an [IMPORTS] block that references it. start_line is set on
-        # every chunk at ingest; the (start_line, name) tiebreak is deterministic.
+        # Chunks are selected by importance and shown in source order, so that the overview keeps
+        # the structure of the file.
         top_chunks = [c for cid, c in file_chunks[:show_top_n] if c.chunk_type != "import"]
-        # (start_line, name, chunk_id) is a TOTAL order — chunk_id breaks any
-        # start_line+name tie deterministically instead of falling back to the
-        # importance order the fix is replacing (codex 2026-07-07).
+        # chunk_id makes the order unique when two chunks share the line and the name.
         top_chunks.sort(key=lambda c: (c.start_line, c.name, c.chunk_id))
 
         for chunk in top_chunks:
             if chunk.chunk_type == "function":
-                # Extract function signature
                 signature = (
                     chunk.code.split("{")[0].strip()
                     if "{" in chunk.code
@@ -780,7 +680,6 @@ class CodeSemanticCompressor:
                 )
                 skeleton_lines.append(f"   Signature: {signature}")
                 if chunk.docstring:
-                    # First line of docstring
                     first_doc_line = chunk.docstring.strip().split("\n")[0].strip()
                     skeleton_lines.append(f"   Doc: {first_doc_line[:80]}...")
                 skeleton_lines.append(f"   Lines: {chunk.start_line}-{chunk.end_line}")
@@ -797,11 +696,10 @@ class CodeSemanticCompressor:
                 skeleton_lines.append(f"   Lines: {chunk.start_line}-{chunk.end_line}")
                 skeleton_lines.append("")
 
-        # Show hidden chunks
         hidden_count = len(file_chunks) - show_top_n - len(import_chunks)
         if hidden_count > 0:
             skeleton_lines.append(f"[HIDDEN] {hidden_count} additional chunks hidden")
-            skeleton_lines.append("   Use search_code() or modulate_code() to retrieve them")
+            skeleton_lines.append("   Use search_code() or get_code_chunk() to retrieve them")
 
         return "\n".join(skeleton_lines)
 
@@ -809,7 +707,7 @@ class CodeSemanticCompressor:
         self, query: str, file_id: Optional[str] = None, top_k: int = 5
     ) -> List[Tuple[str, float]]:
         """
-        Semantic code search.
+        Search code chunks by semantic similarity.
 
         Args:
             query: Natural language query or code snippet
@@ -823,9 +721,6 @@ class CodeSemanticCompressor:
 
         candidates = []
         for chunk_id, chunk in self.chunks.items():
-            # #420: boundary-safe membership -- a bare startswith collides
-            # across file_ids that share a prefix ("doc-large::x" matches a
-            # search scoped to "doc").
             if file_id and extract_file_id_from_node(chunk_id) != file_id:
                 continue
 
@@ -838,14 +733,14 @@ class CodeSemanticCompressor:
 
     def get_code_chunk(self, chunk_id: str, include_context: bool = False) -> str:
         """
-        Retrieve full code for a specific chunk.
+        Return the code of a chunk with its documentation and dependencies.
 
         Args:
             chunk_id: Chunk identifier
-            include_context: Include surrounding chunks for context
+            include_context: Not used
 
         Returns:
-            Code content
+            Code content, or a message if the chunk does not exist
         """
         chunk = self.chunks.get(chunk_id)
         if not chunk:

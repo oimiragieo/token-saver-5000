@@ -1,20 +1,7 @@
-"""
-Experimental handlers for MCP tools.
+"""Handlers for the experimental tools.
 
-These handlers expose experimental features that are NOT production-ready.
-All responses include "experimental": true flag.
-
-Features exposed:
-- SCAR (Semantic Compression with Alignment and Retrieval) - requires PyTorch
-- TOON (Token-Oriented Object Notation) - pure Python
-- Multimodal compression - requires Pillow for images
-- ASG-SI (Audited Skill-Graph Self-Improvement) - v0.11.0
-  - Contract verification for compression operations
-  - Decomposed reward calculation
-  - Evidence store with tamper-evident audit trails
-  - Adversarial test generation (experience synthesis)
-
-Dependencies are lazily imported to avoid startup failures.
+Every response contains ``"experimental": true``. Optional dependencies are imported when a tool
+needs them, so the server starts without them.
 """
 
 from __future__ import annotations
@@ -41,28 +28,22 @@ def _scoped_doc_id(args: Dict[str, Any]) -> str:
     )
 
 
-# =============================================================================
-# Lazy Import Helpers
-# =============================================================================
+# --- Optional components ---
 
 
 def _get_toon_serializer():
-    """Lazy import for TOONSerializer (pure Python, always available)."""
+    """Return a TOONSerializer."""
     from src.toon_serializer import TOONSerializer
 
     return TOONSerializer()
 
 
 def _get_multimodal_compressor(use_clip: bool = False, use_codebert: bool = False):
-    """
-    Lazy import for MultiModalCompressor.
+    """Return a MultiModalCompressor.
 
     Args:
-        use_clip: Enable CLIP for image embeddings (requires additional deps)
-        use_codebert: Enable CodeBERT for code embeddings (requires transformers)
-
-    Raises:
-        ImportError: If Pillow is not installed for image support
+        use_clip: Whether to embed images with CLIP
+        use_codebert: Whether to embed code with CodeBERT
     """
     from src.multimodal_compressor import MultiModalCompressor
 
@@ -70,14 +51,7 @@ def _get_multimodal_compressor(use_clip: bool = False, use_codebert: bool = Fals
 
 
 def _get_scar_compressor(context: "HandlerContext"):
-    """
-    Lazy import for SCAREnhancedCompressor.
-
-    SCAR requires a base SemanticCompressor instance and PyTorch.
-    Uses untrained random weights by default - NOT production-ready.
-
-    Args:
-        context: Handler context containing compressor
+    """Return a SCAREnhancedCompressor with random weights, because no trained model is available.
 
     Raises:
         ImportError: If PyTorch is not installed
@@ -87,9 +61,7 @@ def _get_scar_compressor(context: "HandlerContext"):
     return SCAREnhancedCompressor(base_compressor=context["compressor"])
 
 
-# =============================================================================
-# TOON Handlers (Pure Python - Always Available)
-# =============================================================================
+# --- TOON ---
 
 
 async def handle_toon_encode(context: "HandlerContext", args: Dict[str, Any]) -> str:
@@ -150,28 +122,20 @@ async def handle_toon_decode(context: "HandlerContext", args: Dict[str, Any]) ->
     return json.dumps({"data": rows, "experimental": True})
 
 
-# =============================================================================
-# SCAR Handlers (Requires PyTorch)
-# =============================================================================
+# --- SCAR ---
 
 
 async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Compress embeddings using SCAR (learnable compression).
+    """Reduce the dimension of a document's embeddings with SCAR.
 
-    WARNING: Uses UNTRAINED random weights by default.
-    Requires PyTorch. NOT production-ready without model training.
+    The model has random weights, so the result carries no meaning until the model is trained.
 
     Args:
-        context: Handler context containing compressor
-        args: {
-            "doc_id": str,  # Document to compress
-            "target_dim": int (optional, default 128)
-        }
+        context: Handler context with the compressor
+        args: Tool arguments with doc_id and optionally target_dim (default: 128)
 
     Returns:
-        JSON string with compressed_dim, original_dim, reduction_ratio,
-        model_trained, experimental flag
+        JSON with the original and the reduced dimension
     """
     doc_id = args.get("doc_id")
     if not doc_id:
@@ -179,7 +143,6 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
     scoped_doc_id = _scoped_doc_id(args)
 
     try:
-        # Check PyTorch availability first
         try:
             import torch  # noqa: F401
         except ImportError:
@@ -190,10 +153,8 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
                 }
             )
 
-        # Access compressor via dict-style context access
         compressor = context["compressor"]
 
-        # Check if document exists in compressor's graphs
         if scoped_doc_id not in compressor.graphs:
             return json.dumps(
                 {
@@ -202,25 +163,19 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
                 }
             )
 
-        # Extract embeddings from chunks
-        # Match both semantic (_n) and code (::) chunk ID patterns
         embeddings = []
         for chunk_id, chunk_data in compressor.chunks.items():
-            # Semantic chunks: {doc_id}_n0, {doc_id}_n1, etc.
-            # Code chunks: {doc_id}::function_name, {doc_id}::imports, etc.
+            # Text nodes are named {doc_id}_n0, code nodes {doc_id}::name.
             if not (
                 chunk_id.startswith(f"{scoped_doc_id}_")
                 or chunk_id.startswith(f"{scoped_doc_id}::")
             ):
                 continue
 
-            # Handle both object-based (SemanticNode/CodeChunk) and dict-based chunks
             embedding = None
             if hasattr(chunk_data, "embedding"):
-                # Object with .embedding attribute (SemanticNode, CodeChunk)
                 embedding = chunk_data.embedding
             elif isinstance(chunk_data, dict) and "embedding" in chunk_data:
-                # Dict with "embedding" key (test mocks, etc.)
                 embedding = chunk_data["embedding"]
 
             if embedding is not None:
@@ -256,9 +211,9 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
                 "compressed_dim": int(compressed_dim),
                 "reduction_ratio": round(original_dim / compressed_dim, 2),
                 "num_vectors": len(embeddings),
-                "model_trained": False,  # Always false without explicit training
+                "model_trained": False,
                 "experimental": True,
-                "warning": "Using UNTRAINED random weights - results are NOT meaningful without training",
+                "warning": "The model is not trained, so the results have no meaning.",
             }
         )
 
@@ -270,19 +225,13 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
 
 
 async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Get SCAR compressor statistics and model state.
+    """Return whether SCAR can run and the state of its model.
 
     Args:
-        context: Handler context containing compressor
-        args: {} (no arguments needed)
-
-    Returns:
-        JSON string with pytorch_available, model_trained,
-        components, experimental flag
+        context: Handler context with the compressor
+        args: Not used
     """
     try:
-        # Check PyTorch availability
         pytorch_available = False
         pytorch_version = None
         try:
@@ -296,16 +245,16 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
         stats = {
             "pytorch_available": pytorch_available,
             "pytorch_version": pytorch_version,
-            "model_trained": False,  # No persistent training state yet
+            "model_trained": False,
             "experimental": True,
         }
 
         if pytorch_available:
             try:
-                _get_scar_compressor(context)  # Verify SCAR can be initialized
+                _get_scar_compressor(context)
                 stats["components"] = ["LearnableSemanticCompressor", "SemanticAlignmentModule"]
                 stats["default_compression_dim"] = 128
-                stats["warning"] = "Model uses random weights - train before production use"
+                stats["warning"] = "The model has random weights. Train it before you use it."
             except Exception as e:
                 stats["initialization_error"] = str(e)
         else:
@@ -318,30 +267,21 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
         return json.dumps({"error": f"Failed to get SCAR stats: {str(e)}", "experimental": True})
 
 
-# =============================================================================
-# Multimodal Handlers (Requires Pillow for Images)
-# =============================================================================
+# --- Multimodal content ---
 
 
 async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Ingest mixed content (text, code, images) into compression graph.
+    """Ingest text, code and images into one document.
 
-    Requires Pillow for image support. Image paths are validated
-    against allowed directories (CWE-22 protection).
+    Images require Pillow, and their paths must be inside an allowed directory.
 
     Args:
-        context: Handler context containing path_validator
-        args: {
-            "doc_id": str,
-            "text_content": str (optional),
-            "code_content": str (optional),
-            "code_language": str (optional, default "python"),
-            "image_paths": list[str] (optional) - paths validated via PathValidator
-        }
+        context: Handler context with the path validator
+        args: Tool arguments with doc_id and at least one of text_content, code_content and
+            image_paths. code_language defaults to "python".
 
     Returns:
-        JSON string with doc_id, content_types, node_count, experimental flag
+        JSON with the content types and the number of nodes
     """
     doc_id = args.get("doc_id")
     if not doc_id:
@@ -355,27 +295,25 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
     if not any([text_content, code_content, image_paths]):
         return json.dumps(
             {
-                "error": "At least one content type required: text_content, code_content, or image_paths",
+                "error": "At least one content type required: text_content, code_content or image_paths",
                 "experimental": True,
             }
         )
 
     try:
-        # Validate image paths if provided (CWE-22 protection)
         validated_image_paths = []
         if image_paths:
             path_validator = context.get("path_validator")
             if path_validator is None:
                 return json.dumps(
                     {
-                        "error": "PathValidator not configured - cannot safely handle file paths",
+                        "error": "PathValidator not configured, so image paths cannot be checked",
                         "experimental": True,
                     }
                 )
 
             for path in image_paths:
                 try:
-                    # Use validate() method, not validate_path()
                     validated_path = path_validator.validate(path)
                     validated_image_paths.append(validated_path)
                 except ValueError as e:
@@ -386,7 +324,6 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
                         }
                     )
 
-        # Check Pillow availability if images requested
         if validated_image_paths:
             try:
                 from PIL import Image  # noqa: F401
@@ -398,10 +335,8 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
                     }
                 )
 
-        # Initialize multimodal compressor
         compressor = _get_multimodal_compressor(use_clip=False, use_codebert=False)
 
-        # Build content list for ingestion
         content_items = []
         content_types = []
 
@@ -423,7 +358,6 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
             content_items.append({"type": "image", "path": img_path})
             content_types.append("image")
 
-        # Ingest mixed content
         result = compressor.ingest_mixed_content(scoped_doc_id, content_items)
 
         return json.dumps(
@@ -432,7 +366,7 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
                 "content_types": content_types,
                 "node_count": result.get("node_count", len(content_items)),
                 "experimental": True,
-                "note": "Multimodal compression is experimental - NOT production-ready",
+                "note": "This tool is experimental and not intended for production.",
             }
         )
 
@@ -445,59 +379,47 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
         return json.dumps({"error": f"Multimodal ingestion failed: {str(e)}", "experimental": True})
 
 
-# =============================================================================
-# ASG-SI Handlers (Audited Skill-Graph Self-Improvement)
-# =============================================================================
+# --- Verification and test generation ---
 
 
 def _get_compression_verifier():
-    """Lazy import for CompressionVerifier."""
+    """Return a CompressionVerifier."""
     from src.compression_verifier import CompressionVerifier
 
     return CompressionVerifier()
 
 
 def _get_reward_calculator():
-    """Lazy import for CompressionRewardCalculator."""
+    """Return a CompressionRewardCalculator."""
     from src.compression_rewards import CompressionRewardCalculator
 
     return CompressionRewardCalculator()
 
 
 def _get_evidence_store():
-    """Lazy import for global EvidenceStore."""
+    """Return the shared EvidenceStore."""
     from src.evidence_bundle import get_evidence_store
 
     return get_evidence_store()
 
 
 def _get_experience_synthesizer(seed: int = None):
-    """Lazy import for ExperienceSynthesizer."""
+    """Return an ExperienceSynthesizer."""
     from src.experience_synthesis import ExperienceSynthesizer
 
     return ExperienceSynthesizer(seed=seed)
 
 
 async def handle_verify_compression(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Verify a compression operation using ASG-SI contracts.
-
-    Checks preconditions, postconditions, and composition invariants
-    to ensure compression quality and integrity.
+    """Check the input and the output of a compression against a set of contracts.
 
     Args:
-        context: Handler context (unused)
-        args: {
-            "document": str - Original document text
-            "skeleton_text": str - Compressed skeleton output
-            "node_map": dict - Node ID to description mapping
-            "original_tokens": int - Original token count
-            "skeleton_tokens": int - Skeleton token count
-            "fidelity_level": str - Target fidelity (ABSTRACT, OUTLINE, etc.)
-        }
+        context: Not used
+        args: Tool arguments with document, skeleton_text, original_tokens, skeleton_tokens,
+            fidelity_level and optionally node_map
 
     Returns:
-        JSON with verification result, contracts_passed, violations
+        JSON with the result and the violations
     """
     required = ["document", "skeleton_text", "original_tokens", "skeleton_tokens", "fidelity_level"]
     missing = [f for f in required if f not in args]
@@ -533,7 +455,7 @@ async def handle_verify_compression(context: "HandlerContext", args: Dict[str, A
                 ),
                 "violations": [v.to_dict() for v in result.violations],
                 "experimental": True,
-                "note": "ASG-SI contract verification - validates compression quality",
+                "note": "Result of the contract checks for this compression.",
             }
         )
 
@@ -543,29 +465,15 @@ async def handle_verify_compression(context: "HandlerContext", args: Dict[str, A
 
 
 async def handle_calculate_reward(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Calculate decomposed compression reward using ASG-SI reward system.
-
-    Computes 5 reward components:
-    - Schema: Input/output validation
-    - Semantic: Meaning preservation (SSIM, embeddings)
-    - Fidelity: Compression ratio adherence
-    - Composition: Graph structure integrity
-    - Memory: Context efficiency
+    """Calculate the quality score of a compression from five components.
 
     Args:
-        context: Handler context (unused)
-        args: {
-            "input_text": str - Original text
-            "output_text": str - Compressed output
-            "input_tokens": int - Input token count
-            "output_tokens": int - Output token count
-            "fidelity_level": str - Target fidelity level
-            "ssim_score": float (optional) - Pre-calculated SSIM
-        }
+        context: Not used
+        args: Tool arguments with input_text, output_text, input_tokens, output_tokens,
+            fidelity_level and optionally ssim_score
 
     Returns:
-        JSON with total_reward, component_scores, weakest_component
+        JSON with the total score, the component scores and the weakest component
     """
     required = ["input_text", "output_text", "input_tokens", "output_tokens", "fidelity_level"]
     missing = [f for f in required if f not in args]
@@ -596,7 +504,7 @@ async def handle_calculate_reward(context: "HandlerContext", args: Dict[str, Any
                 "weakest_component": weakest_name.value,
                 "weakest_score": round(weakest_score, 4),
                 "experimental": True,
-                "note": "ASG-SI decomposed rewards - 5 component quality assessment",
+                "note": "Quality score calculated from five components.",
             }
         )
 
@@ -606,18 +514,14 @@ async def handle_calculate_reward(context: "HandlerContext", args: Dict[str, Any
 
 
 async def handle_get_evidence_stats(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Get evidence store statistics for audit trail.
-
-    The evidence store maintains a tamper-evident chain of all
-    compression operations with cryptographic integrity verification.
+    """Return statistics of the evidence store and check its hash chain.
 
     Args:
-        context: Handler context (unused)
-        args: {} (no arguments needed)
+        context: Not used
+        args: Not used
 
     Returns:
-        JSON with total_bundles, operations breakdown, chain_valid status
+        JSON with the number of bundles, the operations and the state of the chain
     """
     try:
         store = _get_evidence_store()
@@ -630,9 +534,9 @@ async def handle_get_evidence_stats(context: "HandlerContext", args: Dict[str, A
                 "total_bundles": stats.get("total_bundles", len(store)),
                 "operations": stats.get("operations", {}),
                 "chain_valid": chain_valid,
-                "chain_errors": chain_errors[:5] if chain_errors else [],  # Limit errors
+                "chain_errors": chain_errors[:5] if chain_errors else [],
                 "experimental": True,
-                "note": "ASG-SI evidence store - tamper-evident audit trail",
+                "note": "Each bundle contains the hash of the previous one, which reveals changes.",
             }
         )
 
@@ -644,21 +548,15 @@ async def handle_get_evidence_stats(context: "HandlerContext", args: Dict[str, A
 
 
 async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[str, Any]) -> str:
-    """
-    Generate synthetic test cases for adversarial testing.
-
-    Uses ASG-SI experience synthesis to create boundary cases,
-    adversarial documents, and stress test scenarios.
+    """Generate test cases for unusual and extreme inputs.
 
     Args:
-        context: Handler context (unused)
-        args: {
-            "test_type": str - "boundary", "dialogue", "ace", or "all"
-            "seed": int (optional) - Random seed for reproducibility
-        }
+        context: Not used
+        args: Tool arguments with test_type ("boundary", "dialogue", "ace" or "all") and optionally
+            seed
 
     Returns:
-        JSON with generated test cases
+        JSON with the test cases
     """
     test_type = args.get("test_type", "boundary")
     seed = args.get("seed")
@@ -683,7 +581,7 @@ async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[
                         for d in docs
                     ],
                     "experimental": True,
-                    "note": "ASG-SI boundary tests - adversarial document cases",
+                    "note": "Documents at the limits of what the compressor accepts.",
                 }
             )
 
@@ -701,7 +599,7 @@ async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[
                         for d in dialogues
                     ],
                     "experimental": True,
-                    "note": "ASG-SI dialogue tests - AFM memory stress tests",
+                    "note": "Conversations for testing the message memory.",
                 }
             )
 
@@ -720,7 +618,7 @@ async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[
                         for c in cases
                     ],
                     "experimental": True,
-                    "note": "ASG-SI ACE tests - context engineering edge cases",
+                    "note": "Edge cases for context engineering.",
                 }
             )
 
@@ -733,7 +631,7 @@ async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[
                     "dialogue_count": len(suite.dialogues),
                     "ace_count": len(suite.ace_contexts),
                     "experimental": True,
-                    "note": "ASG-SI full test suite - comprehensive adversarial testing",
+                    "note": "Number of test cases of all types.",
                 }
             )
 
@@ -750,18 +648,14 @@ async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[
         return json.dumps({"error": f"Test generation failed: {str(e)}", "experimental": True})
 
 
-# =============================================================================
-# Handler Registry
-# =============================================================================
+# --- Registry ---
 
 EXPERIMENTAL_HANDLERS = {
-    # Original experimental handlers
     "toon_encode": handle_toon_encode,
     "toon_decode": handle_toon_decode,
     "scar_compress": handle_scar_compress,
     "scar_get_stats": handle_scar_get_stats,
     "multimodal_ingest": handle_multimodal_ingest,
-    # ASG-SI handlers (v0.11.0)
     "verify_compression": handle_verify_compression,
     "calculate_reward": handle_calculate_reward,
     "get_evidence_stats": handle_get_evidence_stats,

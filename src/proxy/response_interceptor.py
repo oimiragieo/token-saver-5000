@@ -1,4 +1,4 @@
-"""Applies Token Saver compression pipeline to MCP tool responses."""
+"""Shortens the results of MCP tools."""
 
 from __future__ import annotations
 
@@ -13,9 +13,7 @@ from ..cli_output_optimizer import CLIOutputOptimizer
 from ..identifier_preservation import apply_identifier_guard, extract_critical_identifiers
 from .schema_levels import DEFAULT_BYTE_EXACT_READ_TOOLS, normalize_tool_name
 
-# Minimum text length (characters) before compression is attempted.
-# Texts shorter than this pass through unchanged to avoid skeleton overhead
-# expanding small payloads.
+# Shorter texts stay unchanged, because compression could make them longer.
 _MIN_COMPRESS_CHARS = 100
 
 _JSON_STRING_OR_SPACE = re.compile(r'("(?:[^"\\]|\\.)*")|\s+')
@@ -23,7 +21,7 @@ _FENCED_CODE = re.compile(r"(^```.*?^```[^\n]*$)", re.DOTALL | re.MULTILINE)
 # Indented lines and lines with such characters are code, data or tables.
 _NOT_PROSE = re.compile(r"^\s|[{}<>=;\\|`$#]|\(\)|::|->|:$")
 
-# Minimum description length before description compression is applied.
+# Shorter tool descriptions stay unchanged.
 _MIN_DESC_COMPRESS_CHARS = 200
 
 
@@ -65,7 +63,7 @@ def _refine_prose(refiner: TokenRefiner, text: str, ratio: float) -> tuple[str, 
 
 @dataclass
 class InterceptionStats:
-    """Statistics produced by a single interception pass."""
+    """Statistics of one compressed result."""
 
     original_chars: int
     compressed_chars: int
@@ -74,44 +72,44 @@ class InterceptionStats:
 
     @property
     def savings_pct(self) -> float:
-        """Percentage of characters saved (0.0–100.0)."""
+        """Percentage of characters saved."""
         if self.original_chars == 0:
             return 0.0
         return round((1 - self.compressed_chars / self.original_chars) * 100, 1)
 
     @property
     def original_tokens_estimate(self) -> int:
-        """Rough token count for the original text (1 token ≈ 4 chars)."""
+        """Estimated tokens of the original text (one per four characters)."""
         return self.original_chars // 4
 
     @property
     def compressed_tokens_estimate(self) -> int:
-        """Rough token count for the compressed text (1 token ≈ 4 chars)."""
+        """Estimated tokens of the compressed text (one per four characters)."""
         return self.compressed_chars // 4
 
 
 class ResponseInterceptor:
-    """Compresses MCP tool responses through the Token Saver pipeline.
+    """Shortens the results of MCP tools in these steps:
 
-    Pipeline applied in order:
-
-    0. :class:`~src.cli_output_optimizer.CLIOutputOptimizer` — CLI output filtering
-       (optional, enabled via *enable_cli_filters*).
-    1. :class:`~src.token_refiner.TokenRefiner` — removes filler words from prose
-       (lossy, only with *refiner_ratio* below ``1.0``).
-    2. :class:`~src.meta_tokens.MetaTokenCompressor` — reversible phrase dictionary.
+    1. :class:`~src.cli_output_optimizer.CLIOutputOptimizer` filters command-line output (only with
+       *enable_cli_filters*).
+    2. :class:`~src.token_refiner.TokenRefiner` removes filler words from prose (only with
+       *refiner_ratio* below ``1.0``). The removed words cannot be restored.
+    3. :class:`~src.meta_tokens.MetaTokenCompressor` replaces repeated phrases with references to a
+       dictionary in the text. This step is reversible.
 
     JSON results only lose insignificant whitespace, so they still parse to the same value.
     A result that would not get shorter is returned unchanged.
 
     Args:
-        refiner_ratio: Fraction of words to keep in prose.  Filler words include modal
-            verbs such as "may" and "should", so values below ``1.0`` can change the
-            meaning of a text.  Default ``1.0`` (keep everything).
-        enable_meta_tokens: Whether to apply the MetaToken stage.  Default ``True``.
-        enable_cli_filters: Whether to apply Stage 0 CLI output filtering before
-            the token refinement stage.  Default ``False`` to preserve backward
-            compatibility.
+        refiner_ratio: Fraction of words to keep in prose. Filler words include modal verbs such
+            as "may" and "should", so values below ``1.0`` can change the meaning of a text.
+        enable_meta_tokens: Whether to replace repeated phrases.
+        enable_cli_filters: Whether to filter command-line output.
+        preserve_identifiers: Whether to append file paths, error codes, symbols and similar
+            identifiers that the compression removed.
+        byte_exact_read_tools: Names of the tools whose results stay unchanged
+            (default: DEFAULT_BYTE_EXACT_READ_TOOLS).
     """
 
     def __init__(
@@ -130,10 +128,6 @@ class ResponseInterceptor:
         self._cli_optimizer: CLIOutputOptimizer | None = (
             CLIOutputOptimizer() if enable_cli_filters else None
         )
-        # Opt-in "amnesia tax" guard: reinject execution-critical identifiers
-        # (file paths, error codes, symbols, URLs, stack frames, env vars, UUIDs)
-        # that compression dropped, so an agent reading a compressed tool result
-        # never loses the token it needs. Off by default for backward compat.
         self._preserve_identifiers = preserve_identifiers
         if byte_exact_read_tools is None:
             self._byte_exact_read_tools = DEFAULT_BYTE_EXACT_READ_TOOLS
@@ -143,16 +137,12 @@ class ResponseInterceptor:
             )
 
     def is_byte_exact_read_tool(self, tool_name: str | None) -> bool:
-        """Return ``True`` if *tool_name* is protected by the byte-exact read guard."""
+        """Check whether the results of a tool stay unchanged."""
         if not tool_name:
             return False
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
         return lower in self._byte_exact_read_tools or norm in self._byte_exact_read_tools
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
 
     def intercept_text(
         self,
@@ -163,11 +153,10 @@ class ResponseInterceptor:
         structured_content: Any = None,
         force_compress: bool = False,
     ) -> tuple[str, InterceptionStats]:
-        """Compress *text* through the pipeline unless guarded.
+        """Shorten the text of a tool result.
 
-        Never compresses errors (``is_error=True``), ``structuredContent``
-        responses, or byte-exact file-read tools unless ``force_compress=True``.
-        Texts shorter than ``_MIN_COMPRESS_CHARS`` also pass through unchanged.
+        Errors, results with structured content and texts shorter than ``_MIN_COMPRESS_CHARS`` stay
+        unchanged. So do the results of byte-exact read tools unless ``force_compress`` is set.
         """
         if not text:
             return text, InterceptionStats(0, 0, 0, [])
@@ -195,7 +184,6 @@ class ResponseInterceptor:
         current = text
         stages: list[str] = []
 
-        # Stage 0: CLI output filtering (optional)
         if self._cli_optimizer is not None:
             cli_result = self._cli_optimizer.filter(current, command_hint=tool_name)
             if cli_result.strategy_applied != "passthrough":
@@ -208,25 +196,20 @@ class ResponseInterceptor:
                 current = compact
                 stages.append("json_whitespace")
         else:
-            # Stage 1: Token refinement
             if self._refiner_ratio < 1.0:
                 refined, removed = _refine_prose(self._refiner, current, self._refiner_ratio)
                 if removed:
                     current = refined
                     stages.append("token_refiner")
 
-            # Stage 2: Meta-token compression
             if self._meta is not None:
                 shortened = self._meta.compress(current).compressed_text
                 if len(shortened) < len(current):
                     current = shortened
                     stages.append("meta_tokens")
 
-        # Stage 3: identifier preservation (opt-in). Extract execution-critical
-        # identifiers from the ORIGINAL text and reinject any that compression
-        # dropped, so an agent never has to re-run a tool to recover a file
-        # path / error code / symbol the compressor elided (the "amnesia tax").
-        # Same guarantee the REST /v1/compress/tool-output endpoint provides.
+        # Identifiers come from the original text, so that the agent does not have to run the tool
+        # again to find a path or an error code.
         if self._preserve_identifiers:
             critical = extract_critical_identifiers(text)
             current, reinjected = apply_identifier_guard(current, critical)
@@ -236,7 +219,6 @@ class ResponseInterceptor:
         if len(current) >= original_len:
             current, stages = text, []
         compressed_len = len(current)
-        # Rough estimate: 1 token ≈ 4 characters
         tokens_saved = max(0, (original_len - compressed_len) // 4)
 
         return current, InterceptionStats(
@@ -253,10 +235,10 @@ class ResponseInterceptor:
         *,
         force_compress: bool = False,
     ) -> tuple[dict[str, Any], InterceptionStats]:
-        """Intercept a structured MCP ``CallToolResult`` dict.
+        """Shorten the text items of an MCP ``CallToolResult`` dictionary.
 
-        Never compresses ``isError=True``, ``structuredContent``, non-text items,
-        or byte-exact read tools unless ``force_compress=True``.
+        Errors, results with ``structuredContent`` and items of other types stay unchanged. So do
+        the results of byte-exact read tools unless ``force_compress`` is set.
         """
         items = result.get("content")
         if not isinstance(items, list):
@@ -303,17 +285,15 @@ class ResponseInterceptor:
         )
 
     def intercept_tool_descriptions(self, tools: list[dict]) -> list[dict]:
-        """Remove filler words from long tool descriptions when refinement is enabled.
+        """Remove filler words from long tool descriptions if ``refiner_ratio`` is below ``1.0``.
 
-        Tool names and ``inputSchema`` fields are never modified.  Only the
-        ``description`` field of tools longer than ``_MIN_DESC_COMPRESS_CHARS``
-        characters is compressed.
+        Tool names and input schemas stay unchanged.
 
         Args:
-            tools: List of tool dicts from an upstream ``tools/list`` response.
+            tools: Tools from the ``tools/list`` response of the upstream server
 
         Returns:
-            New list of tool dicts with compressed descriptions.
+            New list of tools
         """
         result = []
         for tool in tools:

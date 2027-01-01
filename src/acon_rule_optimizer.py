@@ -1,8 +1,8 @@
-"""Acon failure-driven rule optimizer with omega-verified-rsi gate (Wave 3).
+"""Proposes compression rules from recorded failures and tests them.
 
-Consumes recall misses from CompressionReplayLog, proposes candidate rule diffs,
-and gates every candidate against a held-out fixture set so no rule that drops
-held-out recall or inflates net tokens can be accepted.
+A compression with low fidelity in the replay log leads to a rule that keeps more text of that
+content type. A rule is accepted only if it does not lower the recall or add tokens on fixtures that
+were not used to create it.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ _TOKEN_ESTIMATOR = TokenEstimator()
 
 @dataclass(frozen=True)
 class CandidateRuleDiff:
-    """Proposed rule adjustment derived from replay recall misses."""
+    """Proposed rule for one content type."""
 
     rule_id: str
     content_type: str
@@ -32,7 +32,7 @@ class CandidateRuleDiff:
 
 @dataclass(frozen=True)
 class HeldOutFixture:
-    """Held-out evaluation fixture for anti-reward-hacking verification."""
+    """Text with the terms that its compressed form must contain."""
 
     fixture_id: str
     content_type: str
@@ -44,7 +44,7 @@ class HeldOutFixture:
 
 @dataclass
 class OptimizationResult:
-    """Outcome of running AconRuleOptimizer with the omega-verified-rsi gate."""
+    """Accepted and rejected rules with the recall and tokens before and after."""
 
     accepted: List[CandidateRuleDiff] = field(default_factory=list)
     rejected: List[Tuple[CandidateRuleDiff, str]] = field(default_factory=list)
@@ -69,13 +69,13 @@ def _hint_keywords(pattern_hint: str) -> List[str]:
 def _apply_rules_to_fixture(
     fixture: HeldOutFixture, rules: List[CandidateRuleDiff]
 ) -> Tuple[float, int]:
-    """Evaluate one or more candidate rules together on *fixture*."""
+    """Return the recall and the number of tokens of a fixture with the given rules."""
     matching = [r for r in rules if r.content_type == fixture.content_type]
     if not matching:
         return fixture.baseline_recall, fixture.baseline_tokens
 
     text = fixture.text
-    # If content_type maps to a CLIOutputOptimizer strategy, run it as base pass
+    # Command output goes through the same filter as in filter_cli_output first.
     if fixture.content_type in STRATEGY_MAP:
         text = (
             CLIOutputOptimizer()
@@ -117,12 +117,12 @@ def _apply_rules_to_fixture(
 def default_fixture_evaluator(
     fixture: HeldOutFixture, candidate: CandidateRuleDiff
 ) -> Tuple[float, int]:
-    """Deterministic evaluator applying CLIOutputOptimizer + rule-pattern preservation."""
+    """Return the recall and the number of tokens of a fixture with one rule."""
     return _apply_rules_to_fixture(fixture, [candidate])
 
 
 class AconRuleOptimizer:
-    """Failure-driven compression rule optimizer gated by held-out verification."""
+    """Proposes rules from recorded failures and accepts those that pass the fixtures."""
 
     def __init__(
         self,
@@ -141,7 +141,7 @@ class AconRuleOptimizer:
         self._evaluator = evaluator or default_fixture_evaluator
 
     def collect_recall_misses(self, replay_log: CompressionReplayLog) -> List[dict]:
-        """Extract compression events representing recall misses."""
+        """Return the recorded compressions with low fidelity or missing information."""
         misses: List[dict] = []
         for entry in replay_log.get_timeline(limit=10_000):
             meta = entry.get("metadata") or {}
@@ -150,7 +150,7 @@ class AconRuleOptimizer:
         return misses
 
     def propose_candidates(self, replay_log: CompressionReplayLog) -> List[CandidateRuleDiff]:
-        """Propose candidate rule diffs grouped by failing content_type."""
+        """Propose one rule for each content type with failures."""
         misses = self.collect_recall_misses(replay_log)
         if not misses:
             return []
@@ -185,7 +185,7 @@ class AconRuleOptimizer:
         candidate: CandidateRuleDiff,
         held_out_fixtures: List[HeldOutFixture],
     ) -> Tuple[bool, str, float, int]:
-        """omega-verified-rsi gate: reject if held-out recall drops or net tokens inflate."""
+        """Test one rule. Returns whether it passed, the reason, the recall and the tokens."""
         if not held_out_fixtures:
             return False, "empty_held_out_fixtures", 0.0, 0
 
@@ -221,7 +221,7 @@ class AconRuleOptimizer:
         rules: List[CandidateRuleDiff],
         held_out_fixtures: List[HeldOutFixture],
     ) -> Tuple[bool, str, float, int]:
-        """Evaluate the complete *rules* set together against *held_out_fixtures*."""
+        """Test several rules together. Returns the same values as verify_candidate."""
         if not held_out_fixtures:
             return False, "empty_held_out_fixtures", 0.0, 0
 
@@ -240,7 +240,7 @@ class AconRuleOptimizer:
                 recalls.append(rec)
                 total_tokens += tok
             else:
-                # Custom evaluator: evaluate each matching rule and take the latest/combined outcome
+                # A custom evaluator tests one rule at a time, and the last result counts.
                 rec, tok = fixture.baseline_recall, fixture.baseline_tokens
                 for r in matching:
                     rec, tok = self._evaluator(fixture, r)
@@ -269,7 +269,7 @@ class AconRuleOptimizer:
         replay_log: CompressionReplayLog,
         held_out_fixtures: List[HeldOutFixture],
     ) -> OptimizationResult:
-        """Propose candidates from *replay_log* and filter via *held_out_fixtures*."""
+        """Propose rules from *replay_log* and accept those that pass alone and together."""
         baseline_recall = (
             sum(f.baseline_recall for f in held_out_fixtures) / len(held_out_fixtures)
             if held_out_fixtures
