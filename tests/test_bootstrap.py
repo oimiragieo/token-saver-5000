@@ -48,3 +48,20 @@ def test_bootstrap_main_delegates_to_run_function():
 
     bootstrap.main(async_main_fn=fake_async_main, run_fn=fake_run)
     assert captured["called"] is True
+
+
+def test_bootstrap_main_applies_the_trace_settings(monkeypatch):
+    from src.observability import ObservabilityManager
+
+    bootstrap = importlib.import_module("src.semantic_modulator.app.bootstrap")
+    monkeypatch.setattr(ObservabilityManager, "_instance", None)
+    monkeypatch.setenv("ENVIRONMENT", "staging")
+    monkeypatch.setenv("OTEL_SAMPLING_RATE", "0.25")
+    monkeypatch.setenv("OTEL_ENABLE_OTLP", "false")
+
+    async def nothing():
+        pass
+
+    bootstrap.main(async_main_fn=nothing)
+    manager = ObservabilityManager.get_observability()
+    assert (manager.environment, manager.sampling_rate) == ("staging", 0.25)
