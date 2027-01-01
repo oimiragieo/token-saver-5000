@@ -227,8 +227,9 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
             calls += 1
             return "should_not_be_called"
 
-        # num_ctx=400, min_num_predict=256, ctx_safety_margin=128 => max 16 tokens for sys+content.
-        # _PROMPT_OVERHEAD_TOKENS=4, so count_tokens("sys")=12 => sys_tokens=16 => budgeted_tokens=0.
+        # The limits leave at most 400 - 256 - 128 = 16 tokens for the system prompt and the
+        # content.
+        # The prompt uses 4 (_PROMPT_OVERHEAD_TOKENS) + 12 tokens, so none remain for the content.
         class ZeroBudgetEstimator:
             def count_tokens(self, text: str) -> int:
                 if text == "sys":
@@ -245,8 +246,8 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
         assert calls == 0
         assert "available_content_tokens <= 0" in (res.fallback_reason or "")
 
-        # Even with 1 token budget, never force 1 char if count_tokens(char) > budgeted_tokens.
-        # _PROMPT_OVERHEAD_TOKENS=4, count_tokens("sys")=11 => sys_tokens=15 => budgeted_tokens=1.
+        # The prompt uses 4 + 11 tokens, so one remains. Every character costs 5 tokens in this
+        # estimator, so no part of the content fits.
         class OneBudgetEstimator:
             def count_tokens(self, text: str) -> int:
                 if text == "sys":

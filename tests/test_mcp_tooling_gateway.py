@@ -1,5 +1,3 @@
-"""Tests for the gateway that selects the tools of a profile."""
-
 from __future__ import annotations
 
 import importlib

@@ -1,4 +1,4 @@
-"""Tests for PageRank SciPy fallback (Docker ONNX runtime has no scipy)."""
+"""PageRank works without SciPy, which the Docker image does not contain."""
 
 from unittest.mock import patch
 

@@ -33,7 +33,6 @@ def _force_no_sentence_transformers(monkeypatch):
 def test_offline_no_onnx_raises_clean_runtime_error_without_recursion(monkeypatch):
     """Without sentence-transformers and ONNX Runtime, encode raises one RuntimeError."""
     _force_no_sentence_transformers(monkeypatch)
-    # ONNX runtime not importable at all.
     monkeypatch.setattr(emb, "ONNX_AVAILABLE", False)
 
     manager = EmbeddingManager(tier=EmbeddingTier.STANDARD, enable_cache=False)
@@ -73,7 +72,7 @@ def test_offline_no_onnx_raises_clean_runtime_error_without_recursion(monkeypatc
 def test_offline_onnx_model_unloadable_does_not_recurse(monkeypatch):
     """If ONNX Runtime is installed but the model cannot be loaded, encode raises as well."""
     _force_no_sentence_transformers(monkeypatch)
-    # ONNX runtime "available" so the adapter delegates to encode(ONNX)...
+    # ONNX Runtime appears to be installed, so the adapter delegates to encode(ONNX).
     monkeypatch.setattr(emb, "ONNX_AVAILABLE", True)
 
     # The ONNX model cannot be loaded, so _encode_onnx raises an error.
@@ -126,7 +125,7 @@ def test_offline_no_onnx_request_onnx_tier_also_bounded(monkeypatch):
 
 
 def test_adapter_raises_immediately_when_onnx_unavailable(monkeypatch):
-    """The adapter raises without calling encode again."""
+    """The adapter raises the error itself and does not call manager.encode."""
     _force_no_sentence_transformers(monkeypatch)
     monkeypatch.setattr(emb, "ONNX_AVAILABLE", False)
 
@@ -136,7 +135,6 @@ def test_adapter_raises_immediately_when_onnx_unavailable(monkeypatch):
     with pytest.raises(RuntimeError) as exc_info:
         adapter.encode(["hello world"])
 
-    # It raises itself and does not call manager.encode.
     assert "no usable embedding backend" in str(exc_info.value).lower()
 
 
@@ -160,6 +158,5 @@ def test_adapter_exposes_get_sentence_embedding_dimension(monkeypatch):
     monkeypatch.setattr(adapter, "encode", _fake_encode)
 
     assert adapter.get_sentence_embedding_dimension() == 384
-    # The second call uses the cached value.
     assert adapter.get_sentence_embedding_dimension() == 384
     assert calls["n"] == 1, "dimension probe should run once and cache"

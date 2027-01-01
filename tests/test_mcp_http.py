@@ -1,4 +1,4 @@
-"""MCP over HTTP: who may connect, what they can reach, and that the server keeps answering."""
+"""MCP over HTTP: access with a token, local files, and concurrent requests."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def http_env(monkeypatch):
 
 @contextlib.asynccontextmanager
 async def running_endpoint():
-    """Serve a one-tool MCP server on a free port; yield its URL and the calls it received."""
+    """Serve an MCP server with one tool and yield its URL and the calls that it received."""
     calls: list[str] = []
     server = Server("test")
 
@@ -116,7 +116,7 @@ async def test_requests_without_the_token_are_refused(authorization):
 
 @pytest.mark.asyncio
 async def test_a_call_needs_no_earlier_session():
-    """Clients must be able to continue after the server was restarted."""
+    """Each request stands alone, so clients can continue after a restart of the server."""
     async with running_endpoint() as (url, calls), httpx.AsyncClient() as http:
         response = await http.post(url, json=CALL, headers=AUTHORIZED)
 
@@ -223,12 +223,12 @@ async def test_every_tool_that_takes_a_path_refuses_it(http_env, tmp_path):
         arguments = {name: value for name, value in others.items() if name in properties} | paths
         try:
             answer = str(await route_tool_call(tool.name, arguments, context))
-        except ValueError as error:  # The server reports these to the caller.
+        except ValueError as error:  # The server returns this error to the caller.
             answer = str(error)
         if not any(reason in answer for reason in REFUSALS):
             accepted[tool.name] = answer[:300]
 
-    # The first uses the path as a name only. The others write, but only below the data directory.
+    # The first tool uses the path only as a name. The others write below the data directory.
     assert set(accepted) == {
         "generate_structural_summary",
         "export_graph_graphml",
@@ -238,7 +238,7 @@ async def test_every_tool_that_takes_a_path_refuses_it(http_env, tmp_path):
 
 @pytest.mark.asyncio
 async def test_the_server_keeps_answering_while_a_document_is_ingested(monkeypatch):
-    """Chunking runs the model; on the event loop it froze every other client."""
+    """Chunking runs the model in a thread, so the event loop keeps serving other clients."""
     from src.semantic_compressor import SemanticCompressor
 
     compressor = SemanticCompressor()

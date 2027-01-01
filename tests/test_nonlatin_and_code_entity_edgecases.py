@@ -15,8 +15,7 @@ from src.semantic_compressor_types import CompressorState
 def _c() -> SemanticCompressor:
     c = object.__new__(SemanticCompressor)
     CompressorState.__init__(c)
-    # _extractive_anchor_content -> _count_tokens reads these; the word-count
-    # fallback keeps the function model-free (no tiktoken / no model load).
+    # With these values, _count_tokens estimates the number of tokens from the words.
     c.use_tiktoken = False
     c.tokenizer = None
     return c
@@ -43,7 +42,7 @@ def test_summary_strips_blockquote_markers():
     )
     assert ">" not in out, f"the summary contains a blockquote marker: {out!r}"
     assert "Semantic compression API" in out
-    # Nested blockquote markers ('>> ') are stripped too.
+    # The markers of nested blockquotes are removed as well.
     assert ">" not in c._generate_summary(">> nested quoted line of prose here.")
 
 
@@ -66,7 +65,7 @@ def test_punctuation_only_fragment_still_skipped():
 
 def test_extractive_anchor_keeps_nonlatin_sentence():
     c = _c()
-    # _extractive_anchor_content must also treat non-Latin text as substantive.
+    # _extractive_anchor_content also treats non-Latin text as content.
     out = c._extractive_anchor_content("概述：服务运行在 Fly.io 上。", token_budget=50)
     assert "概述" in out and "#" not in out
 
@@ -79,7 +78,7 @@ def test_mid_content_heading_marker_stripped_all_langs():
     assert "#" not in s, s
     a = c._extractive_anchor_content(cjk, token_budget=120)
     assert "#" not in a, a
-    # English mid-heading too.
+    # The same applies to English text.
     en = c._generate_summary("# Title\n\n## Section\nReal body text here.", max_length=200)
     assert "#" not in en, en
 
@@ -96,7 +95,7 @@ def test_code_syntax_entity_recovers_clean_identifier():
     ents = c._extract_key_entities(
         'The processor calls raise SettlementError(f"failed after {n}") when done'
     )
-    # No entity may contain raw code syntax; the clean identifier is recovered.
+    # An entity contains only the identifier and none of the code around it.
     assert all(ch not in e for e in ents for ch in '()"'), ents
     assert "SettlementError" in ents
 

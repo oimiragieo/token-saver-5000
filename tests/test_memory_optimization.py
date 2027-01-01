@@ -5,7 +5,7 @@ import pytest
 import tempfile
 import os
 
-# Import tier-specific managers with graceful handling
+# These imports need optional packages. Tests are skipped if a package is missing.
 try:
     from src.embeddings_onnx import ONNXEmbeddingManager
 
@@ -40,21 +40,14 @@ except ImportError:
     TIER_SWITCHING_AVAILABLE = False
 
 
-# ===========================
-# ONNX Embedding Tests
-# ===========================
-
-
 @pytest.mark.skipif(not ONNX_AVAILABLE, reason="ONNX dependencies or cached model missing")
 class TestONNXEmbeddings:
-    """Test ONNX-optimized embedding functionality."""
-
     def test_onnx_manager_initialization(self):
         manager = ONNXEmbeddingManager(model_name="sentence-transformers/all-MiniLM-L6-v2")
 
         assert manager.model_name == "sentence-transformers/all-MiniLM-L6-v2"
         assert manager.quantized is True
-        assert manager._initialized is False  # Lazy initialization
+        assert manager._initialized is False  # the model is loaded on first use
 
     def test_onnx_encode_single_text(self):
         manager = ONNXEmbeddingManager()
@@ -62,8 +55,8 @@ class TestONNXEmbeddings:
         embedding = manager.encode("hello world")
 
         assert isinstance(embedding, np.ndarray)
-        assert embedding.shape == (1, 384)  # all-MiniLM-L6-v2 dimension
-        assert np.linalg.norm(embedding) > 0  # Non-zero embedding
+        assert embedding.shape == (1, 384)  # dimension of the default model
+        assert np.linalg.norm(embedding) > 0
 
     def test_onnx_encode_multiple_texts(self):
         manager = ONNXEmbeddingManager()
@@ -73,32 +66,28 @@ class TestONNXEmbeddings:
 
         assert isinstance(embeddings, np.ndarray)
         assert embeddings.shape == (3, 384)
-        assert not np.array_equal(embeddings[0], embeddings[1])  # Different embeddings
+        assert not np.array_equal(embeddings[0], embeddings[1])
 
     def test_onnx_normalization(self):
         manager = ONNXEmbeddingManager()
 
-        # Normalized embeddings (default)
         embedding_normalized = manager.encode("hello world", normalize=True)
         norm = np.linalg.norm(embedding_normalized)
-        assert np.isclose(norm, 1.0, atol=1e-5)  # L2 norm = 1
+        assert np.isclose(norm, 1.0, atol=1e-5)
 
-        # Non-normalized embeddings
         embedding_raw = manager.encode("hello world", normalize=False)
         norm_raw = np.linalg.norm(embedding_raw)
-        assert not np.isclose(norm_raw, 1.0, atol=1e-5)  # L2 norm != 1
+        assert not np.isclose(norm_raw, 1.0, atol=1e-5)
 
     def test_onnx_get_embedding_dim(self):
-        """Test ONNX embedding dimension retrieval."""
         manager = ONNXEmbeddingManager()
 
         dim = manager.get_embedding_dim()
-        assert dim == 384  # all-MiniLM-L6-v2
+        assert dim == 384  # dimension of the default model
 
     def test_onnx_memory_usage(self):
-        """Test ONNX memory usage tracking."""
         manager = ONNXEmbeddingManager()
-        manager.encode("test")  # Initialize model
+        manager.encode("test")
 
         memory_stats = manager.get_memory_usage()
 
@@ -108,17 +97,9 @@ class TestONNXEmbeddings:
         assert memory_stats["rss_mb"] > 0
 
 
-# ===========================
-# TF-IDF Embedding Tests
-# ===========================
-
-
 @pytest.mark.skipif(not TFIDF_AVAILABLE, reason="sklearn not installed")
 class TestTFIDFEmbeddings:
-    """Test TF-IDF fallback embedding functionality."""
-
     def test_tfidf_manager_initialization(self):
-        """Test TF-IDF embedding manager initialization."""
         manager = TFIDFEmbeddingManager(max_features=5000, ngram_range=(1, 2))
 
         assert manager.max_features == 5000
@@ -126,24 +107,20 @@ class TestTFIDFEmbeddings:
         assert manager._fitted is False
 
     def test_tfidf_fit_and_encode(self):
-        """Test TF-IDF fit and encode workflow."""
         manager = TFIDFEmbeddingManager(max_features=100)
 
-        # Fit on corpus
         corpus = ["hello world", "foo bar", "hello foo"]
         manager.fit(corpus)
 
         assert manager._fitted is True
         assert manager.get_vocabulary_size() > 0
 
-        # Encode texts
         embeddings = manager.encode(["hello world", "foo bar"])
         assert isinstance(embeddings, np.ndarray)
         assert embeddings.shape[0] == 2
-        assert embeddings.shape[1] <= 100  # Max features
+        assert embeddings.shape[1] <= 100  # the value of max_features
 
     def test_tfidf_fit_transform(self):
-        """Test TF-IDF fit_transform in one step."""
         manager = TFIDFEmbeddingManager(max_features=100)
 
         corpus = ["hello world", "foo bar", "hello foo"]
@@ -154,28 +131,23 @@ class TestTFIDFEmbeddings:
         assert embeddings.shape == (3, manager.get_embedding_dim())
 
     def test_tfidf_auto_fit(self):
-        """Test TF-IDF auto-fit on first encode."""
+        """The first call of encode fits the vectorizer if fit was not called."""
         manager = TFIDFEmbeddingManager(max_features=100)
 
-        # Encode without explicit fit (auto-fit)
         embeddings = manager.encode(["hello world", "foo bar"])
 
         assert manager._fitted is True
         assert isinstance(embeddings, np.ndarray)
 
     def test_tfidf_get_vocabulary_size(self):
-        """Test TF-IDF vocabulary size retrieval."""
         manager = TFIDFEmbeddingManager(max_features=100)
 
-        # Before fit
         assert manager.get_vocabulary_size() == 0
 
-        # After fit
         manager.fit(["hello world", "foo bar", "hello foo"])
         assert manager.get_vocabulary_size() > 0
 
     def test_tfidf_memory_usage(self):
-        """Test TF-IDF memory usage tracking."""
         manager = TFIDFEmbeddingManager(max_features=100)
         manager.fit(["hello world", "foo bar"])
 
@@ -187,17 +159,9 @@ class TestTFIDFEmbeddings:
         assert memory_stats["fitted"] is True
 
 
-# ===========================
-# LRU Cache Tests
-# ===========================
-
-
 @pytest.mark.skipif(not CACHE_AVAILABLE, reason="msgpack not installed")
 class TestLRUEmbeddingCache:
-    """Test LRU embedding cache functionality."""
-
     def test_cache_initialization(self):
-        """Test LRU cache initialization."""
         cache = LRUEmbeddingCache(max_entries=100, ttl_seconds=3600)
 
         assert cache.max_entries == 100
@@ -206,92 +170,71 @@ class TestLRUEmbeddingCache:
         assert cache._misses == 0
 
     def test_cache_put_and_get(self):
-        """Test cache put and get operations."""
         cache = LRUEmbeddingCache(max_entries=100)
 
-        # Put embedding
         embedding = np.random.rand(384)
         cache.put("hello world", embedding)
 
-        # Get embedding
         retrieved = cache.get("hello world")
         assert retrieved is not None
         assert np.array_equal(retrieved, embedding)
 
-        # Cache stats
         stats = cache.get_stats()
         assert stats["hits"] == 1
         assert stats["misses"] == 0
 
     def test_cache_miss(self):
-        """Test cache miss behavior."""
         cache = LRUEmbeddingCache(max_entries=100)
 
-        # Get non-existent key
         retrieved = cache.get("nonexistent")
         assert retrieved is None
 
-        # Cache stats
         stats = cache.get_stats()
         assert stats["misses"] == 1
 
     def test_cache_eviction(self):
-        """Test LRU eviction when max_entries exceeded."""
         cache = LRUEmbeddingCache(max_entries=3)
 
-        # Add 4 embeddings (should evict oldest)
         for i in range(4):
             embedding = np.random.rand(384)
             cache.put(f"text_{i}", embedding)
 
-        # Check eviction
         stats = cache.get_stats()
-        assert stats["entries"] == 3  # Max entries
+        assert stats["entries"] == 3
         assert stats["evictions"] == 1
 
-        # Oldest should be evicted
         assert cache.get("text_0") is None
         assert cache.get("text_3") is not None
 
     def test_cache_batch_operations(self):
-        """Test batch get and put operations."""
         cache = LRUEmbeddingCache(max_entries=100)
 
-        # Put batch
         texts = ["hello", "world", "foo"]
         embeddings = [np.random.rand(384) for _ in range(3)]
         cache.put_batch(texts, embeddings)
 
-        # Get batch
         retrieved_embeddings, miss_indices = cache.get_batch(texts)
 
-        assert len(miss_indices) == 0  # All cache hits
+        assert len(miss_indices) == 0
         assert len(retrieved_embeddings) == 3
 
     def test_cache_persistence(self):
-        """Test cache disk persistence."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".msgpack", delete=False) as f:
             persist_path = f.name
 
         try:
-            # Create cache with persistence
             cache = LRUEmbeddingCache(max_entries=100, persist_path=persist_path)
 
-            # Add embeddings
             embedding = np.random.rand(384)
             cache.put("test_text", embedding)
 
-            # Manually persist
             cache.persist()
 
-            # Verify file exists
             assert os.path.exists(persist_path)
 
-            # Load from disk in new cache instance
             cache2 = LRUEmbeddingCache(max_entries=100, persist_path=persist_path)
             retrieved = cache2.get("test_text")
 
-            # Should load from disk
             assert retrieved is not None
 
         finally:
@@ -299,15 +242,8 @@ class TestLRUEmbeddingCache:
                 os.unlink(persist_path)
 
 
-# ===========================
-# Tier Switching Tests
-# ===========================
-
-
 @pytest.mark.skipif(not TIER_SWITCHING_AVAILABLE, reason="Tier switching not available")
 class TestEmbeddingTierSwitching:
-    """Test embedding tier switching and fallback logic."""
-
     @pytest.fixture(autouse=True)
     def _isolate_embedding_manager_singleton(self):
         """Remove the shared EmbeddingManager before each test and restore it afterwards.
@@ -321,22 +257,17 @@ class TestEmbeddingTierSwitching:
         EmbeddingManager._instance = orig
 
     def test_tier_initialization(self):
-        """Test tier-aware EmbeddingManager initialization."""
-        # Note: This tests default tier only (STANDARD) since ONNX/TFIDF
-        # may not be available in CI environment
+        # The packages of the other tiers may be missing in CI, so this test uses STANDARD.
         manager = EmbeddingManager(tier=EmbeddingTier.STANDARD, enable_cache=True)
 
         assert manager.get_tier() == EmbeddingTier.STANDARD
 
     def test_tier_switching(self):
-        """Test switching between tiers."""
         manager = EmbeddingManager()
 
-        # Switch to ONNX tier
         manager.set_tier(EmbeddingTier.ONNX)
         assert manager.get_tier() == EmbeddingTier.ONNX
 
-        # Switch to TF-IDF tier
         manager.set_tier(EmbeddingTier.TFIDF)
         assert manager.get_tier() == EmbeddingTier.TFIDF
 
@@ -347,7 +278,7 @@ class TestEmbeddingTierSwitching:
 
         assert isinstance(embeddings, np.ndarray)
         assert embeddings.shape[0] == 2
-        assert embeddings.shape[1] > 0  # Some embedding dimension
+        assert embeddings.shape[1] > 0
 
     @pytest.mark.skipif(not ONNX_AVAILABLE, reason="ONNX not available")
     def test_onnx_tier_encoding(self):
@@ -360,10 +291,8 @@ class TestEmbeddingTierSwitching:
 
     @pytest.mark.skipif(not TFIDF_AVAILABLE, reason="TF-IDF not available")
     def test_tfidf_tier_encoding(self):
-        """Test encoding with TF-IDF tier."""
         manager = EmbeddingManager(tier=EmbeddingTier.TFIDF)
 
-        # Need to fit first for TF-IDF
         texts = ["hello world", "foo bar", "test document"]
         manager._tfidf_manager = TFIDFEmbeddingManager()
         manager._tfidf_manager.fit(texts)
@@ -374,10 +303,9 @@ class TestEmbeddingTierSwitching:
         assert embeddings.shape[0] == 2
 
     def test_cache_stats_with_tier(self):
-        """Test cache stats include tier information."""
         manager = EmbeddingManager(tier=EmbeddingTier.STANDARD, enable_cache=True)
 
-        # Explicitly set tier (singleton may have different tier from previous test)
+        # The manager may already exist with another tier.
         manager.set_tier(EmbeddingTier.STANDARD)
 
         stats = manager.get_cache_stats()

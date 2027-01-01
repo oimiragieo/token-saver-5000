@@ -27,10 +27,6 @@ from src.bm25_utils import (
     query_has_lexical_shape,
 )
 
-# ===========================================================================
-# query_has_lexical_shape: looks only at the query
-# ===========================================================================
-
 
 class TestQueryHasLexicalShape:
     def test_bare_digit_token_gates_open(self) -> None:
@@ -67,18 +63,15 @@ class TestQueryHasLexicalShape:
 class TestOnlyDoubleQuotesMarkAPhrase:
     """A phrase needs a balanced pair of straight or smart double quotes around a word.
 
-    Single quotes do not count, because they cannot be told apart from contractions and
-    possessives, as in ``'don't retry'``.
+    Single quotes do not count, because they cannot be told apart from apostrophes.
     """
 
-    # --- Double quotes mark a phrase ---
     def test_straight_double_quoted_phrase_signals(self) -> None:
         assert _query_has_quoted_phrase('"release_command runs alembic"') is True
 
     def test_smart_double_quoted_phrase_signals(self) -> None:
         assert _query_has_quoted_phrase("“Retry-After header”") is True
 
-    # --- Single quotes and apostrophes ---
     def test_balanced_single_quoted_phrase_does_not_signal(self) -> None:
         assert _query_has_quoted_phrase("look up the 'retry backoff' section") is False
 
@@ -103,7 +96,6 @@ class TestOnlyDoubleQuotesMarkAPhrase:
     def test_plural_possessive_apostrophe_does_not_signal(self) -> None:
         assert _query_has_quoted_phrase("how are the users' records purged") is False
 
-    # --- Full-predicate consequences ---
     def test_whats_contraction_gates_closed_end_to_end(self) -> None:
         # The query has no digit or identifier either, so the gate stays closed.
         assert query_has_lexical_shape("what's the rate limit behavior") is False
@@ -118,28 +110,23 @@ class TestOnlyDoubleQuotesMarkAPhrase:
         assert query_has_lexical_shape(query) is True
 
 
-# ===========================================================================
-# bm25_top1_is_discriminative: looks at the IDF of the matched terms
-# ===========================================================================
-
-
 class TestBm25Top1IsDiscriminative:
-    """Six sections with terms that most of them share and one term that only one contains."""
+    """Six sections: "calling" occurs in five of them and "invalidation" in one."""
 
     _CANDIDATE_TEXTS = [
-        "the system calling convention uses stack frames",  # section 0 (decoy, common terms)
-        "the system calling thread pool handles requests",  # section 1 (decoy, common terms)
-        "webhook retry backoff uses jitter and calling code",  # section 2
-        "rate limiter enforces a token bucket per calling key",  # section 3
-        "cache invalidation runs on ttl expiry for stale entries",  # section 4 (rare terms)
-        "the system logs every calling attempt for audit",  # section 5 (decoy, common terms)
+        "the system calling convention uses stack frames",
+        "the system calling thread pool handles requests",
+        "webhook retry backoff uses jitter and calling code",
+        "rate limiter enforces a token bucket per calling key",
+        "cache invalidation runs on ttl expiry for stale entries",
+        "the system logs every calling attempt for audit",
     ]
 
     def test_common_term_across_most_sections_is_not_discriminative(self) -> None:
-        # "system" and "calling" occur in at least 4 of 6 sections, and the score is below the
-        # floor, so only the IDF check applies.
+        # "calling" is the only query term that occurs in the sections. The score is below the
+        # floor, so only the IDF decides.
         query = "how does it stop someone calling too often"
-        top1_text = self._CANDIDATE_TEXTS[0]  # a decoy, not the true rate-limit answer
+        top1_text = self._CANDIDATE_TEXTS[0]  # contains "calling", but does not answer the query
         result = bm25_top1_is_discriminative(
             query,
             top1_text,
@@ -150,13 +137,11 @@ class TestBm25Top1IsDiscriminative:
         )
         assert result is False
 
-        # Sanity-check the IDF math directly: "calling" appears in 5/6 docs.
         tokenized = [bm25_tokenize(t) for t in self._CANDIDATE_TEXTS]
         idf_calling = bm25_idf("calling", tokenized)
         assert idf_calling < 0.8, f"expected low IDF for a near-universal term, got {idf_calling}"
 
     def test_rare_discriminative_term_gates_open(self) -> None:
-        # "invalidation" appears in exactly 1/6 sections -- high IDF.
         query = "cache invalidation strategy"
         top1_text = self._CANDIDATE_TEXTS[4]
         result = bm25_top1_is_discriminative(
@@ -176,8 +161,7 @@ class TestBm25Top1IsDiscriminative:
         ), f"expected high IDF for a 1-of-6 term, got {idf_invalidation}"
 
     def test_score_floor_alone_opens_gate_even_without_idf_match(self) -> None:
-        # No query term overlaps top1_text at all (IDF check can't fire),
-        # but the raw BM25 score already clears the floor.
+        # The text contains no query term, but the score is above the floor.
         result = bm25_top1_is_discriminative(
             "zzz_no_overlap_query",
             "totally unrelated text",
@@ -200,7 +184,7 @@ class TestBm25Top1IsDiscriminative:
         assert result is False
 
     def test_idf_formula_matches_bm25_idf_directly(self) -> None:
-        """The gate uses the same smoothed IDF as bm25_idf."""
+        """The IDF is log(1 + (n - df + 0.5) / (df + 0.5))."""
         tokenized_docs = [bm25_tokenize(t) for t in self._CANDIDATE_TEXTS]
         n = len(tokenized_docs)
         df = sum(1 for doc in tokenized_docs if "invalidation" in doc)
@@ -218,7 +202,7 @@ class TestGateUsesPrefixMatchingOfBm25Scorer:
     # Six sections. "authenticate" occurs in one of them and shares its first 8 characters with
     # the query "authentication", so BM25 finds that section.
     _CANDIDATE_TEXTS = [
-        "the module handles authenticate flows for inbound requests",  # gold
+        "the module handles authenticate flows for inbound requests",  # matches the query by prefix
         "billing runs through the merchant of record integration",
         "the cache stores entries with a ttl and hnsw index",
         "webhooks retry with an exponential backoff schedule",
@@ -275,11 +259,6 @@ class TestGateUsesPrefixMatchingOfBm25Scorer:
         )
 
 
-# ===========================================================================
-# _query_needs_keywords: combines both conditions
-# ===========================================================================
-
-
 class TestGateShouldFuseGCombinator:
     def _import(self):
         from src.semantic_compressor import _query_needs_keywords
@@ -304,10 +283,7 @@ class TestGateShouldFuseGCombinator:
         assert gate("cache invalidation strategy") is False
 
     def test_all_caps_acronym_and_kebab_identifier_stay_closed_on_path_a(self) -> None:
-        """Acronyms (``JWKS``) and kebab-case names (``acme-cli``) do not open the gate.
-
-        Embedding similarity alone already finds such identifiers.
-        """
+        """Acronyms (``JWKS``) and kebab-case names (``acme-cli``) do not open the gate."""
         gate = self._import()
         assert gate("JWKS") is False
         assert gate("acme-cli") is False
@@ -318,13 +294,8 @@ class TestGateShouldFuseGCombinator:
         assert gate("8000") is True
 
 
-# ---------------------------------------------------------------------------
-# auto returns the results of vector (gate closed) or of hybrid (gate open)
-# ---------------------------------------------------------------------------
-
-
 class _FakeEmbedder:
-    """Deterministic hash-based embeddings -- reproducible without models."""
+    """Returns a random unit vector for each text, with a seed from its characters."""
 
     def encode(self, texts: list[str]) -> np.ndarray:
         vecs = []
@@ -439,7 +410,7 @@ class TestAutoEqualsHybridWhenGateOpen:
 
 
 class TestRankingsWithoutAGate:
-    """``vector`` never fuses and hybrid always does."""
+    """``vector`` never fuses the rankings and ``hybrid`` always does."""
 
     def test_path_a_returns_cosine_scores(self, fake_embedder, monkeypatch) -> None:
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)

@@ -46,7 +46,6 @@ def _over(root: pathlib.Path, ceiling: int) -> list[tuple[int, str]]:
 
 
 def test_the_walk_sees_a_real_population():
-    """The search finds the source files."""
     core = _python_files(_ROOT / "src")
     tests = _python_files(_ROOT / "tests")
     assert len(core) >= _MIN_CORE_FILES, (

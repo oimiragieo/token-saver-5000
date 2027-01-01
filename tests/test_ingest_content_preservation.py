@@ -1,10 +1,7 @@
-"""Ingest must keep every word of a document, and nothing of its previous version.
+"""Ingest keeps every word of a document and nothing of its previous version.
 
-Compression is allowed to *hide* text behind a node id. It is never allowed to
-drop it: ``modulate_region`` is documented as a way back to the original.
-
-The encoder here is a stub, so the tests are fast and can force the worst case
-(every passage looks like a near-duplicate of every other one).
+Compression hides text behind node identifiers, and modulate_region returns the original. The
+encoder is a stub without a model, so the tests can make all passages near duplicates.
 """
 
 from collections import Counter
@@ -20,7 +17,7 @@ from src.semantic_compressor import SemanticCompressor
 
 
 class _KeywordEncoder:
-    """Embeds a text by the first known topic in it; unknown texts are identical."""
+    """Embeds a text by the first known topic in it. Texts without a topic are identical."""
 
     topics = ("alpha", "bravo", "charlie", "delta")
 
@@ -95,7 +92,7 @@ def test_near_duplicates_do_not_crowd_distinct_passages_out_of_the_skeleton(comp
     distinct = [f"## Part {topic}\n\nThe {topic} subsystem." for topic in _KeywordEncoder.topics]
     compressor.ingest_file("\n\n".join(repeated + distinct), "mixed")
 
-    skeleton = compressor._generate_skeleton("mixed").skeleton_text  # 20% of 20 nodes = 4 anchors
+    skeleton = compressor._generate_skeleton("mixed").skeleton_text  # 4 anchors: 20% of 20 nodes
 
     anchors = [block for block in skeleton.split("\n\n") if "[ANCHOR]" in block]
     assert len(anchors) == 4
@@ -106,11 +103,11 @@ def test_near_duplicates_do_not_crowd_distinct_passages_out_of_the_skeleton(comp
     ("count", "max_nodes", "expected"),
     [
         (0, 1000, []),
-        (2, 1000, ["a", "b"]),  # a2 looks like a, so b comes first
-        (3, 1000, ["a", "b", "no-embedding"]),  # nothing to compare: taken in rank order
-        (5, 1000, ["a", "b", "no-embedding", "zero", "a2"]),  # never fewer than asked for
+        (2, 1000, ["a", "b"]),  # a2 is similar to a, so b comes first
+        (3, 1000, ["a", "b", "no-embedding"]),  # without an embedding, the rank decides
+        (5, 1000, ["a", "b", "no-embedding", "zero", "a2"]),  # returns three anchors
         (9, 1000, ["a", "b", "no-embedding", "zero", "a2"]),
-        (2, 1, ["a", "a2"]),  # beyond the comparison cap: plain rank order
+        (2, 1, ["a", "a2"]),  # above max_nodes, only the rank decides
     ],
 )
 def test_pick_diverse_leaves_near_duplicates_until_last(count, max_nodes, expected):
@@ -152,7 +149,7 @@ def _reingest_diff(compressor, text):
 @pytest.mark.parametrize("reingest", [_reingest_sync, _reingest_diff], ids=["ingest", "diff"])
 def test_reingest_leaves_nothing_of_the_old_version(compressor, reingest):
     compressor.ingest_file(LONG, "doc")
-    compressor.ingest_file(LONG, "doc_n1")  # looks like one of doc's node ids
+    compressor.ingest_file(LONG, "doc_n1")  # has the form of a node id of "doc"
 
     reingest(compressor, SHORT)
 

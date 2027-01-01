@@ -9,7 +9,6 @@ import os
 import pytest
 from unittest.mock import Mock, patch, MagicMock
 
-# Import observability module
 from src.observability import (
     get_observability,
     configure_observability,
@@ -18,14 +17,9 @@ from src.observability import (
     OPENTELEMETRY_AVAILABLE,
 )
 
-# ============================================================================
-# Fixtures
-# ============================================================================
-
 
 @pytest.fixture(autouse=True)
 def reset_singleton():
-    """Reset singleton between tests."""
     original_instance = ObservabilityManager._instance
     ObservabilityManager._instance = None
     yield
@@ -34,18 +28,15 @@ def reset_singleton():
 
 @pytest.fixture
 def mock_tracer():
-    """Create a mock tracer for testing."""
     tracer = MagicMock()
     span = MagicMock()
     span.is_recording.return_value = True
 
-    # Mock span context
     span_context = MagicMock()
     span_context.trace_id = 0xA9938FD7A6313E0F27F3FC87F574BFF6
     span_context.span_id = 0xED58F84D8971BF60
     span.get_span_context.return_value = span_context
 
-    # Mock context manager
     tracer.start_as_current_span.return_value.__enter__.return_value = span
     tracer.start_as_current_span.return_value.__exit__.return_value = None
 
@@ -54,7 +45,6 @@ def mock_tracer():
 
 @pytest.fixture
 def observability_enabled():
-    """Create observability manager with OTEL enabled."""
     if not OPENTELEMETRY_AVAILABLE:
         pytest.skip("OpenTelemetry not installed")
 
@@ -81,27 +71,20 @@ def recording_observability(observability_enabled):
 
 @pytest.fixture
 def observability_disabled():
-    """Create observability manager with OTEL disabled."""
     with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
         obs = ObservabilityManager(service_name="test-service")
         return obs
 
 
-# ============================================================================
-# Test Classes
-# ============================================================================
-
-
 class TestBasicTracing:
     def test_observability_singleton(self):
-        """Test singleton pattern."""
         obs1 = get_observability()
         obs2 = get_observability()
 
         assert obs1 is obs2, "Should return same instance"
 
     def test_observability_singleton_preserves_config(self):
-        """Test singleton preserves first configuration."""
+        """The first call decides the configuration."""
         obs1 = get_observability(service_name="first-service")
         obs2 = get_observability(service_name="second-service")
 
@@ -122,7 +105,6 @@ class TestBasicTracing:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_span_creation(self, observability_enabled):
-        """Test span is created with correct operation name."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -133,12 +115,10 @@ class TestBasicTracing:
             with obs.trace("compress", doc_id="abc123"):
                 pass
 
-            # Verify span created with correct name
             mock_tracer.start_as_current_span.assert_called_once_with("compress")
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_span_attributes(self, observability_enabled):
-        """Test setting span attributes."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -150,7 +130,6 @@ class TestBasicTracing:
                 obs.set_attribute("compression_ratio", 7.5)
                 obs.set_attribute("token_count", 500)
 
-            # Verify attributes set
             mock_span.set_attributes.assert_called_once_with(
                 {"doc_id": "abc123", "fidelity_level": "BALANCED"}
             )
@@ -158,7 +137,6 @@ class TestBasicTracing:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_span_status_success(self, observability_enabled):
-        """Test span status remains OK on success."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -167,15 +145,13 @@ class TestBasicTracing:
             mock_tracer.start_as_current_span.return_value.__enter__.return_value = mock_span
 
             with obs.trace("test"):
-                pass  # Success - no exception
+                pass
 
-            # Verify no error status set
             error_status_calls = [
                 c
                 for c in mock_span.set_status.mock_calls
                 if len(c.args) > 0 and hasattr(c.args[0], "status_code")
             ]
-            # Should not set ERROR status
             assert all(
                 not (
                     hasattr(call_args.args[0], "status_code")
@@ -189,13 +165,11 @@ class TestAsyncContextPropagation:
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_async_trace_propagation(self, observability_enabled):
-        """Test context propagates across async tasks."""
         obs = observability_enabled
 
         trace_contexts = []
 
         async def task(doc_id):
-            # Should have access to parent trace context
             trace_ctx = obs.get_current_trace_context()
             trace_contexts.append(trace_ctx)
 
@@ -203,14 +177,12 @@ class TestAsyncContextPropagation:
             parent_ctx = obs.get_current_trace_context()
             await asyncio.gather(task("doc1"), task("doc2"), task("doc3"))
 
-        # All tasks should have trace context
-        if parent_ctx:  # Only if OTEL actually enabled
+        if parent_ctx:
             assert all("trace_id" in ctx for ctx in trace_contexts)
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_nested_spans(self, observability_enabled):
-        """Test nested span relationships."""
         obs = observability_enabled
 
         with obs.trace("parent", doc_id="abc"):
@@ -219,16 +191,13 @@ class TestAsyncContextPropagation:
             with obs.trace("child", step="1"):
                 child_ctx = obs.get_current_trace_context()
 
-                # If OTEL enabled, verify parent-child relationship
                 if parent_ctx and child_ctx:
-                    # Child should have same trace_id but different span_id
                     assert parent_ctx["trace_id"] == child_ctx["trace_id"]
                     assert parent_ctx["span_id"] != child_ctx["span_id"]
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_asyncio_gather_propagation(self, observability_enabled):
-        """Test context through asyncio.gather()."""
         obs = observability_enabled
 
         results = []
@@ -245,32 +214,27 @@ class TestAsyncContextPropagation:
                 compress_doc("doc3"),
             )
 
-        # All tasks should complete
         assert len(results) == 3
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_context_var_propagation(self, observability_enabled):
-        """Test ContextVar propagation across async tasks."""
         obs = observability_enabled
 
         from src.observability import _current_span
 
         async def check_span():
-            # ContextVar should be accessible in async task
             span = _current_span.get()
             return span is not None
 
         with obs.trace("test"):
-            # Should have span in context
             result = await check_span()
-            # Result depends on OTEL being actually configured
+            # The result depends on the configuration of OpenTelemetry.
             assert isinstance(result, bool)
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_multiple_concurrent_traces(self, observability_enabled):
-        """Test multiple concurrent operations with separate traces."""
         obs = observability_enabled
 
         async def operation(op_name, delay):
@@ -279,43 +243,18 @@ class TestAsyncContextPropagation:
                 trace_ctx = obs.get_current_trace_context()
                 return trace_ctx
 
-        # Run multiple operations concurrently
         results = await asyncio.gather(
             operation("op1", 0.01),
             operation("op2", 0.02),
             operation("op3", 0.015),
         )
 
-        # All operations should complete
         assert len(results) == 3
 
 
 class TestExceptionHandling:
-    """Test exception handling and recording."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_record_exception(self, observability_enabled):
-        """Test exception recording on span."""
-        obs = observability_enabled
-
-        with patch.object(obs, "tracer") as mock_tracer:
-            mock_span = MagicMock()
-            mock_span.is_recording.return_value = True
-            mock_tracer.start_as_current_span.return_value.__enter__.return_value = mock_span
-
-            try:
-                with obs.trace("test"):
-                    raise ValueError("Test error")
-            except ValueError:
-                pass  # Expected
-
-            # Verify exception recorded on span
-            mock_span.record_exception.assert_called()
-            assert mock_span.record_exception.call_args[0][0].args[0] == "Test error"
-
-    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
-    def test_span_error_status(self, observability_enabled):
-        """Test span status set to ERROR on exception."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -329,9 +268,25 @@ class TestExceptionHandling:
             except ValueError:
                 pass
 
-            # Verify span.set_status called with ERROR
+            mock_span.record_exception.assert_called()
+            assert mock_span.record_exception.call_args[0][0].args[0] == "Test error"
+
+    @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
+    def test_span_error_status(self, observability_enabled):
+        obs = observability_enabled
+
+        with patch.object(obs, "tracer") as mock_tracer:
+            mock_span = MagicMock()
+            mock_span.is_recording.return_value = True
+            mock_tracer.start_as_current_span.return_value.__enter__.return_value = mock_span
+
+            try:
+                with obs.trace("test"):
+                    raise ValueError("Test error")
+            except ValueError:
+                pass
+
             mock_span.set_status.assert_called()
-            # Verify error attributes set
             assert any(
                 call_args[0][0] == "error" and call_args[0][1] is True
                 for call_args in mock_span.set_attribute.call_args_list
@@ -339,7 +294,6 @@ class TestExceptionHandling:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_exception_reraise(self, observability_enabled):
-        """Test exception is re-raised after recording."""
         obs = observability_enabled
 
         with pytest.raises(ValueError, match="Test error"):
@@ -348,7 +302,6 @@ class TestExceptionHandling:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_record_exception_with_attributes(self, observability_enabled):
-        """Test recording exception with additional attributes."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -364,11 +317,10 @@ class TestExceptionHandling:
                         obs.record_exception(e, {"doc_size": 1000, "retry_count": 3})
                         raise
             except ValueError:
-                pass  # Expected - exception re-raised after recording
+                pass  # raised again after recording
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_exception_attributes(self, observability_enabled):
-        """Test exception attributes set correctly."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -382,7 +334,6 @@ class TestExceptionHandling:
             except TypeError:
                 pass
 
-            # Verify error.type and error.message attributes
             set_attribute_calls = mock_span.set_attribute.call_args_list
             error_types = [
                 call_args[0][1]
@@ -393,18 +344,14 @@ class TestExceptionHandling:
 
 
 class TestTraceContext:
-    """Test trace context extraction."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_get_current_trace_context(self, observability_enabled):
-        """Test extraction of trace_id and span_id."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
             mock_span = MagicMock()
             mock_span.is_recording.return_value = True
 
-            # Mock span context with specific IDs
             mock_span_context = MagicMock()
             mock_span_context.trace_id = 0xA9938FD7A6313E0F27F3FC87F574BFF6
             mock_span_context.span_id = 0xED58F84D8971BF60
@@ -417,26 +364,22 @@ class TestTraceContext:
 
                 assert "trace_id" in trace_ctx
                 assert "span_id" in trace_ctx
-                assert len(trace_ctx["trace_id"]) == 32  # 128-bit hex
-                assert len(trace_ctx["span_id"]) == 16  # 64-bit hex
+                assert len(trace_ctx["trace_id"]) == 32  # 128 bits in hexadecimal form
+                assert len(trace_ctx["span_id"]) == 16  # 64 bits in hexadecimal form
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_trace_context_available_in_span(self, observability_enabled):
-        """Test context available throughout span lifetime."""
         obs = observability_enabled
 
         with obs.trace("test"):
             ctx1 = obs.get_current_trace_context()
-            # Do some work
             ctx2 = obs.get_current_trace_context()
 
-            # Context should be consistent
             if ctx1 and ctx2:
                 assert ctx1 == ctx2
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_trace_context_logging_integration(self, observability_enabled):
-        """Test integration with structured logging."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -451,13 +394,11 @@ class TestTraceContext:
             with obs.trace("compress", doc_id="abc123"):
                 trace_context = obs.get_current_trace_context()
 
-                # Simulate logging with trace context
                 log_entry = {
                     "message": "Compression started",
                     **trace_context,
                 }
 
-                # Verify trace context included
                 assert "trace_id" in log_entry
                 assert "span_id" in log_entry
 
@@ -465,16 +406,12 @@ class TestTraceContext:
     def test_trace_context_empty_outside_span(self, observability_enabled):
         obs = observability_enabled
 
-        # Outside any trace context
         trace_ctx = obs.get_current_trace_context()
 
-        # Should return empty dict
         assert trace_ctx == {}
 
 
 class TestConfiguration:
-    """Test configuration options."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_service_name(self):
         obs = configure_observability(service_name="custom-service")
@@ -501,7 +438,7 @@ class TestConfiguration:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_auto_detect_environment(self):
-        """Test auto-detection of environment from env var."""
+        """The variable ENVIRONMENT sets the environment."""
         with patch.dict(os.environ, {"ENVIRONMENT": "staging"}):
             obs = configure_observability()
 
@@ -509,27 +446,23 @@ class TestConfiguration:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_auto_detect_sampling_production(self):
-        """Test auto-detection of sampling rate in production."""
         obs = configure_observability(environment="production")
 
-        # Should default to 0.1 (10%) in production
+        # 10% in production
         assert obs.sampling_rate == 0.1
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_configure_auto_detect_sampling_development(self):
-        """Test auto-detection of sampling rate in development."""
         obs = configure_observability(environment="development")
 
-        # Should default to 1.0 (100%) in development
+        # 100% in development
         assert obs.sampling_rate == 1.0
 
 
 class TestOTLPExport:
-    """Test OTLP export configuration."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_export_needs_an_endpoint_or_an_explicit_setting(self, monkeypatch):
-        """A production server without a collector must not try to reach one."""
+        """Without an endpoint or an explicit setting, a server does not try to export traces."""
         monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
         monkeypatch.setenv("OTEL_ENABLE_OTLP", "")
         assert not ObservabilityManager(environment="production").enable_otlp_export
@@ -551,40 +484,34 @@ class TestOTLPExport:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_otlp_exporter_configuration(self):
-        """Test OTLP exporter setup."""
         obs = ObservabilityManager(
             service_name="test-service",
             otlp_endpoint="http://localhost:4317",
         )
 
-        # Verify endpoint configured
         assert obs.otlp_endpoint == "http://localhost:4317"
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_console_fallback(self):
-        """Test tracing still works when OTLP is unavailable and console export is disabled."""
         with patch("src.observability.OTLP_AVAILABLE", False):
             obs = ObservabilityManager(service_name="test-service")
 
-            # Should still be enabled even without any exporter configured.
+            # Tracing stays enabled without an exporter.
             if OPENTELEMETRY_AVAILABLE:
                 assert obs.is_enabled()
                 assert obs.enable_console_export is False
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_console_exporter_explicit(self):
-        """Test explicit console exporter enabling."""
         obs = ObservabilityManager(
             service_name="test-service",
             enable_console_export=True,
         )
 
-        # Verify console export enabled
         assert obs.enable_console_export is True
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_otlp_endpoint_from_env(self):
-        """Test OTLP endpoint from environment variable."""
         with patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://custom:4317"}):
             obs = ObservabilityManager(service_name="test-service")
 
@@ -592,102 +519,78 @@ class TestOTLPExport:
 
 
 class TestGracefulDegradation:
-    """Test graceful degradation when OpenTelemetry unavailable."""
-
     def test_noop_when_otel_unavailable(self):
-        """Test NoOp when OpenTelemetry unavailable."""
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
             obs = ObservabilityManager(service_name="test-service")
 
             with obs.trace("test") as span:
-                # Should return NoOpSpan
                 assert isinstance(span, NoOpSpan)
 
     def test_warning_when_otel_unavailable(self):
-        """Test warning log when OpenTelemetry unavailable."""
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
             with patch("src.observability.logger") as mock_logger:
                 ObservabilityManager(service_name="test-service")
 
-                # Should log warning
                 mock_logger.warning.assert_called_once()
                 assert "OpenTelemetry not installed" in mock_logger.warning.call_args[0][0]
 
     def test_is_enabled_false_when_unavailable(self):
-        """Test is_enabled() returns False when OTEL unavailable."""
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
             obs = ObservabilityManager(service_name="test-service")
 
             assert obs.is_enabled() is False
 
     def test_set_attribute_noop_when_disabled(self):
-        """Test set_attribute is no-op when disabled."""
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
             obs = ObservabilityManager(service_name="test-service")
 
             with obs.trace("test"):
-                # Should not raise exception
                 obs.set_attribute("key", "value")
 
     def test_get_trace_context_empty_when_disabled(self):
-        """Test get_current_trace_context returns empty when disabled."""
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
             obs = ObservabilityManager(service_name="test-service")
 
             with obs.trace("test"):
                 trace_ctx = obs.get_current_trace_context()
 
-                # Should return empty dict
                 assert trace_ctx == {}
 
 
 class TestNoOpSpan:
-    """Test NoOpSpan implementation."""
-
     def test_noop_span_set_attribute(self):
-        """Test NoOpSpan.set_attribute returns self."""
         span = NoOpSpan()
         result = span.set_attribute("key", "value")
 
         assert result is span
 
     def test_noop_span_set_attributes(self):
-        """Test NoOpSpan.set_attributes returns self."""
         span = NoOpSpan()
         result = span.set_attributes({"key1": "value1", "key2": "value2"})
 
         assert result is span
 
     def test_noop_span_add_event(self):
-        """Test NoOpSpan.add_event is no-op."""
         span = NoOpSpan()
-        # Should not raise
         span.add_event("test_event", {"attr": "value"})
 
     def test_noop_span_set_status(self):
-        """Test NoOpSpan.set_status is no-op."""
         span = NoOpSpan()
-        # Should not raise
         span.set_status("status")
 
     def test_noop_span_record_exception(self):
-        """Test NoOpSpan.record_exception is no-op."""
         span = NoOpSpan()
-        # Should not raise
         span.record_exception(ValueError("test"))
 
     def test_noop_span_is_recording(self):
-        """Test NoOpSpan.is_recording returns False."""
         span = NoOpSpan()
         assert span.is_recording() is False
 
     def test_noop_span_get_span_context(self):
-        """Test NoOpSpan.get_span_context returns None."""
         span = NoOpSpan()
         assert span.get_span_context() is None
 
     def test_noop_span_context_manager(self):
-        """Test NoOpSpan as context manager."""
         span = NoOpSpan()
 
         with span as s:
@@ -697,7 +600,6 @@ class TestNoOpSpan:
 class TestAdvancedFeatures:
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_add_event(self, observability_enabled):
-        """Test adding events to span."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -709,12 +611,10 @@ class TestAdvancedFeatures:
                 obs.add_event("cache_hit", {"cache_key": "doc123"})
                 obs.add_event("compression_completed", {"ratio": 7.5})
 
-            # Verify events added
             assert mock_span.add_event.call_count == 2
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_set_attributes_batch(self, observability_enabled):
-        """Test setting multiple attributes at once."""
         obs = observability_enabled
 
         with patch.object(obs, "tracer") as mock_tracer:
@@ -731,17 +631,14 @@ class TestAdvancedFeatures:
                     }
                 )
 
-            # Verify batch set_attributes called
             mock_span.set_attributes.assert_called()
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_shutdown(self, observability_enabled):
-        """Test graceful shutdown."""
         obs = observability_enabled
 
         result = obs.shutdown(timeout=1.0)
 
-        # Should complete shutdown
         assert isinstance(result, bool)
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
@@ -751,31 +648,23 @@ class TestAdvancedFeatures:
 
             result = obs.shutdown()
 
-            # Should return True (no-op)
             assert result is True
 
 
 class TestIntegration:
-    """Integration tests for full trace workflows."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_full_trace_workflow(self, recording_observability):
-        """Test complete workflow with tracing and logging."""
         obs = recording_observability
 
-        # Simulate compression workflow
         with obs.trace("compress_document", doc_id="abc123", fidelity="BALANCED") as span:
             assert obs.get_current_trace_context()["trace_id"]
 
-            # Simulate compression steps
             obs.add_event("compression_started")
             obs.set_attribute("input_tokens", 1000)
 
-            # Simulate processing
             obs.add_event("graph_construction")
             obs.set_attribute("node_count", 150)
 
-            # Final results
             obs.set_attribute("compression_ratio", 8.5)
             obs.set_attribute("output_tokens", 118)
             obs.set_attribute("status", "success")
@@ -792,7 +681,6 @@ class TestIntegration:
     @pytest.mark.asyncio
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     async def test_batch_processing_workflow(self, recording_observability):
-        """Test batch processing with nested spans."""
         obs = recording_observability
 
         async def compress_doc(doc_id):
@@ -805,7 +693,6 @@ class TestIntegration:
                 obs.set_attribute("status", "completed")
                 return before
 
-        # Batch processing with parent span
         with obs.trace("batch_ingest", batch_id="batch-456", batch_size=3):
             obs.add_event("batch_started")
 
@@ -826,14 +713,12 @@ class TestIntegration:
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_error_handling_workflow(self, recording_observability):
-        """Test error handling with exception recording."""
         obs = recording_observability
 
         with pytest.raises(ValueError, match="Invalid compression parameters"):
             with obs.trace("compress", doc_id="abc123") as span:
                 obs.set_attribute("status", "processing")
 
-                # Simulate error
                 try:
                     raise ValueError("Invalid compression parameters")
                 except ValueError as e:
@@ -847,17 +732,9 @@ class TestIntegration:
         assert obs.get_current_trace_context() == {}
 
 
-# ============================================================================
-# Performance Tests
-# ============================================================================
-
-
 class TestPerformance:
-    """Test performance characteristics."""
-
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_span_creation_overhead(self, observability_enabled):
-        """Test span creation overhead is minimal."""
         obs = observability_enabled
 
         import time
@@ -872,12 +749,11 @@ class TestPerformance:
         elapsed = time.time() - start
         avg_per_span = elapsed / iterations
 
-        # Should be under 5ms per span (generous bound)
+        # The limit is 5 ms for each span.
         assert avg_per_span < 0.005
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_attribute_setting_overhead(self, observability_enabled):
-        """Test attribute setting overhead is minimal."""
         obs = observability_enabled
 
         import time
@@ -890,10 +766,4 @@ class TestPerformance:
 
         elapsed = time.time() - start
 
-        # Should complete in reasonable time
-        assert elapsed < 1.0  # 1 second for 1000 attributes
-
-
-# ============================================================================
-# Summary
-# ============================================================================
+        assert elapsed < 1.0

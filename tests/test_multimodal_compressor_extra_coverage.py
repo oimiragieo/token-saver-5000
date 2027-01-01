@@ -1,5 +1,3 @@
-"""Additional tests for the multimodal compressor."""
-
 from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
@@ -51,10 +49,7 @@ class TestMultimodalCompressor:
 
 
 class TestMultimodalCompressor_boost4:
-    """Cover multimodal compressor edge cases."""
-
     def test_encode_image_no_encoder(self):
-        """Image encoder not available."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -87,10 +82,8 @@ class TestMultimodalCompressor_boost4:
                     },
                 ):
                     comp._encode_image(b"bad_data")
-                    # Should return None on error
 
     def test_clip_load_exception(self):
-        """CLIP load failure."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -104,7 +97,6 @@ class TestMultimodalCompressor_boost4:
             assert comp.image_encoder is None
 
     def test_codebert_encoder(self):
-        """use_codebert_for_code."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
@@ -130,7 +122,6 @@ class TestMultimodalCompressor_boost4:
             comp = MultiModalCompressor()
 
             graph = nx.Graph()
-            # Add text nodes
             for i in range(4):
                 nid = f"proj_text_{i}"
                 graph.add_node(nid)
@@ -142,7 +133,6 @@ class TestMultimodalCompressor_boost4:
                     importance=0.5,
                     metadata={},
                 )
-            # Add code nodes
             for i in range(4):
                 nid = f"proj_code_{i}"
                 graph.add_node(nid)
@@ -154,7 +144,6 @@ class TestMultimodalCompressor_boost4:
                     importance=0.6,
                     metadata={"file": f"file_{i}.py"},
                 )
-            # Add image nodes
             for i in range(4):
                 nid = f"proj_img_{i}"
                 graph.add_node(nid)
@@ -166,7 +155,6 @@ class TestMultimodalCompressor_boost4:
                     importance=0.4,
                     metadata={"file": f"img_{i}.png"},
                 )
-            # Add cross-modal edge
             graph.add_edge("proj_text_0", "proj_code_0", connection_type="cross_modal", weight=0.7)
             comp.graphs["proj"] = graph
 
@@ -175,7 +163,6 @@ class TestMultimodalCompressor_boost4:
             assert "IMAGE" in result
 
     def test_unknown_query_type(self):
-        """Unknown query type in search."""
         from src.multimodal_compressor import MultiModalCompressor
 
         with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:

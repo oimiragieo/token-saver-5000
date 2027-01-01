@@ -1,5 +1,3 @@
-"""Tests for knowledge management MCP handlers (ingest_transcript, compile, lint, index search)."""
-
 import json
 
 import pytest
@@ -14,11 +12,6 @@ def memory_context():
     ctx = {"memory_api": MemoryAPI()}
     yield ctx
     MemoryAPI.reset_singleton()
-
-
-# ---------------------------------------------------------------------------
-# ingest_transcript handler
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -86,14 +79,9 @@ async def test_ingest_transcript_with_scoping(memory_context):
         )
     )
     assert result["status"] == "success"
-    # Verify scoped storage
+    # The entries are stored in the scope of the call.
     memories = memory_context["memory_api"].list_memories(workspace_id="acme", user_id="bob")
     assert len(memories) >= result["stored_count"]
-
-
-# ---------------------------------------------------------------------------
-# compile_knowledge handler
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -153,11 +141,6 @@ async def test_compile_knowledge_rejects_traversal_output_dir(memory_context, tm
         )
 
 
-# ---------------------------------------------------------------------------
-# get_knowledge_index handler
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_knowledge_index_handler(memory_context):
     from src.handlers.memory_handlers import handle_add_memory, handle_get_knowledge_index
@@ -167,11 +150,6 @@ async def test_get_knowledge_index_handler(memory_context):
     assert result["status"] == "success"
     assert "Knowledge Index" in result["index_markdown"]
     assert result["total_memories"] == 1
-
-
-# ---------------------------------------------------------------------------
-# lint_knowledge handler
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -194,11 +172,6 @@ async def test_lint_knowledge_invalid_stale_days(memory_context):
 
     with pytest.raises(ValueError, match="stale_days"):
         await handle_lint_knowledge(memory_context, {"stale_days": -1})
-
-
-# ---------------------------------------------------------------------------
-# search_memory_index handler
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -236,11 +209,6 @@ async def test_search_memory_index_requires_query(memory_context):
 
     with pytest.raises(ValueError, match="non-empty"):
         await handle_search_memory_index(memory_context, {"query": ""})
-
-
-# ---------------------------------------------------------------------------
-# MCP routing integration
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

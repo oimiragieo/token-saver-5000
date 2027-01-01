@@ -1,4 +1,4 @@
-"""MCP tool schemas must advertise tenant scope properties on all tools."""
+"""Every MCP tool schema lists the properties that select a scope."""
 
 from src.handlers.mcp_core.schemas_prompts_ace import ACE_TOOLS, PROMPT_TOOLS
 from src.handlers.mcp_core.schemas_model_experiment import EXPERIMENT_TOOLS, MODEL_TOOLS

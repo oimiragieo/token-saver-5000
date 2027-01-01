@@ -1,4 +1,4 @@
-"""Conversion of pickle storage files to the current format."""
+"""Pickle storage files are converted to the current format."""
 
 import os
 import pickle
@@ -18,7 +18,7 @@ from src.semantic_compressor import SemanticNode
 def storage(tmp_path, monkeypatch):
     monkeypatch.setattr("src.persistence.CHROMADB_AVAILABLE", False)
     monkeypatch.setattr("builtins.input", lambda _prompt: "y")
-    # Old versions pickled the node class under this module name.
+    # The pickle files contain the node class under this module name.
     monkeypatch.setattr(SemanticNode, "__module__", "src.semantic_compressor")
     (tmp_path / "documents").mkdir()
     (tmp_path / "afm_history").mkdir()

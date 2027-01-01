@@ -1,4 +1,4 @@
-"""Tests for the custom filter rules DSL engine."""
+"""Tests for the filter rules that users define in TOML files."""
 
 from __future__ import annotations
 
@@ -11,10 +11,6 @@ from src.filter_rules import (
     FilterRuleSet,
     InlineTest,
 )
-
-# ---------------------------------------------------------------------------
-# FilterRule basics
-# ---------------------------------------------------------------------------
 
 
 class TestFilterRule:
@@ -33,11 +29,6 @@ class TestFilterRule:
     def test_matches_empty_command_returns_false(self):
         rule = FilterRule(name="test", match_command="")
         assert rule.matches("anything") is False
-
-
-# ---------------------------------------------------------------------------
-# FilterRule pipeline stages
-# ---------------------------------------------------------------------------
 
 
 class TestFilterRulePipeline:
@@ -85,7 +76,7 @@ class TestFilterRulePipeline:
         text = "\n".join(f"line{i}" for i in range(10))
         result = rule.apply(text)
         lines = result.splitlines()
-        assert len(lines) == 5  # 2 head + 1 gap + 2 tail
+        assert len(lines) == 5  # the first two lines, a marker and the last two lines
         assert "omitted" in lines[2]
         assert lines[0] == "line0"
         assert lines[-1] == "line9"
@@ -133,11 +124,6 @@ class TestFilterRulePipeline:
         assert "Progress" not in result
 
 
-# ---------------------------------------------------------------------------
-# FilterRuleSet
-# ---------------------------------------------------------------------------
-
-
 class TestFilterRuleSet:
     def test_find_matching_rule(self):
         rule1 = FilterRule(name="build", match_command="npm build")
@@ -147,11 +133,6 @@ class TestFilterRuleSet:
         assert rule_set.find_matching_rule("npm build") == rule1
         assert rule_set.find_matching_rule("pytest tests/") == rule2
         assert rule_set.find_matching_rule("git diff") is None
-
-
-# ---------------------------------------------------------------------------
-# FilterRuleEngine - TOML loading
-# ---------------------------------------------------------------------------
 
 
 class TestFilterRuleEngineLoad:
@@ -232,11 +213,6 @@ head_lines = 5
             assert "legacy" in rule_set.rules
 
 
-# ---------------------------------------------------------------------------
-# FilterRuleEngine - matching and applying
-# ---------------------------------------------------------------------------
-
-
 class TestFilterRuleEngineApply:
     def test_apply_matching_rule(self):
         engine = FilterRuleEngine()
@@ -269,12 +245,7 @@ strip_lines_matching = ["^make\\\\["]
 
         text = "line1\nline2\nline3"
         result = engine.apply(text, "pytest tests/")
-        assert result == "line1"  # head_lines=1 from project rule
-
-
-# ---------------------------------------------------------------------------
-# FilterRuleEngine - inline test verification
-# ---------------------------------------------------------------------------
+        assert result == "line1"  # head_lines=1 of the project rule
 
 
 class TestFilterRuleEngineVerify:
@@ -331,11 +302,6 @@ class TestFilterRuleEngineVerify:
         assert len(results) == 1
         assert results[0]["passed"] is False
         assert "not found" in results[0]["error"]
-
-
-# ---------------------------------------------------------------------------
-# Config paths
-# ---------------------------------------------------------------------------
 
 
 class TestConfigPaths:

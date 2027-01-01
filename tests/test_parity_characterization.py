@@ -11,7 +11,6 @@ from src.handlers import compression_handlers
 async def test_core_compression_flow_characterization(
     characterization_context_factory, parity_corpus
 ):
-    """Characterize the current ingest -> skeleton -> search -> stats workflow."""
     context = characterization_context_factory()
     document = parity_corpus["documents"][0]
 
@@ -39,7 +38,7 @@ async def test_core_compression_flow_characterization(
     )
 
     assert skeleton_payload["file_id"] == document["file_id"]
-    # "auto" selects the baseline mode for plain prose.
+    # The response contains the requested mode and the mode that "auto" selected.
     assert skeleton_payload["selection_mode"] == "auto"
     assert skeleton_payload["selection_mode_resolved"] in (
         "auto-detected: baseline",
@@ -83,7 +82,7 @@ async def test_core_compression_flow_characterization(
 async def test_query_guided_read_uses_baseline_cache_prefix(
     characterization_context_factory, parity_corpus
 ):
-    """Characterize the cache-stable-prefix contract for query-guided reads."""
+    """The stable prefix for caches is the same with and without a query."""
     context = characterization_context_factory()
     document = parity_corpus["documents"][0]
 

@@ -1,5 +1,3 @@
-"""Additional tests for the graph visualizer."""
-
 import json
 from unittest.mock import MagicMock, Mock, patch
 import pytest
@@ -13,7 +11,7 @@ def _isolated_export_dir(tmp_path, monkeypatch):
 
 
 def _make_mock_compressor(nodes=None, edges=None):
-    """Helper to build a mock compressor with graph and chunks."""
+    """Return a compressor without a model that holds one graph with its chunks."""
     import networkx as nx
 
     from src.semantic_compressor_ingest import SemanticCompressorIngestMixin
@@ -194,8 +192,6 @@ class TestHandleExportGraphGraphml:
 
 
 class TestGraphVisualizerExplainDecision:
-    """Tests for explain_compression_decision."""
-
     def test_kept_node(self):
         from src.graph_visualizer import GraphVisualizer
 
@@ -250,8 +246,6 @@ class TestGraphVisualizerExplainDecision:
 
 
 class TestGraphVisualizerHtml:
-    """Tests for visualize_html (mocking pyvis)."""
-
     def test_visualize_html_success(self):
         from src.graph_visualizer import GraphVisualizer
 
@@ -301,8 +295,6 @@ class TestGraphVisualizerExportGraphml:
 
 
 class TestGraphVisualizerRenderAscii:
-    """Tests for render_ascii edge preview."""
-
     def test_render_ascii_text_preview(self):
         from src.graph_visualizer import GraphVisualizer
 
@@ -332,7 +324,7 @@ class TestGraphVisualizer:
         graph.add_node("doc_n0")
         graph.add_node("doc_n1")
         compressor.graphs = {"doc": graph}
-        compressor.chunks = {}  # no chunks
+        compressor.chunks = {}
 
         viz = GraphVisualizer(compressor)
         result = json.loads(viz.export_json("doc"))
@@ -388,8 +380,6 @@ class TestGraphVisualizer:
 
 
 class TestGraphVisualizer_boost4:
-    """Cover graph visualizer edge cases."""
-
     def _make_visualizer(self):
         import networkx as nx
         from src.graph_visualizer import GraphVisualizer
@@ -401,7 +391,7 @@ class TestGraphVisualizer_boost4:
             nid = f"doc_n{i}"
             graph.add_node(nid)
             nodes[nid] = _make_semantic_node(f"Text for node {i}", importance=0.1 + (i * 0.03))
-        # Add many edges to trigger edge limit (>20 edges among top nodes)
+        # render_ascii lists at most 20 edges.
         for i in range(25):
             for j in range(i + 1, min(i + 3, 25)):
                 graph.add_edge(f"doc_n{i}", f"doc_n{j}", weight=0.8)
@@ -410,7 +400,6 @@ class TestGraphVisualizer_boost4:
         return GraphVisualizer(compressor), graph
 
     def test_ascii_edge_limit(self):
-        """Edge count >= 20."""
         viz, _ = self._make_visualizer()
         from src.graph_visualizer import VisualizationConfig
 
@@ -426,20 +415,17 @@ class TestGraphVisualizer_boost4:
         assert len(parsed["edges"]) > 0
 
     def test_export_json_not_found(self):
-        """File not found."""
         viz, _ = self._make_visualizer()
         with pytest.raises(ValueError, match="No graph found"):
             viz.export_json("nonexistent")
 
     def test_visualize_html_pyvis_not_installed(self):
-        """Pyvis not available."""
         viz, _ = self._make_visualizer()
         with patch.dict(sys.modules, {"pyvis": None, "pyvis.network": None}):
             with pytest.raises(ImportError, match="pyvis"):
                 viz.visualize_html("doc", "/tmp/out.html")
 
     def test_visualize_html_success(self, tmp_path):
-        """Full HTML visualization path."""
         viz, _ = self._make_visualizer()
         mock_network = MagicMock()
         mock_net_cls = MagicMock(return_value=mock_network)

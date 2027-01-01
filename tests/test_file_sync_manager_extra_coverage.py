@@ -1,5 +1,3 @@
-"""Additional tests for the file sync manager."""
-
 from unittest.mock import MagicMock
 import pytest
 
@@ -67,7 +65,7 @@ class TestFileSyncManager:
         f.write_text("content")
         fsm.register_file("doc1", str(f), "content")
 
-        # Simulate mtime change
+        # The stored modification time differs from that of the file, but the content does not.
         fsm.file_metadata["doc1"].mtime = 0
 
         result = fsm.check_file_sync("doc1")

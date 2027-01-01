@@ -52,10 +52,9 @@ def test_brace_inside_comment_does_not_close_early():
 
 
 def test_unbalanced_function_does_not_crash():
-    # A truncated / malformed source must not raise -- just skip the unbalanced fn.
-    code = "function broken(a) {\n  if (a) {\n    return a;\n"  # never closes
+    code = "function broken(a) {\n  if (a) {\n    return a;\n"  # the closing braces are missing
     chunks = _cc().chunk_javascript_code(code, "f.js")
-    assert isinstance(chunks, list)  # no exception, graceful skip
+    assert isinstance(chunks, list)  # raises no exception
 
 
 def test_two_top_level_functions_both_captured_full():
@@ -91,14 +90,14 @@ def test_regex_looking_like_block_comment_not_dropped():
 
 
 def test_return_regex_with_brace_not_truncated():
-    # `return /[}]/` -- `return` is a regex-preceding keyword, so the `/` is a regex.
+    # `return` can precede a regular expression, so the "/" after it starts one.
     code = "function f() {\n  return /[}]/.test(x);\n}\n"
     body = _body(code, "f")
     assert ".test(x)" in body, f"return-regex truncated body: {body!r}"
 
 
 def test_division_not_misread_as_regex():
-    # `a / b` is division, not a regex -- must not swallow following braces.
+    # The "/" in `a / b` is a division, so the braces after it are counted.
     code = "function calc() {\n  const x = a / b;\n  if (x) { return x; }\n  return 0;\n}\n"
     body = _body(code, "calc")
     assert "return 0;" in body, body

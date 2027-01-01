@@ -1,5 +1,3 @@
-"""Contract tests for app-layer server lifecycle service."""
-
 from __future__ import annotations
 
 import importlib

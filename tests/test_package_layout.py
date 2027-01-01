@@ -1,5 +1,3 @@
-"""Tests for the modules of the package ``semantic_modulator``."""
-
 from __future__ import annotations
 
 import importlib

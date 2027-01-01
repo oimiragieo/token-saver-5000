@@ -1,4 +1,4 @@
-"""Tests for MCP prompt and resource surfaces."""
+"""Tests for the prompts and resources of the MCP server."""
 
 from __future__ import annotations
 

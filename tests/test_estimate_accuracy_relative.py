@@ -56,7 +56,7 @@ class TestBandsAreOrdered:
 
 
 class TestDegenerateInputs:
-    """A grader that raises on the compression path is worse than a wrong grade."""
+    """Invalid ratios receive a grade, because an exception would make an ingest fail."""
 
     def test_zero_actual_ratio_does_not_divide_by_zero(self):
         assert classify_estimate_accuracy(actual=0.0, estimated=1.0) == "fair"
@@ -87,5 +87,4 @@ class TestZeroAndInfiniteRatios:
         assert classify_estimate_accuracy(actual=3.0, estimated=4.2) == "good"
 
     def test_the_rounding_tolerance_is_small(self):
-        # An error of more than 40% is "fair".
         assert classify_estimate_accuracy(actual=3.0, estimated=4.25) == "fair"

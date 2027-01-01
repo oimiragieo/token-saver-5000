@@ -20,13 +20,9 @@ from __future__ import annotations
 from src.cli_output_optimizer import CLIOutputOptimizer, STRATEGY_MAP
 from src.identifier_preservation import apply_identifier_guard, extract_critical_identifiers
 
-# ---------------------------------------------------------------------------
-# Fixture builders
-# ---------------------------------------------------------------------------
-
 
 def _retry_storm_lines(n: int = 300) -> list[str]:
-    """`n` retry log lines that differ only in their timestamp, so they mask to one shape."""
+    """Return `n` retry log lines that differ only in their timestamp."""
     lines = []
     for i in range(n):
         minute, second = divmod(i, 60)
@@ -36,12 +32,12 @@ def _retry_storm_lines(n: int = 300) -> list[str]:
 
 
 def _distinct_batch_lines(n: int = 20) -> list[str]:
-    """`n` lines of the same form with different data, which must never collapse."""
+    """Return `n` lines of the same form with different data, which must never collapse."""
     return [f"processed batch {i}: {i * 137} records, ${i * 42}.50 total" for i in range(n)]
 
 
 def _python_traceback_lines(n_frames: int = 38) -> list[str]:
-    """A Python-style traceback with `n_frames` header+context-line frames."""
+    """Return a Python traceback with `n_frames` frames of two lines each."""
     lines = ["Traceback (most recent call last):"]
     for i in range(n_frames):
         lines.append(f'  File "src/module_{i}.py", line {100 + i}, in function_{i}')
@@ -51,7 +47,7 @@ def _python_traceback_lines(n_frames: int = 38) -> list[str]:
 
 
 def build_retry_storm_fixture() -> tuple[str, list[str]]:
-    """About 400 lines of tool output and the identifiers that must remain in it.
+    """Return about 400 lines of tool output and the identifiers that must remain in it.
 
     The output consists of progress lines, 300 retry messages with timestamps, 10 equal npm
     warnings, a Python traceback with 38 frames and a few unique lines with identifiers.
@@ -67,7 +63,7 @@ def build_retry_storm_fixture() -> tuple[str, list[str]]:
     lines.append("Connected.")
     lines.append("")
     lines.append("")
-    lines.append("")  # blank run of 3 -> collapses to 1
+    lines.append("")  # three blank lines become one
 
     lines.extend(_retry_storm_lines(300))
 
@@ -105,11 +101,6 @@ UNIQUE_PROSE_FIXTURE = (
 )
 
 
-# ---------------------------------------------------------------------------
-# STRATEGY_MAP + filter() wiring
-# ---------------------------------------------------------------------------
-
-
 class TestStrategyMapAndFilterWiring:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -126,7 +117,7 @@ class TestStrategyMapAndFilterWiring:
     def test_unknown_with_fallback_generic_applies_strategy(self):
         text = "\n".join(f"2026-07-21T10:00:{i:02d}.000Z [WARN] retry to db" for i in range(6))
         result = self.opt.filter(text, fallback_strategy="generic")
-        assert result.command_detected == "unknown"  # truthful — still don't know the TYPE
+        assert result.command_detected == "unknown"
         assert result.strategy_applied == "_generic_conservative"
         assert "similar lines elided" in result.filtered_text
 
@@ -157,7 +148,7 @@ class TestStrategyMapAndFilterWiring:
 
 
 def _py_traceback(n_frames: int) -> str:
-    """A Python traceback with exactly *n_frames* File/context frame units."""
+    """Return a Python traceback with `n_frames` frames of two lines each."""
     lines = ["Traceback (most recent call last):"]
     for i in range(n_frames):
         lines.append(f'  File "module_{i}.py", line {i + 1}, in func_{i}')
@@ -166,15 +157,14 @@ def _py_traceback(n_frames: int) -> str:
     return "\n".join(lines)
 
 
-# A >8-frame traceback repeated twice: classifies log_output (duplicated ->
-# <70% unique), _log_dedup gets 0% (no consecutive-identical lines), the
-# generic pipeline elides each >8-frame block.
+# The type is log_output, because less than 70% of the lines are unique. _log_dedup saves nothing,
+# because no equal lines are adjacent. The generic strategy shortens each block of more than 8
+# frames.
 _TB10 = _py_traceback(10)
 _REPEATED_TRACEBACK = _TB10 + "\n" + _TB10
 
-# Cycling timestamps (4 distinct, x3): classifies log_output (33% unique),
-# _log_dedup gets 0% (dups non-consecutive), every line masks to the same
-# shape -> generic masked-run collapse fires.
+# Four different timestamps repeat three times. _log_dedup saves nothing, because no equal lines are
+# adjacent. Without the timestamps, all lines are equal, so the generic strategy combines them.
 _TS_CYCLE = "\n".join(
     f"2026-01-01T00:00:0{s}.000Z [WARN] connection retry to primary"
     for _ in range(3)
@@ -191,17 +181,16 @@ class TestLogOutputGenericFallback137c:
         return (1.0 - len(after) / len(before)) * 100.0 if before else 0.0
 
     def test_log_output_repeated_long_traceback_falls_back_and_elides(self):
-        # Precondition: this classifies log_output and _log_dedup no-ops.
         assert self.opt.detect_command(_REPEATED_TRACEBACK) == "log_output"
         dedup_only = self.opt._log_dedup(_REPEATED_TRACEBACK)
         assert self._char_savings_pct(_REPEATED_TRACEBACK, dedup_only) < 5.0
 
         result = self.opt.filter(_REPEATED_TRACEBACK, fallback_strategy="generic")
         assert result.command_detected == "log_output"
-        assert "generic" in result.strategy_applied  # truthful fallback surfaced
+        assert "generic" in result.strategy_applied
         assert "frames elided" in result.filtered_text
         assert self._char_savings_pct(_REPEATED_TRACEBACK, result.filtered_text) > 20.0
-        # The kept top/bottom frames survive verbatim (execution-critical).
+        # The first frame and the error message stay unchanged.
         assert 'File "module_0.py"' in result.filtered_text
         assert "ValueError: pipeline failed at the final step" in result.filtered_text
 
@@ -255,8 +244,7 @@ class TestLogOutputGenericFallback137c:
         assert r2.strategy_applied == "_test_failure_focus"
 
     def test_log_output_without_optin_stays_log_dedup(self):
-        # Same repeated-traceback blob, NO fallback_strategy -> unchanged
-        # behavior for the shared filter() callers (MCP / /v1/filter-cli / wrap).
+        # Callers that do not pass fallback_strategy get the result of _log_dedup.
         result = self.opt.filter(_REPEATED_TRACEBACK)
         assert result.command_detected == "log_output"
         assert result.strategy_applied == "_log_dedup"
@@ -294,11 +282,6 @@ class TestLogOutputGenericFallback137c:
         assert "similar lines elided" in result.filtered_text
 
 
-# ---------------------------------------------------------------------------
-# (a) CR-resolve
-# ---------------------------------------------------------------------------
-
-
 class TestCrResolve:
     """Carriage returns are not interpreted.
 
@@ -314,7 +297,7 @@ class TestCrResolve:
         assert "line one" in result
         assert "line two" in result
         assert "line three" in result
-        assert "\r" not in result  # CRLF normalized away, not a lone \r
+        assert "\r" not in result
 
     def test_lone_cr_data_line_passes_through_verbatim(self):
         """A data line that contains ``\\r`` keeps every field."""
@@ -352,11 +335,6 @@ class TestCrResolve:
         assert result.count("\r") == 2
         assert "loading" in result
         assert "Done" in result
-
-
-# ---------------------------------------------------------------------------
-# (b) progress noise
-# ---------------------------------------------------------------------------
 
 
 class TestProgressNoiseDrop:
@@ -407,11 +385,6 @@ class TestProgressNoiseDrop:
         assert "⠙" not in result
 
 
-# ---------------------------------------------------------------------------
-# (c) exact duplicates and the protection of JSON and YAML lines
-# ---------------------------------------------------------------------------
-
-
 class TestExactDupCollapse:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -439,11 +412,6 @@ class TestExactDupCollapse:
         result = self.opt._generic_conservative(text)
         assert "repeated" not in result
         assert result == text
-
-
-# ---------------------------------------------------------------------------
-# (d) masked near-dup collapse + the distinct-identifier exemption
-# ---------------------------------------------------------------------------
 
 
 class TestMaskedNearDupCollapse:
@@ -520,8 +488,8 @@ class TestMaskedNearDupCollapse:
     def test_masking_never_mutates_kept_line_content(self):
         lines = [f"2026-07-21T10:00:{i:02d}.000Z [INFO] job status ok" for i in range(3)]
         result = self.opt._generic_conservative("\n".join(lines))
-        # Below the 5-line minimum -- every original timestamp survives
-        # byte-identical (no placeholder text leaks into output).
+        # Runs of fewer than five lines stay unchanged, and no placeholder of the comparison
+        # remains.
         for line in lines:
             assert line in result
         assert "\x00" not in result
@@ -537,19 +505,12 @@ class TestMaskedNearDupCollapse:
         assert "\x00UUID\x00" in a
 
     def test_plain_numbers_never_masked_by_mask_line(self):
-        """Direct unit check: `_mask_line` leaves plain integers/decimals
-        untouched -- only timestamps/UUIDs/long hex blobs are masked.
-        """
+        """Numbers stay as they are, because lines that differ in them are distinct data."""
         from src.cli_generic_cleanup import _mask_line
 
         assert _mask_line("processed batch 1: 137 records") != _mask_line(
             "processed batch 2: 274 records"
         )
-
-
-# ---------------------------------------------------------------------------
-# Distinct numeric data never collapses
-# ---------------------------------------------------------------------------
 
 
 class TestDistinctNumericData:
@@ -607,11 +568,6 @@ class TestDistinctNumericData:
         assert a != b
 
 
-# ---------------------------------------------------------------------------
-# JSON and YAML lines bypass deduplication
-# ---------------------------------------------------------------------------
-
-
 class TestStructuredContentBypass:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -620,7 +576,7 @@ class TestStructuredContentBypass:
         lines = [f'{{"id": {i}, "name": "user_{i}", "status": "active"}}' for i in range(20)]
         text = "\n".join(lines)
         result = self.opt._generic_conservative(text)
-        assert result == text  # every JSONL record survives byte-identical
+        assert result == text
 
     def test_jsonl_exact_duplicate_records_not_collapsed(self):
         """Identical JSON records are kept, so that the output is valid JSONL."""
@@ -679,10 +635,7 @@ class TestStructuredContentBypass:
         assert result == text
 
     def test_is_structured_line_detects_oversized_json_regardless_of_length(self):
-        """Direct unit check: the shape-based detector fires on a
-        >2000-char JSON object without needing (or risking) a full
-        `json.loads` parse of the whole line.
-        """
+        """Lines of more than 2000 characters are recognized by their first and last characters."""
         from src.cli_generic_cleanup import _is_structured_line
 
         long_obj = '{"id": 1, "payload": "' + ("x" * 2100) + '"}'
@@ -699,11 +652,6 @@ class TestStructuredContentBypass:
         assert len(long_string) > 2000
         assert _is_structured_line(long_string)
         assert _is_structured_line(long_string + ",")
-
-
-# ---------------------------------------------------------------------------
-# Length limit
-# ---------------------------------------------------------------------------
 
 
 class TestLengthCeiling:
@@ -723,10 +671,7 @@ class TestLengthCeiling:
         assert "repeated" not in result
 
     def test_oversized_masked_near_dup_run_not_collapsed(self):
-        """A >2000-char line that would otherwise mask-group (timestamp-
-        only-varying) must still never be collapsed once past the
-        length ceiling.
-        """
+        """Long lines that differ only in their timestamp are not collapsed."""
         long_suffix = "z" * 2000
         lines = [f"2026-07-22T10:00:{i:02d}.000Z [INFO] payload={long_suffix}" for i in range(8)]
         assert all(len(ln) > 2000 for ln in lines)
@@ -752,11 +697,6 @@ class TestLengthCeiling:
         assert not _is_collapsible_content_line(one_over_ceiling)
 
 
-# ---------------------------------------------------------------------------
-# (e) stack-frame elision
-# ---------------------------------------------------------------------------
-
-
 class TestStackFrameElision:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -765,13 +705,10 @@ class TestStackFrameElision:
         lines = _python_traceback_lines(38)
         result = self.opt._generic_conservative("\n".join(lines))
         assert "(31 frames elided)" in result
-        # Top 5 headers survive
         for i in range(5):
             assert f"function_{i}" in result
-        # Bottom 2 headers survive
         for i in (36, 37):
             assert f"function_{i}" in result
-        # A solidly-middle frame is gone
         assert "function_20" not in result
 
     def test_block_of_exactly_8_frames_never_elided(self):
@@ -789,7 +726,7 @@ class TestStackFrameElision:
     def test_caused_by_starts_a_new_block(self):
         first = _python_traceback_lines(9)
         second = _python_traceback_lines(9)
-        # Rename the second traceback's functions so we can distinguish them.
+        # Different names tell the frames of the second traceback from those of the first.
         second = [ln.replace("function_", "cause_function_") for ln in second]
         text = "\n".join(first + ["Caused by: ValueError: root cause"] + second)
         result = self.opt._generic_conservative(text)
@@ -804,11 +741,6 @@ class TestStackFrameElision:
         assert "handler0" in result
         assert "handler11" in result
         assert "handler6" not in result
-
-
-# ---------------------------------------------------------------------------
-# (f) blank-run collapse
-# ---------------------------------------------------------------------------
 
 
 class TestBlankRunCollapse:
@@ -834,11 +766,6 @@ class TestBlankRunCollapse:
         assert lines[idx + 2] == "line two"
 
 
-# ---------------------------------------------------------------------------
-# (g) timestamp+level-only line drop
-# ---------------------------------------------------------------------------
-
-
 class TestTimestampOnlyLineDrop:
     def setup_method(self):
         self.opt = CLIOutputOptimizer()
@@ -861,11 +788,6 @@ class TestTimestampOnlyLineDrop:
         result = self.opt._generic_conservative(text)
         # A time before a message is kept.
         assert result == text
-
-
-# ---------------------------------------------------------------------------
-# Retries: at least 30% shorter, and identifiers are kept
-# ---------------------------------------------------------------------------
 
 
 class TestRetryStormFixture:

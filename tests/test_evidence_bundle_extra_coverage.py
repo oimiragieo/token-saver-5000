@@ -1,5 +1,3 @@
-"""Additional tests for the evidence bundle."""
-
 from unittest.mock import MagicMock
 import pytest
 
@@ -18,7 +16,7 @@ class TestEvidenceBundle:
         cr = ContractResult()
         cr.add_error("check1", "something broke")
         assert not cr.overall_passed
-        assert cr.failed_count == 0  # error != failed
+        assert cr.failed_count == 0  # an error is counted separately from a failed check
 
     def test_contract_result_roundtrip(self):
         from src.evidence_bundle import ContractResult
@@ -41,8 +39,6 @@ class TestEvidenceBundle:
 
 
 class TestEvidenceBundle_boost4b:
-    """Cover evidence bundle edge cases."""
-
     def test_quality_metrics_to_dict_partial(self):
         from src.evidence_bundle import QualityMetrics
 
@@ -61,13 +57,12 @@ class TestEvidenceBundle_boost4b:
         assert "ssim_score" not in d
 
     def test_compression_achieved_zero_input(self):
-        """Zero input tokens."""
         from src.evidence_bundle import EvidenceBundle
 
         bundle = MagicMock(spec=EvidenceBundle)
         bundle.input_token_count = 0
         bundle.output_token_count = 50
-        # Call the property directly
+        # The mock has no working property, so its getter is called directly.
         result = EvidenceBundle.compression_achieved.fget(bundle)
         assert result == 0.0
 
@@ -108,7 +103,6 @@ class TestEvidenceBundle_boost4b:
         assert len(errors) > 0
 
     def test_get_by_time_range(self):
-        """Time range filtering."""
         from src.evidence_bundle import EvidenceStore
 
         store = EvidenceStore()
@@ -143,7 +137,6 @@ class TestEvidenceBundle_boost4b:
         assert store._chain_valid is False
 
     def test_clear_with_storage(self, tmp_path):
-        """Clear with storage path."""
         from src.evidence_bundle import EvidenceStore
 
         store_file = tmp_path / "evidence.json"

@@ -21,9 +21,8 @@ from src.semantic_compressor import SemanticCompressor
 class TestHandleCheckFileSync:
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context for testing."""
         sync_manager = Mock()
-        # Set file_metadata as a real dict so 'in' operator works
+        # The handler uses the `in` operator, which a Mock does not support.
         sync_manager.file_metadata = {
             "test_doc": FileMetadata(
                 doc_id="test_doc",
@@ -48,16 +47,13 @@ class TestHandleCheckFileSync:
     async def test_check_file_sync_in_sync(self, mock_context):
         import json
 
-        # Setup
         mock_context["sync_manager"].check_file_sync.return_value = {
             "in_sync": True,
             "reason": "File unchanged (checksum match)",
         }
 
-        # Execute
         result = await handle_check_file_sync(mock_context, {"file_id": "test_doc"})
 
-        # Verify JSON response
         data = json.loads(result)
         assert data["file_id"] == "test_doc"
         assert data["in_sync"] is True
@@ -67,7 +63,6 @@ class TestHandleCheckFileSync:
     async def test_check_file_sync_out_of_sync(self, mock_context):
         import json
 
-        # Setup
         mock_context["sync_manager"].check_file_sync.return_value = {
             "in_sync": False,
             "reason": "File modified (checksum mismatch)",
@@ -78,10 +73,8 @@ class TestHandleCheckFileSync:
             "current_mtime": 1234567900.0,
         }
 
-        # Execute
         result = await handle_check_file_sync(mock_context, {"file_id": "test_doc"})
 
-        # Verify JSON response
         data = json.loads(result)
         assert data["file_id"] == "test_doc"
         assert data["in_sync"] is False
@@ -92,39 +85,33 @@ class TestHandleCheckFileSync:
 
     @pytest.mark.asyncio
     async def test_check_file_sync_with_timestamps(self, mock_context):
-        """Test that timestamps are formatted correctly."""
+        """The modification times are also returned as formatted text."""
         import json
 
-        # Setup
         mock_context["sync_manager"].check_file_sync.return_value = {
             "in_sync": False,
             "reason": "File modified",
-            "cached_mtime": 1609459200.0,  # 2021-01-01 00:00:00
-            "current_mtime": 1609545600.0,  # 2021-01-02 00:00:00
+            "cached_mtime": 1609459200.0,  # 2021-01-01 00:00:00 UTC
+            "current_mtime": 1609545600.0,  # 2021-01-02 00:00:00 UTC
         }
 
-        # Execute
         result = await handle_check_file_sync(mock_context, {"file_id": "test_doc"})
 
-        # Verify JSON response with timestamps
         data = json.loads(result)
         assert data["in_sync"] is False
-        assert "cached_time" in data  # Formatted timestamp
-        assert "current_time" in data  # Formatted timestamp
+        assert "cached_time" in data
+        assert "current_time" in data
 
     @pytest.mark.asyncio
     async def test_check_file_sync_invalid_file_id(self, mock_context):
-        """Test validation error handling when file_id not in file_metadata."""
-        # Setup - remove the test_doc from file_metadata
         mock_context["sync_manager"].file_metadata = {}
 
-        # Execute & verify
         with pytest.raises(ValueError, match="not found"):
             await handle_check_file_sync(mock_context, {"file_id": "nonexistent"})
 
     @pytest.mark.asyncio
     async def test_check_file_sync_scoped_file_id(self, mock_context):
-        """Scoped file IDs should resolve to the tenant-specific internal document."""
+        """The lookup uses the scoped ID, and the result contains the ID of the request."""
         import json
 
         scoped_file_id = compose_scoped_file_id("test_doc", workspace_id="acme")
@@ -155,11 +142,9 @@ class TestHandleCheckFileSync:
 class TestHandleDiffCachedFile:
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context."""
         sync_manager = Mock()
         sync_manager.file_metadata = {}
         version_manager = Mock()
-        # Use AsyncMock for async methods
         version_manager.diff_with_current_file_async = AsyncMock()
         context: HandlerContext = {
             "sync_manager": sync_manager,
@@ -173,8 +158,6 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_success(self, mock_context):
-        """Test successful diff generation."""
-        # Setup
         file_id = "test_doc"
         mock_context["sync_manager"].file_metadata[file_id] = FileMetadata(
             doc_id=file_id,
@@ -194,10 +177,8 @@ class TestHandleDiffCachedFile:
  Line 3
 """
 
-        # Execute
         result = await handle_diff_cached_file(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "---" in result
         assert "+++" in result
         assert "Line 2 (old)" in result
@@ -208,8 +189,6 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_custom_context_lines(self, mock_context):
-        """Test diff with custom context_lines parameter."""
-        # Setup
         file_id = "test_doc"
         mock_context["sync_manager"].file_metadata[file_id] = FileMetadata(
             doc_id=file_id,
@@ -221,24 +200,18 @@ class TestHandleDiffCachedFile:
         )
         mock_context["version_manager"].diff_with_current_file_async.return_value = "diff output"
 
-        # Execute - must await async function
         await handle_diff_cached_file(mock_context, {"file_id": file_id, "context_lines": 5})
 
-        # Verify custom context_lines is passed
         mock_context["version_manager"].diff_with_current_file_async.assert_called_once_with(
             file_id, context_lines=5
         )
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_no_source_file(self, mock_context):
-        """Test diff when no source file is registered."""
-        # file_id has no metadata.
         file_id = "test_doc"
 
-        # Execute
         result = await handle_diff_cached_file(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "[ERROR]" in result
         assert "File sync not enabled" in result
         assert "no source file registered" in result
@@ -246,8 +219,6 @@ class TestHandleDiffCachedFile:
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_no_version_history(self, mock_context):
-        """Test diff when version manager returns nothing."""
-        # Setup
         file_id = "test_doc"
         mock_context["sync_manager"].file_metadata[file_id] = FileMetadata(
             doc_id=file_id,
@@ -259,16 +230,14 @@ class TestHandleDiffCachedFile:
         )
         mock_context["version_manager"].diff_with_current_file_async.return_value = None
 
-        # Execute
         result = await handle_diff_cached_file(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "[ERROR]" in result
         assert "Unexpected error generating diff" in result
 
     @pytest.mark.asyncio
     async def test_diff_cached_file_scoped_file_id(self, mock_context):
-        """Scoped diff requests should target the tenant-specific version history."""
+        """The version history is looked up by the scoped ID."""
         scoped_file_id = compose_scoped_file_id("test_doc", workspace_id="acme")
         mock_context["sync_manager"].file_metadata[scoped_file_id] = FileMetadata(
             doc_id=scoped_file_id,
@@ -290,26 +259,21 @@ class TestHandleDiffCachedFile:
 class TestHandleRefreshDocument:
     @pytest.fixture
     def temp_file(self):
-        """Create temporary file for testing."""
         fd, path = tempfile.mkstemp(suffix=".txt")
         os.write(fd, b"Test content v1\n")
         os.close(fd)
         yield path
-        # Cleanup
         if os.path.exists(path):
             os.unlink(path)
 
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context with isolated managers."""
-        # Use temporary directory for test isolation
         with tempfile.TemporaryDirectory() as temp_dir:
             sync_manager = FileSyncManager()
             version_manager = VersionManager(storage_dir=temp_dir + "/versions")
             compressor = Mock()
             persistence = Mock()
 
-            # Mock skeleton response
             skeleton_mock = Mock()
             skeleton_mock.total_tokens = 100
             skeleton_mock.skeleton_tokens = 20
@@ -331,69 +295,56 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_success(self, mock_context, temp_file):
-        """Test successful document refresh."""
         from unittest.mock import AsyncMock
 
-        # Setup
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
         with open(temp_file, "r", encoding="utf-8") as f:
             content = f.read()
         sync_manager.register_file(file_id, temp_file, content)
 
-        # Setup async mock for ingest_file_async
         skeleton_mock = Mock()
         skeleton_mock.total_tokens = 100
         skeleton_mock.skeleton_tokens = 20
         skeleton_mock.compression_ratio = 5.0
         mock_context["compressor"].ingest_file_async = AsyncMock(return_value=skeleton_mock)
 
-        # Execute
         result = await handle_refresh_document(mock_context, {"file_id": file_id})
 
-        # Verify - handler returns formatted string, not JSON
+        # The handler returns text, not JSON.
         assert "[OK]" in result or "Refreshed" in result
         assert file_id in result
-        assert "100" in result  # total_tokens
-        assert "20" in result  # skeleton_tokens
+        assert "100" in result  # tokens of the document
+        assert "20" in result  # tokens of the skeleton
 
-        # Verify version was stored
         history = mock_context["version_manager"].get_version_history(file_id)
         assert len(history) == 1
 
     @pytest.mark.asyncio
     async def test_refresh_document_no_source_file(self, mock_context):
-        """Test refresh when no source file is registered."""
-        # file_id has no metadata.
         file_id = "test_doc"
 
-        # Execute
         result = await handle_refresh_document(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "[ERROR]" in result
         assert "File sync not enabled" in result
 
     @pytest.mark.asyncio
     async def test_refresh_document_text_only_ingestion(self, mock_context):
-        """Test refresh when document was ingested as text-only (no file_path)."""
-        # Setup - metadata exists but file_path is None
+        """A document that was ingested as text has no file to read."""
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
         sync_manager.register_file(file_id, None, "text only content")
 
-        # Execute
         result = await handle_refresh_document(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "[ERROR]" in result
         assert "no source file" in result
         assert "text-only ingestion" in result
 
     @pytest.mark.asyncio
     async def test_refresh_document_file_read_error(self, mock_context):
-        """Test refresh when source file cannot be read."""
-        # Setup with non-existent file path (absolute path for security validation)
+        # The file does not exist.
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
         nonexistent_path = (
@@ -403,10 +354,8 @@ class TestHandleRefreshDocument:
         )
         sync_manager.register_file(file_id, nonexistent_path, "dummy content")
 
-        # Execute
         result = await handle_refresh_document(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "[ERROR]" in result
         assert "Error reading source file" in result
         assert "nonexistent" in result.lower() or "path.txt" in result
@@ -414,7 +363,10 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_rejects_path_outside_validator(self, tmp_path):
-        """Stored file_path must pass PathValidator before read (TOCTOU guard)."""
+        """The stored path is validated again before the file is read.
+
+        Otherwise a path that is outside the allowed directories could be read after ingestion.
+        """
         allowed_dir = tmp_path / "allowed"
         allowed_dir.mkdir()
         outside_file = tmp_path / "outside.txt"
@@ -451,32 +403,27 @@ class TestHandleRefreshDocument:
 
     @pytest.mark.asyncio
     async def test_refresh_document_ingestion_error(self, mock_context, temp_file):
-        """Test refresh when re-ingestion fails."""
         from unittest.mock import AsyncMock
 
-        # Setup
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
         with open(temp_file, "r", encoding="utf-8") as f:
             content = f.read()
         sync_manager.register_file(file_id, temp_file, content)
 
-        # Make ingest_file_async raise an error
         mock_context["compressor"].ingest_file_async = AsyncMock(
             side_effect=ValueError("Invalid content")
         )
 
-        # Execute
         result = await handle_refresh_document(mock_context, {"file_id": file_id})
 
-        # Verify
         assert "[ERROR]" in result
         assert "Error re-ingesting document" in result
         assert "Invalid content" in result
 
     @pytest.mark.asyncio
     async def test_refresh_document_scoped_file_id(self, mock_context, temp_file):
-        """Scoped refresh should read, reingest, and version the tenant-specific document."""
+        """The document is read, ingested and versioned under its scoped ID."""
         scoped_file_id = compose_scoped_file_id("test_doc", workspace_id="acme")
         sync_manager = mock_context["sync_manager"]
         with open(temp_file, "r", encoding="utf-8") as f:
@@ -508,8 +455,6 @@ class TestHandleRefreshDocument:
 class TestHandleGetVersionHistory:
     @pytest.fixture
     def mock_context(self):
-        """Create mock handler context with isolated version manager."""
-        # Use temporary directory for test isolation
         with tempfile.TemporaryDirectory() as temp_dir:
             version_manager = VersionManager(storage_dir=temp_dir + "/versions")
             context: HandlerContext = {
@@ -524,13 +469,10 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_no_history(self, mock_context):
-        """Test get_version_history when no history exists."""
         import json
 
-        # Execute
         result = await handle_get_version_history(mock_context, {"doc_id": "test_doc"})
 
-        # Verify JSON response
         data = json.loads(result)
         assert data["doc_id"] == "test_doc"
         assert data["total_versions"] == 0
@@ -538,10 +480,8 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_single_version(self, mock_context):
-        """Test get_version_history with one version."""
         import json
 
-        # Setup
         doc_id = "test_doc"
         version_manager = mock_context["version_manager"]
         test_file_path = (
@@ -561,10 +501,8 @@ class TestHandleGetVersionHistory:
             },
         )
 
-        # Execute
         result = await handle_get_version_history(mock_context, {"doc_id": doc_id})
 
-        # Verify JSON response
         data = json.loads(result)
         assert data["doc_id"] == doc_id
         assert data["total_versions"] == 1
@@ -581,11 +519,10 @@ class TestHandleGetVersionHistory:
     async def test_get_version_history_multiple_versions(self, mock_context):
         import json
 
-        # Setup
         doc_id = "test_doc"
         version_manager = mock_context["version_manager"]
 
-        # Add 3 versions (use absolute paths for security validation)
+        # The paths must be absolute, because add_version validates them.
         base_path = "/tmp/path" if os.name != "nt" else "C:\\temp\\path"
         for i in range(3):
             test_file_path = os.path.abspath(f"{base_path}/v{i+1}.txt")
@@ -601,15 +538,12 @@ class TestHandleGetVersionHistory:
                 },
             )
 
-        # Execute
         result = await handle_get_version_history(mock_context, {"doc_id": doc_id})
 
-        # Verify JSON response
         data = json.loads(result)
         assert data["doc_id"] == doc_id
         assert data["total_versions"] == 3
         assert len(data["versions"]) == 3
-        # Verify version IDs
         version_ids = [v["version_id"] for v in data["versions"]]
         assert 1 in version_ids
         assert 2 in version_ids
@@ -617,10 +551,9 @@ class TestHandleGetVersionHistory:
 
     @pytest.mark.asyncio
     async def test_get_version_history_timestamp_formatting(self, mock_context):
-        """Test that timestamps are formatted without microseconds."""
+        """Timestamps have no fraction of a second."""
         import json
 
-        # Setup
         doc_id = "test_doc"
         version_manager = mock_context["version_manager"]
         test_file_path = (
@@ -635,21 +568,18 @@ class TestHandleGetVersionHistory:
             file_path=test_file_path,
         )
 
-        # Execute
         result = await handle_get_version_history(mock_context, {"doc_id": doc_id})
 
-        # Verify JSON response with formatted timestamp
         data = json.loads(result)
         assert data["total_versions"] == 1
         timestamp = data["versions"][0]["timestamp"]
-        # Timestamp should be ISO format without microseconds
-        assert "-" in timestamp  # Date separator
-        assert ":" in timestamp  # Time separator
-        assert "." not in timestamp  # No microseconds
+        assert "-" in timestamp
+        assert ":" in timestamp
+        assert "." not in timestamp
 
     @pytest.mark.asyncio
     async def test_get_version_history_scoped_doc_id(self, mock_context):
-        """Scoped history requests should resolve tenant-specific version timelines."""
+        """The lookup uses the scoped ID, and the result contains the ID of the request."""
         import json
 
         scoped_doc_id = compose_scoped_file_id("test_doc", workspace_id="acme")
@@ -674,37 +604,32 @@ class TestHandleGetVersionHistory:
         assert data["total_versions"] == 1
 
 
-# Integration Tests
 class TestFileSyncHandlersIntegration:
-    """Integration tests with real components."""
+    """Tests with a real FileSyncManager and VersionManager."""
 
     @pytest.fixture
     def temp_file(self):
-        """Create temporary file for testing."""
         fd, path = tempfile.mkstemp(suffix=".txt")
         os.write(fd, b"Original content\n")
         os.close(fd)
         yield path
-        # Cleanup
         if os.path.exists(path):
             os.unlink(path)
 
     @pytest.fixture
     def integrated_context(self, temp_file):
-        """Create integrated handler context with real managers."""
         from src.embeddings import EmbeddingManager
 
-        # Use temporary directory for test isolation
         with tempfile.TemporaryDirectory() as temp_dir:
             sync_manager = FileSyncManager()
             version_manager = VersionManager(storage_dir=temp_dir + "/versions")
             compressor = SemanticCompressor()
-            persistence = Mock()  # Mock persistence to avoid disk I/O
+            persistence = Mock()
 
-            # Mock embedding manager to avoid model downloads
+            # This replaces the embedding manager of compressors that are created after this point.
             with patch("src.semantic_compressor.EmbeddingManager") as mock_em_class:
                 mock_em = Mock(spec=EmbeddingManager)
-                mock_em.encode.return_value = [[0.1] * 384]  # Mock embedding
+                mock_em.encode.return_value = [[0.1] * 384]
                 mock_em_class.return_value = mock_em
 
                 context: HandlerContext = {
@@ -719,35 +644,30 @@ class TestFileSyncHandlersIntegration:
 
     @pytest.mark.asyncio
     async def test_full_refresh_workflow(self, integrated_context, temp_file):
-        """Test complete refresh workflow: check -> refresh -> check -> diff -> history."""
+        """A changed file is out of sync, and a refresh adds a version."""
         import json
         from unittest.mock import AsyncMock
 
         file_id = "integration_test"
 
-        # 1. Ingest document initially
         with open(temp_file, "r", encoding="utf-8") as f:
             content = f.read()
 
-        # Use async method to ingest (required in async context)
         await integrated_context["compressor"].ingest_file_async(content, file_id)
         integrated_context["sync_manager"].register_file(file_id, temp_file, content)
 
-        # 2. Check sync (should be in sync) - returns JSON
         result = await handle_check_file_sync(integrated_context, {"file_id": file_id})
         data = json.loads(result)
         assert data["in_sync"] is True
 
-        # 3. Modify file
         with open(temp_file, "w", encoding="utf-8") as f:
             f.write("Modified content\n")
 
-        # 4. Check sync again (should be out of sync) - returns JSON
         result = await handle_check_file_sync(integrated_context, {"file_id": file_id})
         data = json.loads(result)
         assert data["in_sync"] is False
 
-        # 5. Setup mock for async ingest and refresh document
+        # The refresh receives a fixed result instead of an ingestion.
         skeleton_mock = Mock()
         skeleton_mock.total_tokens = 100
         skeleton_mock.skeleton_tokens = 20
@@ -757,7 +677,6 @@ class TestFileSyncHandlersIntegration:
         result = await handle_refresh_document(integrated_context, {"file_id": file_id})
         assert "[OK]" in result or "Refreshed" in result
 
-        # 6. Check version history - returns JSON
         result = await handle_get_version_history(integrated_context, {"doc_id": file_id})
         data = json.loads(result)
         assert data["total_versions"] >= 1

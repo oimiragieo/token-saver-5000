@@ -1,6 +1,3 @@
-"""Additional tests for the error helpers."""
-
-
 class TestErrorTypes:
     def test_operation_timeout(self):
         from src.error_types import OperationTimeoutError

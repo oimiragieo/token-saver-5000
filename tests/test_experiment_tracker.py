@@ -1,5 +1,3 @@
-"""Tests for tracked experiment runs."""
-
 from src.dataset_registry import DatasetRegistry
 from src.experiment_tracker import ExperimentTracker
 

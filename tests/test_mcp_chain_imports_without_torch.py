@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Blocks the import of torch, then imports the handlers, as in the image without torch.
+# This code blocks the import of torch, as in an environment without torch.
 _BLOCK_TORCH = """
 import sys
 
@@ -41,13 +41,13 @@ def _run(body: str) -> subprocess.CompletedProcess:
 
 
 def test_the_block_itself_works() -> None:
-    """Importing torch fails in the subprocess. The other tests depend on it."""
+    """Importing torch fails in the subprocess. The other tests depend on this."""
     proc = _run("\nimport torch\nprint('IMPORTED')\n")
     assert "IMPORTED" not in proc.stdout, "torch was imported in the subprocess"
 
 
 def test_adaptive_rate_allocator_imports_without_torch() -> None:
-    """The two torch-free classes must be importable with torch absent."""
+    """The two classes that do not need torch can be imported."""
     proc = _run(
         "\nfrom src.adaptive_rate_allocator import ContextWindowAdapter, "
         "MultiLevelSemanticEncoder\nprint('OK', bool(ContextWindowAdapter), "
@@ -76,7 +76,7 @@ def test_the_mcp_handler_chain_imports_without_torch() -> None:
 
 
 def test_the_server_context_builds_without_torch() -> None:
-    """The server context can be created as well, not only imported."""
+    """ContextWindowAdapter, which the server context contains, can be created without torch."""
     proc = _run(
         "\nfrom src.adaptive_rate_allocator import ContextWindowAdapter\n"
         "a = ContextWindowAdapter(None)\n"
@@ -92,7 +92,7 @@ def test_the_server_context_builds_without_torch() -> None:
 def test_the_allocator_works_without_torch() -> None:
     """Without torch, adapt_to_context_window uses a deterministic numpy allocator.
 
-    It has the same levels, 0.10 to 0.30.
+    Its ratios lie between 0.10 and 0.30, like those of the version with torch.
     """
     proc = _run(
         "\nimport networkx as nx\n"

@@ -98,7 +98,6 @@ async def test_platform_workflow_spans_memory_prompt_experiment_connector_and_mo
         )
     )
 
-    # Knowledge management: ingest transcript, compile, and lint
     transcript_result = json.loads(
         await handle_ingest_transcript(
             platform_context,

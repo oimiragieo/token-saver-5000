@@ -1,5 +1,3 @@
-"""Tests for help handler documentation registry and responses."""
-
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -211,8 +209,7 @@ async def test_ingest_context_help_output_fields_cover_runtime_keys():
     help_data = json.loads(help_result)
     documented_fields = help_data.get("output_fields", [])
 
-    # Reuse handle_ingest contract via documented output fields and runtime shape checks
-    # using a minimal synthetic runtime payload.
+    # This sample has the fields of a successful ingest_context response.
     runtime_data = {
         "status": "success",
         "file_id": "doc1",

@@ -1,4 +1,4 @@
-"""The Kubernetes manifests must run a server that MCP clients can use, and keep its data."""
+"""The Kubernetes manifests run a server that MCP clients can use, and keep its data."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_the_token_comes_from_a_secret_that_applying_never_overwrites(container,
     assert not reference.get("optional")
     assert "secret.yaml" not in load("kustomization.yaml")["resources"]
 
-    # Applied unedited, the template must not give a server that anyone can use.
+    # Without a change, the template gives no usable token, so the server does not start.
     monkeypatch.setenv("MCP_TRANSPORT", "http")
     monkeypatch.setenv("MCP_HTTP_TOKEN", template["stringData"][reference["key"]])
     with pytest.raises(ValueError, match="MCP_HTTP_TOKEN"):
@@ -72,7 +72,7 @@ def test_the_token_comes_from_a_secret_that_applying_never_overwrites(container,
 
 
 def test_exactly_one_pod_owns_the_persistent_data(settings, pod, container):
-    """Documents are held in memory and in local files: two pods would answer differently."""
+    """Documents are held in memory and in local files, so two pods would give different answers."""
     deployment = load("deployment.yaml")["spec"]
     assert deployment["replicas"] == 1
     assert deployment["strategy"] == {"type": "Recreate"}, "a rolling update runs two at once"
@@ -115,7 +115,7 @@ def test_kustomization_applies_everything_that_any_cluster_accepts():
     assert set(kustomization["resources"]) == (
         present - {"kustomization.yaml", "secret.yaml"} - needs_operator
     )
-    # commonLabels also rewrites selectors, among them who the network policy lets in and out.
+    # commonLabels also changes selectors, including those of the network policy.
     assert "commonLabels" not in kustomization
 
 
@@ -134,7 +134,7 @@ def test_alerts_use_metrics_that_exist():
     }
     cluster = ("kube_", "kubelet_", "container_")
     for rule in alert_rules():
-        # A metric is a name before a selector. All expressions select the namespace.
+        # A metric is the name before a selector. All expressions select the namespace.
         names = re.findall(r"([a-z_]+)\{", rule["expr"])
         assert names, rule["alert"]
         for name in names:

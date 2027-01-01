@@ -1,5 +1,3 @@
-"""Additional tests for observability."""
-
 import os
 from unittest.mock import MagicMock, patch
 import logging
@@ -15,7 +13,6 @@ class TestObservability:
         mgr._enabled = False
         mgr.tracer = None
 
-        # These should all be no-ops
         mgr.set_attributes({"key": "value"})
         mgr.record_exception(ValueError("test"))
 
@@ -110,22 +107,17 @@ class TestHealth:
 
 
 class TestObservability_boost4b:
-    """Cover observability manager edge cases."""
-
     def test_otel_not_available_flag(self):
         from src.observability import OPENTELEMETRY_AVAILABLE
 
         assert isinstance(OPENTELEMETRY_AVAILABLE, bool)
 
     def test_version_fallback(self):
-        # The version import fallback is module-level
-        # Just verify it's accessible
         from src.observability import __version__
 
         assert isinstance(__version__, str)
 
     def test_configure_tracer_failure(self):
-        """Configure fails."""
         from src.observability import ObservabilityManager
 
         with patch("src.observability.OPENTELEMETRY_AVAILABLE", True):
@@ -141,7 +133,6 @@ class TestObservability_boost4b:
                 mgr.enable_console_export = False
                 mgr.tracer = None
                 mgr._enabled = False
-                # Simulate the init path
                 try:
                     mgr._configure_tracer()
                 except Exception:
@@ -150,18 +141,14 @@ class TestObservability_boost4b:
                 assert mgr._enabled is False
 
     def test_sampling_rate_always_off(self):
-        # Just verify the flag is handled correctly
         from src.observability import ObservabilityManager
 
         mgr = ObservabilityManager.__new__(ObservabilityManager)
         mgr._enabled = False
         mgr.sampling_rate = 0.0
-        # Direct test of sampling_rate attribute
         assert mgr.sampling_rate == 0.0
 
     def test_otlp_exporter_failure(self):
-        """OTLP exporter fails."""
-        # This is covered by the configure path with OTLP unavailable
         from src.observability import OTLP_AVAILABLE
 
         assert isinstance(OTLP_AVAILABLE, bool)
@@ -171,7 +158,7 @@ class TestObservability_boost4b:
 
         mgr = ObservabilityManager.__new__(ObservabilityManager)
         mgr._enabled = False
-        mgr.add_event("test_event")  # Should return immediately
+        mgr.add_event("test_event")
 
     def test_shutdown_not_enabled(self):
         from src.observability import ObservabilityManager
@@ -182,7 +169,6 @@ class TestObservability_boost4b:
         assert result is True
 
     def test_auto_detect_sampling_rate(self):
-        """Auto-detect sampling rate from env."""
         from src.observability import configure_observability
 
         with patch("src.observability.ObservabilityManager") as mock_cls:
@@ -193,10 +179,7 @@ class TestObservability_boost4b:
 
 
 class TestStructuredLogging:
-    """Cover structured logging edge cases."""
-
     def test_redact_context_with_list(self):
-        """Redact lists containing dicts."""
         from src.structured_logging import _redact_context
 
         ctx = {
@@ -212,7 +195,6 @@ class TestStructuredLogging:
         assert result["items"][1] == "plain_string"
 
     def test_trace_context_no_otel(self):
-        """OpenTelemetry not available."""
         from src.structured_logging import StructuredLogger
 
         StructuredLogger._initialized = False
@@ -239,7 +221,7 @@ class TestStructuredLogging:
         logger = StructuredLogger("test_logger3")
         StructuredLogger._initialized = False
         logger.logger.setLevel(logging.CRITICAL + 10)
-        logger.error("test error")  # Should return early
+        logger.error("test error")
 
     def test_operation_context_manager(self):
         from src.structured_logging import StructuredLogger
@@ -248,25 +230,22 @@ class TestStructuredLogging:
         logger = StructuredLogger("test_logger4")
         StructuredLogger._initialized = False
         with logger.operation("test_op", extra_key="value"):
-            pass  # Should push/pop stack
+            pass
 
 
 class TestHealth_boost4b:
-    """Cover health check edge cases."""
-
     def test_psutil_not_available(self):
         from src.health import PSUTIL_AVAILABLE
 
         assert isinstance(PSUTIL_AVAILABLE, bool)
 
     def test_embedding_unhealthy(self):
-        """Embedding returns invalid result."""
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
         with patch("src.embeddings.EmbeddingManager") as mock_em_cls:
             mock_mgr = MagicMock()
-            mock_mgr.encode.return_value = None  # Invalid result
+            mock_mgr.encode.return_value = None
             mock_em_cls.return_value = mock_mgr
             result = mgr._check_embedding_manager()
             assert result.status.value == "unhealthy"
@@ -275,7 +254,6 @@ class TestHealth_boost4b:
         from src.health import HealthChecker
 
         mgr = HealthChecker.__new__(HealthChecker)
-        # Mock the file read to return different data
         with patch("builtins.open", mock_open(read_data="wrong_data")):
             with patch("os.makedirs"):
                 with patch("os.remove"):

@@ -1,5 +1,3 @@
-"""Parity and characterization tests for the typed MCP engine registry."""
-
 from importlib import import_module
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +13,6 @@ from src.handlers.mcp_core.registry import (
 
 
 def test_registry_is_the_schema_and_handler_join():
-    """Every exposed schema has exactly one typed handler metadata record."""
     entries = mcp_core.registered_tools("full")
     assert entries
     assert len(entries) == len({entry.name for entry in entries})
@@ -90,7 +87,7 @@ def test_registry_build_rejects_an_unresolved_handler(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_registry_handler_proxy_observes_runtime_handler_patches():
-    """A patched handler is used by the dispatcher."""
+    """The registry looks up handlers at each call, so a patched handler is used."""
     with patch(
         "src.handlers.compression_handlers.handle_ingest",
         new_callable=AsyncMock,
@@ -119,7 +116,6 @@ async def test_get_multi_level_skeleton_routes_to_the_live_handler():
 
 
 def test_registry_build_rejects_non_coroutine_handler(monkeypatch):
-    """Negative control: a synchronous handler must fail registry construction."""
     module, _ = _HANDLER_SPECS["ingest_context"]
     monkeypatch.setattr(
         module, "_dummy_sync_handler_for_test", lambda ctx, args: "sync", raising=False
@@ -138,7 +134,6 @@ def test_registry_build_rejects_non_coroutine_handler(monkeypatch):
 
 
 def test_registered_tool_rejects_non_callable_handler():
-    """Negative control: non-callable handler raises TypeError."""
     first_tool = REGISTERED_TOOLS[0]
     with pytest.raises(TypeError, match="RegisteredTool.handler must be callable"):
         RegisteredTool(
@@ -150,7 +145,6 @@ def test_registered_tool_rejects_non_callable_handler():
 
 
 def test_registered_tool_rejects_non_coroutine_handler():
-    """Negative control: sync function handler raises TypeError."""
     first_tool = REGISTERED_TOOLS[0]
     with pytest.raises(TypeError, match="RegisteredTool.handler must be a coroutine function"):
         RegisteredTool(

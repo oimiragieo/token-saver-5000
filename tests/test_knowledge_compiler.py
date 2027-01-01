@@ -1,5 +1,3 @@
-"""Tests for knowledge compiler (src/knowledge_compiler.py)."""
-
 import pytest
 
 from src.memory_api import MemoryAPI
@@ -18,17 +16,11 @@ def reset_memory():
 
 
 def _populate_memories(api: MemoryAPI) -> None:
-    """Add a variety of memories for testing compilation."""
     api.add_memory(text="Always use black before commits", category="pattern")
     api.add_memory(text="Watch out for N+1 query problems", category="gotcha")
     api.add_memory(text="Decided to use PostgreSQL over MongoDB", category="decision")
     api.add_memory(text="Best practice: dependency injection everywhere", category="pattern")
     api.add_memory(text="Authentication bug caused session leaks", category="issue")
-
-
-# ---------------------------------------------------------------------------
-# ConceptArticle
-# ---------------------------------------------------------------------------
 
 
 class TestConceptArticle:
@@ -63,11 +55,6 @@ class TestConceptArticle:
         md = article.to_markdown()
         assert "# Empty" in md
         assert "Entries:** 0" in md
-
-
-# ---------------------------------------------------------------------------
-# KnowledgeCompiler
-# ---------------------------------------------------------------------------
 
 
 class TestKnowledgeCompiler:
@@ -133,14 +120,13 @@ class TestKnowledgeCompiler:
 
     def test_cross_linking(self):
         api = MemoryAPI()
-        # Create two categories with overlapping tokens
+        # The entries of both categories have words in common.
         api.add_memory(text="Use black formatting tool always", category="pattern")
         api.add_memory(
             text="Black formatting tool has a gotcha with line length", category="gotcha"
         )
         compiler = KnowledgeCompiler()
         result = compiler.compile_from_api(memory_api=api)
-        # At least one article should have related titles
         has_related = any(len(a.related_titles) > 0 for a in result.articles)
         assert has_related
 
@@ -161,11 +147,9 @@ class TestKnowledgeCompiler:
         _populate_memories(api)
         compiler = KnowledgeCompiler(output_dir=tmp_path / "compiled")
         result = compiler.compile_from_api(memory_api=api, write_files=True)
-        # Check files were written
         index_path = tmp_path / "compiled" / "index.md"
         assert index_path.exists()
         assert "Knowledge Index" in index_path.read_text(encoding="utf-8")
-        # Check article files
         for article in result.articles:
             slug = article.title.lower().replace(" ", "-")
             article_path = tmp_path / "compiled" / f"{slug}.md"

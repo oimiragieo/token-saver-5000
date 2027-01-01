@@ -15,7 +15,7 @@ _TXT = "Semantic compression keeps the important nodes and drops the rest. " * 8
 @pytest.mark.parametrize("skeleton_ratio", [0.4, 0.5, 0.8, 0.95, 1.0])
 def test_estimate_ratio_stays_positive_for_high_skeleton_ratio(skeleton_ratio):
     est = CompressionAdvisor().estimate_compression(_TXT, skeleton_ratio=skeleton_ratio)
-    assert est.compression_ratio > 0  # never negative, never zero (div-by-zero)
+    assert est.compression_ratio > 0  # a ratio of zero would cause a division by zero
     assert est.estimated_compressed > 0
 
 
@@ -37,7 +37,7 @@ def test_medium_doc_never_predicts_expansion():
             for i in range(sentences)
         )
 
-    for sentences in (50, 200, 500):  # ~600 / ~2.4K / ~6K tokens
+    for sentences in (50, 200, 500):  # about 600, 2,400 and 6,000 tokens
         est = a.estimate_compression(_sized_prose(sentences))
         assert (
             est.compression_ratio >= 1.0

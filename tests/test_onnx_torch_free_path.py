@@ -23,10 +23,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _model_is_cached() -> bool:
-    """Whether the exported model file exists.
+    """Return whether the exported model file exists.
 
     The check does not use the code under test. If the model is there and the tokenizer is not
-    found, the tests must fail, not be skipped.
+    found, the tests must fail and not be skipped.
     """
     m = ONNXEmbeddingManager()
     d = m.cache_dir / m.model_name.replace("/", "_")
@@ -34,7 +34,7 @@ def _model_is_cached() -> bool:
 
 
 class _StubSession:
-    """Minimal InferenceSession stand-in returning a known hidden state."""
+    """Stands for an InferenceSession and returns a given hidden state."""
 
     def __init__(self, hidden: np.ndarray, input_names=("input_ids", "attention_mask")):
         self._hidden = hidden
@@ -85,7 +85,7 @@ def _manager_with_stubs(
 def test_raw_path_honours_the_per_model_pooling_selector() -> None:
     """BGE and granite models use the CLS token, MiniLM models the mean.
 
-    Token 0 is all ones and the others are zeros: 1.0 for CLS, 1/3 for the mean.
+    Token 0 is all ones and the others are zeros, so the result is 1.0 for CLS and 1/3 for the mean.
     """
     hidden = np.zeros((1, 3, 4), dtype=np.float32)
     hidden[0, 0, :] = 1.0
@@ -103,7 +103,7 @@ def test_raw_path_honours_the_per_model_pooling_selector() -> None:
 
 
 def test_token_type_ids_are_sent_only_when_the_session_declares_them() -> None:
-    """Feeding an undeclared input raises in onnxruntime; omitting a declared one also fails."""
+    """A session of onnxruntime refuses undeclared inputs and requires the declared ones."""
     hidden = np.ones((1, 2, 4), dtype=np.float32)
 
     without = _manager_with_stubs("BAAI/bge-small-en-v1.5", hidden)
@@ -140,10 +140,9 @@ def test_an_all_padding_row_does_not_become_nan() -> None:
 
 
 def test_a_cold_model_routes_to_the_export_path(tmp_path: Path) -> None:
-    """`_find_onnx_file` must return None rather than guess.
+    """`_find_onnx_file` returns None if there is no model file, and the model is then exported.
 
-    Returning a path that does not exist would fail inside InferenceSession
-    with a confusing error instead of falling back to the optimum export.
+    A path that does not exist would cause an unclear error in InferenceSession.
     """
     m = ONNXEmbeddingManager(cache_dir=str(tmp_path))
     assert m._find_onnx_file(tmp_path / "not-there") is None

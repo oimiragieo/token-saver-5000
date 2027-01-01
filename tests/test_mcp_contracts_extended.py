@@ -1,4 +1,4 @@
-"""Contracts of the MCP tools of the core profile."""
+"""The schemas and responses of MCP tools keep the fields that clients use."""
 
 import json
 from types import SimpleNamespace
@@ -24,7 +24,6 @@ def _make_mock_skeleton():
 
 
 def test_core_stable_schema_contracts_cover_expected_fields():
-    """The core-stable MCP profile should keep its minimum contract surface."""
     tools = {tool.name: tool for tool in mcp_core.setup_mcp_tools(profile="core_stable")}
 
     assert set(tools) == {
@@ -60,7 +59,7 @@ def test_core_stable_schema_contracts_cover_expected_fields():
 
 
 def test_file_sync_tools_accept_scope_fields():
-    """Tenant scope should also be exposed on document-adjacent file sync tools."""
+    """The file synchronization tools accept the scope of a document."""
     tools = {tool.name: tool for tool in mcp_core.setup_mcp_tools()}
 
     for tool_name in (
@@ -73,7 +72,7 @@ def test_file_sync_tools_accept_scope_fields():
 
 
 def test_secondary_document_tools_accept_scope_fields():
-    """Secondary document flows should expose the same tenant scope contract."""
+    """The other tools that use documents accept the same scope."""
     tools = {tool.name: tool for tool in mcp_core.setup_mcp_tools()}
 
     for tool_name in (
@@ -98,7 +97,6 @@ def test_secondary_document_tools_accept_scope_fields():
 
 
 def test_model_optimization_tools_expose_expected_contracts():
-    """Model-aware tools should expose their minimum schema surface."""
     tools = {tool.name: tool for tool in mcp_core.setup_mcp_tools()}
 
     assert {"model"} <= set(tools["get_provider_profile"].inputSchema["required"])

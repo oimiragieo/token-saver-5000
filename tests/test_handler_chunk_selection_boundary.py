@@ -16,7 +16,7 @@ class _Node:
 
 
 def _corpus() -> dict[str, _Node]:
-    """Two documents where one id is a strict prefix of the other."""
+    """Return the chunks of two documents, where the first id is a prefix of the second."""
     return {
         "doc_n0": _Node("SHORT doc heading"),
         "doc_n1": _Node("short body"),
@@ -40,7 +40,7 @@ class TestPrefixSiblingIsolation:
         ]
 
     def test_reconstructed_text_carries_no_sibling_content(self):
-        """The heading of another document is not used to build a query."""
+        """The combined text contains nothing of the other document."""
         text = "\n\n".join(node.text for _, node in chunks_for_file(_corpus(), "doc"))
         assert "LONG doc heading" not in text
         assert "SHORT doc heading" in text
