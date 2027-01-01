@@ -219,3 +219,24 @@ def test_python_3_10_gets_no_option_that_it_does_not_know(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name, path=None: None)
     monkeypatch.setattr(sys, "version_info", (3, 10))
     assert mcp_install.detect_server_command()[1] == ["-m", "src.server"]
+
+
+def test_agent_option_uses_the_given_file(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "config.json"
+    arguments = ["install", "--agent", "cursor", "--config-path", str(target)]
+    monkeypatch.setattr(sys, "argv", [*arguments, "--project-root", str(tmp_path)])
+    mcp_install.main()
+    assert str(target) in capsys.readouterr().out
+    assert json.loads(target.read_text())["mcpServers"]
+    monkeypatch.setattr(sys, "argv", [*arguments, "--uninstall"])
+    mcp_install.main()
+    assert not target.exists()
+
+
+def test_agent_option_refuses_a_server_key(tmp_path, monkeypatch):
+    """The entry always has the standard name, so a different name must not be ignored."""
+    arguments = ["install", "--agent", "cursor", "--server-key", "context"]
+    monkeypatch.setattr(sys, "argv", [*arguments, "--project-root", str(tmp_path)])
+    with pytest.raises(SystemExit, match="--server-key"):
+        mcp_install.main()
+    assert list(tmp_path.iterdir()) == []

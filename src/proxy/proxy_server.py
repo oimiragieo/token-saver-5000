@@ -363,6 +363,5 @@ class ProxyServer:
             )
             if not gate["allowed"]:
                 return json.dumps({"status": "error", **gate})
-            self._schema_compressor.record_tool_call(target)
 
         return self._schema_compressor.handle_meta_tool(name, arguments)

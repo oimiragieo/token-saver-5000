@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from src.memory_api import MemoryAPI
@@ -43,7 +45,7 @@ class TestConceptArticle:
             title="Pattern",
             category="pattern",
             memories=[{"text": "Use DI"}],
-            related_titles=["Gotcha", "Decision"],
+            related={"gotcha.md": "Gotcha", "decision.md": "Decision"},
         )
         md = article.to_markdown()
         assert "## Related concepts" in md
@@ -174,3 +176,31 @@ class TestKnowledgeCompiler:
         result = compiler.compile(memories)
         assert result.total_memories == 2
         assert len(result.articles) == 2
+
+
+def _files_below(directory) -> set[str]:
+    return {str(p.relative_to(directory)) for p in directory.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize(
+    "category", ["../notes", "a/b", "a\\b", "/notes", "..", "", "x" * 400, "a\x00b", "C:notes"]
+)
+def test_every_category_gives_one_file_in_the_output_directory(tmp_path, category):
+    memories = [{"text": "Keep the tests fast", "category": category}]
+    KnowledgeCompiler(output_dir=tmp_path / "out").compile(memories, write_files=True)
+    files = _files_below(tmp_path)
+    assert len(files) == 2 and "out/index.md" in files
+    assert all(name.count("/") == 1 and name.startswith("out/") for name in files)
+
+
+def test_categories_with_similar_names_get_separate_files(tmp_path):
+    categories = ["index", "a b", "a_b", "a/b", "日本"]
+    memories = [{"text": f"Statement {c}", "category": c} for c in categories]
+    result = KnowledgeCompiler(output_dir=tmp_path).compile(memories, write_files=True)
+    assert len(_files_below(tmp_path)) == len(categories) + 1
+    assert (tmp_path / "index.md").read_text(encoding="utf-8") == result.index_markdown
+    links = re.findall(r"\]\((.+?)\)", result.index_markdown)
+    assert sorted(links) == sorted(_files_below(tmp_path) - {"index.md"})
+    for article in result.articles:
+        links = re.findall(r"\]\((.+?)\)", article.to_markdown())
+        assert all((tmp_path / link).is_file() for link in links)

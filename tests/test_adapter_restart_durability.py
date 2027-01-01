@@ -392,7 +392,7 @@ async def test_truthful_handler_persistence_reporting_on_failure(tmp_path: Path)
     src_file.write_text("Updated file sync source content for refresh.", encoding="utf-8")
     ctx["sync_manager"].register_file("d1", str(src_file), "old")
     refresh_msg = await handle_refresh_document(ctx, {"file_id": "d1"})
-    assert "Persistent storage save was not confirmed" in refresh_msg
+    assert "because saving it failed" in refresh_msg
 
     del_msg = await handle_delete_document(ctx, {"file_id": "d1", "confirm": True})
     assert "Deleted Successfully" in del_msg

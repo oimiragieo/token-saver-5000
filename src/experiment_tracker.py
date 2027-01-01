@@ -19,8 +19,8 @@ from .account_registry import AccountMapping
 from .benchmark_harness import (
     BenchmarkExecutionDetail,
     filter_cases,
-    run_benchmark_cases,
     run_benchmark_cases_detailed,
+    summarize_details,
     summary_to_dict,
 )
 from .bounded_registry import BoundedDict
@@ -117,18 +117,14 @@ class ExperimentTracker:
             self._counter += 1
             run_id = f"exp_{self._counter}"
 
+        created_at = _utc_now()
         details = run_benchmark_cases_detailed(
             selected_cases,
             mode=mode,
             similarity_threshold=similarity_threshold,
             skeleton_ratio=skeleton_ratio,
         )
-        summary = run_benchmark_cases(
-            selected_cases,
-            mode=mode,
-            similarity_threshold=similarity_threshold,
-            skeleton_ratio=skeleton_ratio,
-        )
+        summary = summarize_details(details)
 
         verifier = CompressionVerifier()
         reward_calculator = CompressionRewardCalculator()
@@ -161,7 +157,7 @@ class ExperimentTracker:
             dataset_name=dataset_name,
             mode=mode,
             status="completed",
-            created_at=_utc_now(),
+            created_at=created_at,
             completed_at=_utc_now(),
             parameters={
                 "mode": mode,

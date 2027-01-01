@@ -263,3 +263,26 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
         assert res_one.used_lora is False
         assert calls == 0
         assert "exceeds available_content_tokens" in (res_one.fallback_reason or "")
+
+
+class TestCacheOfResults:
+    def test_result_belongs_to_the_instruction(self):
+        prompts = []
+
+        def transport(url: str, payload: dict, timeout: float) -> str:
+            prompts.append(payload["prompt"])
+            return "ERROR disk_full"
+
+        adapter = ExtractiveLoRAAdapter(transport=transport)
+        text = "INFO boot\nERROR disk_full\n" * 5
+        adapter.prune(text, system_prompt="Keep errors.")
+        second = adapter.prune(text, system_prompt="Keep warnings.")
+        assert second.cache_hit is False
+        assert len(prompts) == 2
+
+    def test_number_of_results_is_limited(self, monkeypatch):
+        monkeypatch.setattr("src.extractive_lora_adapter.MAX_CACHED_SEGMENTS", 3)
+        adapter = ExtractiveLoRAAdapter(transport=lambda *_: "ERROR disk_full")
+        for i in range(6):
+            adapter.prune(f"INFO {i}\nERROR disk_full\n" * 5)
+        assert len(adapter._cache) == 3

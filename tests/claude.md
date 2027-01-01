@@ -767,6 +767,7 @@ CacheRouter: selection of tools in four stages, state and a stable prefix.
 | `class` | `TestStatePreconditionsAndHallucinationGate` |
 | `class` | `TestResidentPrefixStability20Turns` |
 | `class` | `TestStateAndArguments` |
+| `def` | `test_discover_returns_as_many_tools_as_its_schema_allows` |
 
 #### `test_cache_stable_prefix_contract.py`
 
@@ -1785,6 +1786,8 @@ Empty and unusual input gives a result instead of an exception.
 | `async def` | `test_files_with_the_same_name_do_not_replace_each_other` |
 | `async def` | `test_matched_files_keep_the_order_of_the_matches` |
 | `async def` | `test_stale_documents_have_the_same_keys_without_access_tracking` |
+| `def` | `test_recommended_models_have_the_same_fields_without_documents` |
+| `def` | `test_only_shortened_docstrings_end_with_an_ellipsis` |
 
 #### `test_embedding_determinism.py`
 
@@ -1892,6 +1895,7 @@ Tests for evidence bundles, contract checks and the hash chain of EvidenceStore.
 | `class` | `TestEvidenceBundle` |
 | `class` | `TestEvidenceStore` |
 | `class` | `TestGlobalStore` |
+| `class` | `TestStoredBundles` |
 
 #### `test_evidence_bundle_extra_coverage.py`
 
@@ -1949,6 +1953,7 @@ Experiment reports compared with stored results.
 | `def` | `setup_function` |
 | `def` | `test_run_and_compare_experiments` |
 | `def` | `test_get_unknown_run_raises` |
+| `def` | `test_each_case_is_compressed_once` |
 
 #### `test_experimental_handlers.py`
 
@@ -2014,6 +2019,8 @@ Tests for `_extractive_anchor_content`.
 | Kind | Name |
 |------|------|
 | `def` | `test_extractive_compressor_prioritizes_query_relevant_sentences` |
+| `def` | `test_text_of_stop_words_is_compressed` |
+| `def` | `test_cached_results_belong_to_one_token_limit` |
 
 #### `test_extractive_lora.py`
 
@@ -2025,6 +2032,7 @@ Tests for the optional extractive model that runs as a local HTTP server.
 | `class` | `TestIntentBudgetAndExtractiveness` |
 | `class` | `TestExtractiveLoRAAdapter` |
 | `class` | `TestExtractiveLoraSecurityAndTokenEstimator` |
+| `class` | `TestCacheOfResults` |
 
 #### `test_feature_checks.py`
 
@@ -2034,6 +2042,15 @@ Tests for the optional extractive model that runs as a local HTTP server.
 |------|------|
 | `def` | `test_offline_checks_pass` |
 | `def` | `test_live_mode_fails_closed_without_budget_or_provider` |
+
+#### `test_fidelity_advisor.py`
+
+Recommendations of a fidelity level for a token budget.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_lowest_level_is_recommended_if_no_level_fits` |
+| `def` | `test_recommendation_stays_within_a_budget_that_some_level_fits` |
 
 #### `test_file_id_prefix_isolation.py`
 
@@ -2082,6 +2099,7 @@ Limits on the size of files and functions.
 | `class` | `TestIntegration` |
 | `class` | `TestThreadSafety` |
 | `def` | `test_checksums_work_where_md5_is_blocked_for_security_purposes` |
+| `def` | `test_refreshed_document_keeps_its_source` |
 
 #### `test_file_sync_handlers.py`
 
@@ -2339,6 +2357,7 @@ Markdown documents with headings are split into one chunk per section.
 | `class` | `TestComponentHealthDataclass` |
 | `class` | `TestHealthStatusEnum` |
 | `class` | `TestEdgeCases` |
+| `def` | `test_embedding_check_reports_the_dimension` |
 
 #### `test_help_handlers.py`
 
@@ -2490,6 +2509,8 @@ The installer writes files that clients read and leaves everything else as it wa
 | `def` | `test_codex_output_explains_how_to_register_the_server` |
 | `def` | `test_server_command_belongs_to_the_python_that_runs_the_installer` |
 | `def` | `test_python_3_10_gets_no_option_that_it_does_not_know` |
+| `def` | `test_agent_option_uses_the_given_file` |
+| `def` | `test_agent_option_refuses_a_server_key` |
 
 #### `test_integration_workflows.py`
 
@@ -2535,6 +2556,9 @@ JavaScript and TypeScript functions are extracted with their nested blocks.
 | `def` | `_populate_memories` |
 | `class` | `TestConceptArticle` |
 | `class` | `TestKnowledgeCompiler` |
+| `def` | `_files_below` |
+| `def` | `test_every_category_gives_one_file_in_the_output_directory` |
+| `def` | `test_categories_with_similar_names_get_separate_files` |
 
 #### `test_knowledge_handlers.py`
 
@@ -2577,6 +2601,7 @@ JavaScript and TypeScript functions are extracted with their nested blocks.
 | `class` | `TestACEDecayCheck` |
 | `class` | `TestOrphanCheck` |
 | `class` | `TestLintFromAPI` |
+| `def` | `test_two_prohibitions_do_not_contradict_each_other` |
 
 #### `test_kubernetes_manifests.py`
 
@@ -3043,7 +3068,6 @@ The vectorized MMR selection returns the same nodes in the same order as a simpl
 
 | Kind | Name |
 |------|------|
-| `def` | `_has_pillow` |
 | `class` | `TestMultimodalCompressor` |
 | `class` | `TestMultimodalCompressor_boost4` |
 
@@ -3141,6 +3165,7 @@ Metrics and warnings that the handlers record.
 | `async def` | `test_handle_ingest_logs_persistence_error_but_returns_success` |
 | `async def` | `test_handle_search_semantic_logs_access_tracking_warning` |
 | `def` | `test_observability_defaults_to_local_only_export_in_development` |
+| `def` | `test_an_exception_is_recorded_once` |
 
 #### `test_observability_coverage.py`
 
@@ -3326,6 +3351,7 @@ Tests for the persistence of documents, AFM history and file synchronization met
 | `class` | `TestConcurrentAccess` |
 | `class` | `TestStorageStatsAndUtilities` |
 | `class` | `TestAtomicWriteCreatesParentDirectories` |
+| `def` | `test_saving_a_session_without_vectors_removes_the_earlier_ones` |
 
 #### `test_persistence_extra_coverage.py`
 
@@ -3366,6 +3392,7 @@ User profiles that are built from stored memories.
 |------|------|
 | `def` | `test_build_user_profile_extracts_preferences_and_topics` |
 | `def` | `test_summarize_user_memories_returns_compact_summary_view` |
+| `def` | `test_rejected_things_are_not_listed_as_preferred` |
 
 #### `test_prepare_raw_chunks.py`
 
@@ -3466,6 +3493,7 @@ Expected cache hits are recorded and compared with the usage that a provider rep
 | `def` | `test_validate_provider_response_tracks_prefix_drift_frequency` |
 | `def` | `test_record_session_telemetry_detects_cross_label_cache_skew_for_shared_prefix` |
 | `def` | `test_record_session_telemetry_does_not_flag_cross_label_skew_for_different_prefixes` |
+| `def` | `test_first_difference_is_the_position_in_the_prefix` |
 
 #### `test_prompt_caching.py`
 
@@ -3595,6 +3623,7 @@ Tests for ResponseInterceptor, SchemaCompressor, ToolIndex, ProxyServer and Prox
 | `class` | `TestProxyConfig` |
 | `class` | `TestProxyServer` |
 | `def` | `test_the_tool_count_leaves_out_blocked_tools` |
+| `def` | `test_a_call_through_invoke_tool_is_counted_once` |
 
 #### `test_proxy_fidelity.py`
 
@@ -5162,6 +5191,7 @@ Output of graphs as text, JSON, GraphML and HTML, and explanations of compressio
 | `class` | `TestMCPToolIntegration` |
 | `def` | `test_unknown_document_is_reported_with_a_suggestion` |
 | `def` | `test_invalid_graph_options_are_not_reported_as_a_missing_document` |
+| `def` | `test_omitted_edges_are_those_of_the_listed_nodes` |
 
 #### `test_web_connector.py`
 

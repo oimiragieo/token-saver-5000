@@ -1,9 +1,12 @@
 """Output of graphs as text, JSON, GraphML and HTML, and explanations of compression decisions."""
 
 import asyncio
+import itertools
 import json
 import os
 import tempfile
+from types import SimpleNamespace
+
 import networkx as nx
 import pytest
 from src.identity_scope import compose_scoped_file_id
@@ -334,3 +337,16 @@ def test_invalid_graph_options_are_not_reported_as_a_missing_document(handler_co
         asyncio.run(
             visualization_handlers.handle_export_graph_json(handler_context, {"file_id": "report"})
         )
+
+
+def test_omitted_edges_are_those_of_the_listed_nodes():
+    """The list covers the ten most important nodes, so the count must not include other edges."""
+    graph = nx.Graph()
+    names = [f"doc_n{i}" for i in range(40)]
+    for i, name in enumerate(names):
+        graph.add_node(name, importance=1.0 - i / 40)
+    graph.add_edges_from(itertools.combinations(names[:10], 2))  # 45 edges
+    graph.add_edges_from(itertools.combinations(names[20:], 2))  # not listed
+    chunks = {n: SimpleNamespace(text=n, importance=graph.nodes[n]["importance"]) for n in names}
+    compressor = SimpleNamespace(graphs={"doc": graph}, chunks=chunks)
+    assert "(25 more edges)" in GraphVisualizer(compressor).render_ascii("doc")

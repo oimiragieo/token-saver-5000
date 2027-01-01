@@ -311,8 +311,7 @@ class TestHandleRefreshDocument:
 
         result = await handle_refresh_document(mock_context, {"file_id": file_id})
 
-        # The handler returns text, not JSON.
-        assert "[OK]" in result or "Refreshed" in result
+        assert result.startswith(f"[OK] Refreshed '{file_id}' from {temp_file}\n")
         assert file_id in result
         assert "100" in result  # tokens of the document
         assert "20" in result  # tokens of the skeleton
@@ -675,8 +674,8 @@ class TestFileSyncHandlersIntegration:
         integrated_context["compressor"].ingest_file_async = AsyncMock(return_value=skeleton_mock)
 
         result = await handle_refresh_document(integrated_context, {"file_id": file_id})
-        assert "[OK]" in result or "Refreshed" in result
+        assert result.startswith(f"[OK] Refreshed '{file_id}'")
 
         result = await handle_get_version_history(integrated_context, {"doc_id": file_id})
         data = json.loads(result)
-        assert data["total_versions"] >= 1
+        assert data["total_versions"] == 1

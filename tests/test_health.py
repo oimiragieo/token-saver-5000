@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 import time
 from datetime import datetime, timedelta, timezone
@@ -5,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from src.health import (
     ComponentHealth,
+    HealthChecker,
     HealthStatus,
     get_health,
 )
@@ -697,3 +699,10 @@ class TestEdgeCases:
             assert "status" in result2
         finally:
             health.cache_duration = original_duration
+
+
+def test_embedding_check_reports_the_dimension():
+    manager = Mock(encode=Mock(return_value=np.ones((1, 384))))
+    with patch("src.embeddings.EmbeddingManager", return_value=manager):
+        health = HealthChecker().check_component("embedding_manager")
+    assert health.details == {"embedding_dim": 384}

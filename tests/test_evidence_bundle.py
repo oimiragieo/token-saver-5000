@@ -498,3 +498,28 @@ class TestGlobalStore:
 
         store2 = get_evidence_store()
         assert len(store2) == 0
+
+
+class TestStoredBundles:
+    """Bundles that are read from a file or contain values without a JSON form."""
+
+    def _bundle(self, **parameters):
+        return EvidenceBundle.create("compress", "in", "out", 10, 5, parameters=parameters)
+
+    def test_bundle_without_stored_checks_can_be_read(self):
+        data = self._bundle(ratio=0.2).to_dict()
+        del data["preconditions"], data["postconditions"]
+        assert EvidenceBundle.from_dict(data).preconditions.checks == []
+
+    def test_outcome_of_stored_checks_is_derived_if_it_is_missing(self):
+        failed = ContractCheck(name="c", status=ContractStatus.FAILED).to_dict()
+        assert ContractResult.from_dict({"checks": [failed]}).overall_passed is False
+
+    def test_parameters_without_a_json_form_do_not_destroy_the_file(self, tmp_path):
+        path = tmp_path / "evidence.json"
+        store = EvidenceStore(storage_path=path)
+        store.append(self._bundle(ratio=0.2))
+        store.append(self._bundle(source=Path("a.txt")))
+        restored = EvidenceStore(storage_path=path)
+        assert len(restored) == 2
+        assert restored.verify_chain()[0] is True

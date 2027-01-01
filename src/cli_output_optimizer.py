@@ -279,7 +279,7 @@ class CLIOutputOptimizer:
             if rule is None and command_hint and command_hint != command_type:
                 rule = self._rule_engine.find_rule(command_type)
 
-        # A custom rule needs the original output, so it excludes the external program.
+        # A custom rule is applied to the result of the built-in strategy, not of the external program.
         rtk_result = self._try_rtk(text) if rule is None else None
         if rtk_result is not None:
             filtered_lines = len(rtk_result.splitlines())

@@ -1,7 +1,7 @@
 """Optional client for a local model that extracts relevant lines.
 
 The client connects only to loopback addresses, keeps the request within the context size of the
-model and caches results by the hash of the text. It uses a result only if the identifiers in it
+model and caches results by the hash of the instruction and the text. It uses a result only if the identifiers in it
 occur in the source. Otherwise it uses the built-in selection.
 """
 
@@ -18,12 +18,14 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from .bounded_registry import BoundedDict
 from .token_estimation import TokenEstimator
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 _MAX_RESPONSE_BYTES = 1_048_576
 _PROMPT_OVERHEAD_TOKENS = 4
+MAX_CACHED_SEGMENTS = 1_000
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -223,11 +225,12 @@ class ExtractiveLoRAAdapter:
         self._transport = transport
         self._fallback_fn = fallback_fn
         self._estimator = token_estimator or TokenEstimator()
-        self._cache: Dict[str, str] = {}
+        self._cache: Dict[str, str] = BoundedDict(MAX_CACHED_SEGMENTS)
 
     @staticmethod
-    def _segment_key(model: str, segment: str) -> str:
-        return hashlib.sha256(f"{model}:{segment}".encode("utf-8")).hexdigest()
+    def _segment_key(model: str, system_prompt: str, segment: str) -> str:
+        parts = json.dumps([model, system_prompt, segment])
+        return hashlib.sha256(parts.encode("utf-8")).hexdigest()
 
     def _default_fallback(self, text: str) -> str:
         if self._fallback_fn is not None:
@@ -280,7 +283,7 @@ class ExtractiveLoRAAdapter:
                 text=text, used_lora=False, cache_hit=False, extractiveness_ratio=1.0
             )
 
-        cache_key = self._segment_key(self.config.model, text)
+        cache_key = self._segment_key(self.config.model, system_prompt, text)
         if cache_key in self._cache:
             cached = self._cache[cache_key]
             ok, ratio = check_extractiveness(text, cached, self.min_extractiveness)

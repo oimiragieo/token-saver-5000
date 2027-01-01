@@ -5,7 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 
-from src.proxy.cache_router import INTERNAL_ROUTER_TOOL_NAME, CacheRouter
+from src.proxy.cache_router import (
+    INTERNAL_ROUTER_SCHEMA,
+    INTERNAL_ROUTER_TOOL_NAME,
+    CacheRouter,
+)
 from src.proxy.schema_levels import RouterPolicy
 
 
@@ -248,7 +252,7 @@ class TestStateAndArguments:
             {"action": "discover", "query": "subsystem", "top_k": 500}
         )
         assert clamped_hi["status"] == "success"
-        assert len(clamped_hi["results"]) <= 20
+        assert len(clamped_hi["results"]) == 20
 
     def test_validate_arguments_false_respected_in_dual_router(self) -> None:
         tools = _make_80_tools()
@@ -262,3 +266,14 @@ class TestStateAndArguments:
             validate_arguments=False,
         )
         assert res["_invoke_upstream"] is True
+
+
+def test_discover_returns_as_many_tools_as_its_schema_allows():
+    router = CacheRouter(_make_80_tools(), search_exclusions=set())
+    schema = INTERNAL_ROUTER_SCHEMA["inputSchema"]["properties"]["top_k"]
+    limit = schema["maximum"]
+    for requested in (limit, limit + 10):
+        found = router.route_internal_call(
+            {"action": "discover", "query": "tool", "top_k": requested}
+        )
+        assert len(found["results"]) == limit

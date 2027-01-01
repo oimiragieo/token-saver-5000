@@ -1046,3 +1046,12 @@ def test_checksums_work_where_md5_is_blocked_for_security_purposes(monkeypatch):
     monkeypatch.setattr(hashlib, "md5", restricted)
 
     assert FileSyncManager().compute_checksum("text") == original(b"text").hexdigest()
+
+
+def test_refreshed_document_keeps_its_source():
+    manager = FileSyncManager()
+    manager.register_file("doc", None, "old", source_type="github", source_id="docs")
+    manager.update_metadata("doc", None, "new")
+    metadata = manager.file_metadata["doc"]
+    assert (metadata.source_type, metadata.source_id) == ("github", "docs")
+    assert metadata.checksum == manager.compute_checksum("new")

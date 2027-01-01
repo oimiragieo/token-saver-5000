@@ -65,43 +65,30 @@ def _aggregate_repeats(results: list[ComparisonResult]) -> dict:
         key = (r.corpus_name, r.provider, r.mode)
         groups[key].append(r)
 
+    def median(values) -> float:
+        measured = list(values)
+        return statistics.median(measured) if measured else 0
+
     aggregated = {}
     for key, runs in groups.items():
-        savings = [r.input_token_savings_pct for r in runs if r.baseline.input_tokens > 0]
+        # A run without input tokens failed, so its zeros are not measurements.
+        measured = [r for r in runs if r.baseline.input_tokens > 0]
+        savings = [r.input_token_savings_pct for r in measured]
         doc_savings = [r.document_savings_pct for r in runs if r.document_original_tokens > 0]
-        if not savings:
-            aggregated[key] = {
-                "median": 0,
-                "min": 0,
-                "max": 0,
-                "n": len(runs),
-                "baseline_median": 0,
-                "compressed_median": 0,
-                "doc_savings_median": 0,
-                "doc_savings_min": 0,
-                "doc_savings_max": 0,
-                "cost_base_median": 0.0,
-                "cost_comp_median": 0.0,
-                "time_base_median": 0.0,
-                "time_comp_median": 0.0,
-            }
-            continue
         aggregated[key] = {
-            "median": round(statistics.median(savings), 1),
-            "min": round(min(savings), 1),
-            "max": round(max(savings), 1),
-            "n": len(savings),
-            "baseline_median": round(statistics.median([r.baseline.input_tokens for r in runs]), 0),
-            "compressed_median": round(
-                statistics.median([r.compressed.input_tokens for r in runs]), 0
-            ),
-            "doc_savings_median": round(statistics.median(doc_savings), 1) if doc_savings else 0,
-            "doc_savings_min": round(min(doc_savings), 1) if doc_savings else 0,
-            "doc_savings_max": round(max(doc_savings), 1) if doc_savings else 0,
-            "cost_base_median": statistics.median([r.baseline.total_cost_usd for r in runs]),
-            "cost_comp_median": statistics.median([r.compressed.total_cost_usd for r in runs]),
-            "time_base_median": statistics.median([r.baseline.wall_time_ms for r in runs]),
-            "time_comp_median": statistics.median([r.compressed.wall_time_ms for r in runs]),
+            "median": round(median(savings), 1),
+            "min": round(min(savings, default=0), 1),
+            "max": round(max(savings, default=0), 1),
+            "n": len(measured) or len(runs),
+            "baseline_median": round(median(r.baseline.input_tokens for r in measured), 0),
+            "compressed_median": round(median(r.compressed.input_tokens for r in measured), 0),
+            "doc_savings_median": round(median(doc_savings), 1),
+            "doc_savings_min": round(min(doc_savings, default=0), 1),
+            "doc_savings_max": round(max(doc_savings, default=0), 1),
+            "cost_base_median": median(r.baseline.total_cost_usd for r in measured),
+            "cost_comp_median": median(r.compressed.total_cost_usd for r in measured),
+            "time_base_median": median(r.baseline.wall_time_ms for r in measured),
+            "time_comp_median": median(r.compressed.wall_time_ms for r in measured),
         }
     return aggregated
 

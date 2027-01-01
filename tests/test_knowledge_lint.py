@@ -237,3 +237,17 @@ class TestLintFromAPI:
         assert isinstance(d, dict)
         assert "findings" in d
         assert isinstance(d["findings"], list)
+
+
+@pytest.mark.parametrize(
+    "first, second, contradicts",
+    [
+        ("You must not log tokens", "Tokens must not be logged", False),
+        ("Builds should not use the network", "Tests should not use the network", False),
+        ("Requests must be signed", "Requests must not be signed", True),
+        ("Builds should be offline", "Builds shouldn't be offline", True),
+    ],
+)
+def test_two_prohibitions_do_not_contradict_each_other(first, second, contradicts):
+    report = KnowledgeLinter().lint([_make_memory("m1", first), _make_memory("m2", second)])
+    assert any(f.check == "contradiction" for f in report.findings) is contradicts

@@ -85,6 +85,9 @@ class AFMHistoryFiles:
                 indices = np.array([e[0] for e in embeddings_list])
                 embeddings = np.array([e[1] for e in embeddings_list])
                 self._atomic_write_npz(embeddings_file, indices=indices, embeddings=embeddings)
+            else:
+                # The vectors are found by position, so old ones would belong to other messages.
+                embeddings_file.unlink(missing_ok=True)
 
             logger.info(f"Saved AFM history {session_id} ({len(messages)} messages)")
             return True

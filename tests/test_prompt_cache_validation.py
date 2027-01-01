@@ -1,5 +1,7 @@
 """Expected cache hits are recorded and compared with the usage that a provider reports."""
 
+from types import SimpleNamespace
+
 from src.prompt_cache_middleware import PromptCacheMiddleware
 
 
@@ -987,3 +989,14 @@ def test_record_session_telemetry_does_not_flag_cross_label_skew_for_different_p
 
     assert staging_health["coherence"]["skew_detected"] is False
     assert staging_health["coherence"]["peer_labels"] == []
+
+
+def test_first_difference_is_the_position_in_the_prefix():
+    expectation = SimpleNamespace(
+        cacheable_prefix="Be accurate. Use metric units.",
+        cacheable_prefix_hash="expected",
+    )
+    integrity = PromptCacheMiddleware.build_prefix_integrity(
+        expectation=expectation, actual_rendered_prefix="Be accurate. Use short words."
+    )
+    assert integrity["first_difference_index"] == len("Be accurate. Use ")

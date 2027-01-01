@@ -85,8 +85,8 @@ def test_detect_tokens_saved_non_negative():
 
 def test_detect_tokens_saved_positive_when_dead():
     report = detect_dead_files(str(CORPUS_DIR))
-    if report.dead_file_count > 0:
-        assert report.tokens_saved > 0
+    assert report.dead_file_count > 0
+    assert report.tokens_saved > 0
 
 
 def test_detect_empty_directory():

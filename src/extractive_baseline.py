@@ -53,14 +53,17 @@ class ExtractiveCompressor:
                 "selected_sentence_count": 1,
             }
 
-        corpus = list(sentences)
-        if query:
-            corpus.append(query)
         from sklearn.feature_extraction.text import TfidfVectorizer
 
-        matrix = TfidfVectorizer(stop_words="english").fit_transform(corpus)
-        sentence_vectors = matrix[: len(sentences)]
-        query_vector = matrix[-1] if query else None
+        query_vector = None
+        if query:
+            vectorizer = TfidfVectorizer(stop_words="english")
+            try:
+                matrix = vectorizer.fit_transform([*sentences, query])
+                sentence_vectors, query_vector = matrix[: len(sentences)], matrix[-1]
+            except ValueError:
+                # All words are stop words, so no sentence is closer to the query than another.
+                pass
 
         scores: list[tuple[int, float]] = []
         for index, sentence in enumerate(sentences):
@@ -125,4 +128,5 @@ class ExtractiveCompressor:
             method="extractive",
             query=query,
             compute=compute,
+            target_tokens=target_tokens,
         )

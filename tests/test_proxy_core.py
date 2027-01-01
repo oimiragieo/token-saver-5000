@@ -431,3 +431,13 @@ def test_the_tool_count_leaves_out_blocked_tools():
     assert "Search 1 available" in compressor.meta_tool_schemas()[0]["description"]
     answer = json.loads(compressor.handle_meta_tool("search_tools", {"query": "read"}))
     assert answer["total_tools"] == 1
+
+
+def test_a_call_through_invoke_tool_is_counted_once():
+    proxy = ProxyServer(ProxyConfig(upstream_command="python", enable_schema_compression=True))
+    proxy.setup_schema_compression(SAMPLE_TOOLS)
+    name = SAMPLE_TOOLS[0]["name"]
+    proxy.config.validate_arguments = False
+    proxy.handle_meta_tool_call("invoke_tool", {"tool_name": name, "arguments": {}})
+    proxy.process_tool_result(name, SHORT_TEXT)
+    assert proxy._schema_compressor._call_counts[name] == 1

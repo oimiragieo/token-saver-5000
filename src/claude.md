@@ -162,6 +162,7 @@ Measure the compression of fixed test documents and write a JSON report.
 | `def` | `run_benchmark_cases_detailed` |
 | `def` | `_mean` |
 | `def` | `run_benchmark_cases` |
+| `def` | `summarize_details` |
 | `def` | `filter_cases` |
 | `def` | `summary_to_dict` |
 | `def` | `write_summary` |
@@ -354,6 +355,7 @@ Common interface of the text compressor and the code compressor.
 
 | Kind | Name |
 |------|------|
+| `def` | `_excerpt` |
 | `class` | `AdapterNode` |
 | `class` | `CodeCompressionAdapter` |
 
@@ -890,6 +892,7 @@ Compile stored memories into Markdown articles and an index.
 |------|------|
 | `def` | `_tokenize` |
 | `def` | `_normalize` |
+| `def` | `_file_name` |
 | `def` | `_utc_now_iso` |
 | `class` | `ConceptArticle` |
 | `class` | `CompilationResult` |

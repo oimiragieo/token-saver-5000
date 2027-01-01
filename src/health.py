@@ -234,7 +234,7 @@ class HealthChecker:
                     status=HealthStatus.HEALTHY,
                     message="The embedding model works",
                     last_check=datetime.now(timezone.utc),
-                    details={"embedding_dim": len(test_embedding)},
+                    details={"embedding_dim": test_embedding.shape[-1]},
                 )
             else:
                 return ComponentHealth(

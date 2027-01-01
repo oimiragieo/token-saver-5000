@@ -15,6 +15,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from src.afm import Message
 from src.persistence import PersistenceManager
 from src.semantic_compressor import SemanticNode
 
@@ -1160,3 +1161,17 @@ class TestAtomicWriteCreatesParentDirectories:
 
         with nested_path.open(encoding="utf-8") as f:
             assert json.load(f) == {"v": 2}
+
+
+def test_saving_a_session_without_vectors_removes_the_earlier_ones(tmp_path):
+    """The vectors are found by position, so old ones would belong to the wrong messages."""
+    manager = PersistenceManager(storage_dir=str(tmp_path))
+    vector = np.array([1.0, 0.0])
+    first = Message(role="user", content="first", turn_index=0, embedding=vector)
+    assert manager.save_afm_history("s", [first], 1)
+    assert np.array_equal(manager.load_afm_history("s")["messages"][0].embedding, vector)
+    second = Message(role="user", content="second", turn_index=0)
+    assert manager.save_afm_history("s", [second], 1)
+    restored = manager.load_afm_history("s")["messages"][0]
+    assert restored.content == "second"
+    assert restored.embedding is None

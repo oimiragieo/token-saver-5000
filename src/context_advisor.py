@@ -35,18 +35,6 @@ def advise_context(
         uncompressed documents (recommended_models), all documents by ascending importance
         (prune_first), the recommended strategy and the share of each document (token_breakdown)
     """
-    if not doc_stats:
-        return {
-            "total_tokens": 0,
-            "recommended_models": list(MODEL_CONTEXT_WINDOWS.keys()),
-            "prune_first": [],
-            "strategy": (
-                "There are no documents. Ingest a document with ingest_context to get "
-                "recommendations."
-            ),
-            "token_breakdown": [],
-        }
-
     total_tokens = sum(d["tokens"] for d in doc_stats)
 
     recommended = []
@@ -61,6 +49,18 @@ def advise_context(
                     "utilization": round(total_tokens / usable * 100, 1),
                 }
             )
+
+    if not doc_stats:
+        return {
+            "total_tokens": 0,
+            "recommended_models": recommended,
+            "prune_first": [],
+            "strategy": (
+                "There are no documents. Ingest a document with ingest_context to get "
+                "recommendations."
+            ),
+            "token_breakdown": [],
+        }
 
     sorted_docs = sorted(doc_stats, key=lambda d: d.get("importance", 0))
     prune_first = [

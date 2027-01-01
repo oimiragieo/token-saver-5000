@@ -630,6 +630,22 @@ class TestAggregateRepeats:
         assert agg[key]["n"] == 1
         assert agg[key]["median"] == 0
 
+    def test_runs_without_a_baseline_do_not_change_the_medians(self):
+        """A run without input tokens failed, so its zeros are not measurements."""
+        from src.cli_benchmark.results import _aggregate_repeats
+
+        good = self._make_comp("small", "claude", "skill", 10000, 1000)
+        failed = self._make_comp("small", "claude", "skill", 0, 0)
+        (values,) = _aggregate_repeats([good, failed, failed]).values()
+        assert values == _aggregate_repeats([good])[("small", "claude", "skill")]
+
+    def test_document_savings_do_not_need_a_baseline(self):
+        from src.cli_benchmark.results import _aggregate_repeats
+
+        run = self._make_comp("small", "claude", "skill", 0, 0)
+        run.document_savings_pct, run.document_original_tokens = 80.0, 100
+        assert _aggregate_repeats([run])[("small", "claude", "skill")]["doc_savings_median"] == 80.0
+
     def test_doc_savings_aggregated(self):
         from src.cli_benchmark.results import _aggregate_repeats
 

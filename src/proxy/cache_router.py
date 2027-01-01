@@ -33,6 +33,8 @@ from .schema_levels import RouterPolicy
 
 INTERNAL_ROUTER_TOOL_NAME = "internal_router"
 
+_MAX_RESULTS = 20
+
 INTERNAL_ROUTER_SCHEMA: dict[str, Any] = {
     "name": INTERNAL_ROUTER_TOOL_NAME,
     "description": (
@@ -56,7 +58,7 @@ INTERNAL_ROUTER_SCHEMA: dict[str, Any] = {
             "top_k": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 25,
+                "maximum": _MAX_RESULTS,
                 "default": 5,
                 "description": "Maximum number of results",
             },
@@ -485,7 +487,7 @@ class CacheRouter:
                     "reason": "invalid_top_k",
                     "error_message": f"top_k must be an integer, got {type(raw_top_k).__name__}",
                 }
-            top_k = max(1, min(20, top_k))
+            top_k = max(1, min(_MAX_RESULTS, top_k))
             candidates = self.filter_tools(query=query, top_k=top_k)
             return {
                 "status": "success",

@@ -151,11 +151,8 @@ class TestCompressManifestHandlerEdgeCases:
         }
         result = _call(manifest)
         out = result["manifest"]["tools"][0]
-        assert out["name"] == "schema_only_tool"
-        assert out["inputSchema"] == {
-            "type": "object",
-            "properties": {"x": {"type": "number"}},
-        }
+        assert out == manifest["tools"][0]
+        assert out["description"] == ""
 
     def test_empty_tools_list_returns_valid_shape(self):
         result = _call({"tools": []})

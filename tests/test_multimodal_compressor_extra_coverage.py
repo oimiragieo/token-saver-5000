@@ -4,15 +4,6 @@ import pytest
 import sys
 
 
-def _has_pillow() -> bool:
-    try:
-        import PIL  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
 class TestMultimodalCompressor:
     @pytest.mark.parametrize(
         "method", ["get_embedding_dimension", "get_sentence_embedding_dimension"]
@@ -36,53 +27,22 @@ class TestMultimodalCompressor:
         result = mc._encode_image(b"fake_image_data")
         assert result is None
 
-    @pytest.mark.skipif(not _has_pillow(), reason="Pillow not installed")
     def test_encode_image_exception(self):
         from src.multimodal_compressor import MultiModalCompressor
 
         mc = MultiModalCompressor.__new__(MultiModalCompressor)
         mc.image_encoder = MagicMock()
 
-        with patch("PIL.Image.open", side_effect=Exception("bad image")):
+        pillow = MagicMock()
+        pillow.Image.open.side_effect = Exception("bad image")
+        with patch.dict(sys.modules, {"PIL": pillow}):
             result = mc._encode_image(b"bad data")
         assert result is None
+        pillow.Image.open.assert_called_once()
+        mc.image_encoder.encode.assert_not_called()
 
 
 class TestMultimodalCompressor_boost4:
-    def test_encode_image_no_encoder(self):
-        from src.multimodal_compressor import MultiModalCompressor
-
-        with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
-            mock_mgr = MagicMock()
-            mock_mgr.get_text_embedder.return_value = MagicMock(
-                get_sentence_embedding_dimension=lambda: 384
-            )
-            mock_em.return_value = mock_mgr
-            comp = MultiModalCompressor(use_clip_for_images=False)
-            result = comp._encode_image(b"fake_image_data")
-            assert result is None
-
-    def test_encode_image_exception(self):
-        from src.multimodal_compressor import MultiModalCompressor
-
-        with patch("src.multimodal_compressor.EmbeddingManager") as mock_em:
-            mock_mgr = MagicMock()
-            mock_encoder = MagicMock(get_sentence_embedding_dimension=lambda: 384)
-            mock_mgr.get_text_embedder.return_value = mock_encoder
-            mock_em.return_value = mock_mgr
-            comp = MultiModalCompressor(use_clip_for_images=False)
-            comp.image_encoder = MagicMock()
-            with patch("src.multimodal_compressor.Image", create=True) as mock_pil:
-                mock_pil.open.side_effect = Exception("bad image")
-                with patch.dict(
-                    sys.modules,
-                    {
-                        "PIL": MagicMock(),
-                        "PIL.Image": MagicMock(open=MagicMock(side_effect=Exception("bad"))),
-                    },
-                ):
-                    comp._encode_image(b"bad_data")
-
     def test_clip_load_exception(self):
         from src.multimodal_compressor import MultiModalCompressor
 

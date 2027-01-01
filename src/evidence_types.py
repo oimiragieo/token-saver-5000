@@ -87,11 +87,14 @@ class ContractResult:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ContractResult":
-        result = cls(
-            overall_passed=data["overall_passed"], timestamp=data.get("timestamp", time.time())
+        """Read a result. A missing ``overall_passed`` is derived from the checks."""
+        checks = [ContractCheck.from_dict(c) for c in data.get("checks", [])]
+        passed = all(c.status not in (ContractStatus.FAILED, ContractStatus.ERROR) for c in checks)
+        return cls(
+            checks=checks,
+            overall_passed=data.get("overall_passed", passed),
+            timestamp=data.get("timestamp", time.time()),
         )
-        result.checks = [ContractCheck.from_dict(c) for c in data.get("checks", [])]
-        return result
 
 
 @dataclass

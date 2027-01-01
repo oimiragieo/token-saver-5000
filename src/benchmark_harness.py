@@ -258,6 +258,11 @@ def run_benchmark_cases(
         similarity_threshold=similarity_threshold,
         skeleton_ratio=skeleton_ratio,
     )
+    return summarize_details(details)
+
+
+def summarize_details(details: Iterable[BenchmarkExecutionDetail]) -> BenchmarkSummary:
+    """Return the averages and the results of test cases that were compressed."""
     results = [detail.result for detail in details]
     passed = sum(1 for item in results if item.passed)
     failed = len(results) - passed

@@ -141,3 +141,21 @@ def test_observability_defaults_to_local_only_export_in_development():
         if manager is not None and manager.is_enabled():
             manager.shutdown()
         ObservabilityManager._instance = original_instance
+
+
+def test_an_exception_is_recorded_once():
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    manager = ObservabilityManager.__new__(ObservabilityManager)
+    manager._enabled, manager.tracer = True, provider.get_tracer("test")
+    with pytest.raises(RuntimeError):
+        with manager.trace("operation"):
+            raise RuntimeError("failed")
+    (span,) = exporter.get_finished_spans()
+    assert [event.name for event in span.events] == ["exception"]
+    assert span.status.status_code.name == "ERROR"

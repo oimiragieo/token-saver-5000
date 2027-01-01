@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from src.atomic_io import write_json
 from src.constants import MAX_EVIDENCE_BUNDLES
 from src.evidence_types import (
     ContractCheck as ContractCheck,
@@ -374,8 +375,8 @@ class EvidenceStore:
 
         self._storage_path.parent.mkdir(parents=True, exist_ok=True)
         data = {"version": "1.0.0", "bundles": [b.to_dict() for b in self._bundles]}
-        with open(self._storage_path, "w") as f:
-            json.dump(data, f, indent=2)
+        # Values without a JSON form are stored as text, as in the calculation of the hash.
+        write_json(self._storage_path, data, indent=2, default=str)
 
     def _load(self) -> None:
         """Read the file and verify the chain.

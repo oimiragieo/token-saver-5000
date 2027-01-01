@@ -599,7 +599,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config-path",
         type=Path,
-        help="Use this configuration file instead of the default one. Not used with --agent.",
+        help="Use this configuration file instead of the default one.",
     )
     parser.add_argument(
         "--project-root",
@@ -609,7 +609,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--server-key",
         default=SERVER_KEY,
-        help="Name of the server entry (default: token-saver). Not used with --agent.",
+        help="Name of the server entry (default: token-saver). Cannot be used with --agent.",
     )
     return parser
 
@@ -656,14 +656,16 @@ def _run(args: argparse.Namespace) -> None:
         return
 
     if args.agent:
+        if args.server_key != SERVER_KEY:
+            raise ValueError("--server-key cannot be used with --agent")
         project_root = resolve_project_root_for_cli(args.project_root)
         if args.uninstall:
-            changed = uninstall_agent_config(args.agent, root=project_root)
+            changed = uninstall_agent_config(args.agent, project_root, args.config_path)
             msg = "Removed" if changed else "Did not find"
             desc = AGENT_CONFIGS[args.agent]["description"]
             print(f"{msg} Token Saver config for {desc}.")
         else:
-            path = install_agent_config(args.agent, root=project_root)
+            path = install_agent_config(args.agent, project_root, args.config_path)
             desc = AGENT_CONFIGS[args.agent]["description"]
             print(f"Installed Token Saver config for {desc} at: {path}")
             if args.agent == "codex":

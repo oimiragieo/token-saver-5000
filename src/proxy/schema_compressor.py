@@ -6,7 +6,7 @@ Levels:
 - ``L1_SUMMARY``: also shortens the description of a tool to its first sentence and at most two
   sentences that contain a constraint.
 - ``L2_LAZY``: replaces the tools with ``search_tools``, ``get_tool_schema`` and ``invoke_tool``.
-- ``L3_ADAPTIVE_PINNED``: returns a fixed list of core and frequently used tools, followed by the
+- ``L3_ADAPTIVE_PINNED``: returns a fixed list of core and other selected tools, followed by the
   three tools of ``L2_LAZY``. Tools that are unlocked later are added at the end, so that the
   start of the list stays the same and providers can cache it.
 """
@@ -595,8 +595,9 @@ class SchemaCompressor:
     def _build_l3_prefix(self) -> list[dict[str, Any]]:
         """Build the fixed part of the L3_ADAPTIVE_PINNED list.
 
-        It contains the core tools, the tools on the allowlist, the most frequently called tools
-        and the three tools of L2_LAZY.
+        It contains the core tools, the tools on the allowlist, further tools within the token
+        budget and the three tools of L2_LAZY. The tools that were called most often come first. If
+        no tool was called before, the order of the upstream server applies.
         """
         pinned: list[dict[str, Any]] = []
         pinned_names: set[str] = set()
@@ -616,7 +617,7 @@ class SchemaCompressor:
                 pinned_names.add(name)
                 tokens_used += _estimate_tool_tokens(compacted)
 
-        # The most frequently called tools follow if they fit the token budget.
+        # Further tools follow if they fit the token budget.
         hot_candidates = sorted(
             (t for t in self._raw_tools if t.get("name", "") not in pinned_names),
             key=lambda t: self._call_counts.get(t.get("name", ""), 0),

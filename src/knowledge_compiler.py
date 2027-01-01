@@ -17,6 +17,7 @@ from .data_dir import data_path
 from .memory_api import MemoryAPI
 
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
+_MAX_FILE_NAME_CHARACTERS = 60  # A character can need four bytes, and file systems allow 255.
 
 
 def _tokenize(text: str) -> set[str]:
@@ -31,18 +32,36 @@ def _normalize(text: str) -> str:
     return " ".join(text.casefold().split()).rstrip(" .!?;。！？")
 
 
+def _file_name(title: str, used: set[str]) -> str:
+    """Return a file name for an article that is not in ``used``, and add it.
+
+    A category is free text, so all characters except letters, digits and underscores are replaced.
+    """
+    base = re.sub(r"\W+", "-", title.lower()).strip("-")[:_MAX_FILE_NAME_CHARACTERS] or "article"
+    name, number = f"{base}.md", 2
+    while name in used:
+        name, number = f"{base}-{number}.md", number + 1
+    used.add(name)
+    return name
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
 class ConceptArticle:
-    """The memories of one category with links to related articles."""
+    """The memories of one category. ``related`` maps file names of articles to their titles."""
 
     title: str
     category: str
     memories: list[dict[str, Any]] = field(default_factory=list)
-    related_titles: list[str] = field(default_factory=list)
+    file_name: str = ""
+    related: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def related_titles(self) -> list[str]:
+        return list(self.related.values())
 
     def to_markdown(self) -> str:
         lines = [f"# {self.title}\n"]
@@ -55,11 +74,10 @@ class ConceptArticle:
             conf_str = f" (confidence: {confidence})" if confidence else ""
             lines.append(f"- {mem['text']}{conf_str}")
 
-        if self.related_titles:
+        if self.related:
             lines.append("\n## Related concepts\n")
-            for title in self.related_titles:
-                slug = title.lower().replace(" ", "-")
-                lines.append(f"- [{title}]({slug}.md)")
+            for file_name, title in self.related.items():
+                lines.append(f"- [{title}]({file_name})")
 
         lines.append("")
         return "\n".join(lines)
@@ -104,13 +122,20 @@ class KnowledgeCompiler:
 
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for mem in deduped:
-            groups[mem.get("category", "general")].append(mem)
+            groups[mem.get("category") or "general"].append(mem)
 
         articles: list[ConceptArticle] = []
+        used_names = {"index.md"}
         for category, mems in sorted(groups.items()):
             title = category.replace("_", " ").title()
-            article = ConceptArticle(title=title, category=category, memories=mems)
-            articles.append(article)
+            articles.append(
+                ConceptArticle(
+                    title=title,
+                    category=category,
+                    memories=mems,
+                    file_name=_file_name(title, used_names),
+                )
+            )
 
         self._cross_link(articles)
 
@@ -170,7 +195,7 @@ class KnowledgeCompiler:
                 overlap = len(article_tokens[i] & article_tokens[j])
                 union = len(article_tokens[i] | article_tokens[j])
                 if union > 0 and overlap / union > 0.1:
-                    article.related_titles.append(other.title)
+                    article.related[other.file_name] = other.title
 
     def _build_index(self, articles: list[ConceptArticle]) -> str:
         """Return the Markdown index with a link to each article."""
@@ -178,9 +203,10 @@ class KnowledgeCompiler:
         lines.append(f"**Compiled:** {_utc_now_iso()}  ")
         lines.append(f"**Articles:** {len(articles)}\n")
         for article in articles:
-            slug = article.title.lower().replace(" ", "-")
             count = len(article.memories)
-            lines.append(f"- [{article.title}]({slug}.md) — {count} entries ({article.category})")
+            lines.append(
+                f"- [{article.title}]({article.file_name}) — {count} entries ({article.category})"
+            )
         lines.append("")
         return "\n".join(lines)
 
@@ -188,8 +214,7 @@ class KnowledgeCompiler:
         """Write the articles and the index as Markdown files."""
         self._output_dir.mkdir(parents=True, exist_ok=True)
         for article in articles:
-            slug = article.title.lower().replace(" ", "-")
-            path = self._output_dir / f"{slug}.md"
+            path = self._output_dir / article.file_name
             path.write_text(article.to_markdown(), encoding="utf-8", newline="\n")
         index_path = self._output_dir / "index.md"
         index_path.write_text(index_md, encoding="utf-8", newline="\n")

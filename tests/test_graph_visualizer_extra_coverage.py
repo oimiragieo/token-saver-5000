@@ -400,12 +400,14 @@ class TestGraphVisualizer_boost4:
         return GraphVisualizer(compressor), graph
 
     def test_ascii_edge_limit(self):
+        """The ten most important nodes have exactly 20 edges, so no edge is left out."""
         viz, _ = self._make_visualizer()
         from src.graph_visualizer import VisualizationConfig
 
         config = VisualizationConfig(max_nodes=25, show_edge_weights=False)
         result = viz.render_ascii("doc", config)
-        assert "more edges" in result
+        assert result.count(" --> ") == 20
+        assert "more edges" not in result
 
     def test_export_json_with_edges(self):
         viz, _ = self._make_visualizer()

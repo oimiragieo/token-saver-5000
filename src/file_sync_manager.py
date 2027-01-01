@@ -321,8 +321,11 @@ class FileSyncManager:
         return self._calculate_checksum(content)
 
     def update_metadata(self, doc_id: str, file_path: str, content: str):
-        """Register a document again after it was ingested from a file again."""
-        self.register_file(doc_id, file_path, content)
+        """Register a document again after its content was ingested again. The source is kept."""
+        with self._lock:
+            known = self.file_metadata.get(doc_id)
+        source = {"source_type": known.source_type, "source_id": known.source_id} if known else {}
+        self.register_file(doc_id, file_path, content, **source)
         logger.info(f"Updated metadata for {doc_id}")
 
     def remove_metadata(self, doc_id: str):

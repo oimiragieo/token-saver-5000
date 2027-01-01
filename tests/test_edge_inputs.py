@@ -9,10 +9,12 @@ import pytest
 
 from src.benchmark_harness import run_benchmark_cases
 from src.code_budget_knapsack import partition_ast_blocks
+from src.code_compression_adapter import _excerpt
 from src.code_compressor import CodeLanguage, CodeSemanticCompressor
 from src.code_flow_graph import verify_code_flow_delta
 from src.compression_advisor import CompressionAdvisor
 from src.compression_verifier import CompressionContract
+from src.context_advisor import advise_context
 from src.context_decay import MAX_ACCESS_EVENTS, AccessTracker
 from src.embedding_cache import LRUEmbeddingCache
 
@@ -235,3 +237,15 @@ async def test_stale_documents_have_the_same_keys_without_access_tracking():
 
     result = json.loads(await handle_evict_stale({"compressor": SimpleNamespace()}, {}))
     assert (result["stale_documents"], result["evictable"]) == ([], [])
+
+
+def test_recommended_models_have_the_same_fields_without_documents():
+    empty = advise_context([])["recommended_models"]
+    small = advise_context([{"doc_id": "a", "tokens": 10, "importance": 0.5}])["recommended_models"]
+    assert [set(model) for model in empty] == [set(model) for model in small]
+    assert [model["model"] for model in empty] == [model["model"] for model in small]
+
+
+@pytest.mark.parametrize("text, expected", [("Short.", "Short."), ("x" * 60, "x" * 50 + "...")])
+def test_only_shortened_docstrings_end_with_an_ellipsis(text, expected):
+    assert _excerpt(text, 50) == expected

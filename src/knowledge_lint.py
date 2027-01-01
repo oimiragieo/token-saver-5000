@@ -26,8 +26,8 @@ _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
 # and the other matches the second one. The expressions compare words, not meaning.
 _NEGATION_PAIRS: list[tuple[re.Pattern[str], re.Pattern[str]]] = [
     (re.compile(r"\balways\b", re.I), re.compile(r"\bnever\b", re.I)),
-    (re.compile(r"\bshould\b", re.I), re.compile(r"\bshould\s+not\b", re.I)),
-    (re.compile(r"\bmust\b", re.I), re.compile(r"\bmust\s+not\b", re.I)),
+    (re.compile(r"\bshould\b(?!\s+not\b)", re.I), re.compile(r"\bshould(?:\s+not|n['’]t)\b", re.I)),
+    (re.compile(r"\bmust\b(?!\s+not\b)", re.I), re.compile(r"\bmust(?:\s+not|n['’]t)\b", re.I)),
     (re.compile(r"\buse\b", re.I), re.compile(r"\bavoid\b", re.I)),
     (re.compile(r"\benable\b", re.I), re.compile(r"\bdisable\b", re.I)),
 ]

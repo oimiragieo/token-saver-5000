@@ -119,7 +119,8 @@ class TestBasicTracing:
             with obs.trace("compress", doc_id="abc123"):
                 pass
 
-            mock_tracer.start_as_current_span.assert_called_once_with("compress")
+            mock_tracer.start_as_current_span.assert_called_once()
+            assert mock_tracer.start_as_current_span.call_args.args == ("compress",)
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_span_attributes(self, observability_enabled):

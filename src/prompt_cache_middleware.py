@@ -388,8 +388,7 @@ class PromptCacheMiddleware:
         warning = None
         if prefix_changed:
             first_difference_index = _first_difference_index(
-                expectation.cacheable_prefix_hash,
-                actual_prefix_hash,
+                expectation.cacheable_prefix, actual_rendered_prefix
             )
             warning = (
                 "The rendered prefix diverged from the expected stable prefix. "

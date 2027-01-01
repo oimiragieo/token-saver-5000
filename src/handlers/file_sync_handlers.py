@@ -228,7 +228,8 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     warnings = []
     if not doc_persisted:
         warnings.append(
-            "\nWarning: Persistent storage save was not confirmed. The refreshed document is only in memory."
+            "\nWarning: The refreshed document is in memory only, because saving it failed. "
+            "It will be lost on restart."
         )
     if not sync_persisted:
         warnings.append("\nWarning: The file tracking data was not saved.")

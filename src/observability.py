@@ -231,7 +231,10 @@ class ObservabilityManager:
             yield NoOpSpan()
             return
 
-        with self.tracer.start_as_current_span(operation_name) as span:
+        # The handler below records exceptions. Without these options, OpenTelemetry does it as well.
+        with self.tracer.start_as_current_span(
+            operation_name, record_exception=False, set_status_on_exception=False
+        ) as span:
             if attributes:
                 span.set_attributes(attributes)
 

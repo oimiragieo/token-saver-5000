@@ -11,7 +11,7 @@ def _hash_value(value: str) -> str:
 
 
 class SegmentCompressionCache:
-    """In-memory cache of compression results by text, method and query.
+    """In-memory cache of compression results by text, method, query and token limit.
 
     The cache has no size limit.
     """
@@ -21,9 +21,11 @@ class SegmentCompressionCache:
         self._hits = 0
         self._misses = 0
 
-    def _build_key(self, *, segment_text: str, method: str, query: str | None) -> str:
-        normalized_query = query or ""
-        return f"{method}:{_hash_value(segment_text)}:{_hash_value(normalized_query)}"
+    def _build_key(
+        self, *, segment_text: str, method: str, query: str | None, target_tokens: int | None
+    ) -> str:
+        hashes = f"{_hash_value(segment_text)}:{_hash_value(query or '')}"
+        return f"{method}:{hashes}:{target_tokens}"
 
     def get_or_compute(
         self,
@@ -32,8 +34,11 @@ class SegmentCompressionCache:
         method: str,
         query: str | None,
         compute: Callable[[], Any],
+        target_tokens: int | None = None,
     ) -> Any:
-        key = self._build_key(segment_text=segment_text, method=method, query=query)
+        key = self._build_key(
+            segment_text=segment_text, method=method, query=query, target_tokens=target_tokens
+        )
         if key in self._entries:
             self._hits += 1
             return self._entries[key]

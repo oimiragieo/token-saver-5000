@@ -84,22 +84,18 @@ class GraphVisualizer:
         lines.append("\nEdge Connections (top nodes):")
         top_node_ids = {node_id for node_id, _ in top_nodes[:10]}
 
-        edge_count = 0
-        for u, v, data in graph.edges(data=True):
-            if u in top_node_ids or v in top_node_ids:
-                weight = data.get("weight", 0.0)
-                u_short = u.split("_")[-1]  # The "n0" of "paper_n0"
-                v_short = v.split("_")[-1]
+        top_edges = list(graph.edges(top_node_ids, data=True))
+        for u, v, data in top_edges[:20]:
+            weight = data.get("weight", 0.0)
+            u_short = u.split("_")[-1]  # The "n0" of "paper_n0"
+            v_short = v.split("_")[-1]
 
-                if config.show_edge_weights:
-                    lines.append(f"  {u_short} --[{weight:.2f}]--> {v_short}")
-                else:
-                    lines.append(f"  {u_short} --> {v_short}")
-
-                edge_count += 1
-                if edge_count >= 20:
-                    lines.append(f"  ... ({len(graph.edges) - 20} more edges)")
-                    break
+            if config.show_edge_weights:
+                lines.append(f"  {u_short} --[{weight:.2f}]--> {v_short}")
+            else:
+                lines.append(f"  {u_short} --> {v_short}")
+        if len(top_edges) > 20:
+            lines.append(f"  ... ({len(top_edges) - 20} more edges)")
 
         return "\n".join(lines)
 

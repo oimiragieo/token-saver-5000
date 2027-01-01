@@ -514,7 +514,6 @@ class FocusManager:
         self,
         role: str,
         content: str,
-        metadata: Optional[Dict] = None,
         tool_key: Optional[str] = None,
         workspace_id: str = "default",
         session_id: str = "default",
@@ -524,7 +523,6 @@ class FocusManager:
         Args:
             role: "user", "assistant" or "system"
             content: Text of the message
-            metadata: Not used
             tool_key: Key of a tool output whose visibility the context manager controls
             workspace_id: Workspace that tool_key belongs to
             session_id: Session that tool_key belongs to

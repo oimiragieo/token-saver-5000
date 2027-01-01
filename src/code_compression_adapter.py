@@ -24,6 +24,11 @@ from .similarity import cosine_similarity
 logger = logging.getLogger(__name__)
 
 
+def _excerpt(text: str, limit: int) -> str:
+    """Return the start of ``text``. An ellipsis marks that characters were left out."""
+    return text if len(text) <= limit else f"{text[:limit]}..."
+
+
 # Extensions of the files that CodeSemanticCompressor handles.
 CODE_EXTENSIONS = {
     ".py",
@@ -465,14 +470,14 @@ class CodeCompressionAdapter:
             if classes:
                 skeleton_lines.append("### Classes")
                 for cls in classes:
-                    doc = f": {cls.docstring[:50]}..." if cls.docstring else ""
+                    doc = f": {_excerpt(cls.docstring, 50)}" if cls.docstring else ""
                     skeleton_lines.append(f"- `{cls.name}` (L{cls.start_line}-{cls.end_line}){doc}")
                 skeleton_lines.append("")
 
             if functions:
                 skeleton_lines.append("### Functions")
                 for func in functions:
-                    doc = f": {func.docstring[:50]}..." if func.docstring else ""
+                    doc = f": {_excerpt(func.docstring, 50)}" if func.docstring else ""
                     skeleton_lines.append(
                         f"- `{func.name}` (L{func.start_line}-{func.end_line}){doc}"
                     )
@@ -580,7 +585,7 @@ class CodeCompressionAdapter:
                     f"- `{chunk.name}` ({chunk.chunk_type}, L{chunk.start_line}-{chunk.end_line})"
                 )
                 if chunk.docstring:
-                    output_lines.append(f"  Doc: {chunk.docstring[:100]}...")
+                    output_lines.append(f"  Doc: {_excerpt(chunk.docstring, 100)}")
             elif fidelity == FidelityLevel.DETAILED:
                 output_lines.append(f"### {chunk.name} ({chunk.chunk_type})")
                 if chunk.docstring:

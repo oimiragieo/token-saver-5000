@@ -41,6 +41,18 @@ version.
 - Empty or invalid input to the compression estimate, the benchmark and the verification gives a
   result instead of an exception.
 - The circuit breaker counts consecutive failures, and training checkpoints can be loaded again.
+- `compile_knowledge` writes one file for each category inside the output directory, whatever the
+  name of the category is. The index no longer overwrites the article of a category `index`.
+- `lint_knowledge` does not report two memories that both forbid something as a contradiction.
+- User profiles list rejected things as "avoid ..." and not as preferences.
+- Recommendations of a fidelity level stay within the token budget. If no level fits, the lowest one
+  is recommended and the reasoning says so.
+- A saved dialogue without vectors no longer gets the vectors of the previous version.
+- A value that JSON cannot represent no longer destroys the evidence file.
+- `token-saver-install-mcp --agent` uses `--config-path` and refuses `--server-key`.
+- The proxy counts a call through `invoke_tool` once.
+- `refresh_document` keeps the connector of a document.
+- `advise_context` returns the recommended models in the same form with and without documents.
 
 ## [0.12.0] - 2027-01-01
 
