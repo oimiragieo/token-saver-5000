@@ -86,7 +86,7 @@ A skeleton is a selection and not a summary of everything. Search for the inform
 
 - Use a complete question or several specific words.
 - Increase `top_k` and limit the search to one document with `file_id`.
-- For exact identifiers or error codes, set `F11_RANKER_PATH=c`. The search then combines vectors and keywords.
+- For exact identifiers or error codes, set `GOTCONTEXT_SEARCH_RANKING=hybrid`. The search then combines vectors and keywords.
 - Scores describe the order of the results. They are not a probability that a result is correct.
 
 ### `Access denied: file_path must be within allowed directories`

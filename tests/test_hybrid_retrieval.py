@@ -1,5 +1,5 @@
 """
-Tests for hybrid retrieval, ``F11_RANKER_PATH=c``: BM25 and reciprocal rank fusion (RRF).
+Tests for hybrid retrieval, ``GOTCONTEXT_SEARCH_RANKING=hybrid``: BM25 and reciprocal rank fusion (RRF).
 
 They check that BM25 scores only the nodes of the requested document, that other documents do
 not change its IDF values, that the response names the score type, and that fused scores differ
@@ -15,7 +15,7 @@ from typing import Any, Dict
 import numpy as np
 import pytest
 
-from tests.ranker_path_helpers import restore_ranker_path, set_ranker_path
+from tests.search_ranking_helpers import restore_search_ranking, set_search_ranking
 
 # ---------------------------------------------------------------------------
 # Minimal stubs — avoid importing the full server stack in CI
@@ -221,7 +221,7 @@ class TestIdfScope:
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
         query = "ValueError datetime"
 
-        # Filtered: only doc_a candidates (what Path C does)
+        # Filtered: only doc_a candidates (as in the hybrid ranking)
         doc_a_candidates = [
             (nid, node) for nid, node in compressor.chunks.items() if nid.startswith("doc_a")
         ]
@@ -268,7 +268,7 @@ class TestIdfScope:
         """
         from src.handlers.compression_handlers import handle_search_semantic
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
 
         chunks = {
             "doc_a::1": {
@@ -315,7 +315,7 @@ class TestIdfScope:
                 len(doc_a_results) > 0
             ), "Expected at least one doc_a result for 'ValueError asyncpg' query"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_full_corpus_bm25_differs_from_filtered(self, fake_embedder):
         """
@@ -430,8 +430,8 @@ class TestSearchSemanticWithScoresPathDispatch:
     """Tests for the ranker dispatch in search_semantic_with_scores."""
 
     def test_feature_flag_off_uses_dense_only(self, fake_embedder, monkeypatch):
-        """F11_RANKER_PATH=a -> dense-only, scores are cosine-like."""
-        monkeypatch.setenv("F11_RANKER_PATH", "a")
+        """GOTCONTEXT_SEARCH_RANKING=vector -> dense-only, scores are cosine-like."""
+        monkeypatch.setenv("GOTCONTEXT_SEARCH_RANKING", "vector")
         # Reload constant so monkeypatch takes effect
         import importlib
         import src.constants as _c
@@ -446,20 +446,20 @@ class TestSearchSemanticWithScoresPathDispatch:
 
         # Patch the module-level constant in semantic_compressor
 
-        orig = set_ranker_path("a")
+        orig = set_search_ranking("vector")
         try:
             results = compressor.search_semantic_with_scores("python async", top_k=2)
             assert len(results) == 2
-            # Under Path A, scores are cosine similarity (floats, any range)
+            # With the vector ranking, scores are cosine similarity (floats, any range)
             for nid, score in results:
                 assert isinstance(score, float)
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_feature_flag_c_enables_hybrid(self, fake_embedder):
-        """F11_RANKER_PATH=c -> BM25+RRF hybrid path is taken."""
+        """GOTCONTEXT_SEARCH_RANKING=hybrid -> BM25+RRF the rankings are fused."""
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             chunks = {
                 "doc_a::1": {
@@ -476,7 +476,7 @@ class TestSearchSemanticWithScoresPathDispatch:
             for nid, score in results:
                 assert score > 0.0, f"RRF score for {nid} must be positive"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_rrf_scores_differ_from_dense_only(self, fake_embedder):
         """
@@ -506,13 +506,13 @@ class TestSearchSemanticWithScoresPathDispatch:
             "exact term scoring",  # multi-term match
         ]
 
-        orig_path = set_ranker_path("a")
+        orig_path = set_search_ranking("vector")
         try:
             dense_results = {}
             for q in test_queries:
                 dense_results[q] = compressor.search_semantic_with_scores(q, top_k=4)
 
-            set_ranker_path("c")
+            set_search_ranking("hybrid")
             rrf_results = {}
             for q in test_queries:
                 rrf_results[q] = compressor.search_semantic_with_scores(q, top_k=4)
@@ -532,39 +532,39 @@ class TestSearchSemanticWithScoresPathDispatch:
                     break
 
             assert any_differ, (
-                "paths a and c return the same scores for all queries, so BM25 has no "
+                "vector and hybrid return the same scores for all queries, so BM25 has no "
                 "influence on the ranking"
             )
         finally:
-            restore_ranker_path(orig_path)
+            restore_search_ranking(orig_path)
 
     def test_single_document_corpus_does_not_raise(self, fake_embedder):
         """Edge case: corpus with one node — BM25 avgdl = doc_len, no division issues."""
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             chunks = {"doc_a::1": {"text": "single document corpus", "importance": 0.5}}
             compressor = _make_compressor_with_chunks(chunks, fake_embedder)
             results = compressor.search_semantic_with_scores("single document", top_k=1)
             assert len(results) == 1
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_empty_corpus_returns_empty(self, fake_embedder):
         """Empty corpus returns empty list without raising."""
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             compressor = _make_compressor_with_chunks({}, fake_embedder)
             results = compressor.search_semantic_with_scores("query", top_k=5)
             assert results == []
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_file_id_filter_applied_under_path_c(self, fake_embedder):
-        """With path c, BM25 only ranks the nodes of the given file_id."""
+        """With hybrid, BM25 only ranks the nodes of the given file_id."""
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             chunks = {
                 "doc_a::1": {"text": "python authentication fastapi endpoint", "importance": 0.5},
@@ -578,10 +578,10 @@ class TestSearchSemanticWithScoresPathDispatch:
             for nid in result_ids:
                 assert nid.startswith("doc_a"), f"{nid} does not belong to doc_a"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_path_c_returns_results_for_sections_with_headings(self, fake_embedder):
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             chunks = {
                 "handoff::1": {
@@ -596,9 +596,9 @@ class TestSearchSemanticWithScoresPathDispatch:
             }
             compressor = _make_compressor_with_chunks(chunks, fake_embedder)
             results = compressor.search_semantic_with_scores("Fly deployment", top_k=3)
-            assert len(results) > 0, "path c must return results"
+            assert len(results) > 0, "hybrid must return results"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
 
 # ---------------------------------------------------------------------------
@@ -625,10 +625,10 @@ class TestScoreTypeInHandlerResponse:
 
     @pytest.mark.asyncio
     async def test_response_includes_score_type_cosine_path_a(self, fake_embedder):
-        """Path A response must include score_type: 'cosine'."""
+        """The response of the vector ranking must include score_type: 'cosine'."""
         from src.handlers.compression_handlers import handle_search_semantic
 
-        orig = set_ranker_path("a")
+        orig = set_search_ranking("vector")
 
         try:
             chunks = {
@@ -651,14 +651,14 @@ class TestScoreTypeInHandlerResponse:
                 ), f"Per-result score_type missing for {result['node_id']}"
                 assert result["score_type"] == "cosine"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     @pytest.mark.asyncio
     async def test_response_includes_score_type_rrf_path_c(self, fake_embedder):
-        """Path C response must include score_type: 'rrf'."""
+        """The response of the hybrid ranking must include score_type: 'rrf'."""
         from src.handlers.compression_handlers import handle_search_semantic
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
 
         try:
             chunks = {
@@ -671,7 +671,9 @@ class TestScoreTypeInHandlerResponse:
             raw = await handle_search_semantic(context, args)
             response = json.loads(raw)
 
-            assert "score_type" in response, "Top-level score_type missing from Path C response"
+            assert (
+                "score_type" in response
+            ), "Top-level score_type missing from the response of the hybrid ranking"
             assert (
                 response["score_type"] == "rrf"
             ), f"Expected 'rrf', got {response['score_type']!r}"
@@ -680,4 +682,4 @@ class TestScoreTypeInHandlerResponse:
                     result.get("score_type") == "rrf"
                 ), f"Per-result score_type should be 'rrf' for {result['node_id']}"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)

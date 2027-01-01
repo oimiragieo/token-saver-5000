@@ -53,7 +53,7 @@ The most important settings are:
 | `HTTP_METRICS_TOKEN` | None | Bearer token for `/metrics` |
 | `EMBEDDING_TIER` | `standard` | `standard` uses PyTorch, `onnx` uses ONNX Runtime. The container uses `onnx` |
 | `DEFAULT_TEXT_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model |
-| `F11_RANKER_PATH` | `a` | Search ranking. `a` uses vectors, `c` combines vectors and keywords, `g` uses keywords only for distinctive terms and is experimental |
+| `GOTCONTEXT_SEARCH_RANKING` | `vector` | Search ranking. `vector` uses vectors, `hybrid` combines vectors and keywords, `auto` uses keywords only for distinctive terms and is experimental |
 
 ### Embedding model
 

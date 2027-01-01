@@ -85,7 +85,7 @@ version.
   expected cache hit rate.
 - The metrics `tool_calls_total` and `tool_call_duration_seconds` cover every tool.
 - MCP resources can be read through the protocol.
-- Optional and off by default: hybrid keyword and vector ranking (`F11_RANKER_PATH`), reranking
+- Optional and off by default: hybrid keyword and vector ranking (`GOTCONTEXT_SEARCH_RANKING`), reranking
   (`GOTCONTEXT_RERANK_ENABLED=1`) and structure-aware chunking (`GOTCONTEXT_STRUCTURED_CHUNKING=1`).
 - The proxy passes environment variables to the upstream server (`--env`), starts it in another
   directory (`--upstream-cwd`) and ends calls after `--timeout` seconds.

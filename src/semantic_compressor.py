@@ -13,7 +13,7 @@ import tiktoken
 from .constants import (
     DEFAULT_CHUNK_SIZE,
     DEFAULT_TEXT_MODEL,
-    F11_RANKER_PATH,
+    SEARCH_RANKING,
     RERANK_ENABLED,
     RERANK_POOL_SIZE,
 )
@@ -29,7 +29,7 @@ from .semantic_compressor_types import (
     SkeletonResponse,
     compute_adaptive_ratio,
     _gate_query_has_lexical_shape,
-    _gate_should_fuse_g,
+    _query_needs_keywords,
     _node_belongs_to_file,
     _MAX_GRAPH_CHUNKS,
     _SIMILARITY_BLOCK_SIZE,

@@ -42,10 +42,10 @@ from .ingest_state import (
 )
 
 
-def _f11_ranker_path() -> str:
-    from ..constants import F11_RANKER_PATH
+def _search_ranking() -> str:
+    from ..constants import SEARCH_RANKING
 
-    return F11_RANKER_PATH
+    return SEARCH_RANKING
 
 
 async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
@@ -732,9 +732,9 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
 
     # The retrieval is CPU-bound. A worker thread keeps the event loop responsive.
     compressor = context["compressor"]
-    # Label for a compressor that does not report a score type. Ranker "c" always uses
+    # Label for a compressor that does not report a score type. The ranking "hybrid" always uses
     # reciprocal rank fusion (RRF).
-    _fallback_score_type = "rrf" if _f11_ranker_path() == "c" else "cosine"
+    _fallback_score_type = "rrf" if _search_ranking() == "hybrid" else "cosine"
 
     def _valid_score_type(candidate: object) -> str:
         # Accept only known labels, because a compressor can return any object here.
@@ -753,7 +753,7 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
         _ranker_score_type = _valid_score_type(getattr(evidence, "score_type", None))
     else:
         evidence = None
-        # Ranker "g" decides for each query whether to fuse, so prefer the method that reports
+        # The ranking "auto" decides for each query whether to fuse, so prefer the method that reports
         # the score type together with the results.
         typed_fn = getattr(compressor, "search_semantic_with_scores_typed", None)
         raw_results = None

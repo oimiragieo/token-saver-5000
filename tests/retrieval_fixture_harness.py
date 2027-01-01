@@ -1,15 +1,15 @@
 """Compare the rankers on the documents in ``tests/fixtures/retrieval_fixtures.py``.
 
-Runs every query with ``F11_RANKER_PATH`` set to ``a`` (embedding similarity, the default) and
-``c`` (fusion with BM25), and optionally ``g`` (gated fusion). The skeletons are graded with
+Runs every query with ``GOTCONTEXT_SEARCH_RANKING`` set to ``vector`` (embedding similarity, the default) and
+``hybrid`` (fusion with BM25), and optionally ``auto`` (gated fusion). The skeletons are graded with
 ``src/quality_gate.py``. Results are reported per query class, because an average can hide
 that a ranker improves one class and harms another. With a few queries per class the numbers
 show trends, not statistical significance, so no test depends on them.
 
 Usage::
 
-    python -m tests.retrieval_fixture_harness          # a and c
-    python -m tests.retrieval_fixture_harness --gac    # a, c and g
+    python -m tests.retrieval_fixture_harness          # vector and hybrid
+    python -m tests.retrieval_fixture_harness --all    # also auto
 """
 
 from __future__ import annotations
@@ -35,11 +35,11 @@ from tests.fixtures.retrieval_fixtures import (  # noqa: E402
     RetrievalQuery,
     QUERY_CLASS_MULTI_HOP,
 )
-from tests.ranker_path_helpers import restore_ranker_path, set_ranker_path  # noqa: E402
+from tests.search_ranking_helpers import restore_search_ranking, set_search_ranking  # noqa: E402
 
-RANKER_PATHS: Tuple[str, str] = ("a", "c")
+SEARCH_RANKINGS: Tuple[str, str] = ("vector", "hybrid")
 
-RANKER_PATHS_GAC: Tuple[str, str, str] = ("a", "c", "g")
+ALL_RANKINGS: Tuple[str, str, str] = ("vector", "hybrid", "auto")
 
 # Reports are written to the directory for generated benchmark output, which Git ignores.
 _REPORT_DIR = os.path.join(_REPO_ROOT, "artifacts", "benchmarks")
@@ -170,7 +170,7 @@ def run_fixture(
     min_similarity: float = 0.35,
 ) -> List[PerQueryResult]:
     """Ingest ``fixture``, run its queries with one ranker and grade the skeletons."""
-    original_path = set_ranker_path(path)
+    original_path = set_search_ranking(path)
     try:
         compressor = SemanticCompressor(skeleton_ratio=skeleton_ratio)
         file_id = f"{fixture.fixture_id}_{path}"
@@ -225,22 +225,22 @@ def run_fixture(
             )
         return results
     finally:
-        restore_ranker_path(original_path)
+        restore_search_ranking(original_path)
 
 
 def compare_paths(
     fixtures: List[MultiNodeFixture] = ALL_RETRIEVAL_FIXTURES,
     *,
-    paths: Tuple[str, ...] = RANKER_PATHS,
+    paths: Tuple[str, ...] = SEARCH_RANKINGS,
     **run_kwargs,
 ) -> Dict[str, List[PerQueryResult]]:
     """Run every fixture's queries through every ranker path in ``paths``.
 
-    Returns ``{"a": [...], "c": [...], ...}``, each a flat list of
+    Returns ``{"vector": [...], "hybrid": [...], ...}``, each a flat list of
     ``PerQueryResult`` across all fixtures (query order preserved so
-    ``results["a"][i]`` and ``results["c"][i]`` are the same query).
+    ``results["vector"][i]`` and ``results["hybrid"][i]`` are the same query).
 
-    Pass ``paths=RANKER_PATHS_GAC`` to include gated fusion.
+    Pass ``paths=ALL_RANKINGS`` to include gated fusion.
     """
     by_path: Dict[str, List[PerQueryResult]] = {p: [] for p in paths}
     for fixture in fixtures:
@@ -272,9 +272,9 @@ class ClassSummary:
 
 
 def per_class_summary(by_path: Dict[str, List[PerQueryResult]]) -> Dict[str, ClassSummary]:
-    a_results = {r.query_id: r for r in by_path["a"]}
-    c_results = {r.query_id: r for r in by_path["c"]}
-    assert a_results.keys() == c_results.keys(), "path A and C must cover the same queries"
+    a_results = {r.query_id: r for r in by_path["vector"]}
+    c_results = {r.query_id: r for r in by_path["hybrid"]}
+    assert a_results.keys() == c_results.keys(), "both rankings must cover the same queries"
 
     summaries: Dict[str, ClassSummary] = {}
     for qclass in ALL_QUERY_CLASSES:
@@ -399,16 +399,16 @@ class ThreeWayClassSummary:
     ties_g_vs_a: int
 
 
-def per_class_summary_gac(
+def per_class_summary_all(
     by_path: Dict[str, List[PerQueryResult]],
 ) -> Dict[str, ThreeWayClassSummary]:
-    """Summary per query class. Wins and losses compare recall@5 of ``g`` with the default."""
-    a_results = {r.query_id: r for r in by_path["a"]}
-    c_results = {r.query_id: r for r in by_path["c"]}
-    g_results = {r.query_id: r for r in by_path["g"]}
+    """Summary per query class. Wins and losses compare recall@5 of ``auto`` with the default."""
+    a_results = {r.query_id: r for r in by_path["vector"]}
+    c_results = {r.query_id: r for r in by_path["hybrid"]}
+    g_results = {r.query_id: r for r in by_path["auto"]}
     assert (
         a_results.keys() == c_results.keys() == g_results.keys()
-    ), "paths a, c, and g must cover the same queries"
+    ), "all rankings must cover the same queries"
 
     summaries: Dict[str, ThreeWayClassSummary] = {}
     for qclass in ALL_QUERY_CLASSES:
@@ -457,7 +457,7 @@ def per_class_summary_gac(
     return summaries
 
 
-def format_report_gac(summaries: Dict[str, ThreeWayClassSummary]) -> str:
+def format_report_all(summaries: Dict[str, ThreeWayClassSummary]) -> str:
     def fmt_pct(v: Optional[float]) -> str:
         return "n/a" if v is None else f"{v:.0%}"
 
@@ -495,16 +495,16 @@ def format_report_gac(summaries: Dict[str, ThreeWayClassSummary]) -> str:
     return "\n".join(lines)
 
 
-def main_gac() -> None:
+def main_all() -> None:
     """Compare all three rankers."""
     available, reason = probe_model_load()
     if not available:
         print(f"SKIPPED: real embedding model unavailable ({reason})")
         return
 
-    by_path = compare_paths(paths=RANKER_PATHS_GAC)
-    summaries = per_class_summary_gac(by_path)
-    print(format_report_gac(summaries))
+    by_path = compare_paths(paths=ALL_RANKINGS)
+    summaries = per_class_summary_all(by_path)
+    print(format_report_all(summaries))
 
     os.makedirs(_REPORT_DIR, exist_ok=True)
     report_path = os.path.join(_REPORT_DIR, "retrieval_rankers_a_c_g.json")
@@ -522,7 +522,7 @@ def main_gac() -> None:
 
 
 if __name__ == "__main__":
-    if "--gac" in sys.argv:
-        main_gac()
+    if "--all" in sys.argv:
+        main_all()
     else:
         main()

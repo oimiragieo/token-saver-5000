@@ -90,9 +90,9 @@ The field `cache_stable_prefix` contains the skeleton without the effect of the 
 
 | Setting | Effect |
 | --- | --- |
-| `F11_RANKER_PATH=a` | Default. Ranks by embedding similarity |
-| `F11_RANKER_PATH=c` | Combines embedding similarity with keyword ranking (BM25) |
-| `F11_RANKER_PATH=g` | Experimental. Adds keyword ranking only when the query contains numbers, identifiers or quoted phrases |
+| `GOTCONTEXT_SEARCH_RANKING=vector` | Default. Ranks by embedding similarity |
+| `GOTCONTEXT_SEARCH_RANKING=hybrid` | Combines embedding similarity with keyword ranking (BM25) |
+| `GOTCONTEXT_SEARCH_RANKING=auto` | Experimental. Adds keyword ranking only when the query contains numbers, identifiers or quoted phrases |
 | `GOTCONTEXT_RERANK_ENABLED=1` | Orders the first 50 results again with a second model. `GOTCONTEXT_RERANK_POOL_SIZE` changes the number |
 
 The field `score_type` shows whether the scores are cosine similarities or combined ranks.

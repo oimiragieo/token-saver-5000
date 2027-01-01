@@ -1,4 +1,4 @@
-"""Documents and labeled queries for comparing the rankers (``F11_RANKER_PATH``).
+"""Documents and labeled queries for comparing the rankers (``GOTCONTEXT_SEARCH_RANKING``).
 
 Ranking only matters if a document has several nodes. Each document here has six sections that
 the chunker turns into six nodes, while the fixtures in

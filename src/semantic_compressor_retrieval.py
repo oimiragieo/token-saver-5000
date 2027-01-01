@@ -18,7 +18,7 @@ from .semantic_compressor_types import (
     FidelityLevel,
     SemanticNode,
     _SIMILARITY_BLOCK_SIZE,
-    _gate_should_fuse_g,
+    _query_needs_keywords,
     _node_belongs_to_file,
     logger,
 )
@@ -26,10 +26,10 @@ from .semantic_compressor_types import (
 _MAX_DENSE_RETRIEVAL_BLOCK_SIZE = 256
 
 
-def _f11_ranker_path() -> str:
-    from .constants import F11_RANKER_PATH
+def _search_ranking() -> str:
+    from .constants import SEARCH_RANKING
 
-    return F11_RANKER_PATH
+    return SEARCH_RANKING
 
 
 class SemanticCompressorRetrievalMixin(CompressorState):
@@ -446,10 +446,10 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     ) -> Tuple[List[Tuple[str, float]], str]:
         """Rank nodes for a query and report which kind of score was used.
 
-        ``F11_RANKER_PATH`` selects the ranker:
-          - "a" (default): cosine similarity of the embeddings
-          - "c": cosine and BM25 rankings combined with reciprocal rank fusion (RRF)
-          - "g": like "c" if the query contains lexical signals, otherwise like "a"
+        ``GOTCONTEXT_SEARCH_RANKING`` selects the method:
+          - "vector" (default): cosine similarity of the embeddings
+          - "hybrid": cosine and BM25 rankings combined with reciprocal rank fusion (RRF)
+          - "auto": like "hybrid" if the query contains lexical signals, otherwise like "vector"
 
         Args:
             query: Search query
@@ -476,11 +476,11 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         rerank_on = constants.RERANK_ENABLED
         pool_k = max(top_k, constants.RERANK_POOL_SIZE) if rerank_on else top_k
 
-        if _f11_ranker_path() == "c":
+        if _search_ranking() == "hybrid":
             bm25_ranked = self._bm25_scores_for_nodes(query, candidate_nodes)
             ranked = self._rrf_fuse(dense_ranked, bm25_ranked, k=_RRF_K, top_k=pool_k)
             score_type = "rrf"
-        elif _f11_ranker_path() == "g" and _gate_should_fuse_g(query):
+        elif _search_ranking() == "auto" and _query_needs_keywords(query):
             # The gate looks only at the query, so BM25 is not computed when it is closed.
             bm25_ranked = self._bm25_scores_for_nodes(query, candidate_nodes)
             ranked = self._rrf_fuse(dense_ranked, bm25_ranked, k=_RRF_K, top_k=pool_k)

@@ -15,7 +15,7 @@ from typing import Any, Dict
 import numpy as np
 import pytest
 
-from tests.ranker_path_helpers import restore_ranker_path, set_ranker_path
+from tests.search_ranking_helpers import restore_search_ranking, set_search_ranking
 
 # ---------------------------------------------------------------------------
 # Deterministic fake embedder (mirrors test_hybrid_retrieval._FakeEmbedder)
@@ -67,12 +67,12 @@ def _make_compressor_with_chunks(
 
 
 # ---------------------------------------------------------------------------
-# Sufficiency threshold with BM25 and rank fusion (F11_RANKER_PATH=c)
+# Sufficiency threshold with BM25 and rank fusion (GOTCONTEXT_SEARCH_RANKING=hybrid)
 # ---------------------------------------------------------------------------
 
 
 class TestRrfSufficiencyReachable:
-    """retrieve_evidence() can report sufficient evidence with the ranker path c.
+    """retrieve_evidence() can report sufficient evidence with the ranker path hybrid.
 
     Fused scores are at most 2/61, so they cannot be compared with the cosine threshold of 0.35.
     """
@@ -86,7 +86,7 @@ class TestRrfSufficiencyReachable:
         }
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             evidence = compressor.retrieve_evidence(
                 query="python fastapi async endpoint routing",
@@ -95,12 +95,12 @@ class TestRrfSufficiencyReachable:
             )
             # The cited bug: RRF top score (~0.03) < 0.35 cosine -> always False.
             assert evidence.sufficient is True, (
-                "Under Path C a high-relevance query must be able to report "
+                "With the hybrid ranking, a high-relevance query must be able to report "
                 f"sufficient=True; got best_score={evidence.best_score!r} "
                 f"threshold={evidence.threshold!r}"
             )
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_rrf_irrelevant_query_reports_insufficient(self, fake_embedder):
         """An unrelated query reports sufficient=False when rank fusion is enabled.
@@ -116,7 +116,7 @@ class TestRrfSufficiencyReachable:
         }
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             evidence = compressor.retrieve_evidence(
                 query="zzzqqq gibberish nonsense xylophone quasar wibble",
@@ -126,24 +126,24 @@ class TestRrfSufficiencyReachable:
                 min_similarity=0.999,
             )
             assert evidence.sufficient is False, (
-                "Under Path C, an irrelevant low-cosine query must report "
+                "With the hybrid ranking, an irrelevant low-cosine query must report "
                 f"sufficient=False; got best_score={evidence.best_score!r} "
                 f"threshold={evidence.threshold!r}. The sufficiency gate is "
                 "thresholding on the RRF fusion score (rank position), not the "
                 "dense cosine magnitude."
             )
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
     def test_cosine_threshold_unchanged_under_path_a(self, fake_embedder):
-        """Path A must keep the cosine min_similarity semantics (no regression)."""
+        """The vector ranking must keep the cosine min_similarity semantics (no regression)."""
         chunks = {
             "doc_a_n0": {"text": "alpha beta gamma", "importance": 0.5},
             "doc_a_n1": {"text": "delta epsilon zeta", "importance": 0.5},
         }
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
 
-        orig = set_ranker_path("a")
+        orig = set_search_ranking("vector")
         try:
             evidence = compressor.retrieve_evidence(
                 query="completely unrelated xylophone quasar",
@@ -155,7 +155,7 @@ class TestRrfSufficiencyReachable:
             assert evidence.sufficient is False
             assert evidence.threshold == 0.99
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +433,7 @@ class TestEmbeddingManagerSingletonTier:
 # ---------------------------------------------------------------------------
 
 
-class TestScoreTypeUnderPathC:
+class TestScoreTypeOfTheHybridRanking:
     @pytest.mark.asyncio
     async def test_score_type_rrf_under_path_c_even_when_evidence_aware(self, fake_embedder):
         from src.handlers.compression_handlers import handle_search_semantic
@@ -446,7 +446,7 @@ class TestScoreTypeUnderPathC:
         compressor._generate_summary = lambda text, max_length=100: text[:max_length]
         context = {"compressor": compressor}
 
-        orig = set_ranker_path("c")
+        orig = set_search_ranking("hybrid")
         try:
             args = {
                 "query": "bm25 ranking",
@@ -457,11 +457,11 @@ class TestScoreTypeUnderPathC:
             response = json.loads(await handle_search_semantic(context, args))
             assert (
                 response["score_type"] == "rrf"
-            ), f"with path c the score_type must be 'rrf', got {response['score_type']!r}"
+            ), f"with the hybrid ranking the score_type must be 'rrf', got {response['score_type']!r}"
             for result in response["results"]:
                 assert result["score_type"] == "rrf"
         finally:
-            restore_ranker_path(orig)
+            restore_search_ranking(orig)
 
 
 # ---------------------------------------------------------------------------

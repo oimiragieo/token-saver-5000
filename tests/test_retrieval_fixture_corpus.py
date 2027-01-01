@@ -114,7 +114,7 @@ class TestChunkCountEngagesRanker:
         node_ids = list(compressor.graphs[file_id].nodes())
         assert len(node_ids) > 3, (
             f"{fixture.fixture_id} chunked into only {len(node_ids)} nodes "
-            "-- F11_RANKER_PATH has no effect below 4 candidate nodes"
+            "-- GOTCONTEXT_SEARCH_RANKING has no effect below 4 candidate nodes"
         )
         # Every section is exactly one node, so a section marker identifies a node.
         assert len(node_ids) == len(fixture.section_order), (
@@ -164,7 +164,7 @@ def by_path():
 class TestHarnessRunsEndToEndOnBothPaths:
     def test_run_fixture_returns_one_result_per_query_per_path(self) -> None:
         for fixture in ALL_RETRIEVAL_FIXTURES:
-            for path in ("a", "c"):
+            for path in ("vector", "hybrid"):
                 results = run_fixture(fixture, path)
                 assert len(results) == len(fixture.queries)
                 for result in results:
@@ -175,13 +175,15 @@ class TestHarnessRunsEndToEndOnBothPaths:
                         assert 1 <= result.rank_of_best_gold <= 5
 
     def test_compare_paths_covers_identical_query_ids_on_both_paths(self, by_path) -> None:
-        a_ids = {r.query_id for r in by_path["a"]}
-        c_ids = {r.query_id for r in by_path["c"]}
+        a_ids = {r.query_id for r in by_path["vector"]}
+        c_ids = {r.query_id for r in by_path["hybrid"]}
         assert a_ids == c_ids
         expected_total = sum(len(f.queries) for f in ALL_RETRIEVAL_FIXTURES)
         assert len(a_ids) == expected_total
         # The harness selects the ranker, so at least one query is ranked differently.
-        assert [r.ranked_markers for r in by_path["a"]] != [r.ranked_markers for r in by_path["c"]]
+        assert [r.ranked_markers for r in by_path["vector"]] != [
+            r.ranked_markers for r in by_path["hybrid"]
+        ]
 
     def test_per_class_summary_covers_every_represented_class(self, by_path) -> None:
         summaries = per_class_summary(by_path)

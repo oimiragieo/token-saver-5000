@@ -42,8 +42,8 @@ def _node_belongs_to_file(node_id: str, file_id: str) -> bool:
     return extract_file_id_from_node(node_id) == file_id
 
 
-def _gate_should_fuse_g(query: str) -> bool:
-    """Return whether ranking "g" combines embeddings with BM25 for this query.
+def _query_needs_keywords(query: str) -> bool:
+    """Return whether the ranking "auto" combines embeddings with BM25 for this query.
 
     It does so only when the query contains a token with a digit, an identifier or a quoted
     phrase. For other queries, BM25 matches on common words can push the right passage down,

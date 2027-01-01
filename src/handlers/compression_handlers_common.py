@@ -17,7 +17,7 @@ from ..compression_advisor import CompressionAdvisor
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
 from ..metrics import compute_cost_savings, get_metrics
-from ..constants import MAX_TEXT_LENGTH_BYTES, F11_RANKER_PATH
+from ..constants import MAX_TEXT_LENGTH_BYTES, SEARCH_RANKING
 from ..url_fetcher import URLFetchError, fetch_url
 from ..identity_scope import (
     compose_scoped_file_id,

@@ -498,27 +498,29 @@ RERANK_POOL_SIZE = int(os.getenv("GOTCONTEXT_RERANK_POOL_SIZE", "50"))
 # can place many records in one node that the skeleton hides.
 STRUCTURED_CHUNKING_ENABLED = os.getenv("GOTCONTEXT_STRUCTURED_CHUNKING", "0").strip() == "1"
 
-RANKER_PATHS = frozenset({"a", "c", "g"})
+SEARCH_RANKINGS = frozenset({"vector", "hybrid", "auto"})
 
 
-def ranker_path_from_env() -> str:
+def search_ranking_from_env() -> str:
     """Return the configured ranking, or dense ranking when the value is unknown."""
-    path = os.getenv("F11_RANKER_PATH", "a").lower().strip() or "a"
-    if path not in RANKER_PATHS:
+    ranking = os.getenv("GOTCONTEXT_SEARCH_RANKING", "vector").lower().strip() or "vector"
+    if ranking not in SEARCH_RANKINGS:
         logging.getLogger(__name__).warning(
-            "F11_RANKER_PATH=%r is not one of %s; using 'a'", path, sorted(RANKER_PATHS)
+            "GOTCONTEXT_SEARCH_RANKING=%r is not one of %s; using 'vector'",
+            ranking,
+            sorted(SEARCH_RANKINGS),
         )
-        return "a"
-    return path
+        return "vector"
+    return ranking
 
 
-F11_RANKER_PATH = ranker_path_from_env()
+SEARCH_RANKING = search_ranking_from_env()
 """
-Ranking method for semantic search, read from the F11_RANKER_PATH environment variable.
+Ranking method for semantic search, read from the GOTCONTEXT_SEARCH_RANKING environment variable.
 
-- "a" (default): cosine similarity of the embeddings.
-- "c": embedding and BM25 rankings combined with Reciprocal Rank Fusion. Common words can pull
-  in unrelated passages, so "a" can suit paraphrased questions better.
-- "g" (experimental): like "c" when the query contains a number, an identifier or a quoted phrase,
-  otherwise like "a".
+- "vector" (default): cosine similarity of the embeddings.
+- "hybrid": embedding and BM25 rankings combined with Reciprocal Rank Fusion. Common words can pull
+  in unrelated passages, so "vector" can suit paraphrased questions better.
+- "auto" (experimental): like "hybrid" when the query contains a number, an identifier or a quoted phrase,
+  otherwise like "vector".
 """

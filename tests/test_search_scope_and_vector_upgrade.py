@@ -129,18 +129,18 @@ def test_plain_search_uses_the_configured_ranking(adapter, monkeypatch):
     for name, text in TEXTS.items():
         asyncio.run(adapter.ingest_file_async(text, name))
     assert adapter.search_semantic_with_scores_typed("steel tariff")[1] == "cosine"
-    monkeypatch.setattr(constants, "F11_RANKER_PATH", "c")
+    monkeypatch.setattr(constants, "SEARCH_RANKING", "hybrid")
     ranked, score_type = adapter.search_semantic_with_scores_typed("steel tariff", top_k=1)
     assert (ranked[0][0], score_type) == ("tariffs_n0", "rrf")
 
 
 def test_unknown_ranking_is_reported_and_replaced_by_the_default(monkeypatch, caplog):
-    monkeypatch.setenv("F11_RANKER_PATH", "b")
+    monkeypatch.setenv("GOTCONTEXT_SEARCH_RANKING", "other")
     with caplog.at_level(logging.WARNING):
-        assert constants.ranker_path_from_env() == "a"
-    assert "F11_RANKER_PATH" in caplog.text
-    monkeypatch.setenv("F11_RANKER_PATH", " C ")
-    assert constants.ranker_path_from_env() == "c"
+        assert constants.search_ranking_from_env() == "vector"
+    assert "GOTCONTEXT_SEARCH_RANKING" in caplog.text
+    monkeypatch.setenv("GOTCONTEXT_SEARCH_RANKING", " Hybrid ")
+    assert constants.search_ranking_from_env() == "hybrid"
 
 
 @pytest.mark.parametrize(

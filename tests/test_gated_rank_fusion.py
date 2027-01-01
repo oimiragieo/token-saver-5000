@@ -1,11 +1,11 @@
-"""Tests for gated rank fusion, ``F11_RANKER_PATH=g`` (experimental).
+"""Tests for gated rank fusion, ``GOTCONTEXT_SEARCH_RANKING=auto`` (experimental).
 
-Path ``a`` ranks by embedding similarity, path ``c`` always fuses it with BM25, and path ``g``
+``vector`` ranks by embedding similarity, ``hybrid`` always fuses it with BM25, and ``auto``
 fuses only if the query looks like a keyword search. The tests need no model. They cover:
 
 1. The gate: ``query_has_lexical_shape`` and ``bm25_top1_is_discriminative`` in
-   ``src/bm25_utils.py`` and ``_gate_should_fuse_g`` in the compressor.
-2. The results: path ``g`` must equal path ``a`` while the gate is closed and path ``c`` while
+   ``src/bm25_utils.py`` and ``_query_needs_keywords`` in the compressor.
+2. The results: ``auto`` must equal ``vector`` while the gate is closed and ``hybrid`` while
    it is open. A fake embedder replaces the model.
 """
 
@@ -276,15 +276,15 @@ class TestGateUsesPrefixMatchingOfBm25Scorer:
 
 
 # ===========================================================================
-# _gate_should_fuse_g: combines both conditions
+# _query_needs_keywords: combines both conditions
 # ===========================================================================
 
 
 class TestGateShouldFuseGCombinator:
     def _import(self):
-        from src.semantic_compressor import _gate_should_fuse_g
+        from src.semantic_compressor import _query_needs_keywords
 
-        return _gate_should_fuse_g
+        return _query_needs_keywords
 
     def test_query_shape_alone_opens_gate(self) -> None:
         gate = self._import()
@@ -319,7 +319,7 @@ class TestGateShouldFuseGCombinator:
 
 
 # ---------------------------------------------------------------------------
-# Path g returns the results of path a (gate closed) or of path c (gate open)
+# auto returns the results of vector (gate closed) or of hybrid (gate open)
 # ---------------------------------------------------------------------------
 
 
@@ -380,70 +380,70 @@ _GATE_OPEN_CHUNKS = {
 _GATE_OPEN_QUERY = "API_KEY_HMAC_SECRET"
 
 
-def _set_path(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+def _set_ranking(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     import src.constants as _constants
 
-    monkeypatch.setattr(_constants, "F11_RANKER_PATH", path, raising=False)
+    monkeypatch.setattr(_constants, "SEARCH_RANKING", path)
 
 
-class TestPathGMatchesPathAWhenGateClosed:
+class TestAutoEqualsVectorWhenGateClosed:
     def test_gate_closed_query_g_equals_a(self, fake_embedder, monkeypatch) -> None:
         compressor_a = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
         compressor_g = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
 
-        _set_path(monkeypatch, "a")
+        _set_ranking(monkeypatch, "vector")
         results_a = compressor_a.search_semantic_with_scores(
             _GATE_CLOSED_QUERY, file_id="doc_a", top_k=5
         )
 
-        _set_path(monkeypatch, "g")
+        _set_ranking(monkeypatch, "auto")
         results_g = compressor_g.search_semantic_with_scores(
             _GATE_CLOSED_QUERY, file_id="doc_a", top_k=5
         )
 
         assert results_g == results_a, (
-            "path g must return the results of path a if the query has no identifier, "
+            "auto must return the results of vector if the query has no identifier, "
             "number or quoted phrase"
         )
 
 
-class TestPathGMatchesPathCWhenGateOpen:
+class TestAutoEqualsHybridWhenGateOpen:
     def test_gate_open_query_g_equals_c(self, fake_embedder, monkeypatch) -> None:
         compressor_a = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
         compressor_c = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
         compressor_g = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
 
-        _set_path(monkeypatch, "a")
+        _set_ranking(monkeypatch, "vector")
         results_a = compressor_a.search_semantic_with_scores(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
         )
 
-        _set_path(monkeypatch, "c")
+        _set_ranking(monkeypatch, "hybrid")
         results_c = compressor_c.search_semantic_with_scores(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
         )
 
-        _set_path(monkeypatch, "g")
+        _set_ranking(monkeypatch, "auto")
         results_g = compressor_g.search_semantic_with_scores(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
         )
 
         assert results_g == results_c, (
-            "path g must return the results of path c if the query has an identifier, "
+            "auto must return the results of hybrid if the query has an identifier, "
             "a number or a quoted phrase"
         )
         # Fused scores are based on ranks, so they differ from cosine similarities.
         assert (
             results_g != results_a
-        ), "paths g and c returned the results of path a: nothing was fused"
+        ), "auto and hybrid returned the results of vector: nothing was fused"
 
 
-class TestPathsWithoutAGate:
-    """Path a never fuses and path c always does."""
+class TestRankingsWithoutAGate:
+    """``vector`` never fuses and hybrid always does."""
 
     def test_path_a_returns_cosine_scores(self, fake_embedder, monkeypatch) -> None:
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
-        _set_path(monkeypatch, "a")
+        _set_ranking(monkeypatch, "vector")
         results = compressor.search_semantic_with_scores(_GATE_OPEN_QUERY, file_id="doc_b", top_k=5)
         assert all(-1.0 - 1e-6 <= score <= 1.0 + 1e-6 for _, score in results)
 
@@ -451,27 +451,27 @@ class TestPathsWithoutAGate:
         compressor_a = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
         compressor_c = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
 
-        _set_path(monkeypatch, "a")
+        _set_ranking(monkeypatch, "vector")
         results_a = compressor_a.search_semantic_with_scores(
             _GATE_CLOSED_QUERY, file_id="doc_a", top_k=5
         )
 
-        _set_path(monkeypatch, "c")
+        _set_ranking(monkeypatch, "hybrid")
         results_c = compressor_c.search_semantic_with_scores(
             _GATE_CLOSED_QUERY, file_id="doc_a", top_k=5
         )
-        assert results_c != results_a, "path c must fuse every query"
+        assert results_c != results_a, "hybrid must fuse every query"
 
 
 class TestScoreTypeNamesTheRankerThatRan:
     """score_type is "rrf" if the results were fused and "cosine" otherwise.
 
-    With path ``g`` this can differ from one query to the next.
+    With ``auto`` this can differ from one query to the next.
     """
 
     def test_typed_ranker_labels_path_a_cosine(self, fake_embedder, monkeypatch) -> None:
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
-        _set_path(monkeypatch, "a")
+        _set_ranking(monkeypatch, "vector")
         _results, score_type = compressor.search_semantic_with_scores_typed(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
         )
@@ -479,7 +479,7 @@ class TestScoreTypeNamesTheRankerThatRan:
 
     def test_typed_ranker_labels_path_c_rrf(self, fake_embedder, monkeypatch) -> None:
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
-        _set_path(monkeypatch, "c")
+        _set_ranking(monkeypatch, "hybrid")
         _results, score_type = compressor.search_semantic_with_scores_typed(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
         )
@@ -489,15 +489,15 @@ class TestScoreTypeNamesTheRankerThatRan:
         self, fake_embedder, monkeypatch
     ) -> None:
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
-        _set_path(monkeypatch, "g")
+        _set_ranking(monkeypatch, "auto")
         # _GATE_OPEN_QUERY is an identifier, so the gate opens.
         results, score_type = compressor.search_semantic_with_scores_typed(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
         )
         assert score_type == "rrf", "gate fused, so label must be rrf"
 
-        # The results equal those of path c, which always fuses.
-        _set_path(monkeypatch, "c")
+        # The results equal those of hybrid, which always fuses.
+        _set_ranking(monkeypatch, "hybrid")
         compressor_c = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
         results_c = compressor_c.search_semantic_with_scores(
             _GATE_OPEN_QUERY, file_id="doc_b", top_k=5
@@ -508,14 +508,14 @@ class TestScoreTypeNamesTheRankerThatRan:
         self, fake_embedder, monkeypatch
     ) -> None:
         compressor = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
-        _set_path(monkeypatch, "g")
+        _set_ranking(monkeypatch, "auto")
         # _GATE_CLOSED_QUERY is a paraphrase, so only the embeddings are used.
         results, score_type = compressor.search_semantic_with_scores_typed(
             _GATE_CLOSED_QUERY, file_id="doc_a", top_k=5
         )
         assert score_type == "cosine", "gate closed, so label must be cosine"
 
-        _set_path(monkeypatch, "a")
+        _set_ranking(monkeypatch, "vector")
         compressor_a = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
         results_a = compressor_a.search_semantic_with_scores(
             _GATE_CLOSED_QUERY, file_id="doc_a", top_k=5
@@ -525,7 +525,7 @@ class TestScoreTypeNamesTheRankerThatRan:
     def test_plain_wrapper_return_shape_unchanged(self, fake_embedder, monkeypatch) -> None:
         """search_semantic_with_scores returns a plain list of (node_id, score) tuples."""
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
-        _set_path(monkeypatch, "g")
+        _set_ranking(monkeypatch, "auto")
         results = compressor.search_semantic_with_scores(_GATE_OPEN_QUERY, file_id="doc_b", top_k=5)
         assert isinstance(results, list)
         assert all(isinstance(r, tuple) and len(r) == 2 for r in results)
@@ -534,11 +534,11 @@ class TestScoreTypeNamesTheRankerThatRan:
     async def test_handler_wire_score_type_rrf_when_path_g_gate_fuses(
         self, fake_embedder, monkeypatch
     ) -> None:
-        """The response and each result have score_type "rrf" if path g fused the query."""
+        """The response and each result have score_type "rrf" if auto fused the query."""
         import src.constants as _constants
         from src.handlers.compression_handlers import handle_search_semantic
 
-        monkeypatch.setattr(_constants, "F11_RANKER_PATH", "g", raising=False)
+        monkeypatch.setattr(_constants, "SEARCH_RANKING", "auto")
 
         compressor = _make_compressor_with_chunks(_GATE_OPEN_CHUNKS, fake_embedder)
         compressor._generate_summary = lambda text, max_length=100: text[:max_length]
@@ -556,11 +556,11 @@ class TestScoreTypeNamesTheRankerThatRan:
     async def test_handler_wire_score_type_cosine_when_path_g_gate_closes(
         self, fake_embedder, monkeypatch
     ) -> None:
-        """The response has score_type "cosine" if path g did not fuse the query."""
+        """The response has score_type "cosine" if auto did not fuse the query."""
         import src.constants as _constants
         from src.handlers.compression_handlers import handle_search_semantic
 
-        monkeypatch.setattr(_constants, "F11_RANKER_PATH", "g", raising=False)
+        monkeypatch.setattr(_constants, "SEARCH_RANKING", "auto")
 
         compressor = _make_compressor_with_chunks(_GATE_CLOSED_CHUNKS, fake_embedder)
         compressor._generate_summary = lambda text, max_length=100: text[:max_length]
