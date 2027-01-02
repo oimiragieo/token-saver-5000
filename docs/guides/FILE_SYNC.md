@@ -47,7 +47,7 @@ The server compares the modification time first. When it differs, the server com
 
 ### Read a file again
 
-With `diff_on_reread`, `check_file_sync` also returns the content of the file in the field `reread`. The first call returns the full content, and later calls return only what has changed since the previous call. Set `force_full` to receive the full content again. This state is kept in memory for the last 256 files.
+With `diff_on_reread`, `check_file_sync` also returns the content of the file in the field `reread`. The first call returns the full content, and later calls return only what has changed since the previous call. Set `force_full` to receive the full content again. This state is kept in memory for the last 1,000 documents, separately for each account and session.
 
 ## Show the differences
 

@@ -199,6 +199,10 @@ version.
 - Cost estimates know all models that have a provider profile, and other spellings such as
   `claude-opus-4.8`. `calculate_roi` returns `price_is_known`.
 - Python code that is nested too deeply for the parser gives no server error.
+- `compress_codebase`, `detect_dead_code` and the code search of the benchmark work in directories with brackets in
+  their name. They leave out installed packages such as `node_modules`.
+- `check_file_sync` with `diff_on_reread` tracks what each account has read, and reports a deleted source
+  file instead of failing.
 - `modulate_region` warns about a changed source file only if the file is on the computer of the server,
   as `read_skeleton` does. The warnings name `refresh_document` only if the tool is enabled.
 - Prometheus reads the metrics of the Kubernetes pod once and not twice.

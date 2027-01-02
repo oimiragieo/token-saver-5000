@@ -1,10 +1,10 @@
 """Handlers that select and compress the files of a code base and compare two code versions."""
 
 import asyncio
-import glob
 from pathlib import Path as _Path
 from typing import Any
 
+from ..path_patterns import find_source_files
 from ..word_split import split_words
 from .compression_handlers_common import HandlerContext, json, logger
 
@@ -37,13 +37,7 @@ def _select_source_files(
     Files with the most words of the query come first. Without a query or a match, the files are
     selected in alphabetical order.
     """
-    files = sorted(
-        {
-            path
-            for pattern in _SOURCE_PATTERNS
-            for path in glob.glob(str(_Path(directory) / "**" / pattern), recursive=True)
-        }
-    )
+    files = find_source_files(directory, _SOURCE_PATTERNS)
     result: dict[str, Any] = {"files_found": len(files), "selected_files": files[:max_files]}
     query_words = set(split_words(query or ""))
     if query_words:

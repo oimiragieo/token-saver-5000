@@ -2165,6 +2165,7 @@ Tests for the MCP handlers of file synchronization.
 | `class` | `TestHandleRefreshDocument` |
 | `class` | `TestHandleGetVersionHistory` |
 | `class` | `TestFileSyncHandlersIntegration` |
+| `async def` | `test_rereading_a_file_is_tracked_for_each_account` |
 
 #### `test_file_sync_manager.py`
 
@@ -3384,6 +3385,7 @@ Include and exclude patterns apply to paths inside the scanned directory.
 | `def` | `test_excluded_directories_are_not_entered` |
 | `def` | `test_ingest_directory_leaves_out_dependencies_by_default` |
 | `def` | `test_schema_lists_the_exclusions_that_apply` |
+| `def` | `test_source_files_of_a_directory_with_special_characters_in_its_name` |
 
 #### `test_path_validator.py`
 

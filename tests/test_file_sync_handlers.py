@@ -1,5 +1,6 @@
 """Tests for the MCP handlers of file synchronization."""
 
+import json
 import os
 import pytest
 import tempfile
@@ -679,3 +680,26 @@ class TestFileSyncHandlersIntegration:
         result = await handle_get_version_history(integrated_context, {"doc_id": file_id})
         data = json.loads(result)
         assert data["total_versions"] == 1
+
+
+@pytest.mark.asyncio
+async def test_rereading_a_file_is_tracked_for_each_account(tmp_path):
+    """A user who never read the file must not get the answer that it is unchanged."""
+    source = tmp_path / "notes.txt"
+    source.write_bytes(b"first line\nsecond \xff line\n")
+    manager = FileSyncManager()
+    for user in ("anna", "ben"):
+        scoped = compose_scoped_file_id("notes", user_id=user)
+        manager.register_file(scoped, str(source), "first line")
+
+    async def check(user):
+        args = {"file_id": "notes", "user_id": user, "diff_on_reread": True}
+        return json.loads(await handle_check_file_sync({"sync_manager": manager}, args))
+
+    modes = [(await check(user))["reread"]["mode"] for user in ("anna", "anna", "ben")]
+    assert modes == ["full", "unchanged", "full"]
+
+    source.unlink()
+    result = await check("anna")
+    assert result["in_sync"] is False and "deleted" in result["reason"]
+    assert "reread" not in result

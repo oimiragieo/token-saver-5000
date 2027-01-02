@@ -80,3 +80,12 @@ def find_files(
             else:
                 found.append(path)
     return sorted(found, key=Path.as_posix), excluded_count
+
+
+def find_source_files(directory: str | Path, include: Iterable[str]) -> list[str]:
+    """Return the sorted paths of the matching files in a directory.
+
+    Hidden files, installed packages and the targets of linked directories are left out.
+    """
+    files, _ = find_files(Path(directory), include, (*DEFAULT_EXCLUDES, "**/.*"))
+    return [str(path) for path in files]

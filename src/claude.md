@@ -1188,6 +1188,7 @@ Glob patterns for files in a directory tree.
 | `def` | `matches` |
 | `def` | `_skip_wildcards` |
 | `def` | `find_files` |
+| `def` | `find_source_files` |
 
 #### `path_validator.py`
 

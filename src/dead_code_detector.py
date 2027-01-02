@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from .path_patterns import find_source_files
+
 DEFAULT_ENTRY_PATTERNS = [
     "main.py",
     "app.py",
@@ -205,9 +207,7 @@ def detect_dead_files(
     directory = str(Path(directory).resolve())
 
     if files is None:
-        import glob
-
-        files = sorted(glob.glob(os.path.join(directory, "**", "*.py"), recursive=True))
+        files = find_source_files(directory, ["*.py"])
 
     if not files:
         return DeadCodeReport()

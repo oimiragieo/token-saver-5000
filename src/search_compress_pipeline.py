@@ -5,7 +5,6 @@ The result compares this approach with reading and with compressing every file.
 
 from __future__ import annotations
 
-import glob
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 from .tensor_grep_integration import code_search
 from .tensor_grep_integration import is_available as tg_available
 from .cli_benchmark.compressor import compress_text
+from .path_patterns import find_source_files
 
 
 @dataclass
@@ -53,11 +53,7 @@ def _source_files(directory: str, patterns: list[str] | None = None) -> list[str
     """
     if patterns is None:
         patterns = ["*.py", "*.js", "*.ts", "*.go", "*.rs"]
-    return sorted(
-        path
-        for pattern in patterns
-        for path in glob.glob(os.path.join(directory, "**", pattern), recursive=True)
-    )
+    return find_source_files(directory, patterns)
 
 
 def _glob_search(
