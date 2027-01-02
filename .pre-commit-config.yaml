@@ -33,6 +33,13 @@ repos:
         language: system
         files: ^(src|tests|scripts)/.*\.py$
 
+      - id: mypy
+        name: Types
+        entry: python -m mypy
+        language: system
+        pass_filenames: false
+        files: ^src/.*\.py$
+
       - id: writing-standard
         name: Writing standard
         entry: python scripts/check_language.py

@@ -15,8 +15,18 @@ version.
   things and state what a tool returns. Adapt code that compares the text of messages.
 - The evidence and blind spot checks of the Claude skill use the similarity limit of the installed
   embedding model.
+- Tool definitions contain the MCP annotations `readOnlyHint`, `destructiveHint`, `idempotentHint`
+  and `openWorldHint`, so that a client can ask the user before a tool deletes data.
 - CI checks documentation, docstrings, comments and messages against the
-  [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard).
+  [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard), and the types of the
+  source code with mypy.
+
+### Security
+
+- Programs that serve several accounts in one process now have separate memories, handoff bundles,
+  evidence, multimodal documents and hidden tool outputs for each account. See
+  [Programs that call the tools directly](docs/deployment/SAAS_MULTI_TENANT.md#programs-that-call-the-tools-directly).
+- Every tool rejects the internal identifier of a document in another scope.
 
 ### Fixed
 
@@ -26,6 +36,8 @@ version.
 - `advise_cache_strategy` uses the prices and the minimum prefix of the model. It reported the old
   cache type for Gemini 3.5 and later. `get_provider_profile` accepts `claude-sonnet-4-6`.
 - Recommendations that depend on cache prices use the same prices as the model profiles.
+- `advise_context` recommends current models, the cheapest first, and `configure_for_client` knows the
+  context window of every model with a profile.
 - `detect_dead_code` resolves relative imports, `from package import module` and `import a, b`. Names
   of directories above the project no longer affect the result.
 - `generate_structural_summary` lists every kind of parameter and relative imports.
@@ -40,6 +52,7 @@ version.
 - Source files with the extensions `.pyw`, `.mjs`, `.cjs`, `.mts` and `.cts` are recognized.
 - Empty or invalid input to the compression estimate, the benchmark and the verification gives a
   result instead of an exception.
+- An evidence store in the context is used also while it is empty.
 - The circuit breaker counts consecutive failures, and training checkpoints can be loaded again.
 - `compile_knowledge` writes one file for each category inside the output directory, whatever the
   name of the category is. The index no longer overwrites the article of a category `index`.

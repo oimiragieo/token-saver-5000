@@ -113,6 +113,24 @@ Tool calls of one account do not affect the registries and statistics of another
 | `async def` | `test_route_tool_call_isolates_savings_trackers_and_dataset_registry` |
 | `async def` | `test_route_tool_call_resets_registry_account_contextvar_on_success_and_error` |
 
+#### `test_account_separation.py`
+
+Each account has its own data in the stores that the whole process shares.
+
+| Kind | Name |
+|------|------|
+| `def` | `call` |
+| `async def` | `test_memories_belong_to_one_account` |
+| `async def` | `test_handoff_bundles_and_evidence_belong_to_one_account` |
+| `async def` | `test_an_empty_evidence_store_of_the_context_is_used` |
+| `async def` | `test_multimodal_documents_belong_to_one_account` |
+| `async def` | `test_hidden_tool_outputs_belong_to_one_account` |
+| `async def` | `test_an_output_of_two_accounts_has_two_visibility_settings` |
+| `def` | `as_account` |
+| `def` | `test_account_objects_creates_one_object_for_each_account` |
+| `def` | `test_account_objects_removes_the_least_recently_used_object` |
+| `def` | `test_account_directory_does_not_contain_the_account_name` |
+
 #### `test_ace_context_manager_module.py`
 
 ``ACEContextManager`` is importable from its module and from ``src.server``.
@@ -961,6 +979,7 @@ Tests for src/client_config.py.
 | `def` | `test_get_recommended_ratio` |
 | `def` | `test_invalid_context_window_zero_rejected` |
 | `def` | `test_invalid_context_window_negative_rejected` |
+| `def` | `test_a_model_with_a_price_profile_uses_its_context_window` |
 | `def` | `test_model_database_has_defaults` |
 | `def` | `test_model_database_default_is_100k` |
 | `def` | `test_session_config_persists` |
@@ -1400,16 +1419,12 @@ Basic behavior of the components that manage_context uses.
 
 #### `test_context_service.py`
 
-Tests for the service that builds and validates the context of the handlers.
+The context service creates the handler context and checks tool arguments.
 
 | Kind | Name |
 |------|------|
 | `class` | `_Node` |
-| `def` | `test_context_service_build_context_includes_contract_keys` |
-| `def` | `test_context_service_contract_key_constants_align_with_expected_context_map` |
-| `def` | `test_context_service_contract_key_mismatch_message_format` |
-| `def` | `test_context_service_validate_context_map_rejects_extra_keys_with_exact_message` |
-| `def` | `test_context_service_build_context_uses_validate_context_map_class_dispatch` |
+| `def` | `test_build_context_returns_every_required_key` |
 | `def` | `test_context_service_validate_file_id_not_found_has_helpful_message` |
 | `def` | `test_context_service_extract_file_id` |
 | `def` | `test_message_for_unknown_node_ids_names_the_ids_and_their_document` |
@@ -2526,6 +2541,17 @@ Workflows across several features, with real components instead of mocks.
 | `class` | `TestBatchProcessingIntegration` |
 | `class` | `TestCrossFeatureIntegration` |
 
+#### `test_internal_document_ids.py`
+
+The internal identifier of a document gives no access to it from another scope.
+
+| Kind | Name |
+|------|------|
+| `def` | `_tools_with_a_document` |
+| `def` | `_arguments` |
+| `async def` | `test_a_tool_rejects_the_internal_id_of_another_scope` |
+| `async def` | `test_the_internal_id_is_accepted_together_with_its_scope` |
+
 #### `test_js_nested_brace_chunking.py`
 
 JavaScript and TypeScript functions are extracted with their nested blocks.
@@ -2656,8 +2682,6 @@ Download of the documentation, working directories, HTTP defaults and cache clea
 |------|------|
 | `def` | `test_lifecycle_startup_invokes_load_steps_in_order` |
 | `def` | `test_lifecycle_shutdown_calls_save_and_never_suppresses_exceptions` |
-| `def` | `test_lifecycle_service_request_contracts_declared` |
-| `def` | `test_lifecycle_service_validate_startup_request_map_rejects_extra_key` |
 
 #### `test_manage_context.py`
 
@@ -2787,6 +2811,7 @@ MCP over HTTP: access with a token, local files, and concurrent requests.
 | `def` | `test_registered_tool_rejects_non_callable_handler` |
 | `def` | `test_registered_tool_rejects_non_coroutine_handler` |
 | `def` | `test_every_tool_states_whether_it_changes_data` |
+| `def` | `test_clients_receive_the_effects_of_every_tool` |
 | `def` | `test_effect_lists_contain_only_registered_tools` |
 | `def` | `test_clearing_the_history_is_marked_as_destructive` |
 
@@ -2832,9 +2857,7 @@ Every MCP tool schema lists the properties that select a scope.
 | `def` | `test_gateway_reexports_supported_profiles` |
 | `def` | `test_gateway_resolve_profile_falls_back_to_full` |
 | `async def` | `test_gateway_route_tool_call_delegates` |
-| `def` | `test_gateway_profile_state_contract_declared` |
-| `def` | `test_gateway_validate_profile_state_map_rejects_extra_key` |
-| `def` | `test_gateway_set_profile_state_uses_validate_profile_state_map_class_dispatch` |
+| `def` | `test_gateway_remembers_the_selected_profile` |
 
 #### `test_media_metadata.py`
 
@@ -3378,11 +3401,12 @@ The persistence service restores stored documents and file sync records at start
 
 | Kind | Name |
 |------|------|
-| `def` | `test_load_persisted_documents_restores_graph_and_registers_resource` |
 | `def` | `test_load_file_sync_metadata_imports_when_present` |
 | `def` | `test_save_file_sync_metadata_warns_when_not_saved` |
-| `def` | `test_persistence_service_contract_keysets_declared` |
-| `def` | `test_persistence_service_validate_load_sync_request_map_rejects_extra_key` |
+| `def` | `_stored_documents` |
+| `def` | `_load` |
+| `def` | `test_stored_documents_are_available_after_a_restart` |
+| `def` | `test_a_damaged_document_does_not_prevent_the_start` |
 
 #### `test_personalization.py`
 
@@ -3437,8 +3461,6 @@ Text progress bars for token usage.
 |------|------|
 | `def` | `test_progress_service_render_empty_bar` |
 | `def` | `test_progress_service_render_warning_and_crit_states` |
-| `def` | `test_progress_service_request_contract_declared` |
-| `def` | `test_progress_service_validate_progress_request_map_rejects_extra_key` |
 
 #### `test_prompt_cache_audit.py`
 
@@ -4028,8 +4050,6 @@ The router binding registers all MCP handlers and turns exceptions into error re
 | `def` | `test_router_binding_registers_list_and_call_handlers` |
 | `async def` | `test_router_binding_call_handler_wraps_result_and_errors` |
 | `async def` | `test_sdk_receives_tool_error_flag` |
-| `def` | `test_router_binding_request_contract_declared` |
-| `def` | `test_router_binding_validate_bind_request_map_rejects_extra_key` |
 
 #### `test_runtime_optimization_equivalence.py`
 
@@ -4060,10 +4080,6 @@ RuntimeService runs the server on the stdio streams and validates its run reques
 | `class` | `_FakeCtx` |
 | `async def` | `test_runtime_service_runs_server_with_stdio_streams` |
 | `async def` | `test_runtime_service_logs_startup_event` |
-| `def` | `test_runtime_service_run_request_contract_declared` |
-| `def` | `test_runtime_service_contract_key_mismatch_message_format` |
-| `def` | `test_runtime_service_validate_run_request_map_rejects_extra_key` |
-| `async def` | `test_runtime_service_run_uses_validate_run_request_map_class_dispatch` |
 
 #### `test_s3_connector.py`
 
@@ -4407,10 +4423,8 @@ Server factory service: core components, class overrides and wiring of the layer
 | `def` | `test_factory_build_default_delegates_to_build_with_production_wiring` |
 | `def` | `test_factory_build_default_rejects_unknown_override_keys` |
 | `def` | `test_resolve_class_overrides_merges_known_keys_and_defaults` |
-| `def` | `test_default_class_map_covers_allowed_override_keys` |
 | `def` | `test_build_default_uses_resolve_class_overrides_result_for_build_wiring` |
 | `def` | `test_build_kwargs_from_resolved_classes_maps_expected_build_arguments` |
-| `def` | `test_build_default_uses_build_kwargs_helper_for_build_invocation` |
 | `def` | `test_build_helpers_expose_expected_default_configs` |
 | `def` | `test_build_uses_helper_configs_for_constructor_kwargs` |
 | `def` | `test_build_class_dispatch_uses_subclass_helper_overrides` |
@@ -4420,59 +4434,7 @@ Server factory service: core components, class overrides and wiring of the layer
 | `def` | `test_build_delegates_service_layer_construction_through_helper` |
 | `def` | `test_build_core_runtime_layer_wires_foundational_dependencies` |
 | `def` | `test_build_delegates_core_runtime_construction_through_helper` |
-
-#### `test_server_factory_service_contracts.py`
-
-Server factory service: declared contracts and the order of their validation.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_factory_typed_artifact_contracts_are_declared` |
-| `def` | `test_factory_class_map_contract_declared_and_aligned_with_overrides` |
-| `def` | `test_build_default_rejects_default_class_map_drift_before_override_merge` |
-| `def` | `test_factory_build_kwargs_contract_declared_and_aligned_with_helper_output` |
-| `def` | `test_build_default_rejects_build_kwargs_drift_before_build_call` |
-| `def` | `test_validate_factory_contracts_runs_validation_pipeline_in_order` |
-| `def` | `test_build_default_delegates_to_validate_factory_contracts` |
-| `def` | `test_build_default_from_validation_delegates_to_build` |
-| `def` | `test_build_default_delegates_to_build_default_from_validation` |
-| `def` | `test_factory_build_default_request_contract_declared` |
-| `def` | `test_factory_build_request_contract_declared` |
-| `def` | `test_build_request_from_default_validation_merges_runtime_and_wiring` |
-| `def` | `test_build_default_from_validation_delegates_to_build_from_request` |
-| `def` | `test_validate_build_request_map_contract_declared_and_aligned` |
-| `def` | `test_build_from_request_rejects_request_drift_before_build_call` |
-| `def` | `test_validate_build_default_request_map_contract_declared_and_aligned` |
-| `def` | `test_build_default_rejects_default_request_drift_before_factory_validation` |
-| `def` | `test_validate_factory_validation_result_contract_declared_and_aligned` |
-| `def` | `test_build_default_from_validation_rejects_validation_drift_before_request_merge` |
-
-#### `test_server_factory_service_validation_chain.py`
-
-Server factory service: validation of the default build inputs and of contract keys.
-
-| Kind | Name |
-|------|------|
-| `def` | `test_validate_default_build_inputs_runs_request_then_factory_validation` |
-| `def` | `test_build_default_delegates_to_validate_default_build_inputs` |
-| `def` | `test_validate_default_build_inputs_map_contract_declared_and_aligned` |
-| `def` | `test_build_default_rejects_default_build_inputs_drift_before_dispatch` |
-| `def` | `test_validate_default_build_inputs_map_validates_nested_payloads_in_order` |
-| `def` | `test_build_default_rejects_default_build_inputs_nested_request_drift_before_dispatch` |
-| `def` | `test_validate_default_build_inputs_map_uses_class_dispatch_for_nested_validators` |
-| `def` | `test_build_default_from_validation_rejects_request_drift_before_validation_merge` |
-| `def` | `_full_build_kwargs` |
-| `def` | `test_factory_contract_key_constants_align_with_typeddict_schemas` |
-| `def` | `test_contract_key_mismatch_message_uses_canonical_format` |
-| `def` | `test_validate_build_default_request_map_rejects_extra_keys_with_exact_message` |
-| `def` | `test_validate_factory_validation_result_map_rejects_extra_keys_with_exact_message` |
-| `def` | `test_validate_default_build_inputs_map_rejects_extra_keys_with_exact_message` |
-| `def` | `test_validate_build_request_map_rejects_extra_keys_with_exact_message` |
-| `def` | `test_default_build_happy_path_runs_full_validated_chain` |
-| `def` | `test_validate_default_class_map_uses_class_dispatch_for_contract_keys` |
-| `def` | `test_validate_build_kwargs_map_uses_class_dispatch_for_contract_keys` |
-| `def` | `test_validate_build_default_request_map_uses_class_dispatch_for_contract_keys` |
-| `def` | `test_validate_factory_validation_result_map_uses_class_dispatch_for_contract_keys` |
+| `def` | `test_class_names_and_class_arguments_agree` |
 
 #### `test_server_lifecycle.py`
 
@@ -4932,8 +4894,6 @@ The profile service returns the active tool profile and logs a warning for an un
 |------|------|
 | `def` | `test_profile_bootstrap_returns_active_profile_and_names` |
 | `def` | `test_profile_bootstrap_logs_fallback_warning` |
-| `def` | `test_profile_bootstrap_request_contract_declared` |
-| `def` | `test_profile_bootstrap_validate_request_map_rejects_extra_key` |
 
 #### `test_tool_profiles.py`
 

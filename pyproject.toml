@@ -84,6 +84,7 @@ dev = [
     "pytest-cov>=4.0.0",
     "black>=23.0.0",
     "ruff>=0.15,<0.16",
+    "mypy>=2.5,<2.6",
 ]
 observability = [
     "opentelemetry-api>=1.20.0",
@@ -119,8 +120,11 @@ target-version = "py310"
 
 [tool.ruff.lint]
 # Docstrings start with a one-line summary that is a sentence. Code is not commented out, and uses
-# the syntax of the oldest supported Python version.
-extend-select = ["D200", "D205", "D209", "D210", "D212", "D300", "D400", "D403", "D419", "ERA001", "UP"]
+# the syntax of the oldest supported Python version. B, PLE and PLW1510 find likely mistakes.
+extend-select = [
+    "D200", "D205", "D209", "D210", "D212", "D300", "D400", "D403", "D419", "ERA001",
+    "UP", "B", "PLE", "PLW1510",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "src/handlers/compression_handlers_common.py" = ["F401"]
@@ -155,3 +159,11 @@ exclude_lines = [
     "if __name__ == .__main__.:",
     "if TYPE_CHECKING:",
 ]
+
+[tool.mypy]
+files = ["src"]
+check_untyped_defs = true
+enable_error_code = ["possibly-undefined"]
+ignore_missing_imports = true
+warn_redundant_casts = true
+warn_unused_ignores = true

@@ -59,6 +59,7 @@ Handlers for handoff bundles.
 | `def` | `_scope_kwargs` |
 | `def` | `_scoped_file_id` |
 | `def` | `_registry` |
+| `def` | `evidence_store` |
 | `def` | `get_bundle_output_fields` |
 | `async def` | `handle_create_handoff_bundle` |
 | `async def` | `handle_list_handoff_bundles` |
@@ -287,7 +288,6 @@ Handlers for the experimental tools.
 | `async def` | `handle_multimodal_ingest` |
 | `def` | `_get_compression_verifier` |
 | `def` | `_get_reward_calculator` |
-| `def` | `_get_evidence_store` |
 | `def` | `_get_experience_synthesizer` |
 | `async def` | `handle_verify_compression` |
 | `async def` | `handle_calculate_reward` |

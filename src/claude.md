@@ -25,7 +25,9 @@ Separate in-memory registries for each account.
 | Kind | Name |
 |------|------|
 | `def` | `account_digest` |
+| `def` | `account_directory` |
 | `def` | `account_scope` |
+| `class` | `AccountObjects` |
 | `class` | `AccountMapping` |
 
 #### `ace_framework.py`
@@ -322,6 +324,7 @@ Compression settings that depend on the context window of a model.
 |------|------|
 | `def` | `_detect_provider` |
 | `def` | `get_recommended_ratio` |
+| `def` | `_context_window` |
 | `class` | `ClientConfig` |
 | `class` | `SessionConfigStore` |
 
@@ -1051,6 +1054,8 @@ Experimental graph of text, code and image items with similarity search.
 |------|------|
 | `class` | `ModalityType` |
 | `class` | `MultiModalNode` |
+| `def` | `_as_text` |
+| `def` | `_as_bytes` |
 | `class` | `MultiModalCompressor` |
 
 #### `multimodal_ingestion.py`
@@ -1232,6 +1237,7 @@ Conversion of the cache telemetry of different providers to the same fields.
 
 | Kind | Name |
 |------|------|
+| `def` | `_nested` |
 | `def` | `normalize_cache_telemetry` |
 
 #### `proxy_cli.py`

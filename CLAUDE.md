@@ -26,6 +26,7 @@ python -m pip install -r requirements.txt -e .
 python -m pytest -o addopts= -q tests/test_mcp_routing.py tests/test_docs_contracts.py
 python -m black --check src tests scripts
 python -m ruff check src tests scripts
+python -m mypy
 python scripts/check_language.py
 ```
 

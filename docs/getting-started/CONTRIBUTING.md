@@ -42,12 +42,13 @@ You need Git and Python 3.10 to 3.14. CI uses Python 3.12 for most checks.
 
 ## Checks
 
-Run the tests for the part that you changed first, then the formatter and the linter:
+Run the tests for the part that you changed first, then the formatter, the linter and the type checker:
 
 ```bash
 python -m pytest -o addopts= -q tests/test_mcp_routing.py tests/test_docs_contracts.py
 python -m black --check src tests scripts
 python -m ruff check src tests scripts
+python -m mypy
 python scripts/check_language.py
 ```
 
