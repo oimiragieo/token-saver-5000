@@ -2505,6 +2505,7 @@ The internal identifier of a document gives no access to it from another scope.
 | `def` | `_arguments` |
 | `async def` | `test_a_tool_rejects_the_internal_id_of_another_scope` |
 | `async def` | `test_the_internal_id_is_accepted_together_with_its_scope` |
+| `async def` | `test_errors_name_a_missing_document_without_its_scope` |
 
 #### `test_js_nested_brace_chunking.py`
 
@@ -4672,6 +4673,7 @@ Facts are recorded, become invalid and can be searched in the timeline.
 | `def` | `test_reingest_invalidates_removed_facts` |
 | `def` | `test_search_timeline_filters_by_query` |
 | `def` | `test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings` |
+| `def` | `test_an_invalid_time_is_named_in_the_error` |
 
 #### `test_temporal_handlers.py`
 
@@ -4682,6 +4684,7 @@ Tools for the history of facts, and filters of the timeline.
 | `async def` | `test_temporal_handlers_round_trip` |
 | `async def` | `test_temporal_handlers_include_invalidated_when_requested` |
 | `async def` | `test_timeline_filters_apply_to_access_and_replay_events` |
+| `async def` | `test_timeline_without_a_scope_contains_only_events_without_a_scope` |
 
 #### `test_temporal_hypothesis.py`
 

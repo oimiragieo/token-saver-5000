@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from src.identity_scope import compose_scoped_file_id
+
 
 @pytest.mark.asyncio
 async def test_temporal_handlers_round_trip(handler_context, sample_text_short):
@@ -114,3 +116,23 @@ async def test_timeline_filters_apply_to_access_and_replay_events():
     assert await types(event_types=["compression_record"]) == ["compression_record"]
     assert await types(fact_id="notes_n0") == []
     assert await types(query="notes_n0") == []
+
+
+@pytest.mark.asyncio
+async def test_timeline_without_a_scope_contains_only_events_without_a_scope(handler_context):
+    from src.handlers.mcp_core import route_tool_call
+
+    scope = {"workspace_id": "timeline-team"}
+    document = {"file_id": "notes", "text": "The service restarts after a failure."}
+    for fields in ({}, scope):
+        await route_tool_call("ingest_context", {**document, **fields}, handler_context)
+    timeline = handler_context["compressor"]._temporal_graph
+    timeline.record_event("note", summary="Event without a document")
+
+    async def documents(**arguments):
+        response = await route_tool_call("search_timeline", arguments, handler_context)
+        return {event["doc_id"] for event in json.loads(response)["events"]}
+
+    assert await documents() == {"notes", None}
+    assert await documents(**scope) == {compose_scoped_file_id("notes", **scope)}
+    assert await documents(workspace_id="other-team") == set()

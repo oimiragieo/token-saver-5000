@@ -10,6 +10,7 @@ import numpy as np
 import networkx as nx
 
 from .constants import DEFAULT_CHUNK_SIZE
+from .identity_scope import display_file_id
 from .intra_doc_dedup import pick_diverse
 from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .semantic_compressor_types import (
@@ -129,7 +130,8 @@ class SemanticCompressorIngestMixin(CompressorState):
             if incremental:
                 if file_id not in self.graphs:
                     raise ValueError(
-                        f"File {file_id} not found. Ingest the document before you update it."
+                        f"Document '{display_file_id(file_id)}' not found. "
+                        "Ingest the document before you update it."
                     )
                 metadata = self.file_metadata.get(file_id)
             logger.info(f"Ingesting file: {file_id}")
@@ -743,7 +745,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         if staged_chunks is None:
             graph = self.graphs.get(file_id)
             if not graph:
-                raise ValueError(f"File {file_id} not found")
+                raise ValueError(f"Document '{display_file_id(file_id)}' not found")
             chunks = self.chunks
             node_ids = graph.nodes()
         else:

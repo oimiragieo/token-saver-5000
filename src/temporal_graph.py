@@ -40,7 +40,13 @@ def coerce_timestamp(value: float | int | str | None = None) -> float:
     try:
         parsed = datetime.fromisoformat(normalized)
     except ValueError:
-        return float(value)
+        try:
+            return float(normalized)
+        except ValueError:
+            raise ValueError(
+                f"Invalid time '{value}'. Use Unix seconds or ISO 8601, for example "
+                "2026-01-31T12:00:00Z"
+            ) from None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.timestamp()

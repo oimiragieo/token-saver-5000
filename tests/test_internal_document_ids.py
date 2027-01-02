@@ -48,3 +48,22 @@ async def test_a_tool_rejects_the_internal_id_of_another_scope(name, field, scop
 async def test_the_internal_id_is_accepted_together_with_its_scope():
     with pytest.raises(KeyError):  # The handler runs and looks for the compressor.
         await route_tool_call("get_stats", {"file_id": INTERNAL_ID, "workspace_id": "acme"}, {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("get_stats", {"file_id": "missing"}),
+        ("diff_reingest", {"file_id": "missing", "text": "New text."}),
+        ("search_multimodal", {"doc_id": "missing", "query": "restart"}),
+    ],
+)
+async def test_errors_name_a_missing_document_without_its_scope(compressor, name, arguments):
+    context = {"compressor": compressor}
+    try:
+        message = str(await route_tool_call(name, {**arguments, "workspace_id": "acme"}, context))
+    except ValueError as error:
+        message = str(error)
+    assert "'missing' not found" in message
+    assert "scope__" not in message

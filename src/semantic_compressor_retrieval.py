@@ -10,6 +10,7 @@ import numpy as np
 from .bm25_utils import bm25_scores as _bm25_score_texts
 from . import constants
 from .constants import _RRF_K, get_evidence_similarity_threshold
+from .identity_scope import display_file_id
 from .node_identity import extract_file_id_from_node
 from .reranker_gate import RerankConfig, rerank_candidates
 from .similarity import cosine_similarity
@@ -640,7 +641,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         """
         if file_id:
             if file_id not in self.graphs:
-                raise ValueError(f"File {file_id} not found")
+                raise ValueError(f"Document '{display_file_id(file_id)}' not found")
 
             graph = self.graphs[file_id]
             nodes = [nid for nid in graph.nodes() if _node_belongs_to_file(nid, file_id)]

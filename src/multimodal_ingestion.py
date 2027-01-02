@@ -9,6 +9,7 @@ from typing import Any
 
 from .account_registry import AccountObjects
 from .constants import MAX_MULTIMODAL_DOCUMENTS
+from .identity_scope import display_file_id
 from .media_metadata import inspect_media_path, summarize_payload_bytes
 from .multimodal_compressor import MultiModalCompressor
 
@@ -90,7 +91,7 @@ class MultimodalIngestionService:
     ) -> dict[str, Any]:
         with self._lock:
             if doc_id not in self._projects:
-                raise ValueError(f"Multimodal project '{doc_id}' not found")
+                raise ValueError(f"Multimodal project '{display_file_id(doc_id)}' not found")
 
             results = self._compressor.search_cross_modal(
                 query,
@@ -124,7 +125,7 @@ class MultimodalIngestionService:
     def get_project(self, doc_id: str) -> dict[str, Any]:
         with self._lock:
             if doc_id not in self._projects:
-                raise ValueError(f"Multimodal project '{doc_id}' not found")
+                raise ValueError(f"Multimodal project '{display_file_id(doc_id)}' not found")
             return self._projects[doc_id].to_dict()
 
 
