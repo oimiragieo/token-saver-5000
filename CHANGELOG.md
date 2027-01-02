@@ -8,10 +8,6 @@ version.
 
 ### Changed
 
-- The first `afm_build_context` of a long conversation with short messages is about three times faster,
-  because the embeddings of the messages are calculated together.
-- `prune_by_relevance`, `generate_rewrite_prompt` and `run_experiment` refuse ratios and thresholds outside
-  the range from 0 to 1.
 - **Results without repeated content.** `read_skeleton` returned the skeleton twice and a summary of
   each node in addition, so that a result could be as long as the document. It now returns
   `cache_stable_prefix` and `node_map` only if the arguments of the same name are true, and
@@ -43,6 +39,10 @@ version.
 - CI checks documentation, docstrings, comments and messages against the
   [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard), and the types of the
   source code with mypy.
+- `prune_by_relevance`, `generate_rewrite_prompt` and `run_experiment` refuse ratios and thresholds outside
+  the range from 0 to 1.
+- The first `afm_build_context` of a long conversation with short messages is about three times faster,
+  because the embeddings of the messages are calculated together.
 
 ### Security
 
@@ -63,6 +63,11 @@ version.
 - Warnings of all modules and libraries and the requests to the MCP endpoint are written to the log as
   JSON and without known credential formats, as the documentation says.
 - An empty `HTTP_HOST` means `127.0.0.1` and no longer all addresses.
+- The index files of a deleted document are removed from ChromaDB. They contained its embeddings and could
+  contain parts of its text. ChromaDB also kept these files when a document was ingested again, so the
+  data directory grew with every change. Files that earlier versions left are deleted when the server
+  starts. The [security policy](docs/deployment/SECURITY.md#limits-of-these-controls) describes a
+  remaining limit of ChromaDB.
 
 ### Fixed
 
@@ -74,9 +79,6 @@ version.
   such a mark. Filter rules in such a file are used.
 - `verify_code_flow_delta` includes the cases of `match` statements, and explains that an expression is
   too long instead of failing with an internal error.
-- Deleted documents in ChromaDB leave no embeddings or parts of their text in index files. ChromaDB kept
-  these files when a document was deleted or ingested again, so the data directory also grew with every
-  change. The files of earlier versions are deleted when the server starts.
 - `PersistenceManager.clear_all` no longer fails with ChromaDB after a document was deleted.
 - **ChromaDB storage** (extra `chromadb`): documents stored as JSON stay available after ChromaDB is
   installed and move to it when they are saved again. Documents with lists or dictionaries in their
