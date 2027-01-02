@@ -1,5 +1,6 @@
 """Additional tests for the embedding manager."""
 
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -509,7 +510,9 @@ class TestONNXEmbeddings_boost4b:
             mgr._initialize()
 
         load = optimum.ORTModelForFeatureExtraction.from_pretrained
-        load.assert_called_once_with("org/test-model", export=True, cache_dir=str(tmp_path))
+        load.assert_called_once_with(
+            "org/test-model", revision=None, export=True, cache_dir=str(tmp_path)
+        )
         target = str(tmp_path / "org_test-model")
         load.return_value.save_pretrained.assert_called_once_with(target)
         tokenizer = transformers.AutoTokenizer.from_pretrained.return_value
@@ -642,3 +645,34 @@ def test_tfidf_encodes_a_single_text():
     vectors = TFIDFEmbeddingManager().encode(["ships enter the harbour"])
 
     assert vectors.shape[0] == 1 and vectors.any()
+
+
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+@pytest.mark.parametrize("load", ["get_text_embedder", "get_code_embedder", "get_image_embedder"])
+def test_default_models_are_loaded_in_a_fixed_version(monkeypatch, load):
+    from src.embeddings import EmbeddingManager, EmbeddingTier
+
+    monkeypatch.setattr(EmbeddingManager, "_instance", None)
+    with patch("src.embeddings.SentenceTransformer") as model_class:
+        getattr(EmbeddingManager(tier=EmbeddingTier.STANDARD), load)()
+
+    assert COMMIT.fullmatch(model_class.call_args.kwargs["revision"])
+
+
+def test_the_default_onnx_model_is_exported_from_a_fixed_version(tmp_path):
+    from src.embeddings_onnx import ONNXEmbeddingManager
+
+    transformers, optimum = MagicMock(), MagicMock()
+    modules = {
+        "onnxruntime": MagicMock(),
+        "transformers": transformers,
+        "optimum": MagicMock(),
+        "optimum.onnxruntime": optimum,
+    }
+    with patch.dict("sys.modules", modules):
+        ONNXEmbeddingManager(cache_dir=str(tmp_path))._initialize()
+
+    for loader in (transformers.AutoTokenizer, optimum.ORTModelForFeatureExtraction):
+        assert COMMIT.fullmatch(loader.from_pretrained.call_args.kwargs["revision"])

@@ -254,7 +254,7 @@ class MetricsCollector:
 
         if fidelity not in ALLOWED_FIDELITY_LEVELS:
             logger.warning(
-                f"Invalid fidelity level '{fidelity}', must be one of {ALLOWED_FIDELITY_LEVELS}. "
+                f"Invalid fidelity level '{fidelity}', must be one of {', '.join(sorted(ALLOWED_FIDELITY_LEVELS))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -264,7 +264,7 @@ class MetricsCollector:
         """Return whether the operation is allowed."""
         if operation not in ALLOWED_OPERATIONS:
             logger.warning(
-                f"Invalid operation '{operation}', must be one of {ALLOWED_OPERATIONS}. "
+                f"Invalid operation '{operation}', must be one of {', '.join(sorted(ALLOWED_OPERATIONS))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -274,7 +274,7 @@ class MetricsCollector:
         """Return whether the status is allowed."""
         if status not in ALLOWED_STATUSES:
             logger.warning(
-                f"Invalid status '{status}', must be one of {ALLOWED_STATUSES}. "
+                f"Invalid status '{status}', must be one of {', '.join(sorted(ALLOWED_STATUSES))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -283,7 +283,7 @@ class MetricsCollector:
     def _validate_provider(self, provider: str) -> bool:
         if provider not in ALLOWED_PROVIDERS:
             logger.warning(
-                f"Invalid provider '{provider}', must be one of {ALLOWED_PROVIDERS}. "
+                f"Invalid provider '{provider}', must be one of {', '.join(sorted(ALLOWED_PROVIDERS))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -292,7 +292,7 @@ class MetricsCollector:
     def _validate_validation_status(self, status: str) -> bool:
         if status not in ALLOWED_VALIDATION_STATUSES:
             logger.warning(
-                f"Invalid validation status '{status}', must be one of {ALLOWED_VALIDATION_STATUSES}. "
+                f"Invalid validation status '{status}', must be one of {', '.join(sorted(ALLOWED_VALIDATION_STATUSES))}. "
                 f"The metric was not recorded."
             )
             return False

@@ -7,9 +7,11 @@ and output of the scorer and run in this process.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -60,7 +62,9 @@ def _cached_file(repo_id: str, relative_path: str) -> bool:
         from huggingface_hub import try_to_load_from_cache
     except ImportError:
         return False
-    resolved = try_to_load_from_cache(repo_id, relative_path)
+    from src.constants import get_model_revision
+
+    resolved = try_to_load_from_cache(repo_id, relative_path, revision=get_model_revision(repo_id))
     # The marker object is truthy and is not a path, so only strings are accepted.
     if not isinstance(resolved, str):
         return False
@@ -324,3 +328,25 @@ class _RealTokenizerStub:
 
     def encode_batch(self, pairs):
         return [self._Enc(4) for _ in pairs]
+
+
+def test_the_default_model_is_loaded_in_a_fixed_version(monkeypatch):
+    from src.cross_encoder_scorer import CrossEncoderScorer
+
+    transformers, optimum, hub = MagicMock(), MagicMock(), MagicMock()
+    hub.try_to_load_from_cache.return_value = None
+    for name, module in (
+        ("transformers", transformers),
+        ("optimum", MagicMock()),
+        ("optimum.onnxruntime", optimum),
+        ("huggingface_hub", hub),
+    ):
+        monkeypatch.setitem(sys.modules, name, module)
+    CrossEncoderScorer()._ensure_loaded()
+
+    for load in (
+        hub.try_to_load_from_cache,
+        transformers.AutoTokenizer.from_pretrained,
+        optimum.ORTModelForSequenceClassification.from_pretrained,
+    ):
+        assert re.fullmatch(r"[0-9a-f]{40}", load.call_args.kwargs["revision"])

@@ -143,7 +143,7 @@ class CompressionContract:
         result.add_check(
             "valid_fidelity_level",
             fidelity_level.upper() in valid_levels,
-            f"The fidelity level must be one of {valid_levels}",
+            f"The fidelity level must be one of {', '.join(sorted(valid_levels))}",
         )
 
         result.add_check(

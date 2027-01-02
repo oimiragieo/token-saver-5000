@@ -249,6 +249,7 @@ jobs:
           import sys
           sys.path.insert(0, '.')
           from huggingface_hub import snapshot_download
+          from src.constants import get_model_revision
           from src.embeddings_onnx import ONNXEmbeddingManager
 
           m = ONNXEmbeddingManager()
@@ -258,6 +259,7 @@ jobs:
           # Without the PyTorch and safetensors weights, which these tests do not load.
           snapshot_download(
               m.model_name,
+              revision=get_model_revision(m.model_name),
               local_dir=str(model_path),
               allow_patterns=['onnx/*', 'tokenizer.json', 'tokenizer_config.json',
                               'config.json', 'special_tokens_map.json'],
@@ -278,19 +280,21 @@ jobs:
           import sys, pathlib
           sys.path.insert(0, '.')
           from huggingface_hub import hf_hub_download, try_to_load_from_cache
+          from src.constants import get_model_revision
           from src.cross_encoder_scorer import (
               DEFAULT_RERANK_MODEL, DEFAULT_ONNX_FILE, DEFAULT_ONNX_SUBFOLDER,
           )
 
           rel = f'{DEFAULT_ONNX_SUBFOLDER}/{DEFAULT_ONNX_FILE}'
           fp32_rel = f'{DEFAULT_ONNX_SUBFOLDER}/model.onnx'
+          revision = get_model_revision(DEFAULT_RERANK_MODEL)
 
           for f in (rel, fp32_rel, 'tokenizer.json'):
-              hf_hub_download(DEFAULT_RERANK_MODEL, f)
+              hf_hub_download(DEFAULT_RERANK_MODEL, f, revision=revision)
 
           # try_to_load_from_cache can return a marker object for a file known to be absent.
           def cached(r):
-              p = try_to_load_from_cache(DEFAULT_RERANK_MODEL, r)
+              p = try_to_load_from_cache(DEFAULT_RERANK_MODEL, r, revision=revision)
               return isinstance(p, str) and pathlib.Path(p).is_file()
 
           missing = [r for r in (rel, fp32_rel, 'tokenizer.json') if not cached(r)]

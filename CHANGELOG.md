@@ -17,6 +17,9 @@ version.
   embedding model.
 - Tool definitions contain the MCP annotations `readOnlyHint`, `destructiveHint`, `idempotentHint`
   and `openWorldHint`, so that a client can ask the user before a tool deletes data.
+- The default models are downloaded from Hugging Face in a fixed version, so that results do not
+  change when a repository is updated. Without network access, a cached model of another version is
+  not used.
 - The container image installs exact package versions and checks their hashes. A weekly workflow
   compares them with the list of known vulnerabilities.
 - CI checks documentation, docstrings, comments and messages against the

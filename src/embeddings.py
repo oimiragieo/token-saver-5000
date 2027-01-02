@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 from .constants import (
     DEFAULT_TEXT_MODEL,
     DEFAULT_CODE_MODEL,
+    get_model_revision,
     DEFAULT_IMAGE_MODEL,
 )
 
@@ -476,7 +477,7 @@ class EmbeddingManager:
                 f"Loading {model_type} embedding model: {model_name} "
                 f"(downloaded if it is not in the local cache)"
             )
-            model = _st_cls(model_name)
+            model = _st_cls(model_name, revision=get_model_revision(model_name))
 
             self._model_cache[model_name] = model
             logger.info(

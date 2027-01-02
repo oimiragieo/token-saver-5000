@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from .constants import DEFAULT_TEXT_MODEL
+from .constants import DEFAULT_TEXT_MODEL, get_model_revision
 
 logger = logging.getLogger(__name__)
 
@@ -101,8 +101,9 @@ class ONNXEmbeddingManager:
                 from optimum.onnxruntime import ORTModelForFeatureExtraction
 
                 self._raw_ort = False
+                revision = get_model_revision(self.model_name)
                 tokenizer = AutoTokenizer.from_pretrained(
-                    self.model_name, cache_dir=str(self.cache_dir)
+                    self.model_name, revision=revision, cache_dir=str(self.cache_dir)
                 )
                 self._tokenizer = tokenizer
 
@@ -115,13 +116,17 @@ class ONNXEmbeddingManager:
                     if "onnx-community" in self.model_name.lower():
                         ort_model = ORTModelForFeatureExtraction.from_pretrained(
                             self.model_name,
+                            revision=revision,
                             subfolder="onnx",
                             file_name="model.onnx",
                             cache_dir=str(self.cache_dir),
                         )
                     else:
                         ort_model = ORTModelForFeatureExtraction.from_pretrained(
-                            self.model_name, export=True, cache_dir=str(self.cache_dir)
+                            self.model_name,
+                            revision=revision,
+                            export=True,
+                            cache_dir=str(self.cache_dir),
                         )
 
                     # Without the tokenizer file, later starts would need torch again.

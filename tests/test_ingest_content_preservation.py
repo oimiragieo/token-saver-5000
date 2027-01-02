@@ -218,7 +218,7 @@ def test_managed_model_reuses_exact_vectors_across_documents(monkeypatch):
     calls = []
 
     class Model:
-        def __init__(self, name):
+        def __init__(self, name, revision=None):
             self.name = name
 
         def encode(self, texts, **kwargs):

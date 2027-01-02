@@ -23,6 +23,21 @@ The embedding manager uses DEFAULT_TEXT_MODEL when this model cannot be loaded.
 DEFAULT_IMAGE_MODEL = "clip-ViT-B-32"
 """CLIP model that embeds images and text in the same vector space."""
 
+# Commits of the default models on Hugging Face. With them, results stay the same when a repository
+# is updated. Other models are loaded in their latest version.
+_MODEL_REVISIONS = {
+    "BAAI/bge-small-en-v1.5": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+    DEFAULT_CODE_MODEL: "3b0952feddeffad0063f274080e3c23d75e7eb39",
+    DEFAULT_IMAGE_MODEL: "327ab6726d33c0e22f920c83f2ff9e4bd38ca37f",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+}
+
+
+def get_model_revision(model_name: str) -> str | None:
+    """Return the commit of a default model on Hugging Face, or None for another model."""
+    return _MODEL_REVISIONS.get(model_name)
+
+
 # Cosine similarity of neighboring paragraphs below which semantic chunking starts a new chunk.
 # The values differ by model because bge-small-en-v1.5 gives unrelated paragraphs a higher
 # similarity than all-MiniLM-L6-v2. With a threshold that is too low, a document with several
