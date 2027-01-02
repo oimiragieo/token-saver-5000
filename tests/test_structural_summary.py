@@ -262,3 +262,11 @@ def test_words_in_imports_are_not_counted_as_symbols():
 
 def test_a_form_feed_does_not_start_a_line():
     assert generate_structural_summary("x = 1\n\x0c\ny = 2\n", "a.py").line_count == 3
+
+
+def test_the_language_of_every_tested_file_is_known():
+    languages = {name: generate_structural_summary("", name).language for name in SOURCES}
+    assert "unknown" not in languages.values()
+    assert generate_structural_summary("", "view.TSX").language == "typescript"
+    assert generate_structural_summary("", "types.pyi").language == "python"
+    assert generate_structural_summary("", "notes.txt").language == "unknown"

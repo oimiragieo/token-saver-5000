@@ -9,6 +9,25 @@ from pathlib import Path
 
 from .text_files import without_byte_order_mark
 
+_LANGUAGES = {
+    extension: language
+    for language, extensions in {
+        "python": ".py .pyi",
+        "javascript": ".js .jsx .mjs .cjs",
+        "typescript": ".ts .tsx .mts .cts",
+        "go": ".go",
+        "rust": ".rs",
+        "java": ".java",
+        "kotlin": ".kt .kts",
+        "csharp": ".cs",
+        "php": ".php",
+        "swift": ".swift",
+        "c": ".c .h",
+        "cpp": ".cpp .cc .cxx .hpp",
+    }.items()
+    for extension in extensions.split()
+}
+
 # Words that can come before a declaration in languages such as Java, C#, TypeScript, Rust or Kotlin.
 _MODIFIERS = (
     r"(?:(?:export|default|declare|public|private|protected|internal|fileprivate|static|final|"
@@ -98,17 +117,7 @@ def _count_lines(code: str) -> int:
 
 def _detect_language(file_path: str) -> str:
     ext = Path(file_path).suffix.lower() if file_path else ""
-    return {
-        ".py": "python",
-        ".js": "javascript",
-        ".ts": "typescript",
-        ".go": "go",
-        ".rs": "rust",
-        ".java": "java",
-        ".c": "c",
-        ".cpp": "cpp",
-        ".h": "c",
-    }.get(ext, "unknown")
+    return _LANGUAGES.get(ext, "unknown")
 
 
 def _summarize_python(code: str, file_path: str) -> str:

@@ -4829,6 +4829,7 @@ Structural summaries of code: imports, classes, signatures and fields without fu
 | `def` | `test_the_outline_of_other_languages_has_all_declarations` |
 | `def` | `test_words_in_imports_are_not_counted_as_symbols` |
 | `def` | `test_a_form_feed_does_not_start_a_line` |
+| `def` | `test_the_language_of_every_tested_file_is_known` |
 
 #### `test_structured_bundles.py`
 
