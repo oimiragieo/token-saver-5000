@@ -1,6 +1,5 @@
 """Tests for the AST-based compression of code. The embedding model is a mock."""
 
-
 import pytest
 import numpy as np
 from unittest.mock import Mock, patch

@@ -438,7 +438,7 @@ A [result of more than 49,000 characters](#results-and-errors) is replaced by a 
 
 ### `generate_structural_summary`
 
-Returns the imports, classes and function signatures of a source file and replaces the function bodies with `...`.
+Returns the imports, classes and function signatures of a source file and replaces the function bodies with `...`. For languages other than Python, the result contains only the names of the classes and functions. Methods are found if they start with a keyword such as `func` or a modifier such as `public`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

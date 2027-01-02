@@ -4815,6 +4815,9 @@ Structural summaries of code: imports, classes, signatures and fields without fu
 | `def` | `test_signature_with_variable_arguments_before_keywords` |
 | `def` | `test_imports_are_listed_once_and_keep_their_level` |
 | `def` | `test_deeply_nested_code_gets_a_generic_summary` |
+| `def` | `test_the_outline_of_other_languages_has_all_declarations` |
+| `def` | `test_words_in_imports_are_not_counted_as_symbols` |
+| `def` | `test_a_form_feed_does_not_start_a_line` |
 
 #### `test_structured_bundles.py`
 

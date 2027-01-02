@@ -1632,6 +1632,7 @@ Outline of a source file with its imports, classes and function signatures.
 |------|------|
 | `class` | `StructuralSummary` |
 | `def` | `generate_structural_summary` |
+| `def` | `_count_lines` |
 | `def` | `_detect_language` |
 | `def` | `_summarize_python` |
 | `def` | `_summarize_class` |

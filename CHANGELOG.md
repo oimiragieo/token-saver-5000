@@ -160,7 +160,9 @@ version.
   context window of every model with a profile.
 - `detect_dead_code` resolves relative imports, `from package import module` and `import a, b`. Names
   of directories above the project no longer affect the result.
-- `generate_structural_summary` lists every kind of parameter and relative imports.
+- `generate_structural_summary` lists every kind of parameter and relative imports. In other languages
+  than Python, it also finds declarations such as `export default function`, arrow functions, methods in
+  Go and everything that starts with `public`.
 - `discover_savings` applies its exclusions to paths inside the directory and supports patterns.
 - `verify_code_flow_delta` accepts `false` for functions that must not change.
 - `scar_compress` returns the number of dimensions in `target_dim`.
