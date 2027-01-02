@@ -105,7 +105,8 @@ BUNDLE_TOOLS: list = [
         name="create_handoff_bundle",
         description=(
             "Create a handoff bundle from an ingested document, so that another agent can continue "
-            "the work. The bundle contains the skeleton and, with a query, the matching passages."
+            "the work. The bundle contains the skeleton and, with a query, the matching passages. "
+            "Returns its ID, a hash and the token counts. Read it with replay_handoff_bundle."
         ),
         inputSchema={
             "type": "object",
@@ -153,11 +154,17 @@ BUNDLE_TOOLS: list = [
     ),
     Tool(
         name="get_handoff_bundle",
-        description="Return one handoff bundle with its artifacts.",
+        description="Return the structured data of a handoff bundle.",
         inputSchema={
             "type": "object",
             "properties": {
                 "bundle_id": {"type": "string", "description": "Bundle ID"},
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "toon"],
+                    "description": "Return the data as JSON or in the shorter TOON format",
+                    "default": "json",
+                },
                 **SCOPE_PROPERTIES,
             },
             "required": ["bundle_id"],
@@ -165,10 +172,7 @@ BUNDLE_TOOLS: list = [
     ),
     Tool(
         name="replay_handoff_bundle",
-        description=(
-            "Return the text of a handoff bundle for the receiving agent, and its artifact as JSON "
-            "and TOON."
-        ),
+        description="Return the text of a handoff bundle for the receiving agent.",
         inputSchema={
             "type": "object",
             "properties": {

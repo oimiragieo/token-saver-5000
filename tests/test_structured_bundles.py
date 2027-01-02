@@ -105,5 +105,5 @@ def test_registry_replays_bundle_in_requested_format():
 
     assert replay["bundle_id"] == "bundle-1"
     assert replay["replay_text"] == "Replay this bundle"
-    assert "artifact_toon" in replay
-    assert replay["artifact"]["doc_id"] == "auth_doc"
+    assert not {"artifact", "artifact_toon"} & set(replay)
+    assert registry.get_bundle("bundle-1")["artifact"]["doc_id"] == "auth_doc"

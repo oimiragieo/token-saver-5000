@@ -82,7 +82,7 @@ Set `skeleton_ratio` in `ingest_context` to choose a fixed share for one documen
 
 When `read_skeleton` receives a query, the server first removes the less relevant half of the nodes from the result. It then ranks the others with a combination of relevance, importance and content type, and avoids near-duplicates. The fields `total_nodes` and `total_tokens` describe the remaining nodes. The removed nodes are still stored and can be found with `search_semantic`. The [selection modes](MCP_TOOLS_GUIDE.md#selection-modes) control this behavior.
 
-The field `cache_stable_prefix` contains the skeleton without the effect of the query. Place it at the start of a prompt to keep the [provider cache](PROMPT_CACHING.md) valid when the query changes.
+Set `cache_stable_prefix` to also receive the skeleton without the effect of the query. Place it at the start of a prompt to keep the [provider cache](PROMPT_CACHING.md) valid when the query changes.
 
 ### Search
 

@@ -112,9 +112,10 @@ HELP_TEXTS: dict[str, dict[str, Any]] = {
     },
     "get_handoff_bundle": {
         "category": "Handoff Bundles",
-        "description": "Return one handoff bundle with its artifacts.",
+        "description": "Return the structured data of a handoff bundle.",
         "parameters": {
             "bundle_id": "Bundle ID (required)",
+            "format": "json (default) or toon, which is shorter",
         },
         "output_fields": get_bundle_output_fields(),
         "examples": [{"description": "Fetch a bundle", "args": {"bundle_id": "bundle-1"}}],
@@ -123,7 +124,7 @@ HELP_TEXTS: dict[str, dict[str, Any]] = {
     },
     "replay_handoff_bundle": {
         "category": "Handoff Bundles",
-        "description": "Return the text and the artifacts of a handoff bundle.",
+        "description": "Return the text of a handoff bundle.",
         "parameters": {
             "bundle_id": "Bundle ID (required)",
         },
@@ -282,7 +283,7 @@ HELP_TEXTS: dict[str, dict[str, Any]] = {
                 "args": {
                     "name": "release-gate",
                     "description": "Test cases for releases",
-                    "source_path": "tests\\fixtures\\benchmark_corpus.json",
+                    "source_path": "tests/fixtures/benchmark_corpus.json",
                 },
             }
         ],

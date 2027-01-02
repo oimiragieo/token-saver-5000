@@ -53,6 +53,7 @@ async def _read(context, query):
         "file_id": "doc1",
         "selection_mode": "query_guided",
         "query": query,
+        "cache_stable_prefix": True,
     }
     with patch("src.handlers.compression_handlers_read.validate_file_id"):
         result = await ch.handle_read_skeleton(context, args)
@@ -91,7 +92,7 @@ class TestCacheStablePrefixContract:
     async def test_baseline_mode_path_is_unchanged(self):
         """In the baseline mode the prefix is the skeleton itself."""
         context, _ = _context()
-        args = {"file_id": "doc1", "selection_mode": "baseline"}
+        args = {"file_id": "doc1", "selection_mode": "baseline", "cache_stable_prefix": True}
 
         with patch("src.handlers.compression_handlers_read.validate_file_id"):
             result = await ch.handle_read_skeleton(context, args)
@@ -138,6 +139,7 @@ class TestCacheStablePrefixContractRealCompressor:
                 context,
                 {
                     "file_id": "real_cache_doc",
+                    "cache_stable_prefix": True,
                     "selection_mode": "query_guided",
                     "query": "how do refresh tokens get rotated",
                 },
@@ -146,6 +148,7 @@ class TestCacheStablePrefixContractRealCompressor:
                 context,
                 {
                     "file_id": "real_cache_doc",
+                    "cache_stable_prefix": True,
                     "selection_mode": "query_guided",
                     "query": "what does the audit log record for compliance",
                 },

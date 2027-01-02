@@ -143,6 +143,7 @@ def distill_handoff_bundle(
         visible_file_id,
         skeleton.skeleton_text,
     )
+    del context_block["cache_stable_prefix"]  # The artifact already contains the skeleton.
     artifact = {
         "bundle_version": "1.0",
         "bundle_id": bundle_id,
@@ -154,7 +155,6 @@ def distill_handoff_bundle(
         "metadata": deepcopy(metadata or {}),
         "skeleton": {
             "text": skeleton.skeleton_text,
-            "cache_stable_prefix": skeleton.skeleton_text,
             "total_nodes": skeleton.total_nodes,
             "total_tokens": skeleton.total_tokens,
             "skeleton_tokens": skeleton.skeleton_tokens,

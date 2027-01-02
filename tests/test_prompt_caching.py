@@ -214,12 +214,17 @@ class TestSkeletonQueryPlacement:
 
         context = {"compressor": compressor, "sync_manager": SimpleNamespace(file_metadata={})}
 
-        baseline = json.loads(await handle_read_skeleton(context, {"file_id": "cache_doc"}))
+        baseline = json.loads(
+            await handle_read_skeleton(
+                context, {"file_id": "cache_doc", "cache_stable_prefix": True}
+            )
+        )
         query_one = json.loads(
             await handle_read_skeleton(
                 context,
                 {
                     "file_id": "cache_doc",
+                    "cache_stable_prefix": True,
                     "selection_mode": "query_guided",
                     "query": "refresh token rotation",
                 },
@@ -230,6 +235,7 @@ class TestSkeletonQueryPlacement:
                 context,
                 {
                     "file_id": "cache_doc",
+                    "cache_stable_prefix": True,
                     "selection_mode": "query_guided",
                     "query": "audit compliance actions",
                 },

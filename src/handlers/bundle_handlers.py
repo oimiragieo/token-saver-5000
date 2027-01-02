@@ -87,6 +87,9 @@ async def handle_create_handoff_bundle(context: dict[str, Any], args: dict[str, 
             metadata=args.get("metadata") or {},
             created_at=args.get("created_at"),
         )
+    # The caller reads the content later with get_handoff_bundle or replay_handoff_bundle.
+    for content in ("artifact", "artifact_toon", "replay_text"):
+        del bundle[content]
     bundle["token_estimate"] = payload["token_estimate"]
     return json.dumps({"status": "success", "bundle": bundle}, indent=2)
 
@@ -111,6 +114,13 @@ async def handle_get_handoff_bundle(context: dict[str, Any], args: dict[str, Any
         raise ValueError("get_handoff_bundle requires a non-empty 'bundle_id'")
     with observe.trace("handoff_bundle.get", bundle_id=bundle_id, **_scope_kwargs(args)):
         bundle = _registry(context).get_bundle(bundle_id, **_scope_kwargs(args))
+    # replay_handoff_bundle returns the text.
+    del bundle["replay_text"]
+    if args.get("format", "json") == "toon":
+        del bundle["artifact"]
+    else:
+        del bundle["artifact_toon"]
+        bundle["artifact"].pop("replay_text", None)
     return json.dumps({"status": "success", "bundle": bundle}, indent=2)
 
 

@@ -192,7 +192,7 @@ async def test_read_and_search_runtime_outputs_match_canonical_contracts():
     read_payload = json.loads(
         await compression_handlers.handle_read_skeleton(
             context,
-            {"file_id": "phase0_doc"},
+            {"file_id": "phase0_doc", "cache_stable_prefix": True, "node_map": True},
         )
     )
     assert {

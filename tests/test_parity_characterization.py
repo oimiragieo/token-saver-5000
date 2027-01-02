@@ -33,7 +33,7 @@ async def test_core_compression_flow_characterization(
     skeleton_payload = json.loads(
         await compression_handlers.handle_read_skeleton(
             context,
-            {"file_id": document["file_id"]},
+            {"file_id": document["file_id"], "cache_stable_prefix": True, "node_map": True},
         )
     )
 
@@ -94,7 +94,7 @@ async def test_query_guided_read_uses_baseline_cache_prefix(
     baseline_payload = json.loads(
         await compression_handlers.handle_read_skeleton(
             context,
-            {"file_id": document["file_id"]},
+            {"file_id": document["file_id"], "cache_stable_prefix": True, "node_map": True},
         )
     )
     query_payload = json.loads(
@@ -104,6 +104,7 @@ async def test_query_guided_read_uses_baseline_cache_prefix(
                 "file_id": document["file_id"],
                 "selection_mode": "query_guided",
                 "query": document["query"],
+                "cache_stable_prefix": True,
             },
         )
     )
