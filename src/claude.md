@@ -1601,6 +1601,7 @@ Event journal of a session, from which its state is restored after a conversatio
 | `def` | `default_journal_dir` |
 | `class` | `JournalEvent` |
 | `class` | `SessionSummary` |
+| `def` | `_journal_file_name` |
 | `class` | `SessionJournal` |
 
 #### `setup_cli.py`
@@ -1875,6 +1876,9 @@ Checks of tool arguments that run before the handlers.
 | Kind | Name |
 |------|------|
 | `def` | `_register` |
+| `def` | `clean_arguments` |
+| `def` | `_clean_value` |
+| `def` | `_valid_text` |
 | `def` | `validate_tool_input` |
 | `def` | `_validate_search` |
 | `def` | `_validate_ingest` |

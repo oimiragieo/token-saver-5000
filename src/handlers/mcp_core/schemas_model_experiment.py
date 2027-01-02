@@ -267,11 +267,15 @@ EXPERIMENT_TOOLS: list = [
                 "similarity_threshold": {
                     "type": "number",
                     "description": "Optional similarity threshold (default: 0.75)",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.75,
                 },
                 "skeleton_ratio": {
                     "type": "number",
                     "description": "Optional skeleton ratio (default: 0.2)",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
                     "default": 0.2,
                 },
                 "baseline_run_id": {

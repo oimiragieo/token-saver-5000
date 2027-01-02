@@ -5053,6 +5053,21 @@ Token counts of skeletons, fidelity levels and searches on small synthetic docum
 | `class` | `TestSCARTokenSavings` |
 | `class` | `TestEndToEndSavings` |
 
+#### `test_tool_arguments.py`
+
+Values that JSON allows, but that cannot be stored or used in a calculation.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_text_is_valid_after_cleaning` |
+| `def` | `test_numbers_that_cannot_be_used_are_reported` |
+| `def` | `test_deeply_nested_values_are_reported` |
+| `def` | `call` |
+| `def` | `test_a_cut_message_does_not_make_the_conversation_unusable` |
+| `def` | `test_a_huge_number_does_not_make_the_budget_unusable` |
+| `def` | `test_ratios_outside_their_range_are_refused` |
+| `def` | `test_a_session_id_can_be_longer_than_a_file_name` |
+
 #### `test_tool_call_metrics.py`
 
 Every tool call must appear in the metrics, including the calls that fail.

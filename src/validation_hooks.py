@@ -1,5 +1,6 @@
 """Checks of tool arguments that run before the handlers."""
 
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -20,6 +21,47 @@ def _register(tool_name: str):
         return func
 
     return decorator
+
+
+def clean_arguments(args: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Return the arguments with valid text, and the errors in their numbers.
+
+    JSON allows values that later steps cannot store or calculate with. Half of an emoji, which is
+    the result of cutting a text in JavaScript, becomes the replacement character U+FFFD.
+    """
+    cleaned: dict[str, Any] = {}
+    errors = []
+    for name, value in args.items():
+        try:
+            cleaned[name] = _clean_value(value)
+        except RecursionError:
+            errors.append(f"{name} is nested too deeply")
+        except ValueError as error:
+            errors.append(f"{name} {error}")
+    return cleaned, errors
+
+
+def _clean_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return _valid_text(value)
+    if isinstance(value, dict):
+        return {_clean_value(key): _clean_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clean_value(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("must contain only finite numbers")
+    if isinstance(value, int) and abs(value) >= 2**64:
+        raise ValueError("contains a number with more than 64 bits")
+    return value
+
+
+def _valid_text(text: str) -> str:
+    """Replace surrogates that are not part of a pair."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text
 
 
 def validate_tool_input(tool_name: str, args: dict[str, Any]) -> list[str]:

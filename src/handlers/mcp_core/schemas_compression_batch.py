@@ -232,6 +232,8 @@ COMPRESSION_BATCH_TOOLS: list = [
                 "keep_ratio": {
                     "type": "number",
                     "description": "Fraction of nodes to keep (0.0-1.0)",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.5,
                 },
                 **SCOPE_PROPERTIES,
@@ -339,7 +341,9 @@ COMPRESSION_BATCH_TOOLS: list = [
                 },
                 "target_ratio": {
                     "type": "number",
-                    "description": "Length of the result as a fraction of the original",
+                    "description": "Length of the result as a fraction of the original (0.0-1.0)",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.5,
                 },
                 "preserve_keywords": {

@@ -346,7 +346,7 @@ Returns a system instruction and a user prompt that ask a language model to shor
 | --- | --- | --- | --- | --- |
 | `doc_id` | string | No |  | Identifier of a stored document |
 | `text` | string | No |  | Text to shorten |
-| `target_ratio` | number | No | `0.5` | Target length as a share of the original |
+| `target_ratio` | number | No | `0.5` | Target length as a share of the original, 0 to 1 |
 | `preserve_keywords` | array of strings | No |  | Keywords to keep |
 
 ### `get_compression_presets`

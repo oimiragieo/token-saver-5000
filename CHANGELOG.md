@@ -8,6 +8,8 @@ version.
 
 ### Changed
 
+- `prune_by_relevance`, `generate_rewrite_prompt` and `run_experiment` refuse ratios and thresholds outside
+  the range from 0 to 1.
 - **Results without repeated content.** `read_skeleton` returned the skeleton twice and a summary of
   each node in addition, so that a result could be as long as the document. It now returns
   `cache_stable_prefix` and `node_map` only if the arguments of the same name are true, and
@@ -62,6 +64,9 @@ version.
 
 ### Fixed
 
+- A message that ends in half of an emoji, or a number with more than 64 bits, no longer makes a
+  conversation, the knowledge index or a budget unusable. The text is repaired, and the number is refused.
+- Session IDs can be longer than a file name.
 - Text files with a byte order mark are read correctly, also in UTF-16, which PowerShell writes.
   `detect_dead_code` no longer reports a module as unused if the file that imports it starts with such a
   mark. Filter rules in such a file are used.
