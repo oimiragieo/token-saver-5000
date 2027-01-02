@@ -25,8 +25,8 @@ The summaries are extracted from the text. The server does not call a language m
 | Strategy | Behavior |
 | --- | --- |
 | `fixed` | Splits Markdown at second-level and third-level headings. Other text is split at paragraphs and sentences. The target size is 512 tokens. A section that is much larger is split again at paragraphs |
-| `semantic` | Places a boundary where the similarity between neighboring paragraphs drops. Used for texts with at least 400 tokens and three paragraphs |
-| `auto` (default) | Uses `fixed` for Markdown with headings and `semantic` for other text |
+| `semantic` | Places a boundary where the similarity between neighboring paragraphs drops. If this gives more nodes than `fixed`, the nodes of `fixed` are used, because every node makes the skeleton longer |
+| `auto` (default) | Uses `fixed` for Markdown with headings and lists, and for texts with fewer than 400 tokens or three paragraphs. Uses `semantic` for other text |
 
 The text of a node is an exact part of the document, with its indentation and line breaks. Only whitespace is left out between two nodes. If a node does not start with a heading, search also compares the query with the heading of its section.
 
