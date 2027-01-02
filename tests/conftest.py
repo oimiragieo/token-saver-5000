@@ -1,14 +1,23 @@
 """Shared fixtures: compressors, handler contexts, sample documents and temporary files.
 
-Rate limiters and other shared state are reset between the tests.
+Rate limiters and other shared state are reset between the tests. The data directory is a temporary
+one, so that tests do not read or change the documents in the checkout.
 """
 
 import json
+import os
 import sys
 import tempfile
 import threading
 from pathlib import Path
 import pytest
+
+# Some modules create their stores during the import, so this must come before the other imports.
+if not os.environ.get("GOTCONTEXT_DATA_DIR"):
+    _DATA_DIRECTORY = tempfile.TemporaryDirectory(
+        prefix="gotcontext-tests-", ignore_cleanup_errors=True
+    )
+    os.environ["GOTCONTEXT_DATA_DIR"] = _DATA_DIRECTORY.name
 
 from src.semantic_compressor import SemanticCompressor
 from src.resource_manager import ResourceManager
