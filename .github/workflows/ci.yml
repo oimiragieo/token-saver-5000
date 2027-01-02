@@ -142,6 +142,13 @@ jobs:
         run: |
           pytest -q -o addopts="" tests/test_health.py tests/test_server_aliases.py tests/test_mcp_packaging.py tests/test_url_fetcher_deadline.py::test_completed_child_external_cancel_race_keeps_cancel
 
+      - name: Storage tests with ChromaDB
+        # The other jobs do not install this optional package, so they skip its tests.
+        run: |
+          pip install -e ".[chromadb]"
+          python -c "from src.persistence import CHROMADB_AVAILABLE; assert CHROMADB_AVAILABLE"
+          pytest -q -o addopts="" tests/test_persistence_chroma.py tests/test_persistence.py tests/test_persistence_recovery.py tests/test_scoped_persistence_security.py tests/test_scoped_storage_upgrade.py tests/test_migrate_pickle.py
+
   package-validation:
     name: Package Validation
     needs: quality-gate

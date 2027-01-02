@@ -61,7 +61,7 @@ To use another Sentence Transformers model, set `DEFAULT_TEXT_MODEL`. When a sto
 
 ### Storage backend
 
-Documents are stored as JSON files. When the `chromadb` package is installed, the server stores their text and embeddings in ChromaDB. Do not change the backend of an existing data directory, because documents are not converted. To change it, use an empty directory and ingest the documents again.
+Documents are stored as JSON files. When the `chromadb` package is installed, the server stores their text and embeddings in ChromaDB. Existing JSON documents stay available and move to ChromaDB when they are saved again. Documents in ChromaDB are not available while the package is not installed. Back up the data directory before you change the backend.
 
 ## Limits
 

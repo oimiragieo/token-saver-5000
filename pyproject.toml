@@ -63,7 +63,7 @@ token-saver-stats = "src.savings_dashboard:main"
 [project.optional-dependencies]
 # Vector storage. Without it, or with Python 3.13 and later, documents are stored as JSON files.
 chromadb = [
-    "chromadb>=0.4.0",
+    "chromadb>=1.0.0",
 ]
 # Embeddings on the CPU without PyTorch
 onnx = [
@@ -93,7 +93,7 @@ observability = [
 ]
 # All optional features, for Python 3.10 to 3.12
 all = [
-    "chromadb>=0.4.0",
+    "chromadb>=1.0.0",
     "onnxruntime>=1.16.0",
     "optimum-onnx[onnxruntime]>=0.1.0,<1",
     "pyvis>=0.3.2",

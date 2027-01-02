@@ -431,9 +431,9 @@ def test_chroma_retirement_retry_preserves_json_names_and_prevents_resurrection(
 
         patch.setattr(pm.chroma_client, "delete_collection", unavailable)
         assert pm.save_document("draft", _make_chunks("draft", "current"), {}, {})
-    assert pm.list_documents() == ["draft"]
+    assert pm.list_documents() == ["draft", "draft_graph"]
     assert pm.delete_document("draft")
     assert pm.load_document("draft") is None
-    assert not pm.list_documents()
+    assert pm.list_documents() == ["draft_graph"]
     pm.use_chromadb = False
     assert pm.load_document("draft_graph")["chunks"]["draft_graph_0"].text == "separate"
