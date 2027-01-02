@@ -14,6 +14,7 @@ from src.ace_framework import (
     ACEReflector,
     ACECurator,
     ACEFramework,
+    _is_same_guideline,
 )
 from src.embeddings import EmbeddingManager
 from src.similarity import cosine_similarity
@@ -704,3 +705,16 @@ def test_deduplication_prevents_bloat(embedding_manager):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("Verwende den Cache.", "Verwende den Cache nicht."),
+        ("Используйте кэш для запросов.", "Отключите кэш для запросов."),
+        ("始终使用缓存", "始终不使用缓存"),
+    ],
+)
+def test_guidelines_in_other_languages_are_not_merged_if_they_can_contradict(first, second):
+    bullets = [ACEBullet(text, BulletType.CONSTRAINT, None) for text in (first, second)]
+    assert not _is_same_guideline(*bullets)

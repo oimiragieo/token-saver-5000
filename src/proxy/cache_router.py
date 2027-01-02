@@ -24,11 +24,11 @@ import hashlib
 import heapq
 import json
 import math
-import re
 from collections import Counter
 from typing import Any
 from collections.abc import Iterable
 
+from ..word_split import split_words
 from .schema_compressor import compact_schema_l0, validate_tool_arguments
 from .schema_levels import RouterPolicy
 
@@ -77,11 +77,9 @@ INTERNAL_ROUTER_SCHEMA: dict[str, Any] = {
     },
 }
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
-
 
 def _tokenize(text: str) -> list[str]:
-    return _TOKEN_RE.findall(text.lower().replace("_", " ").replace("-", " "))
+    return split_words(text.replace("_", " "))
 
 
 def _tool_document_tokens(tool: dict[str, Any]) -> list[str]:

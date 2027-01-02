@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 
+from .word_split import split_words
+
 # Terms of at least this length also match words that start with the same characters. With a lower
 # value, "python" would match "pythonic", which is a different word.
 _BM25_PREFIX_MATCH_MIN_LEN = 8
@@ -12,11 +14,6 @@ _BM25_PREFIX_MATCH_MIN_LEN = 8
 # Common default parameters of BM25Okapi.
 _BM25_K1 = 1.5
 _BM25_B = 0.75
-
-
-def bm25_tokenize(text: str) -> list[str]:
-    """Return the lowercase words of a text. Digits and underscores are part of a word."""
-    return re.findall(r"[a-z0-9_]+", text.lower())
 
 
 def bm25_idf(term: str, tokenized_docs: list[list[str]]) -> float:
@@ -101,11 +98,11 @@ def bm25_top1_is_discriminative(
     """
     if top1_score >= score_floor:
         return True
-    query_terms = bm25_tokenize(query)
+    query_terms = split_words(query)
     if not query_terms:
         return False
-    tokenized_docs = [bm25_tokenize(t) for t in all_candidate_texts]
-    top1_tokens = bm25_tokenize(top1_text)
+    tokenized_docs = [split_words(t) for t in all_candidate_texts]
+    top1_tokens = split_words(top1_text)
     # Use the same matching as bm25_scores, where a long term also matches by prefix.
     return any(
         bm25_term_freq_with_stemming(term, top1_tokens) > 0
@@ -131,11 +128,11 @@ def bm25_scores(
     Returns:
         The scores in the order of ``texts``. A score is 0 when no query term matches.
     """
-    query_terms = bm25_tokenize(query)
+    query_terms = split_words(query)
     if not query_terms or not texts:
         return [0.0] * len(texts)
 
-    tokenized_docs = [bm25_tokenize(t) for t in texts]
+    tokenized_docs = [split_words(t) for t in texts]
     avgdl = sum(len(doc) for doc in tokenized_docs) / max(1, len(tokenized_docs))
     scores: list[float] = []
 

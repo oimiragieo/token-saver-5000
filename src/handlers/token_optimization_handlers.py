@@ -685,7 +685,12 @@ def _number(args: dict[str, Any], name: str, default: float, low: float, high: f
 
 async def handle_calculate_roi(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Estimate the monthly cost of input tokens with and without compression."""
-    from ..cli_benchmark.pricing import PRICING, PRO_PLAN_PRICE, get_model_rates
+    from ..cli_benchmark.pricing import (
+        PRO_PLAN_PRICE,
+        get_model_rates,
+        is_known_model,
+        list_priced_models,
+    )
 
     model = args.get("model", "claude-sonnet-4-6")
     tokens_per_day = _number(args, "tokens_per_day", 500_000, 0, 1e15)
@@ -693,7 +698,7 @@ async def handle_calculate_roi(context: dict[str, Any], args: dict[str, Any]) ->
     compression_ratio = _number(args, "compression_ratio", _DEFAULT_COMPRESSION_RATIO, 0, 1)
 
     rates = get_model_rates(model)
-    input_rate = rates.get("input", 0)  # per million tokens
+    input_rate = rates["input"]  # per million tokens
 
     working_days = 22
     monthly_tokens = tokens_per_day * working_days * team_size
@@ -713,8 +718,6 @@ async def handle_calculate_roi(context: dict[str, Any], args: dict[str, Any]) ->
         payback_days = math.ceil(pro_plan_cost / (dollars_saved / working_days))
         payback = f"The savings cover the price of the plan after {payback_days} working days."
 
-    available_models = sorted(PRICING.keys() - {"default"})
-
     comparison = (
         f"Without compression: ${cost_without:,.2f} per month\n"
         f"With compression:    ${cost_with:,.2f} per month "
@@ -729,6 +732,8 @@ async def handle_calculate_roi(context: dict[str, Any], args: dict[str, Any]) ->
         {
             "status": "success",
             "model": model,
+            "price_per_million_tokens": input_rate,
+            "price_is_known": is_known_model(model),
             "tokens_per_day": tokens_per_day,
             "team_size": team_size,
             "compression_ratio": compression_ratio,
@@ -742,7 +747,7 @@ async def handle_calculate_roi(context: dict[str, Any], args: dict[str, Any]) ->
             "roi_multiplier": round(roi_multiplier, 1),
             "payback_working_days": payback_days,
             "comparison": comparison,
-            "available_models": available_models,
+            "available_models": list_priced_models(),
         }
     )
 

@@ -2,10 +2,10 @@
 
 import asyncio
 import glob
-import re
 from pathlib import Path as _Path
 from typing import Any
 
+from ..word_split import split_words
 from .compression_handlers_common import HandlerContext, json, logger
 
 _SOURCE_PATTERNS = ("*.py", "*.js", "*.ts")
@@ -45,7 +45,7 @@ def _select_source_files(
         }
     )
     result: dict[str, Any] = {"files_found": len(files), "selected_files": files[:max_files]}
-    query_words = set(re.findall(r"\w+", (query or "").lower()))
+    query_words = set(split_words(query or ""))
     if query_words:
         counts = {
             path: _count_query_words(path, directory, query_words, path_validator) for path in files

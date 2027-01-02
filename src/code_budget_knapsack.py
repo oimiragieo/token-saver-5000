@@ -384,7 +384,7 @@ def partition_ast_blocks(source_code: str, query: str = "") -> list[CodeBlockIte
 
     try:
         tree = ast.parse(source_code)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, RecursionError, MemoryError, ValueError):
         chunk_size = 10
         for start in range(1, len(lines) + 1, chunk_size):
             end = min(len(lines), start + chunk_size - 1)

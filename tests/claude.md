@@ -195,6 +195,7 @@ Unit tests for the ACE framework.
 | `def` | `test_framework_iterative_improvement` |
 | `def` | `test_full_ace_workflow` |
 | `def` | `test_deduplication_prevents_bloat` |
+| `def` | `test_guidelines_in_other_languages_are_not_merged_if_they_can_contradict` |
 
 #### `test_ace_handlers.py`
 
@@ -579,6 +580,7 @@ Tests for the ROI calculator, the budget monitor and the team export.
 | Kind | Name |
 |------|------|
 | `async def` | `test_calculate_roi_defaults` |
+| `async def` | `test_calculate_roi_says_when_the_price_of_a_model_is_unknown` |
 | `async def` | `test_calculate_roi_custom_params` |
 | `async def` | `test_calculate_roi_reports_when_savings_cover_the_price` |
 | `async def` | `test_calculate_roi_rejects_values_out_of_range` |
@@ -924,6 +926,8 @@ Tests for the cli_benchmark package. They make no API calls.
 | `class` | `TestProjectScaffold` |
 | `class` | `TestRunBenchmarkDryRun` |
 | `def` | `test_compressed_size_is_counted_in_tokens_like_the_original` |
+| `def` | `test_other_spellings_of_a_model_have_its_prices` |
+| `def` | `test_models_with_a_provider_profile_have_their_own_prices` |
 
 #### `test_cli_output_filters.py`
 
@@ -1117,6 +1121,7 @@ Tests for the control-flow and data-flow summary of a function and the check of 
 | `def` | `test_functions_inside_compound_statements_are_compared` |
 | `def` | `test_code_after_a_block_that_suppresses_exceptions_can_run` |
 | `def` | `test_unreachable_code_is_found_in_every_exception_handler` |
+| `def` | `test_code_that_is_nested_too_deeply_gives_no_server_error` |
 
 #### `test_code_graph_memory_bound.py`
 
@@ -5300,6 +5305,16 @@ Optional modules in the compression pipeline and in the tools, and the texts of 
 | `class` | `TestIntraDocRepetition` |
 | `class` | `TestQueryAdaptive` |
 | `class` | `TestWorkflowGuidance` |
+
+#### `test_word_split.py`
+
+Words of texts in different scripts, and the functions that compare them.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_words_of_every_script` |
+| `def` | `test_the_keyword_search_finds_words_of_every_script` |
+| `def` | `test_frequent_topics_contain_words_of_every_script` |
 
 ---
 

@@ -198,7 +198,6 @@ BM25 keyword scores, and the test for queries that benefit from them.
 
 | Kind | Name |
 |------|------|
-| `def` | `bm25_tokenize` |
 | `def` | `bm25_idf` |
 | `def` | `bm25_term_freq_with_stemming` |
 | `def` | `_query_has_quoted_phrase` |
@@ -1060,7 +1059,6 @@ Memories that a client stores, searches and deletes explicitly.
 | `def` | `_utc_now` |
 | `def` | `_scope_request` |
 | `def` | `_scope_matches` |
-| `def` | `split_words` |
 | `class` | `MemoryEntry` |
 | `class` | `MemoryAPI` |
 
@@ -1860,6 +1858,14 @@ Version history of ingested documents.
 |------|------|
 | `class` | `DocumentVersion` |
 | `class` | `VersionManager` |
+
+#### `word_split.py`
+
+Division of text into words, for every script.
+
+| Kind | Name |
+|------|------|
+| `def` | `split_words` |
 
 ---
 

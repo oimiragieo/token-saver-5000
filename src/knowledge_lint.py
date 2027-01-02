@@ -19,7 +19,8 @@ if sys.version_info >= (3, 11):
 else:
     UTC = timezone.utc
 
-from .memory_api import MemoryAPI, split_words
+from .memory_api import MemoryAPI
+from .word_split import split_words
 
 # Texts of this length or more are compared by words, because a comparison by characters is slow.
 _LONG_TEXT_CHARACTERS = 200

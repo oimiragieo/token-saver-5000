@@ -909,3 +909,26 @@ def test_compressed_size_is_counted_in_tokens_like_the_original():
     result = compress_text(text, refine=True)
     assert result.original_tokens == count_tokens(text)
     assert result.compressed_tokens == count_tokens(result.compressed_text)
+
+
+@pytest.mark.parametrize(
+    ("spelling", "listed"),
+    [("claude-opus-4.8", "claude-opus-4-8"), ("claude-sonnet-4.6", "claude-sonnet-4-6")],
+)
+def test_other_spellings_of_a_model_have_its_prices(spelling, listed):
+    from src.cli_benchmark.pricing import PRICING, compute_cost, get_model_rates
+
+    assert get_model_rates(spelling) == PRICING[listed]
+    assert compute_cost(spelling, 1_000_000, 0) == PRICING[listed]["input"]
+
+
+def test_models_with_a_provider_profile_have_their_own_prices():
+    from src.cli_benchmark.pricing import get_model_rates, is_known_model, list_priced_models
+    from src.provider_profiles import list_provider_profiles
+
+    models = list_priced_models()
+    assert "default" not in models and len(models) == len(set(models))
+    for profile in list_provider_profiles():
+        assert is_known_model(profile["model"])
+        assert get_model_rates(profile["model"])["input"] == profile["input_cost_per_million"]
+    assert not is_known_model("unknown-model") and not is_known_model("default")

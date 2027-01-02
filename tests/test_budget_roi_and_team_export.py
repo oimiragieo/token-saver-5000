@@ -28,7 +28,17 @@ async def test_calculate_roi_defaults():
     assert result["dollars_saved_monthly"] > 0
     assert result["roi_multiplier"] > 0
     assert "comparison" in result
-    assert "available_models" in result
+    assert result["model"] in result["available_models"]
+    assert result["price_is_known"] is True
+
+
+@pytest.mark.asyncio
+async def test_calculate_roi_says_when_the_price_of_a_model_is_unknown():
+    from src.handlers.token_optimization_handlers import handle_calculate_roi
+
+    result = json.loads(await handle_calculate_roi({}, {"model": "unknown-model"}))
+    assert result["price_is_known"] is False
+    assert result["price_per_million_tokens"] == 3.0
 
 
 @pytest.mark.asyncio

@@ -15,7 +15,8 @@ from typing import Any
 
 from .account_registry import full_scope, scope_directory
 from .data_dir import data_path
-from .memory_api import MemoryAPI, split_words
+from .memory_api import MemoryAPI
+from .word_split import split_words
 
 _MAX_FILE_NAME_CHARACTERS = 60  # A character can need four bytes, and file systems allow 255.
 

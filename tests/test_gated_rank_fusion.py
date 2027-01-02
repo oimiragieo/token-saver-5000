@@ -22,10 +22,10 @@ from src.bm25_utils import (
     _query_has_quoted_phrase,
     bm25_idf,
     bm25_scores,
-    bm25_tokenize,
     bm25_top1_is_discriminative,
     query_has_lexical_shape,
 )
+from src.word_split import split_words
 
 
 class TestQueryHasLexicalShape:
@@ -137,7 +137,7 @@ class TestBm25Top1IsDiscriminative:
         )
         assert result is False
 
-        tokenized = [bm25_tokenize(t) for t in self._CANDIDATE_TEXTS]
+        tokenized = [split_words(t) for t in self._CANDIDATE_TEXTS]
         idf_calling = bm25_idf("calling", tokenized)
         assert idf_calling < 0.8, f"expected low IDF for a near-universal term, got {idf_calling}"
 
@@ -154,7 +154,7 @@ class TestBm25Top1IsDiscriminative:
         )
         assert result is True
 
-        tokenized = [bm25_tokenize(t) for t in self._CANDIDATE_TEXTS]
+        tokenized = [split_words(t) for t in self._CANDIDATE_TEXTS]
         idf_invalidation = bm25_idf("invalidation", tokenized)
         assert (
             idf_invalidation >= 0.8
@@ -185,7 +185,7 @@ class TestBm25Top1IsDiscriminative:
 
     def test_idf_formula_matches_bm25_idf_directly(self) -> None:
         """The IDF is log(1 + (n - df + 0.5) / (df + 0.5))."""
-        tokenized_docs = [bm25_tokenize(t) for t in self._CANDIDATE_TEXTS]
+        tokenized_docs = [split_words(t) for t in self._CANDIDATE_TEXTS]
         n = len(tokenized_docs)
         df = sum(1 for doc in tokenized_docs if "invalidation" in doc)
         expected = math.log(1 + (n - df + 0.5) / (df + 0.5))
@@ -215,7 +215,7 @@ class TestGateUsesPrefixMatchingOfBm25Scorer:
         gold_text = self._CANDIDATE_TEXTS[0]
 
         # "authentication" does not occur literally in gold_text.
-        assert "authentication" not in bm25_tokenize(gold_text)
+        assert "authentication" not in split_words(gold_text)
         # BM25 scores gold_text above zero because of the common prefix.
         assert bm25_scores(query, [gold_text])[0] > 0.0
 

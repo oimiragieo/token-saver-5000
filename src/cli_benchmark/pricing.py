@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..provider_profiles import get_provider_profile, list_provider_profiles
+
 # Monthly price in USD of one seat of the hosted Pro plan, for comparison in reports.
 PRO_PLAN_PRICE = 49.0
 
@@ -45,7 +47,7 @@ def compute_cost(
     cache_read_tokens: int = 0,
 ) -> float:
     """Return the cost in USD of the given token counts."""
-    rates = PRICING.get(model, PRICING["default"])
+    rates = get_model_rates(model)
     cost = (
         input_tokens * rates["input"]
         + output_tokens * rates["output"]
@@ -56,4 +58,27 @@ def compute_cost(
 
 def get_model_rates(model: str) -> dict[str, float]:
     """Return the prices of a model, or the default prices for an unknown model."""
-    return PRICING.get(model, PRICING["default"])
+    if model in PRICING:
+        return PRICING[model]
+    try:
+        profile = get_provider_profile(model)
+    except ValueError:
+        return PRICING["default"]
+    return {
+        "input": profile.input_cost_per_million,
+        "output": profile.output_cost_per_million,
+        "cache_read": profile.cached_input_cost_per_million,
+    }
+
+
+def is_known_model(model: str) -> bool:
+    """Return whether the prices of a model are known."""
+    return model != "default" and get_model_rates(model) is not PRICING["default"]
+
+
+def list_priced_models() -> list[str]:
+    """Return the names of the models with known prices, without other spellings of a name."""
+    names = PRICING.keys() - {"default"}
+    spellings = {name.replace(".", "-") for name in names}
+    profiles = {profile["model"] for profile in list_provider_profiles()}
+    return sorted(names | {name for name in profiles if name.replace(".", "-") not in spellings})

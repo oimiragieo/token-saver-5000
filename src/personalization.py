@@ -6,6 +6,8 @@ import re
 from collections import Counter
 from typing import Any
 
+from .word_split import split_words
+
 _PREFERENCE_PATTERNS = (
     re.compile(r"\bprefer\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
     re.compile(r"\balways\s+use\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
@@ -17,7 +19,6 @@ _REJECTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_\-]+")
 _STOPWORDS = {
     "about",
     "after",
@@ -76,10 +77,9 @@ def _extract_preferences(text: str) -> list[str]:
 def _extract_topics(texts: list[str], limit: int = 5) -> list[str]:
     counts: Counter[str] = Counter()
     for text in texts:
-        for word in _WORD_RE.findall(text.lower()):
-            if len(word) < 4 or word in _STOPWORDS:
-                continue
-            counts[word] += 1
+        for word in split_words(text):
+            if len(word) >= 4 and word not in _STOPWORDS and not word[0].isdigit():
+                counts[word] += 1
     return [topic for topic, _ in counts.most_common(limit)]
 
 

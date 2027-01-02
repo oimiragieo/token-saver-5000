@@ -78,7 +78,7 @@ def _extract_imports(code: str, package: tuple[str, ...] = ()) -> set[str]:
     """
     try:
         tree = ast.parse(code)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, RecursionError, MemoryError, ValueError):
         return _extract_imports_from_text(code)
 
     modules: set[str] = set()

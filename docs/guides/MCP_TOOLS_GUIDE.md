@@ -824,7 +824,7 @@ Returns tokens, compression ratios and estimated cost for the session, for each 
 
 ### `calculate_roi`
 
-Estimates monthly cost with and without compression for 22 working days, from the values you supply. The result includes the price of the hosted product and is not based on measured usage. `payback_working_days` is null when the savings are lower than this price.
+Estimates monthly cost with and without compression for 22 working days, from the values you supply. The result includes the price of the hosted product and is not based on measured usage. `payback_working_days` is null when the savings are lower than this price. `price_is_known` is false for a model without a known price. The estimate then uses $3 per million input tokens.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

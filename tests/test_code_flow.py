@@ -344,3 +344,22 @@ def read(path):
         log(path)
 """
     assert extract_code_flow(code)["read"].unreachable_lines == [9]
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError])
+def test_code_that_is_nested_too_deeply_gives_no_server_error(monkeypatch, tmp_path, error):
+    """The parser of Python raises these errors, depending on its version."""
+    from src.code_budget_knapsack import compress_code_with_knapsack
+    from src.dead_code_detector import detect_dead_files
+
+    def parse(*_args, **_kwargs):
+        raise error
+
+    (tmp_path / "a.py").write_text("import b\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr("ast.parse", parse)
+
+    with pytest.raises(ValueError, match="nested too deeply"):
+        extract_code_flow("x = 1")
+    assert compress_code_with_knapsack("x = 1\n", budget_tokens=100).reconstructed_code
+    assert detect_dead_files(str(tmp_path)).total_files == 2

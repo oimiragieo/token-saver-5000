@@ -300,6 +300,8 @@ def extract_code_flow(source_code: str) -> dict[str, FunctionFlowSummary]:
         tree = ast.parse(source_code)
     except SyntaxError as exc:
         raise ValueError(f"Invalid Python syntax: {exc}") from exc
+    except (RecursionError, MemoryError) as exc:
+        raise ValueError("The code is nested too deeply") from exc
 
     summaries: dict[str, FunctionFlowSummary] = {}
     _walk_functions(tree.body, "", summaries)

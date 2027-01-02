@@ -193,6 +193,12 @@ version.
 - **`file_url`** tries the other addresses of a host if one does not accept a connection, IPv4 first. It
   reads the encoding that an HTML or XML page names itself.
 - Scans of large directories and searches in code do not block other calls.
+- **Other languages than English:** the keyword search, the tool search of the proxy, `compress_codebase`
+  and the topics of user profiles find words in every script. Playbooks keep guidelines that could
+  contradict each other in another language.
+- Cost estimates know all models that have a provider profile, and other spellings such as
+  `claude-opus-4.8`. `calculate_roi` returns `price_is_known`.
+- Python code that is nested too deeply for the parser gives no server error.
 - Prometheus reads the metrics of the Kubernetes pod once and not twice.
 - The scripts of the compression skill compare words in every script and keep JSON input as JSON.
 - `refresh_document` keeps the connector of a document.

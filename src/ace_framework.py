@@ -26,10 +26,11 @@ logger = logging.getLogger(__name__)
 # Cosine similarity above which two bullets can be duplicates
 DEDUPLICATION_THRESHOLD = 0.85
 
-# English words that can reverse a guideline. One word of each pair is enough, for example "never"
-# and not "always".
+# Words that can reverse a guideline. One word of each pair is enough, for example "never" and not
+# "always". For other languages than English, only the most common negations are listed.
 _REVERSING_WORD_RE = re.compile(
     r"^(?:never|not|no|nor|cannot|\w+n['’]t|without|only|rarely|except|unless|after|less|fewer"
+    r"|nicht|kein\w*|nie|niemals|ohne|pas|jamais|sans|nunca|sin|sem|senza|niet|geen|nooit"
     r"|(?:avoid|ban|block|decreas|delet|disabl|disallow|exclud|fail|forbid|ignor|lower|prohibit"
     r"|reduc|refus|reject|remov|skip|stop)\w*|den(?:y|ied))"
 )
@@ -517,7 +518,8 @@ def _is_same_guideline(a: ACEBullet, b: ACEBullet) -> bool:
 
     Embeddings of opposite guidelines are also similar. Bullets are therefore kept apart if they
     differ in the order of their words, in a reversing word or in a number. Numbers are not
-    compared for two learned bullets, because these describe results.
+    compared for two learned bullets, because these describe results. A word with characters
+    outside ASCII counts as a reversing word, because its meaning is not known.
     """
     words_a, words_b = (re.findall(r"\w+(?:['’]\w+)?", bullet.text.lower()) for bullet in (a, b))
     if words_a == words_b:
@@ -526,7 +528,9 @@ def _is_same_guideline(a: ACEBullet, b: ACEBullet) -> bool:
     different = (counts_a - counts_b) + (counts_b - counts_a)
     learned = a.bullet_type is b.bullet_type is BulletType.LEARNED
     return bool(different) and not any(
-        _REVERSING_WORD_RE.fullmatch(word) or (not learned and re.search(r"\d", word))
+        _REVERSING_WORD_RE.fullmatch(word)
+        or not word.replace("’", "'").isascii()
+        or (not learned and re.search(r"\d", word))
         for word in different
     )
 

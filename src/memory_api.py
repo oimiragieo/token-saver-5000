@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from copy import deepcopy
 from dataclasses import dataclass, field
 import sys
@@ -22,15 +21,7 @@ from .constants import MAX_MEMORY_ENTRIES
 from .identity_scope import SCOPE_FIELDS
 from .memory_classifier import classify_insight
 from .personalization import build_user_profile, summarize_user_memories
-
-# Characters of the scripts that have no spaces between words: Thai, Lao, Burmese, Khmer, Japanese
-# and Chinese.
-_UNSPACED = (
-    r"\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf"
-    r"\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff"
-)
-_UNSPACED_RE = re.compile(rf"[{_UNSPACED}]")
-_WORD_RE = re.compile(rf"[{_UNSPACED}]+|[^\W{_UNSPACED}]+")
+from .word_split import split_words
 
 
 def _utc_now() -> str:
@@ -73,20 +64,6 @@ def _scope_matches(
         if value is not None and getattr(entry, scope_field) != value:
             return False
     return True
-
-
-def split_words(text: str) -> list[str]:
-    """Return the words of a text in lower case.
-
-    Text in a script without spaces between words is split into pairs of adjacent characters.
-    """
-    words: list[str] = []
-    for word in _WORD_RE.findall(text):
-        if len(word) > 2 and _UNSPACED_RE.match(word):
-            words.extend(word[i : i + 2] for i in range(len(word) - 1))
-        else:
-            words.append(word.lower())
-    return words
 
 
 @dataclass(frozen=True)
