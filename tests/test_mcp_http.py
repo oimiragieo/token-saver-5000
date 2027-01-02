@@ -259,7 +259,7 @@ async def test_the_server_keeps_answering_while_a_document_is_ingested(monkeypat
     def encode_when_the_loop_answers(texts, **kwargs):
         """Ask the event loop for an answer, which it cannot give if it runs this function itself.
 
-        The test does not measure time, because garbage collection can stop a large test process.
+        The test does not measure time, because Python can pause a large test process for longer.
         """
         try:
             asyncio.run_coroutine_threadsafe(asyncio.sleep(0), loop).result(timeout=10)

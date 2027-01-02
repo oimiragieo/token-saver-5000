@@ -6,6 +6,8 @@ and the behavior without OpenTelemetry.
 
 import asyncio
 import os
+import timeit
+
 import pytest
 from unittest.mock import MagicMock, Mock, call, patch
 
@@ -741,36 +743,24 @@ class TestPerformance:
     def test_span_creation_overhead(self, observability_enabled):
         obs = observability_enabled
 
-        import time
+        def hundred_spans():
+            for i in range(100):
+                with obs.trace(f"operation_{i}"):
+                    pass
 
-        iterations = 100
-        start = time.time()
-
-        for i in range(iterations):
-            with obs.trace(f"operation_{i}"):
-                pass
-
-        elapsed = time.time() - start
-        avg_per_span = elapsed / iterations
-
-        # The limit is 5 ms for each span.
-        assert avg_per_span < 0.005
+        # The limit is 5 ms for each span. The fastest of three runs leaves out pauses of the process.
+        assert min(timeit.repeat(hundred_spans, number=1, repeat=3)) / 100 < 0.005
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_attribute_setting_overhead(self, observability_enabled):
         obs = observability_enabled
 
-        import time
+        def thousand_attributes():
+            with obs.trace("test"):
+                for i in range(1000):
+                    obs.set_attribute(f"attr_{i}", i)
 
-        start = time.time()
-
-        with obs.trace("test"):
-            for i in range(1000):
-                obs.set_attribute(f"attr_{i}", i)
-
-        elapsed = time.time() - start
-
-        assert elapsed < 1.0
+        assert min(timeit.repeat(thousand_attributes, number=1, repeat=3)) < 1.0
 
 
 class _FakeTracker:
