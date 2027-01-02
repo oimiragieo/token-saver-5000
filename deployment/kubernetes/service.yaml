@@ -56,13 +56,9 @@ spec:
     app: token-saver-5000
     component: mcp-server
 
+  # There is no port http-metrics, because Prometheus would then read the metrics of the pod twice.
   ports:
   - name: http-health
     port: 8080
-    targetPort: http-health
-    protocol: TCP
-
-  - name: http-metrics
-    port: 9090
     targetPort: http-health
     protocol: TCP

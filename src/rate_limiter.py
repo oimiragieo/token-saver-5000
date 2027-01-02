@@ -15,12 +15,11 @@ Usage:
 """
 
 import asyncio
-import math
-import os
 import time
 from typing import Any
 
 from .error_types import RateLimitExceededError
+from .env_settings import env_float
 from .structured_logging import get_logger
 
 logger = get_logger(__name__)
@@ -155,27 +154,17 @@ class RateLimiter:
         logger.info("rate_limiter_reset", name=self.name)
 
 
-def _configured_rate(variable: str, value: str) -> float:
-    """Return a rate from the environment, or name the setting that is wrong."""
-    try:
-        rate = float(value)
-    except ValueError:
-        rate = math.nan
-    if not (math.isfinite(rate) and rate > 0):
-        raise ValueError(f"{variable} must be a number above 0, got {value!r}")
-    return rate
-
-
 def build_rate_limiters() -> dict[str, RateLimiter]:
     """Create the limiters of the tool handlers from ``RATE_LIMIT_*``, in calls per second."""
     rates = {
-        "ingest": ("RATE_LIMIT_INGEST", os.getenv("RATE_LIMIT_INGEST") or "10"),
-        "batch_ingest": ("RATE_LIMIT_BATCH", os.getenv("RATE_LIMIT_BATCH") or "2"),
-        "compression": ("RATE_LIMIT_COMPRESSION", os.getenv("RATE_LIMIT_COMPRESSION") or "5"),
+        "ingest": ("RATE_LIMIT_INGEST", env_float("RATE_LIMIT_INGEST", 10)),
+        "batch_ingest": ("RATE_LIMIT_BATCH", env_float("RATE_LIMIT_BATCH", 2)),
+        "compression": ("RATE_LIMIT_COMPRESSION", env_float("RATE_LIMIT_COMPRESSION", 5)),
     }
     limiters = {}
-    for name, (variable, value) in rates.items():
-        rate = _configured_rate(variable, value)
+    for name, (variable, rate) in rates.items():
+        if rate <= 0:
+            raise ValueError(f"{variable} must be a number above 0, got {rate:g}")
         # A burst can contain as many calls as the rate allows in two seconds.
         limiters[name] = RateLimiter(rate=rate, capacity=max(1, round(rate * 2)), name=name)
     return limiters

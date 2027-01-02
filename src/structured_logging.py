@@ -339,6 +339,24 @@ class StructuredLogger:
             _operation_stack.reset(token)
 
 
+def configure_process_logs() -> None:
+    """Write the warnings of all modules and libraries as JSON and without secrets.
+
+    Otherwise, Python writes the records of other loggers than ``get_logger`` as plain text. The
+    server calls this function when it starts. It does nothing if the root logger has a handler.
+    """
+    handler = logging.StreamHandler(sys.stderr)
+    environment = os.getenv("ENVIRONMENT") or "development"
+    handler.setFormatter(JSONFormatter("token-saver-5000", VERSION, environment))
+    logging.basicConfig(handlers=[handler], level=logging.WARNING)
+    logging.captureWarnings(True)
+    try:
+        from huggingface_hub.utils import disable_progress_bars
+    except ImportError:
+        return
+    disable_progress_bars()
+
+
 def configure_structlog(
     log_level: str = "INFO",
     format: str = "json",
@@ -358,7 +376,7 @@ def configure_structlog(
         debug_sample_rate: Fraction of DEBUG logs to emit (0.0-1.0)
     """
     if environment is None:
-        environment = os.getenv("ENVIRONMENT", "development")
+        environment = os.getenv("ENVIRONMENT") or "development"
 
     StructuredLogger._initialized = False
     StructuredLogger._instance = None

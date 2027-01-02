@@ -820,7 +820,7 @@ async def handle_search_code(context: HandlerContext, args: dict[str, Any]) -> s
             }
         )
 
-    result = code_search(pattern, directory)
+    result = await asyncio.to_thread(code_search, pattern, directory)
     if result.error:
         return json.dumps(
             {

@@ -31,6 +31,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .bearer_auth import is_valid_bearer
+from .env_settings import env_int
 
 MCP_PATH = "/mcp"
 MIN_TOKEN_LENGTH = 32
@@ -72,7 +73,7 @@ class McpHttpSettings:
         return cls(
             token=token,
             host=os.getenv("MCP_HTTP_HOST") or "127.0.0.1",
-            port=int(os.getenv("MCP_HTTP_PORT") or "8000"),
+            port=env_int("MCP_HTTP_PORT", 8000),
             files_dir=files_dir,
         )
 
@@ -140,6 +141,9 @@ async def serve_mcp_http(server: Any, settings: McpHttpSettings) -> None:
         host=settings.host,
         port=settings.port,
         server_header=False,
+        # Keep the handlers of the process. Those of uvicorn write plain text to standard output.
+        log_config=None,
+        log_level="info",
         timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
     )
     # After stopping, uvicorn sends itself the signal again for the handlers that it replaced. The

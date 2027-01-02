@@ -100,3 +100,10 @@ def test_default_export_directory_sits_with_the_engine_data(tmp_path, monkeypatc
     monkeypatch.delenv("GOTCONTEXT_EXPORT_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
     assert export_dir() == tmp_path.resolve() / ".semantic_modulator_data" / "exports"
+
+
+def test_the_export_directory_can_start_with_the_home_directory(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("GOTCONTEXT_EXPORT_DIR", "~/graphs")
+    assert export_dir() == (tmp_path / "graphs").resolve()

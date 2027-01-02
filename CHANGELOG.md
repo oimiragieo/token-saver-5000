@@ -48,6 +48,10 @@ version.
   scope has its own journal.
 - `search_timeline` and `get_stats` without scope fields use only data without a scope.
   `manage_context` accepts all scope fields.
+- Hidden files of the home directory stay refused if the server starts in a directory above it.
+- Warnings of all modules and libraries and the requests to the MCP endpoint are written to the log as
+  JSON and without known credential formats, as the documentation says.
+- An empty `HTTP_HOST` means `127.0.0.1` and no longer all addresses.
 
 ### Fixed
 
@@ -180,6 +184,17 @@ version.
 - **`search_code`** reports a failed or interrupted search as an error and returns `overflow` if there
   were too many matches.
 - Shortened linter output lists each message of a rule with its locations.
+- **Settings:** all variables in `.env.example` are comments, so that an unchanged copy keeps the
+  defaults of the container image. An empty number means the default, and an error names the variable.
+  `GOTCONTEXT_ALLOWED_DIRS=/` and `GOTCONTEXT_EXPORT_DIR=~/exports` work. A line break after
+  `HTTP_METRICS_TOKEN` is ignored.
+- **Stopping the server** with a signal works if the port for health checks is in use, and the last
+  traces are exported.
+- **`file_url`** tries the other addresses of a host if one does not accept a connection, IPv4 first. It
+  reads the encoding that an HTML or XML page names itself.
+- Scans of large directories and searches in code do not block other calls.
+- Prometheus reads the metrics of the Kubernetes pod once and not twice.
+- The scripts of the compression skill compare words in every script and keep JSON input as JSON.
 - `refresh_document` keeps the connector of a document.
 - `advise_context` returns the recommended models in the same form with and without documents.
 

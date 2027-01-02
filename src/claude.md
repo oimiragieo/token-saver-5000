@@ -705,6 +705,15 @@ TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
 | `class` | `TFIDFEmbeddingManager` |
 | `def` | `get_tfidf_embedding_manager` |
 
+#### `env_settings.py`
+
+Numbers that the server reads from environment variables.
+
+| Kind | Name |
+|------|------|
+| `def` | `env_int` |
+| `def` | `env_float` |
+
 #### `error_helpers.py`
 
 Error messages that suggest similar values.
@@ -1373,7 +1382,6 @@ Limit the rate of tool calls with token buckets.
 | Kind | Name |
 |------|------|
 | `class` | `RateLimiter` |
-| `def` | `_configured_rate` |
 | `def` | `build_rate_limiters` |
 | `def` | `get_rate_limiter` |
 | `def` | `configure_rate_limiter` |
@@ -1659,6 +1667,7 @@ Structured logs as JSON or as text for people.
 | `class` | `JSONFormatter` |
 | `class` | `HumanFormatter` |
 | `class` | `StructuredLogger` |
+| `def` | `configure_process_logs` |
 | `def` | `configure_structlog` |
 | `def` | `get_logger` |
 
@@ -1819,9 +1828,12 @@ Downloads the document that the file_url argument of ingest_context names.
 | `def` | `_check_resolved_ips` |
 | `def` | `_resolve_and_check_host` |
 | `def` | `_check_dns_rebinding` |
+| `def` | `_connection_order` |
 | `def` | `_pin_request` |
 | `async def` | `_run_dns` |
 | `async def` | `_stream_response_body` |
+| `def` | `_declared_encoding` |
+| `async def` | `_download` |
 | `async def` | `fetch_url` |
 | `async def` | `_fetch_url` |
 

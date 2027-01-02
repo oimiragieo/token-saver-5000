@@ -133,7 +133,7 @@ Keep this port on a private network. Only `/metrics` can be protected with a tok
 
 ### Logs
 
-Logs are JSON objects on standard error. Known credential formats are removed, but logs can contain document identifiers and file paths.
+Logs are JSON objects on standard error, including the warnings of libraries and the requests to the MCP endpoint. Known credential formats are removed, but logs can contain document identifiers and file paths. An error that stops the start of the server is written as a Python traceback.
 
 ### Traces
 

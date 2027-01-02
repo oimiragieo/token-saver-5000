@@ -237,12 +237,12 @@ async def handle_compress_codebase(context: HandlerContext, args: dict[str, Any]
     }
 
     if tg_available:
-        repo_map = get_repo_map(directory)
+        repo_map = await asyncio.to_thread(get_repo_map, directory)
         result["files_found"] = len(repo_map.files)
         result["symbols_found"] = len(repo_map.symbols)
         files = repo_map.files[:max_files]
         if query:
-            search = code_search(query, directory)
+            search = await asyncio.to_thread(code_search, query, directory)
             # The order of the matches decides which files are within max_files.
             matched_files = list(dict.fromkeys(m.get("file", "") for m in search.matches))
             result["query_matched_files"] = len(matched_files)
@@ -257,7 +257,8 @@ async def handle_compress_codebase(context: HandlerContext, args: dict[str, Any]
         )
 
     if budget_tokens is not None:
-        _apply_codebase_budget(
+        await asyncio.to_thread(
+            _apply_codebase_budget,
             result=result,
             directory=directory,
             query=query,

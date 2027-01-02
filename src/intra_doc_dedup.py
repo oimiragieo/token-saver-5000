@@ -5,14 +5,15 @@ text. ``collapse_redundant_nodes`` discards text, so do not use it for a documen
 content must stay available.
 """
 
-import os
 from collections.abc import Sequence
 
 import numpy as np
 
+from .env_settings import env_int
+
 # The time for comparing all pairs grows with the square of the number of nodes. Nodes beyond this
 # limit are kept but not compared.
-_MAX_DEDUP_NODES: int = int(os.environ.get("MAX_DEDUP_NODES", "1000"))
+_MAX_DEDUP_NODES: int = env_int("MAX_DEDUP_NODES", 1000)
 
 # Cosine similarity from which two passages count as repetition in a skeleton.
 NEAR_DUPLICATE_THRESHOLD = 0.92

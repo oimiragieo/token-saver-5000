@@ -17,6 +17,7 @@ import numpy as np
 import networkx as nx
 
 from .embeddings import EmbeddingManager
+from .env_settings import env_int
 from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .pagerank_numpy import compute_pagerank
 from .similarity import build_similarity_edges, cosine_similarity
@@ -28,8 +29,8 @@ _PYTHON_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 # Limits that bound the memory of the similarity graph. semantic_compressor reads the same
 # environment variables. They are not imported from there, because that would load the embedding
 # packages.
-_SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
-_MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
+_SIMILARITY_BLOCK_SIZE: int = env_int("SIMILARITY_BLOCK_SIZE", 256)
+_MAX_GRAPH_CHUNKS: int = env_int("MAX_GRAPH_CHUNKS", 2500)
 
 
 def _definition_source(

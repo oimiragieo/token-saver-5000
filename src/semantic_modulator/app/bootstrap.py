@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import signal
 import sys
 import threading
 from collections.abc import Callable, Coroutine
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class _ServerProtocol:
@@ -74,10 +77,16 @@ async def async_main(
                     await http_task
                 except asyncio.CancelledError:
                     pass
+                except Exception as exc:  # For example, because the port is in use.
+                    logger.warning("Health checks and metrics were not available: %s", exc)
 
     if stopped:
         # The thread that reads standard input blocks until the client sends a line or closes the
-        # stream, and a normal exit would wait for it. The state is saved at this point.
+        # stream, and a normal exit would wait for it. The state is saved at this point. Traces are
+        # exported in batches, so the last ones are still in memory.
+        from src.observability import get_observability
+
+        get_observability().shutdown()
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(0)
@@ -87,8 +96,10 @@ def main(
     async_main_fn: Callable[[], Coroutine[Any, Any, None]] = async_main,
     run_fn: Callable[[Coroutine[Any, Any, None]], None] = asyncio.run,
 ) -> None:
-    """Configure tracing and run the server process."""
+    """Configure logs and tracing, and run the server process."""
     from src.observability import configure_observability
+    from src.structured_logging import configure_process_logs
 
+    configure_process_logs()
     configure_observability()
     run_fn(async_main_fn())

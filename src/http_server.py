@@ -24,14 +24,15 @@ from typing import Any
 from aiohttp import web
 
 from src.bearer_auth import is_valid_bearer
+from src.env_settings import env_int
 from src.health import get_health
 from src.metrics import get_metrics
 
 logger = logging.getLogger(__name__)
 
 HTTP_ENABLED = os.getenv("HTTP_ENABLED", "false").lower() == "true"
-HTTP_HOST = os.getenv("HTTP_HOST", "127.0.0.1")
-HTTP_PORT = int(os.getenv("HTTP_PORT", "8080"))
+HTTP_HOST = os.getenv("HTTP_HOST") or "127.0.0.1"
+HTTP_PORT = env_int("HTTP_PORT", 8080)
 
 
 async def handle_liveness(request: web.Request) -> web.Response:
@@ -58,7 +59,7 @@ async def handle_diagnostics(request: web.Request) -> web.Response:
 
 async def handle_metrics(request: web.Request) -> web.Response:
     """Return the metrics in the Prometheus text format. Check the bearer token if one is set."""
-    expected_token = os.getenv("HTTP_METRICS_TOKEN", "")
+    expected_token = os.getenv("HTTP_METRICS_TOKEN", "").strip()
     if expected_token:
         auth_header = request.headers.get("Authorization", "")
         if not is_valid_bearer(auth_header, expected_token):

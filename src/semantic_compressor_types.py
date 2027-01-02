@@ -18,6 +18,7 @@ import networkx as nx
 from .bm25_utils import (
     query_has_lexical_shape as _gate_query_has_lexical_shape,
 )
+from .env_settings import env_int
 from .node_identity import extract_file_id_from_node
 
 if TYPE_CHECKING:
@@ -27,11 +28,11 @@ logger = logging.getLogger(__name__)
 
 # Number of rows per block when the similarity graph is built. Memory use grows with the block
 # size times the number of chunks, not with the square of the number of chunks.
-_SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
+_SIMILARITY_BLOCK_SIZE: int = env_int("SIMILARITY_BLOCK_SIZE", 256)
 
 # Maximum number of chunks that get similarity edges. Later chunks of a very large document are
 # still stored as nodes, but without edges, which limits the time and memory for the graph.
-_MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
+_MAX_GRAPH_CHUNKS: int = env_int("MAX_GRAPH_CHUNKS", 2500)
 
 
 def _node_belongs_to_file(node_id: str, file_id: str) -> bool:

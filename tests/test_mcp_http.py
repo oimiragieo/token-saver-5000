@@ -97,6 +97,16 @@ async def test_a_standard_client_with_the_token_can_call_tools():
 
 
 @pytest.mark.asyncio
+async def test_requests_are_logged_by_the_handlers_of_the_process(caplog, capsys):
+    """The handlers of uvicorn would write plain text to standard output."""
+    async with running_endpoint() as (url, _), httpx.AsyncClient() as http:
+        await http.post(url, json=CALL, headers=AUTHORIZED)
+
+    assert any('"POST /mcp HTTP/1.1" 200' in record.getMessage() for record in caplog.records)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "authorization",
     [None, "", "Bearer", "Bearer wrong", f"Bearer {TOKEN}x", f"Basic {TOKEN}", TOKEN],

@@ -1,12 +1,16 @@
 """Tools that read caller-supplied paths must stay inside the allowed directories (CWE-22)."""
 
 import json
+import threading
 
 import pytest
 
 from src.dataset_registry import DatasetRegistry
 from src.handlers.experiment_handlers import handle_create_dataset
-from src.handlers.token_optimization_handlers import handle_detect_dead_code
+from src.handlers.token_optimization_handlers import (
+    handle_detect_dead_code,
+    handle_discover_savings,
+)
 from src.path_validator import PathValidator
 
 CASE = {
@@ -100,3 +104,26 @@ async def test_detect_dead_code_scans_only_allowed_directories(context, allowed,
 @pytest.mark.asyncio
 async def test_detect_dead_code_fails_closed_without_a_validator(allowed):
     assert "error" in json.loads(await handle_detect_dead_code({}, {"directory": str(allowed)}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("handler", "function"),
+    [
+        (handle_detect_dead_code, "src.dead_code_detector.detect_dead_files"),
+        (handle_discover_savings, "src.savings_discover.ContextAnalyzer.scan_directory"),
+    ],
+)
+async def test_directory_scans_do_not_block_other_calls(
+    context, allowed, monkeypatch, handler, function
+):
+    threads = []
+
+    def scan(*args, **kwargs):
+        threads.append(threading.current_thread())
+        raise InterruptedError
+
+    monkeypatch.setattr(function, scan)
+    with pytest.raises(InterruptedError):
+        await handler(context, {"directory": str(allowed)})
+    assert threads and threads[0] is not threading.main_thread()

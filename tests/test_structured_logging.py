@@ -7,6 +7,8 @@ operations, sampling of debug messages and the shared logger.
 import asyncio
 import json
 import logging
+import subprocess
+import sys
 import time
 from io import StringIO
 from unittest.mock import patch
@@ -591,3 +593,22 @@ class TestEdgeCases:
         output = buffer.getvalue()
         data = json.loads(output)
         assert data["message"] == "Should appear"
+
+
+def test_records_of_other_loggers_are_json_without_secrets():
+    """A subprocess is used, because the function changes the logging of the whole process."""
+    token = "ghp_" + "a1B2" * 9
+    code = (
+        "import logging, warnings\n"
+        "from src.structured_logging import configure_process_logs\n"
+        "configure_process_logs()\n"
+        f"logging.getLogger('library').warning('GET /?key=%s', '{token}')\n"
+        "logging.getLogger('library').info('not important')\n"
+        "warnings.warn('old function')\n"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    records = [json.loads(line) for line in run.stderr.splitlines()]
+
+    assert [record["logger"] for record in records] == ["library", "py.warnings"]
+    assert token not in run.stderr
+    assert run.stdout == ""

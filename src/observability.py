@@ -398,7 +398,7 @@ def configure_observability(
         enable_console_export: Write the spans to standard output as well
     """
     if environment is None:
-        environment = os.getenv("ENVIRONMENT", "development")
+        environment = os.getenv("ENVIRONMENT") or "development"
 
     if sampling_rate is None:
         sampling_rate_env = os.getenv("OTEL_SAMPLING_RATE")

@@ -83,8 +83,11 @@ def test_patterns_are_linear():
     slow = []
     for scan, location in patterns.items():
         for text in inputs:
+            empty = ""
+            if isinstance(scan.__self__.pattern, bytes):
+                text, empty = text.encode(), b""
             start = time.process_time()
-            scan(text) if scan.__name__ == "fullmatch" else scan("", text)
+            scan(text) if scan.__name__ == "fullmatch" else scan(empty, text)
             if time.process_time() - start > 0.15:
                 slow.append((location, scan.__self__.pattern, text[:12]))
                 break

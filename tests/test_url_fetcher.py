@@ -364,3 +364,64 @@ def test_an_unknown_host_is_not_reported_as_a_private_address(monkeypatch):
     with pytest.raises(URLFetchError) as exc_info:
         _resolve_host("nowhere.example")
     assert exc_info.value.code == "dns_error"
+
+
+def _resolve_to(monkeypatch, *addresses):
+    def getaddrinfo(host, port, *args, **kwargs):
+        return [(socket.AF_UNSPEC, socket.SOCK_STREAM, 0, "", (ip, 0)) for ip in addresses]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+@pytest.mark.asyncio
+async def test_the_next_address_is_used_if_one_does_not_accept_a_connection(monkeypatch):
+    _resolve_to(monkeypatch, "2600:9000:2000::1", "54.230.1.2", "54.230.1.1")
+    tried = []
+
+    def handler(request):
+        tried.append(request.url.host)
+        if len(tried) < 3:
+            raise httpx.ConnectError("no route", request=request)
+        return httpx.Response(200, headers={"content-type": "text/plain"}, content=b"ok")
+
+    transport = httpx.MockTransport(handler)
+    assert await fetch_url("https://x.com/", _transport=transport, _skip_dns=False) == "ok"
+    assert tried == ["54.230.1.1", "54.230.1.2", "2600:9000:2000::1"]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_of_the_first_address_is_final(monkeypatch):
+    _resolve_to(monkeypatch, "54.230.1.2", "54.230.1.1")
+    tried = []
+
+    def handler(request):
+        tried.append(request.url.host)
+        return httpx.Response(503)
+
+    transport = httpx.MockTransport(handler)
+    with pytest.raises(URLFetchError, match="HTTP 503"):
+        await fetch_url("https://x.com/", _transport=transport, _skip_dns=False)
+    assert tried == ["54.230.1.1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "start", "encoding"),
+    [
+        ("text/html", '<meta charset="iso-8859-1">', "latin-1"),
+        ("text/html", "<meta content='text/html; charset=windows-1252' http-equiv=x>", "cp1252"),
+        ("application/xml", '<?xml version="1.0" encoding="ISO-8859-1"?>', "latin-1"),
+        ("text/html; charset=utf-8", '<meta charset="iso-8859-1">', "utf-8"),
+        ("text/html", '<meta charset="utf-16">', "utf-8"),
+        ("text/html", '<meta charset="unknown">', "utf-8"),
+        ("text/plain", '<meta charset="iso-8859-1">', "utf-8"),
+        ("text/plain", "\ufeff", "utf-8"),
+    ],
+)
+async def test_the_encoding_named_in_the_document_is_used(content_type, start, encoding):
+    def handler(request):
+        body = (start + "Gr\u00fc\u00dfe").encode(encoding)
+        return httpx.Response(200, headers={"content-type": content_type}, content=body)
+
+    text = await fetch_url("https://x.com/", _transport=httpx.MockTransport(handler))
+    assert text == (start + "Gr\u00fc\u00dfe").removeprefix("\ufeff")

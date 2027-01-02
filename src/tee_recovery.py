@@ -18,6 +18,7 @@ from typing import Any
 from collections.abc import Callable
 
 from .atomic_io import read_json, write_json
+from .env_settings import env_float, env_int
 from .redaction import redact_secrets
 
 _TOKEN_ESTIMATOR: Any = None
@@ -566,10 +567,10 @@ def create_tee_store(
         mode: Mode that replaces ``TEE_MODE``
         persist: Whether to write the entries to files in the default directory
     """
-    resolved_mode = mode or os.getenv("TEE_MODE", TEE_MODE_FAILURES)
-    threshold = float(os.getenv("TEE_COMPRESSION_THRESHOLD", str(DEFAULT_COMPRESSION_THRESHOLD)))
-    max_entries = int(os.getenv("TEE_MAX_ENTRIES", str(DEFAULT_MAX_ENTRIES)))
-    max_size_mb = float(os.getenv("TEE_MAX_SIZE_MB", str(DEFAULT_MAX_SIZE_MB)))
+    resolved_mode = mode or os.getenv("TEE_MODE") or TEE_MODE_FAILURES
+    threshold = env_float("TEE_COMPRESSION_THRESHOLD", DEFAULT_COMPRESSION_THRESHOLD)
+    max_entries = env_int("TEE_MAX_ENTRIES", DEFAULT_MAX_ENTRIES)
+    max_size_mb = env_float("TEE_MAX_SIZE_MB", DEFAULT_MAX_SIZE_MB)
 
     persist_dir = get_default_tee_dir() if persist else None
 

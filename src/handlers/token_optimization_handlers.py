@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -219,7 +220,7 @@ async def handle_compress_meta_tokens(context: dict[str, Any], args: dict[str, A
         min_frequency=min_frequency,
         max_entries=max_entries,
     )
-    result = compressor.compress(text)
+    result = await asyncio.to_thread(compressor.compress, text)
 
     return json.dumps(
         {
@@ -494,7 +495,7 @@ async def handle_detect_dead_code(context: dict[str, Any], args: dict[str, Any])
             {"status": "error", "error": "directory is not inside an allowed directory"}
         )
 
-    report = detect_dead_files(directory)
+    report = await asyncio.to_thread(detect_dead_files, directory)
     return json.dumps(
         {
             "status": "success",
@@ -649,7 +650,7 @@ async def handle_discover_savings(context: dict[str, Any], args: dict[str, Any])
             return json.dumps({"status": "error", "error": str(e)})
 
         max_files = args.get("max_files", 500)
-        report = analyzer.scan_directory(directory, max_files=max_files)
+        report = await asyncio.to_thread(analyzer.scan_directory, directory, max_files=max_files)
     elif items:
         # Items can be plain strings or objects with a "text" field.
         wrapped = [i if isinstance(i, dict) else {"text": str(i)} for i in items]

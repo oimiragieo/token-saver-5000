@@ -500,6 +500,7 @@ Contract of the functions that build the server.
 | `async def` | `test_bootstrap_async_main_uses_lifespan_and_run` |
 | `def` | `test_bootstrap_main_delegates_to_run_function` |
 | `def` | `test_bootstrap_main_applies_the_trace_settings` |
+| `async def` | `test_bootstrap_exports_the_last_traces_before_a_signal_ends_the_process` |
 
 #### `test_bounded_evidence_and_replay_stores.py`
 
@@ -1349,7 +1350,8 @@ The example settings must describe what the server does without them.
 | Kind | Name |
 |------|------|
 | `def` | `test_every_example_setting_is_read` |
-| `def` | `test_example_values_do_not_change_the_constants` |
+| `def` | `test_an_unchanged_copy_sets_nothing` |
+| `def` | `test_example_values_and_empty_values_are_the_defaults` |
 
 #### `test_connector_handlers.py`
 
@@ -1901,6 +1903,16 @@ Tests for the key entities and the summary line of a node.
 | `class` | `TestEntityMarkdownLinkStrip` |
 | `class` | `TestSummaryMarkdownStrip` |
 
+#### `test_env_settings.py`
+
+Numbers from environment variables.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_a_missing_or_empty_variable_has_the_default` |
+| `def` | `test_values_are_converted` |
+| `def` | `test_an_error_names_the_variable` |
+
 #### `test_error_helpers.py`
 
 (No module docstring.)
@@ -2031,6 +2043,7 @@ Graph exports may only create new files inside the export directory (CWE-22, CWE
 | `async def` | `test_exports_require_the_matching_extension` |
 | `async def` | `test_failed_export_leaves_nothing_behind` |
 | `def` | `test_default_export_directory_sits_with_the_engine_data` |
+| `def` | `test_the_export_directory_can_start_with_the_home_directory` |
 
 #### `test_extractive_anchor.py`
 
@@ -2704,6 +2717,7 @@ The Kubernetes manifests run a server that MCP clients can use, and keep its dat
 | `def` | `test_alerts_use_metrics_that_exist` |
 | `def` | `test_alerts_link_to_instructions_that_exist` |
 | `def` | `test_manifests_make_no_promises_about_savings` |
+| `def` | `test_prometheus_reads_the_metrics_of_the_pod_once` |
 
 #### `test_lazy_docs_and_runtime_defaults.py`
 
@@ -2802,6 +2816,7 @@ MCP over HTTP: access with a token, local files, and concurrent requests.
 | `def` | `http_env` |
 | `async def` | `running_endpoint` |
 | `async def` | `test_a_standard_client_with_the_token_can_call_tools` |
+| `async def` | `test_requests_are_logged_by_the_handlers_of_the_process` |
 | `async def` | `test_requests_without_the_token_are_refused` |
 | `async def` | `test_a_call_needs_no_earlier_session` |
 | `async def` | `test_browser_oversized_and_misdirected_requests_are_refused` |
@@ -3864,6 +3879,7 @@ Tools that read caller-supplied paths must stay inside the allowed directories (
 | `async def` | `test_create_dataset_fails_closed_without_a_validator` |
 | `async def` | `test_detect_dead_code_scans_only_allowed_directories` |
 | `async def` | `test_detect_dead_code_fails_closed_without_a_validator` |
+| `async def` | `test_directory_scans_do_not_block_other_calls` |
 
 #### `test_read_skeleton_auto_fidelity.py`
 
@@ -4641,6 +4657,7 @@ The skill converts LangChain, LlamaIndex and JSON input to text and metadata.
 | `def` | `test_normalize_llamaindex_like_objects` |
 | `def` | `test_infer_adapter_for_json_shapes` |
 | `def` | `test_adapt_input_to_text_auto_and_metadata` |
+| `def` | `test_json_input_stays_json` |
 
 #### `test_skill_pipeline.py`
 
@@ -4685,6 +4702,7 @@ Tags in the text control which segments the skill keeps and how much it compress
 | `def` | `test_structured_preserve_tag_keeps_segment` |
 | `def` | `test_structured_rate_tag_overrides_global_ratio_for_tagged_block` |
 | `def` | `test_structured_invalid_marker_raises_clear_error` |
+| `def` | `test_a_question_finds_its_sentence_in_every_script` |
 
 #### `test_source_order_render_surfaces.py`
 
@@ -4796,6 +4814,7 @@ Structured logging.
 | `class` | `TestLogLevelFiltering` |
 | `class` | `TestRequestIDGeneration` |
 | `class` | `TestEdgeCases` |
+| `def` | `test_records_of_other_loggers_are_json_without_secrets` |
 
 #### `test_summary_admonition_strip.py`
 
@@ -5139,6 +5158,10 @@ Protection against SSRF, allowed content types, size limit and errors of the URL
 | `async def` | `test_an_http_error_is_not_reported_as_a_private_address` |
 | `async def` | `test_a_failed_connection_is_not_reported_as_a_private_address` |
 | `def` | `test_an_unknown_host_is_not_reported_as_a_private_address` |
+| `def` | `_resolve_to` |
+| `async def` | `test_the_next_address_is_used_if_one_does_not_accept_a_connection` |
+| `async def` | `test_an_answer_of_the_first_address_is_final` |
+| `async def` | `test_the_encoding_named_in_the_document_is_used` |
 
 #### `test_url_fetcher_deadline.py`
 

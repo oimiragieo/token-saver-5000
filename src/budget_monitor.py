@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .bounded_registry import BoundedDict
 from .constants import MAX_SAVINGS_TRACKERS
+from .env_settings import env_int
 
 # Maximum number of tool names per session
 _MAX_TOOLS = 200
@@ -214,7 +214,7 @@ class TokenBudgetMonitor:
 def create_budget_monitor() -> TokenBudgetMonitor:
     """Create a monitor with the limits from the TOKEN_BUDGET_* environment variables."""
     return TokenBudgetMonitor(
-        session_limit=int(os.getenv("TOKEN_BUDGET_SESSION", "0")),
-        daily_limit=int(os.getenv("TOKEN_BUDGET_DAILY", "0")),
-        monthly_limit=int(os.getenv("TOKEN_BUDGET_MONTHLY", "0")),
+        session_limit=env_int("TOKEN_BUDGET_SESSION", 0),
+        daily_limit=env_int("TOKEN_BUDGET_DAILY", 0),
+        monthly_limit=env_int("TOKEN_BUDGET_MONTHLY", 0),
     )

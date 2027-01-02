@@ -101,6 +101,20 @@ class TestReadablePaths:
         assert validator.is_allowed("readme.md")
         assert not validator.is_allowed(str(home / ".config" / "other"))
 
+    @pytest.mark.parametrize("parent", ["/", "..", "../.."])
+    def test_a_working_directory_above_the_home_directory_keeps_credentials_refused(
+        self, home, parent
+    ):
+        validator = default_path_validator(str((home / parent).resolve()), str(home))
+        assert validator.is_allowed(str(home / "notes" / "plan.md"))
+        for path in (".ssh/id_ed25519", ".aws/credentials", ".netrc"):
+            assert not validator.is_allowed(str(home / path)), path
+
+    def test_the_root_directory_allows_every_path(self, home, monkeypatch):
+        monkeypatch.setenv("GOTCONTEXT_ALLOWED_DIRS", home.anchor)
+        validator = default_path_validator(os.getcwd(), str(home))
+        assert validator.is_allowed(str(home / "notes" / "plan.md"))
+
     def test_setting_replaces_the_default_directories(self, home, monkeypatch):
         allowed = os.pathsep.join([str(home / "notes"), str(home / ".ssh")])
         monkeypatch.setenv("GOTCONTEXT_ALLOWED_DIRS", allowed)

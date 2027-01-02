@@ -18,7 +18,7 @@ The installed command configures other clients too:
 
 ```bash
 token-saver-install-mcp --project-config            # this project, with absolute paths
-token-saver-install-mcp --portable-project-config   # this project, with ${workspaceFolder}
+token-saver-install-mcp --portable-project-config   # this project, without paths, to share it
 token-saver-install-mcp --print-config              # print the configuration, write nothing
 token-saver-install-mcp --doctor                    # show the current state
 ```
