@@ -4,7 +4,7 @@ from collections.abc import Mapping
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from ..account_registry import registry_account
 from ..data_dir import data_disk_path
 from ..identity_scope import display_file_id, scope_matches
@@ -29,9 +29,9 @@ BINARY_SNIFF_SIZE = 8192
 NULL_BYTE_THRESHOLD = 0.01
 
 
-def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str]:
+def _flatten_output_fields(schema: dict[str, Any], prefix: str = "") -> list[str]:
     """Return the keys of a nested dictionary as dotted paths."""
-    fields: List[str] = []
+    fields: list[str] = []
     for key, value in schema.items():
         full_key = f"{prefix}.{key}" if prefix else key
         if isinstance(value, dict):
@@ -41,7 +41,7 @@ def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str
     return fields
 
 
-CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
+CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: dict[str, Any] = {
     "status": "",
     "embedding_tier": "",
     "models_loaded": [],
@@ -64,7 +64,7 @@ CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
 }
 
 
-def get_check_environment_output_fields() -> List[str]:
+def get_check_environment_output_fields() -> list[str]:
     """Return the fields of a check_environment response for the help text."""
     return _flatten_output_fields(CHECK_ENVIRONMENT_RESPONSE_TEMPLATE)
 
@@ -261,7 +261,7 @@ CODE_LIKE_EXTENSIONS = {
 
 def is_binary_content(
     file_path: str, sniff_size: int = BINARY_SNIFF_SIZE
-) -> Tuple[bool, Optional[str]]:
+) -> tuple[bool, str | None]:
     """Return whether the start of a file looks like binary content.
 
     A file counts as binary when more than 1% of the sampled bytes are null bytes.
@@ -282,11 +282,11 @@ def is_binary_content(
         null_count = chunk.count(b"\x00")
         is_binary = (null_count / len(chunk)) > NULL_BYTE_THRESHOLD
         return is_binary, None
-    except (IOError, OSError) as e:
+    except OSError as e:
         return False, f"Cannot read file for binary detection: {e}"
 
 
-async def handle_check_resource_health(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_check_resource_health(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a report of storage, document count and memory use.
 
     The report contains warnings and recommendations when a limit is close.
@@ -380,7 +380,7 @@ def create_progress_bar(percentage: float, width: int = 40) -> str:
         return f"[{bar}] [OK] {percentage:.0f}%"
 
 
-async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_check_environment(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the state of the server as JSON.
 
     The result contains the loaded models, memory, disk space, document counts, changed source
@@ -436,7 +436,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
 
     # All callers share the cache, so its statistics would reveal the activity of other tenants
     # to a caller with a scope.
-    cache_stats: Dict[str, Any] = {}
+    cache_stats: dict[str, Any] = {}
     cache_hit_ratio = 0.0
     embedding_manager = getattr(text_compressor, "_embedding_manager", None)
     if not is_scoped and hasattr(embedding_manager, "get_cache_stats"):
@@ -567,7 +567,7 @@ _BINARY_FILE_TYPES = {
 }
 
 
-def _assessment_error(error: str, suggestion: str, details: Optional[str] = None) -> str:
+def _assessment_error(error: str, suggestion: str, details: str | None = None) -> str:
     response = {"error": error, "suggestion": suggestion}
     if details is not None:
         response["details"] = details
@@ -600,7 +600,7 @@ def _binary_file_assessment(file_path: str, size: int, ext: str, detected_by: st
     )
 
 
-def _token_density(content_type: str, ext: str) -> Tuple[float, str]:
+def _token_density(content_type: str, ext: str) -> tuple[float, str]:
     """Return the characters per token and the detected type of the content."""
     if content_type == "code" or (content_type == "auto" and ext in CODE_LIKE_EXTENSIONS):
         return CHARS_PER_TOKEN_CODE, "code"
@@ -609,7 +609,7 @@ def _token_density(content_type: str, ext: str) -> Tuple[float, str]:
     return CHARS_PER_TOKEN_DEFAULT, "prose/mixed" if content_type == "auto" else "unknown"
 
 
-def _recommendation_for_size(size: int, tokens: int) -> Tuple[str, str]:
+def _recommendation_for_size(size: int, tokens: int) -> tuple[str, str]:
     """Return the recommendation for a text file and its reason."""
     if size == 0:
         return "SKIP", "File is empty. No content to process."
@@ -640,7 +640,7 @@ def _assumed_compression_ratio(tokens: int) -> float:
     return 10.0 if tokens < 10000 else 15.0
 
 
-async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_should_compress(context: HandlerContext, args: dict[str, Any]) -> str:
     """Recommend whether to compress a file.
 
     The estimate uses the file size. Only the start of a file with an unknown extension is read,

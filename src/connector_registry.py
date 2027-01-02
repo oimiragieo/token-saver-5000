@@ -12,7 +12,7 @@ if sys.version_info >= (3, 11):
 else:
     UTC = timezone.utc
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
 
 from .bounded_registry import BoundedDict
 from .account_registry import AccountMapping
@@ -57,7 +57,7 @@ class ConnectorFeedRecord:
 class ConnectorRegistry:
     """Stores feeds in memory, separately for each account."""
 
-    _instance: Optional["ConnectorRegistry"] = None
+    _instance: ConnectorRegistry | None = None
 
     def __init__(self, max_feeds: int = MAX_CONNECTOR_FEEDS):
         if max_feeds < 1:
@@ -72,7 +72,7 @@ class ConnectorRegistry:
         self._feeds = AccountMapping(lambda: BoundedDict(max_feeds))
 
     @classmethod
-    def get_registry(cls) -> "ConnectorRegistry":
+    def get_registry(cls) -> ConnectorRegistry:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance

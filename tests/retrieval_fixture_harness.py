@@ -18,7 +18,6 @@ import json
 import os
 import sys
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 # Allow running the file directly as well as with -m.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,15 +36,15 @@ from tests.fixtures.retrieval_fixtures import (  # noqa: E402
 )
 from tests.search_ranking_helpers import restore_search_ranking, set_search_ranking  # noqa: E402
 
-SEARCH_RANKINGS: Tuple[str, str] = ("vector", "hybrid")
+SEARCH_RANKINGS: tuple[str, str] = ("vector", "hybrid")
 
-ALL_RANKINGS: Tuple[str, str, str] = ("vector", "hybrid", "auto")
+ALL_RANKINGS: tuple[str, str, str] = ("vector", "hybrid", "auto")
 
 # Reports are written to the directory for generated benchmark output, which Git ignores.
 _REPORT_DIR = os.path.join(_REPO_ROOT, "artifacts", "benchmarks")
 
 
-def probe_model_load() -> Tuple[bool, str]:
+def probe_model_load() -> tuple[bool, str]:
     """Load the embedding model and repair the Hugging Face cache once if that fails."""
     try:
         SemanticCompressor()
@@ -65,7 +64,7 @@ def probe_model_load() -> Tuple[bool, str]:
             )
 
 
-def node_section_marker(compressor: SemanticCompressor, node_id: str) -> Optional[str]:
+def node_section_marker(compressor: SemanticCompressor, node_id: str) -> str | None:
     """Return the '## MARKER_SECTION' heading at the start of the node, or None."""
     text = compressor.chunks[node_id].text
     for line in text.split("\n"):
@@ -81,10 +80,10 @@ class PerQueryResult:
     query_id: str
     query_class: str
     path: str
-    gold_markers: Tuple[str, ...]
-    ranked_markers: Tuple[str, ...]  # The first markers in the order of the ranker.
-    rank_of_best_gold: Optional[int]  # Counted from 1. None if no expected marker was found.
-    top1_hit: Optional[bool]  # None for multi_hop, where two sections are expected.
+    gold_markers: tuple[str, ...]
+    ranked_markers: tuple[str, ...]  # The first markers in the order of the ranker.
+    rank_of_best_gold: int | None  # Counted from 1. None if no expected marker was found.
+    top1_hit: bool | None  # None for multi_hop, where two sections are expected.
     recall_at_3: bool
     recall_at_5: bool
     mrr_at_5: float
@@ -95,8 +94,8 @@ class PerQueryResult:
 
 
 def _rank_metrics(
-    gold_markers: List[str], ranked_markers: List[str]
-) -> Tuple[Optional[int], bool, bool, float]:
+    gold_markers: list[str], ranked_markers: list[str]
+) -> tuple[int | None, bool, bool, float]:
     """Return (rank_of_best_gold, recall_at_3, recall_at_5, mrr_at_5).
 
     recall_at_N is True if all gold markers are among the first N ranked markers.
@@ -127,7 +126,7 @@ def run_query(
     rank_top_k: int = 5,
     evidence_top_k: int = 3,
     min_similarity: float = 0.35,
-) -> Tuple[Optional[int], bool, bool, float, List[str], str]:
+) -> tuple[int | None, bool, bool, float, list[str], str]:
     """Run one query on an ingested document.
 
     Returns (rank_of_best_gold, recall_at_3, recall_at_5, mrr_at_5, ranked_markers, skeleton_text).
@@ -160,7 +159,7 @@ def run_fixture(
     rank_top_k: int = 5,
     evidence_top_k: int = 3,
     min_similarity: float = 0.35,
-) -> List[PerQueryResult]:
+) -> list[PerQueryResult]:
     """Ingest ``fixture``, run its queries with one ranker and grade the skeletons."""
     original_path = set_search_ranking(path)
     try:
@@ -168,7 +167,7 @@ def run_fixture(
         file_id = f"{fixture.fixture_id}_{path}"
         compressor.ingest_file(fixture.source_text, file_id)
 
-        results: List[PerQueryResult] = []
+        results: list[PerQueryResult] = []
         for query in fixture.queries:
             (
                 rank_of_best_gold,
@@ -186,7 +185,7 @@ def run_fixture(
                 min_similarity=min_similarity,
             )
 
-            top1_hit: Optional[bool]
+            top1_hit: bool | None
             if query.query_class == QUERY_CLASS_MULTI_HOP:
                 top1_hit = None
             else:
@@ -221,17 +220,17 @@ def run_fixture(
 
 
 def compare_paths(
-    fixtures: List[MultiNodeFixture] = ALL_RETRIEVAL_FIXTURES,
+    fixtures: list[MultiNodeFixture] = ALL_RETRIEVAL_FIXTURES,
     *,
-    paths: Tuple[str, ...] = SEARCH_RANKINGS,
+    paths: tuple[str, ...] = SEARCH_RANKINGS,
     **run_kwargs,
-) -> Dict[str, List[PerQueryResult]]:
+) -> dict[str, list[PerQueryResult]]:
     """Run every query of every fixture with each ranker in ``paths``.
 
     The result maps the name of each ranker to a list of ``PerQueryResult``. The lists have the same
     order, so equal indexes refer to the same query.
     """
-    by_path: Dict[str, List[PerQueryResult]] = {p: [] for p in paths}
+    by_path: dict[str, list[PerQueryResult]] = {p: [] for p in paths}
     for fixture in fixtures:
         for path in paths:
             by_path[path].extend(run_fixture(fixture, path, **run_kwargs))
@@ -242,8 +241,8 @@ def compare_paths(
 class ClassSummary:
     query_class: str
     n: int
-    top1_hit_rate_a: Optional[float]
-    top1_hit_rate_c: Optional[float]
+    top1_hit_rate_a: float | None
+    top1_hit_rate_c: float | None
     recall_at_5_rate_a: float
     recall_at_5_rate_c: float
     mean_answerability_a: float
@@ -255,12 +254,12 @@ class ClassSummary:
     ties: int
 
 
-def per_class_summary(by_path: Dict[str, List[PerQueryResult]]) -> Dict[str, ClassSummary]:
+def per_class_summary(by_path: dict[str, list[PerQueryResult]]) -> dict[str, ClassSummary]:
     a_results = {r.query_id: r for r in by_path["vector"]}
     c_results = {r.query_id: r for r in by_path["hybrid"]}
     assert a_results.keys() == c_results.keys(), "both rankings must cover the same queries"
 
-    summaries: Dict[str, ClassSummary] = {}
+    summaries: dict[str, ClassSummary] = {}
     for qclass in ALL_QUERY_CLASSES:
         ids = [qid for qid, r in a_results.items() if r.query_class == qclass]
         if not ids:
@@ -301,8 +300,8 @@ def per_class_summary(by_path: Dict[str, List[PerQueryResult]]) -> Dict[str, Cla
     return summaries
 
 
-def format_report(summaries: Dict[str, ClassSummary]) -> str:
-    def fmt_pct(v: Optional[float]) -> str:
+def format_report(summaries: dict[str, ClassSummary]) -> str:
+    def fmt_pct(v: float | None) -> str:
         return "n/a" if v is None else f"{v:.0%}"
 
     lines = [
@@ -361,9 +360,9 @@ def main() -> None:
 class ThreeWayClassSummary:
     query_class: str
     n: int
-    top1_hit_rate_a: Optional[float]
-    top1_hit_rate_c: Optional[float]
-    top1_hit_rate_g: Optional[float]
+    top1_hit_rate_a: float | None
+    top1_hit_rate_c: float | None
+    top1_hit_rate_g: float | None
     recall_at_5_rate_a: float
     recall_at_5_rate_c: float
     recall_at_5_rate_g: float
@@ -379,8 +378,8 @@ class ThreeWayClassSummary:
 
 
 def per_class_summary_all(
-    by_path: Dict[str, List[PerQueryResult]],
-) -> Dict[str, ThreeWayClassSummary]:
+    by_path: dict[str, list[PerQueryResult]],
+) -> dict[str, ThreeWayClassSummary]:
     """Return a summary per query class.
 
     Wins and losses compare the recall at 5 of ``auto`` with the default.
@@ -392,7 +391,7 @@ def per_class_summary_all(
         a_results.keys() == c_results.keys() == g_results.keys()
     ), "all rankings must cover the same queries"
 
-    summaries: Dict[str, ThreeWayClassSummary] = {}
+    summaries: dict[str, ThreeWayClassSummary] = {}
     for qclass in ALL_QUERY_CLASSES:
         ids = [qid for qid, r in a_results.items() if r.query_class == qclass]
         if not ids:
@@ -402,7 +401,7 @@ def per_class_summary_all(
         g_rows = [g_results[qid] for qid in ids]
         n = len(ids)
 
-        def _top1_rate(rows: List[PerQueryResult]) -> Optional[float]:
+        def _top1_rate(rows: list[PerQueryResult]) -> float | None:
             vals = [r.top1_hit for r in rows if r.top1_hit is not None]
             return (sum(vals) / len(vals)) if vals else None
 
@@ -439,8 +438,8 @@ def per_class_summary_all(
     return summaries
 
 
-def format_report_all(summaries: Dict[str, ThreeWayClassSummary]) -> str:
-    def fmt_pct(v: Optional[float]) -> str:
+def format_report_all(summaries: dict[str, ThreeWayClassSummary]) -> str:
+    def fmt_pct(v: float | None) -> str:
         return "n/a" if v is None else f"{v:.0%}"
 
     lines = [

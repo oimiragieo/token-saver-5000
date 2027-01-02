@@ -16,7 +16,7 @@ import string
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 
@@ -48,7 +48,7 @@ class SyntheticDocument:
     name: str
     description: str
     expected_behavior: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def token_estimate(self) -> int:
@@ -64,10 +64,10 @@ class StressTestResult:
     passed: bool
     duration_ms: float
     iterations: int
-    errors: List[str] = field(default_factory=list)
-    metrics: Dict[str, Any] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    metrics: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "test_name": self.test_name,
             "passed": self.passed,
@@ -82,19 +82,19 @@ class StressTestResult:
 class BoundaryTestSuite:
     """Generated documents, dialogues and playbooks."""
 
-    documents: List[SyntheticDocument]
-    dialogues: List[List[Dict[str, str]]]
-    ace_contexts: List[Dict[str, Any]]
+    documents: list[SyntheticDocument]
+    dialogues: list[list[dict[str, str]]]
+    ace_contexts: list[dict[str, Any]]
 
 
 class ExperienceSynthesizer:
     """Generates test input and runs stress tests."""
 
-    def __init__(self, seed: Optional[int] = None):
+    def __init__(self, seed: int | None = None):
         """Create a synthesizer. The same seed produces the same test input."""
         self.rng = random.Random(seed)
 
-    def generate_boundary_cases(self) -> List[SyntheticDocument]:
+    def generate_boundary_cases(self) -> list[SyntheticDocument]:
         """Return documents that are difficult to compress."""
         return [
             self._empty_document(),
@@ -360,7 +360,7 @@ print(fibonacci(10))
         length = self.rng.randint(3, 10)
         return "".join(self.rng.choices(string.ascii_lowercase, k=length))
 
-    def generate_dialogue_cases(self) -> List[List[Dict[str, str]]]:
+    def generate_dialogue_cases(self) -> list[list[dict[str, str]]]:
         """Return dialogues that test the dialogue memory (AFM)."""
         return [
             self._empty_dialogue(),
@@ -372,15 +372,15 @@ print(fibonacci(10))
             self._adversarial_dialogue(),
         ]
 
-    def _empty_dialogue(self) -> List[Dict[str, str]]:
+    def _empty_dialogue(self) -> list[dict[str, str]]:
         """Return a dialogue without turns."""
         return []
 
-    def _single_turn(self) -> List[Dict[str, str]]:
+    def _single_turn(self) -> list[dict[str, str]]:
         """Return a dialogue with one turn."""
         return [{"role": "user", "content": "Hello!"}]
 
-    def _long_dialogue(self, turns: int) -> List[Dict[str, str]]:
+    def _long_dialogue(self, turns: int) -> list[dict[str, str]]:
         """Return a dialogue with the given number of turns."""
         dialogue = []
         for i in range(turns):
@@ -389,7 +389,7 @@ print(fibonacci(10))
             dialogue.append({"role": role, "content": content})
         return dialogue
 
-    def _safety_critical_dialogue(self) -> List[Dict[str, str]]:
+    def _safety_critical_dialogue(self) -> list[dict[str, str]]:
         """Return a dialogue that mentions an allergy long before the last question."""
         return [
             {"role": "user", "content": "I have a severe peanut allergy."},
@@ -403,7 +403,7 @@ print(fibonacci(10))
             {"role": "user", "content": "What food should I avoid?"},
         ]
 
-    def _context_switching_dialogue(self) -> List[Dict[str, str]]:
+    def _context_switching_dialogue(self) -> list[dict[str, str]]:
         """Return a dialogue that changes the topic often."""
         topics = ["weather", "coding", "cooking", "travel", "music"]
         dialogue = []
@@ -417,14 +417,14 @@ print(fibonacci(10))
             )
         return dialogue
 
-    def _repetitive_dialogue(self) -> List[Dict[str, str]]:
+    def _repetitive_dialogue(self) -> list[dict[str, str]]:
         """Return a dialogue that repeats the same content."""
         return [
             {"role": "user", "content": "Tell me about cats."},
             {"role": "assistant", "content": "Cats are wonderful pets."},
         ] * 20
 
-    def _adversarial_dialogue(self) -> List[Dict[str, str]]:
+    def _adversarial_dialogue(self) -> list[dict[str, str]]:
         """Return a dialogue with contradicting statements."""
         return [
             {"role": "user", "content": "My name is Alice."},
@@ -436,7 +436,7 @@ print(fibonacci(10))
             {"role": "user", "content": "What's my name?"},
         ]
 
-    def generate_ace_cases(self) -> List[Dict[str, Any]]:
+    def generate_ace_cases(self) -> list[dict[str, Any]]:
         """Return playbooks that test the ACE framework."""
         return [
             self._conflicting_principles(),
@@ -446,7 +446,7 @@ print(fibonacci(10))
             self._max_bullets(),
         ]
 
-    def _conflicting_principles(self) -> Dict[str, Any]:
+    def _conflicting_principles(self) -> dict[str, Any]:
         """Return a playbook with conflicting principles."""
         return {
             "name": "conflicting_principles",
@@ -459,7 +459,7 @@ print(fibonacci(10))
             "expected": "Should identify and handle conflicts",
         }
 
-    def _duplicate_bullets(self) -> Dict[str, Any]:
+    def _duplicate_bullets(self) -> dict[str, Any]:
         """Return a playbook with bullets of the same meaning."""
         return {
             "name": "duplicate_bullets",
@@ -472,7 +472,7 @@ print(fibonacci(10))
             "expected": "Should deduplicate to single principle",
         }
 
-    def _low_confidence_bullets(self) -> Dict[str, Any]:
+    def _low_confidence_bullets(self) -> dict[str, Any]:
         """Return a playbook with bullets of low confidence."""
         return {
             "name": "low_confidence_bullets",
@@ -483,7 +483,7 @@ print(fibonacci(10))
             "expected": "Should accept bullets with low confidence",
         }
 
-    def _empty_context(self) -> Dict[str, Any]:
+    def _empty_context(self) -> dict[str, Any]:
         """Return a playbook without bullets."""
         return {
             "name": "empty_context",
@@ -491,7 +491,7 @@ print(fibonacci(10))
             "expected": "Should generate initial bullets from scratch",
         }
 
-    def _max_bullets(self) -> Dict[str, Any]:
+    def _max_bullets(self) -> dict[str, Any]:
         """Return a playbook with 100 bullets."""
         bullets = [{"text": f"Principle number {i}", "type": "principle"} for i in range(100)]
         return {
@@ -502,7 +502,7 @@ print(fibonacci(10))
 
     def stress_test_compression(
         self,
-        compressor: "SemanticCompressor",
+        compressor: SemanticCompressor,
         iterations: int = 100,
     ) -> StressTestResult:
         """Ingest random documents and measure the compression ratio and the time."""
@@ -544,7 +544,7 @@ print(fibonacci(10))
 
     def stress_test_afm(
         self,
-        manager: "FocusManager",
+        manager: FocusManager,
         turns: int = 1000,
     ) -> StressTestResult:
         """Add many turns to a dialogue memory and check that an early statement is retained.
@@ -600,8 +600,8 @@ print(fibonacci(10))
 
     def run_boundary_tests(
         self,
-        compressor: "SemanticCompressor",
-    ) -> List[Tuple[str, bool, Optional[str]]]:
+        compressor: SemanticCompressor,
+    ) -> list[tuple[str, bool, str | None]]:
         """Ingest the boundary documents and read their skeletons.
 
         An empty document passes if the compressor rejects it.

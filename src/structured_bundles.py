@@ -16,7 +16,7 @@ if sys.version_info >= (3, 11):
 else:
     UTC = timezone.utc
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
 from uuid import uuid4
 
 from .bounded_registry import BoundedDict
@@ -69,7 +69,7 @@ class HandoffBundleRegistry:
     server stops.
     """
 
-    _instance: Optional["HandoffBundleRegistry"] = None
+    _instance: HandoffBundleRegistry | None = None
 
     def __init__(self, max_bundles: int = MAX_HANDOFF_BUNDLES):
         self._lock = RLock()
@@ -77,7 +77,7 @@ class HandoffBundleRegistry:
         self._serializer = TOONSerializer()
 
     @classmethod
-    def get_registry(cls) -> "HandoffBundleRegistry":
+    def get_registry(cls) -> HandoffBundleRegistry:
         """Return the registry of the process, and create it on the first call."""
         if cls._instance is None:
             cls._instance = cls()
@@ -95,9 +95,9 @@ class HandoffBundleRegistry:
         artifact: dict[str, Any],
         replay_text: str,
         evidence_bundle: EvidenceBundle,
-        metadata: Optional[dict[str, Any]] = None,
-        bundle_id: Optional[str] = None,
-        created_at: Optional[str] = None,
+        metadata: dict[str, Any] | None = None,
+        bundle_id: str | None = None,
+        created_at: str | None = None,
     ) -> dict[str, Any]:
         """Store a bundle and return it. The same ``bundle_id`` replaces a bundle of the document.
 

@@ -8,7 +8,6 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import List, Optional, Union
 
 import numpy as np
 
@@ -35,7 +34,7 @@ class ONNXEmbeddingManager:
     def __init__(
         self,
         model_name: str = DEFAULT_TEXT_MODEL,
-        cache_dir: Optional[str] = None,
+        cache_dir: str | None = None,
         quantized: bool = True,
     ):
         """Prepare the manager. The model is loaded on the first use.
@@ -56,7 +55,7 @@ class ONNXEmbeddingManager:
         # True when the model runs without optimum. _initialize() sets it.
         self._raw_ort = False
         self._session_input_names: set = set()
-        self._inferred_embedding_dim: Optional[int] = None
+        self._inferred_embedding_dim: int | None = None
         self._init_lock = threading.Lock()
 
     def _initialize(self):
@@ -160,7 +159,7 @@ class ONNXEmbeddingManager:
 
     def encode(
         self,
-        texts: Union[str, List[str]],
+        texts: str | list[str],
         batch_size: int = 32,
         normalize: bool = True,
     ) -> np.ndarray:
@@ -232,7 +231,7 @@ class ONNXEmbeddingManager:
         return None
 
     @staticmethod
-    def _read_config_hidden_size(model_path: Path) -> Optional[int]:
+    def _read_config_hidden_size(model_path: Path) -> int | None:
         """Return ``hidden_size`` from the saved ``config.json``, or None."""
         config_file = model_path / "config.json"
         if not config_file.is_file():
@@ -291,7 +290,7 @@ class ONNXEmbeddingManager:
 
         return 384
 
-    def _encode_batched(self, texts: List[str], batch_size: int, batch_fn) -> np.ndarray:
+    def _encode_batched(self, texts: list[str], batch_size: int, batch_fn) -> np.ndarray:
         """Encode *texts* in batches of *batch_size* and return the rows in the original order."""
         n = len(texts)
         if n == 0:
@@ -310,7 +309,7 @@ class ONNXEmbeddingManager:
         inv[order] = np.arange(n)
         return stacked[inv]
 
-    def _encode_optimum_batch(self, batch_texts: List[str]) -> np.ndarray:
+    def _encode_optimum_batch(self, batch_texts: list[str]) -> np.ndarray:
         """Encode one batch with optimum and torch."""
         encoded = self._tokenizer(
             batch_texts,
@@ -327,7 +326,7 @@ class ONNXEmbeddingManager:
             embeddings = self._mean_pooling(outputs.last_hidden_state, encoded["attention_mask"])
         return embeddings.detach().cpu().numpy()
 
-    def _encode_raw_batch(self, batch_texts: List[str]) -> np.ndarray:
+    def _encode_raw_batch(self, batch_texts: list[str]) -> np.ndarray:
         """Encode one batch with tokenizers and onnxruntime, without torch."""
         encodings = self._tokenizer.encode_batch(list(batch_texts))
         ids = np.array([e.ids for e in encodings], dtype=np.int64)
@@ -407,13 +406,13 @@ class ONNXEmbeddingManager:
         }
 
 
-_onnx_manager_instance: Optional[ONNXEmbeddingManager] = None
+_onnx_manager_instance: ONNXEmbeddingManager | None = None
 _onnx_singleton_lock = threading.Lock()
 
 
 def get_onnx_embedding_manager(
     model_name: str = DEFAULT_TEXT_MODEL,
-    cache_dir: Optional[str] = None,
+    cache_dir: str | None = None,
     quantized: bool = True,
 ) -> ONNXEmbeddingManager:
     """Return the shared manager of the process.

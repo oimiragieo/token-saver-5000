@@ -3,8 +3,6 @@
 The server itself does not call a language model.
 """
 
-from typing import List, Optional
-
 
 def _estimate_tokens(text: str) -> int:
     """Estimate the number of tokens as one token for four characters."""
@@ -14,7 +12,7 @@ def _estimate_tokens(text: str) -> int:
 def generate_rewrite_prompt(
     original_text: str,
     target_ratio: float = 0.5,
-    preserve_keywords: Optional[List[str]] = None,
+    preserve_keywords: list[str] | None = None,
 ) -> dict:
     """Return a system instruction and a user prompt that ask a model to shorten a text.
 

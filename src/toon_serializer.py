@@ -16,7 +16,7 @@ escapes commas, line breaks and backslashes.
 from contextlib import contextmanager
 from decimal import Decimal, ROUND_HALF_EVEN
 import decimal
-from typing import Any, Dict, List, Optional
+from typing import Any
 import json
 import math
 import re
@@ -51,9 +51,9 @@ class TOONSerializer:
 
     def serialize_rows(
         self,
-        rows: List[Dict[str, Any]],
-        fields: Optional[List[str]] = None,
-        decimals: Optional[int] = None,
+        rows: list[dict[str, Any]],
+        fields: list[str] | None = None,
+        decimals: int | None = None,
     ) -> str:
         """Write a list of objects as a table.
 
@@ -79,12 +79,12 @@ class TOONSerializer:
         return "\n".join(lines)
 
     def serialize_search_results(
-        self, results: List[Dict[str, Any]], fields: Optional[List[str]] = None
+        self, results: list[dict[str, Any]], fields: list[str] | None = None
     ) -> str:
         """Write results as a table with fractions rounded to three decimals."""
         return self.serialize_rows(results, fields, decimals=3)
 
-    def parse_rows(self, text: str) -> List[Dict[str, Any]]:
+    def parse_rows(self, text: str) -> list[dict[str, Any]]:
         """Read the output of ``serialize_rows``.
 
         Raises:
@@ -100,7 +100,7 @@ class TOONSerializer:
             raise ValueError(f"The header announces {count} rows, but the text has {len(rows)}")
         return [self._parse_row(row, fields) for row in rows]
 
-    def _parse_row(self, row: str, fields: List[str]) -> Dict[str, Any]:
+    def _parse_row(self, row: str, fields: list[str]) -> dict[str, Any]:
         cells = self._split_cells(row.strip())
         if len(cells) != len(fields):
             raise ValueError(f"A row needs {len(fields)} values, but has {len(cells)}: {row!r}")
@@ -110,7 +110,7 @@ class TOONSerializer:
             if cell
         }
 
-    def serialize_document_inventory(self, documents: List[Dict[str, Any]]) -> str:
+    def serialize_document_inventory(self, documents: list[dict[str, Any]]) -> str:
         """Write the size and compression ratio of documents as a table.
 
         Args:
@@ -123,7 +123,7 @@ class TOONSerializer:
 
         return self.serialize_search_results(documents, fields)
 
-    def serialize_afm_context(self, messages: List[tuple], stats: Dict[str, Any]) -> str:
+    def serialize_afm_context(self, messages: list[tuple], stats: dict[str, Any]) -> str:
         """Write a dialogue context and its statistics.
 
         Messages are cut after 100 characters, and nested statistics are left out.
@@ -156,7 +156,7 @@ class TOONSerializer:
 
         return "\n".join(toon_lines)
 
-    def serialize_skeleton(self, nodes: List[Dict[str, Any]], metadata: Dict[str, Any]) -> str:
+    def serialize_skeleton(self, nodes: list[dict[str, Any]], metadata: dict[str, Any]) -> str:
         """Write the nodes of a skeleton as a table below the document metadata.
 
         Args:
@@ -178,7 +178,7 @@ class TOONSerializer:
 
         return "\n".join(toon_lines)
 
-    def serialize_stats(self, stats: Dict[str, Any]) -> str:
+    def serialize_stats(self, stats: dict[str, Any]) -> str:
         """Write a dictionary as one line per key. A list of objects becomes a table."""
         toon_lines = ["stats:"]
 
@@ -200,7 +200,7 @@ class TOONSerializer:
 
         return "\n".join(toon_lines)
 
-    def serialize_handoff_bundle(self, artifact: Dict[str, Any]) -> str:
+    def serialize_handoff_bundle(self, artifact: dict[str, Any]) -> str:
         """Write a handoff bundle as one line per field and a table of search results."""
         skeleton = artifact.get("skeleton", {})
         search_results = artifact.get("search_results", [])
@@ -233,9 +233,9 @@ class TOONSerializer:
             lines.append("  results[0]{}")
         return "\n".join(lines)
 
-    def deserialize_handoff_bundle(self, toon_str: str) -> Dict[str, Any]:
+    def deserialize_handoff_bundle(self, toon_str: str) -> dict[str, Any]:
         """Read the output of ``serialize_handoff_bundle``."""
-        artifact: Dict[str, Any] = {"skeleton": {}, "search_results": []}
+        artifact: dict[str, Any] = {"skeleton": {}, "search_results": []}
         lines = toon_str.split("\n")
         if lines[0].strip() != "handoff_bundle:":
             raise ValueError("The text is not a handoff bundle in the compact format")
@@ -276,7 +276,7 @@ class TOONSerializer:
         text = self._unescape(cell)
         return json.loads(text) if text.startswith('"') else text
 
-    def _encode_cell(self, value: Any, decimals: Optional[int]) -> str:
+    def _encode_cell(self, value: Any, decimals: int | None) -> str:
         if isinstance(value, str):
             plain = self._decode_value(value) == value and value == value.strip()
             return self._escape(value if value and plain else json.dumps(value))
@@ -300,7 +300,7 @@ class TOONSerializer:
             return text
 
     @staticmethod
-    def _split_cells(row: str) -> List[str]:
+    def _split_cells(row: str) -> list[str]:
         """Split a row at commas without a backslash and keep the escapes."""
         return re.sub(r"(?s)(\\.)|,", lambda found: found[1] or "\n", row).split("\n")
 
@@ -308,7 +308,7 @@ class TOONSerializer:
 def format_response(
     data: Any,
     format_type: OutputFormat = OutputFormat.TEXT,
-    serializer: Optional[TOONSerializer] = None,
+    serializer: TOONSerializer | None = None,
 ) -> str:
     """Return data in the requested format.
 
@@ -374,7 +374,7 @@ def _export_bound(dval: Decimal, prefer_int: bool) -> Any:
     return float(dval)
 
 
-def quantize_numeric_columns(rows: List[Dict[str, Any]], bits: int = 8) -> Dict[str, Any]:
+def quantize_numeric_columns(rows: list[dict[str, Any]], bits: int = 8) -> dict[str, Any]:
     """Replace the numbers of each column with integers of a fixed bit width.
 
     The smallest number of a column becomes 0 and the largest the highest integer. The result
@@ -395,19 +395,19 @@ def quantize_numeric_columns(rows: List[Dict[str, Any]], bits: int = 8) -> Dict[
         return {"bits": bits, "columns": {}, "rows": []}
 
     q_max = (1 << bits) - 1
-    columns_meta: Dict[str, Dict[str, Any]] = {}
-    col_bounds: Dict[str, tuple[Decimal, Decimal]] = {}
-    col_order: List[str] = []
+    columns_meta: dict[str, dict[str, Any]] = {}
+    col_bounds: dict[str, tuple[Decimal, Decimal]] = {}
+    col_order: list[str] = []
     seen_cols: set[str] = set()
-    col_min_map: Dict[str, Decimal] = {}
-    col_max_map: Dict[str, Decimal] = {}
-    col_all_ints: Dict[str, bool] = {}
-    row_decimals: List[Dict[str, Decimal]] = []
+    col_min_map: dict[str, Decimal] = {}
+    col_max_map: dict[str, Decimal] = {}
+    col_all_ints: dict[str, bool] = {}
+    row_decimals: list[dict[str, Decimal]] = []
 
     with _decimal_ctx():
         q_max_dec = Decimal(q_max)
         for row in rows:
-            dec_map: Dict[str, Decimal] = {}
+            dec_map: dict[str, Decimal] = {}
             for key, val in row.items():
                 if key not in seen_cols:
                     seen_cols.add(key)
@@ -447,9 +447,9 @@ def quantize_numeric_columns(rows: List[Dict[str, Any]], bits: int = 8) -> Dict[
                 "eps_max": float(eps_max),
             }
 
-        quantized_rows: List[Dict[str, Any]] = []
+        quantized_rows: list[dict[str, Any]] = []
         for row, dec_map in zip(rows, row_decimals):
-            new_row: Dict[str, Any] = {}
+            new_row: dict[str, Any] = {}
             for key, val in row.items():
                 dval = dec_map.get(key)
                 if dval is not None:
@@ -467,16 +467,16 @@ def quantize_numeric_columns(rows: List[Dict[str, Any]], bits: int = 8) -> Dict[
     return {"bits": bits, "columns": columns_meta, "rows": quantized_rows}
 
 
-def dequantize_numeric_columns(quantized_payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+def dequantize_numeric_columns(quantized_payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Restore the approximate numbers from the output of ``quantize_numeric_columns``."""
     columns_meta = quantized_payload.get("columns", {})
     rows = quantized_payload.get("rows", [])
-    restored: List[Dict[str, Any]] = []
+    restored: list[dict[str, Any]] = []
 
     with _decimal_ctx():
-        col_specs: Dict[str, tuple[Decimal, Decimal, Decimal, bool, Dict[int, Any]]] = {}
+        col_specs: dict[str, tuple[Decimal, Decimal, Decimal, bool, dict[int, Any]]] = {}
         for row in rows:
-            new_row: Dict[str, Any] = {}
+            new_row: dict[str, Any] = {}
             for key, val in row.items():
                 if key in columns_meta and isinstance(val, int) and not isinstance(val, bool):
                     spec = col_specs.get(key)
@@ -510,7 +510,7 @@ def dequantize_numeric_columns(quantized_payload: Dict[str, Any]) -> List[Dict[s
     return restored
 
 
-def estimate_token_savings(json_str: str, toon_str: str) -> Dict[str, Any]:
+def estimate_token_savings(json_str: str, toon_str: str) -> dict[str, Any]:
     """Compare the token counts of JSON data and of the same data in the compact format.
 
     The JSON is counted without optional whitespace, so that indentation does not count as a

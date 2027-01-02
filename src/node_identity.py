@@ -7,7 +7,8 @@ Node IDs have two forms:
 """
 
 import re
-from typing import Any, Iterable, MutableMapping, Set
+from typing import Any
+from collections.abc import Iterable, MutableMapping
 
 _TEXT_NODE_SUFFIX_RE = re.compile(r"^(?P<file_id>.+)_n\d+$")
 
@@ -22,7 +23,7 @@ def extract_file_id_from_node(node_id: str) -> str:
     return node_id
 
 
-def collect_file_ids(node_ids: Iterable[str]) -> Set[str]:
+def collect_file_ids(node_ids: Iterable[str]) -> set[str]:
     """Return the file IDs of several nodes without duplicates."""
     return {extract_file_id_from_node(node_id) for node_id in node_ids}
 

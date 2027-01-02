@@ -7,7 +7,7 @@ AFM keeps the messages of a dialogue and builds a context for a query within a t
 from collections import OrderedDict
 from contextlib import contextmanager
 import logging
-from typing import Any, Dict
+from typing import Any
 from weakref import WeakKeyDictionary
 
 from ..account_registry import registry_account
@@ -24,7 +24,7 @@ _ACCOUNT_FOCUS_MANAGERS: WeakKeyDictionary[Any, OrderedDict[Any, FocusManager]] 
 )
 
 
-def _resolve_afm_owner(context: Dict[str, Any], args: Dict[str, Any]) -> Any:
+def _resolve_afm_owner(context: dict[str, Any], args: dict[str, Any]) -> Any:
     """Return the account that owns the dialogue, or None when no account is active.
 
     Only the account that the server set counts. ``args['user_id']`` comes from the caller and
@@ -38,7 +38,7 @@ def _resolve_afm_owner(context: Dict[str, Any], args: Dict[str, Any]) -> Any:
     )
 
 
-def _get_focus_manager(context: HandlerContext, args: Dict[str, Any]) -> Any:
+def _get_focus_manager(context: HandlerContext, args: dict[str, Any]) -> Any:
     """Return the FocusManager of the active account, or the shared one without an account."""
     base = context["focus_manager"]
     owner = _resolve_afm_owner(context, args)
@@ -65,7 +65,7 @@ def _get_focus_manager(context: HandlerContext, args: Dict[str, Any]) -> Any:
 
 
 @contextmanager
-def _afm_persistence_scope(context: HandlerContext, args: Dict[str, Any]):
+def _afm_persistence_scope(context: HandlerContext, args: dict[str, Any]):
     """Save and load dialogues in the directory of the active account."""
     owner = _resolve_afm_owner(context, args)
     if owner is None:
@@ -78,7 +78,7 @@ def _afm_persistence_scope(context: HandlerContext, args: Dict[str, Any]):
         registry_account.reset(token)
 
 
-async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_afm_add_message(context: HandlerContext, args: dict[str, Any]) -> str:
     """Add a message to the dialogue history and classify its importance.
 
     Args:
@@ -107,7 +107,7 @@ async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) 
     if role not in ["user", "assistant", "system"]:
         raise ValueError(f"Invalid role: {role}. Must be 'user', 'assistant', or 'system'")
 
-    extra_kwargs: Dict[str, Any] = {}
+    extra_kwargs: dict[str, Any] = {}
     if "tool_key" in args and args["tool_key"] is not None:
         extra_kwargs["tool_key"] = args["tool_key"]
     if "workspace_id" in args and args["workspace_id"]:
@@ -139,7 +139,7 @@ Call afm_build_context(current_query, budget_tokens) to build a context from the
 """
 
 
-async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_afm_build_context(context: HandlerContext, args: dict[str, Any]) -> str:
     """Build a context for a query within a token budget.
 
     The uniqueness, the similarity to the query, the age and the importance of a message decide how
@@ -215,7 +215,7 @@ Paper: Adaptive Focus Memory (arXiv:2511.12712v1)
     return result
 
 
-async def handle_afm_get_stats(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_afm_get_stats(context: HandlerContext, args: dict[str, Any]) -> str:
     """Report the number of messages, the current turn and the messages per importance level."""
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
@@ -244,7 +244,7 @@ Only the latest message has a higher priority. Messages that do not fit the budg
 """
 
 
-async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_afm_clear_history(context: HandlerContext, args: dict[str, Any]) -> str:
     """Delete all messages of the dialogue and reset the turn counter."""
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
@@ -277,7 +277,7 @@ Ready for new conversation
 """
 
 
-async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_afm_export_history(context: HandlerContext, args: dict[str, Any]) -> str:
     """Save the messages and the turn counter under a session ID.
 
     Args:
@@ -348,7 +348,7 @@ Check the server log for the reason.
 """
 
 
-async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_afm_import_history(context: HandlerContext, args: dict[str, Any]) -> str:
     """Load a saved dialogue and replace the current one with it.
 
     Args:

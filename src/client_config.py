@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
 
 from src.account_registry import AccountMapping
 from src.bounded_registry import BoundedDict
@@ -84,8 +83,8 @@ class ClientConfig:
     def from_model(
         cls,
         model_id: str,
-        context_window_tokens: Optional[int] = None,
-    ) -> "ClientConfig":
+        context_window_tokens: int | None = None,
+    ) -> ClientConfig:
         """Return the settings for a model.
 
         Args:

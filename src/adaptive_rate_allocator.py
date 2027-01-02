@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 import networkx as nx
-from typing import TYPE_CHECKING, Tuple, Dict
+from typing import TYPE_CHECKING
 
 from .pagerank_numpy import compute_pagerank
 from .token_estimation import TokenEstimator
@@ -175,7 +175,7 @@ def _build_adaptive_rate_allocator_cls():
 
         def gumbel_softmax_rate_selection(
             self, logits: torch.Tensor, hard: bool = False
-        ) -> Tuple[torch.Tensor, int]:
+        ) -> tuple[torch.Tensor, int]:
             """Sample a level with the Gumbel-Softmax method.
 
             Args:
@@ -213,7 +213,7 @@ def _build_adaptive_rate_allocator_cls():
             available_context_tokens: int,
             max_context_tokens: int = 100000,
             query_priority: float = 0.5,
-        ) -> Tuple[float, Dict]:
+        ) -> tuple[float, dict]:
             """Choose a skeleton ratio.
 
             Args:

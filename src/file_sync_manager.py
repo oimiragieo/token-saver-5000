@@ -9,7 +9,7 @@ import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, Optional, List
+from typing import Any
 
 from .constants import MAX_FILE_SYNC_ENTRIES
 from .diff_reread import SessionDiffTracker
@@ -21,14 +21,14 @@ logger = logging.getLogger("file_sync")
 class FileMetadata:
     """State of a document and its source file at the time of ingestion."""
 
-    file_path: Optional[str]  # None for a text without a file
-    mtime: Optional[float]  # Modification time of the file, None without a file
-    checksum: Optional[str]  # MD5 checksum of the content
+    file_path: str | None  # None for a text without a file
+    mtime: float | None  # Modification time of the file, None without a file
+    checksum: str | None  # MD5 checksum of the content
     ingestion_time: float  # Seconds since the Unix epoch
     size_bytes: int  # Size of the file, or of the content without a file
     doc_id: str
     source_type: str = "file"  # "file" or the type of a connector
-    source_id: Optional[str] = None  # Identifier of the connector
+    source_id: str | None = None  # Identifier of the connector
 
 
 class FileSyncManager:
@@ -42,7 +42,7 @@ class FileSyncManager:
     """
 
     def __init__(self, max_entries: int = MAX_FILE_SYNC_ENTRIES):
-        self.file_metadata: Dict[str, FileMetadata] = {}  # doc_id -> metadata
+        self.file_metadata: dict[str, FileMetadata] = {}  # doc_id -> metadata
         self._lock = threading.Lock()
         self.max_entries = max_entries
         self._diff_tracker = SessionDiffTracker(max_entries=max_entries if max_entries > 0 else 256)
@@ -54,11 +54,11 @@ class FileSyncManager:
     def register_file(
         self,
         doc_id: str,
-        file_path: Optional[str],
+        file_path: str | None,
         content: str,
         *,
         source_type: str = "file",
-        source_id: Optional[str] = None,
+        source_id: str | None = None,
     ) -> FileMetadata:
         """Register the source file of an ingested document.
 
@@ -119,7 +119,7 @@ class FileSyncManager:
 
         return metadata
 
-    def check_file_sync(self, doc_id: str) -> Dict[str, any]:
+    def check_file_sync(self, doc_id: str) -> dict[str, any]:
         """Compare a cached document with its source file.
 
         Returns:
@@ -166,7 +166,7 @@ class FileSyncManager:
 
         if current_mtime != cached_mtime:
             try:
-                with open(file_path, "r", encoding="utf-8") as f:
+                with open(file_path, encoding="utf-8") as f:
                     current_content = f.read()
                 current_checksum = self._calculate_checksum(current_content)
 
@@ -207,7 +207,7 @@ class FileSyncManager:
 
     def get_file_diff(
         self, doc_id: str, context_lines: int = 3, version_manager=None
-    ) -> Optional[str]:
+    ) -> str | None:
         """Return the differences between the cached content and the source file.
 
         Args:
@@ -255,12 +255,12 @@ class FileSyncManager:
         file_path: str,
         content: str,
         force_full: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Return a file that a session reads again in full, as a diff or as a short marker."""
         with self._lock:
             return self._diff_tracker.read(session_id, file_path, content, force_full=force_full)
 
-    def get_stale_documents(self) -> List[str]:
+    def get_stale_documents(self) -> list[str]:
         """Return the IDs of the documents that differ from their source file."""
         with self._lock:
             doc_ids = list(self.file_metadata.keys())
@@ -273,7 +273,7 @@ class FileSyncManager:
 
         return stale
 
-    def get_sync_summary(self) -> Dict[str, any]:
+    def get_sync_summary(self) -> dict[str, any]:
         """Return the sync status of all documents with counts and details."""
         with self._lock:
             total = len(self.file_metadata)
@@ -335,7 +335,7 @@ class FileSyncManager:
                 del self.file_metadata[doc_id]
                 logger.info(f"Removed metadata for {doc_id}")
 
-    def export_metadata(self) -> Dict[str, Dict]:
+    def export_metadata(self) -> dict[str, dict]:
         """Return all metadata as dictionaries, for example to save them."""
         with self._lock:
             return {
@@ -352,7 +352,7 @@ class FileSyncManager:
                 for doc_id, meta in self.file_metadata.items()
             }
 
-    def import_metadata(self, metadata_dict: Dict[str, Dict]):
+    def import_metadata(self, metadata_dict: dict[str, dict]):
         """Add metadata that export_metadata returned. The entry limit is not applied."""
         with self._lock:
             for doc_id, meta_dict in metadata_dict.items():
@@ -360,7 +360,7 @@ class FileSyncManager:
 
         logger.info(f"Imported metadata for {len(metadata_dict)} documents")
 
-    def get_stats(self) -> Dict[str, any]:
+    def get_stats(self) -> dict[str, any]:
         """Return the number, size and age of the entries and the limit."""
         with self._lock:
             total_entries = len(self.file_metadata)

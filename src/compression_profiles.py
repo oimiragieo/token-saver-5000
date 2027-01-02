@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from typing import Optional
 
 from src.account_registry import AccountMapping
 from src.bounded_registry import BoundedDict
@@ -88,7 +87,7 @@ class ProfileManager:
         """Return the profile of a session, or the default profile if none is set."""
         return self.selected_profile(session_id) or get_default_profile()
 
-    def selected_profile(self, session_id: str) -> Optional[CompressionProfile]:
+    def selected_profile(self, session_id: str) -> CompressionProfile | None:
         """Return the profile that was set for a session, or None."""
         name = self._store.get(session_id)
         return None if name is None else get_profile(name)
@@ -160,7 +159,7 @@ def apply_profile(params: dict, profile: CompressionProfile) -> dict:
 def auto_select_profile(
     text: str,
     quality_floor: float = 0.7,
-    query: Optional[str] = None,
+    query: str | None = None,
 ) -> str:
     """Return the name of the most compressed profile whose predicted quality is sufficient.
 

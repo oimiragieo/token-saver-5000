@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from src.node_identity import extract_file_id_from_node
 from src.semantic_modulator.app.contract_validation import (

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class ContractStatus(Enum):
@@ -23,10 +23,10 @@ class ContractCheck:
 
     name: str
     status: ContractStatus
-    message: Optional[str] = None
-    details: Optional[Dict[str, Any]] = None
+    message: str | None = None
+    details: dict[str, Any] | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "status": self.status.value,
@@ -35,7 +35,7 @@ class ContractCheck:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ContractCheck":
+    def from_dict(cls, data: dict[str, Any]) -> ContractCheck:
         return cls(
             name=data["name"],
             status=ContractStatus(data["status"]),
@@ -54,11 +54,11 @@ class ContractResult:
         timestamp: Time of the verification in seconds since the Unix epoch
     """
 
-    checks: List[ContractCheck] = field(default_factory=list)
+    checks: list[ContractCheck] = field(default_factory=list)
     overall_passed: bool = True
     timestamp: float = field(default_factory=time.time)
 
-    def add_check(self, name: str, passed: bool, message: Optional[str] = None) -> None:
+    def add_check(self, name: str, passed: bool, message: str | None = None) -> None:
         """Add the outcome of a check that ran."""
         status = ContractStatus.PASSED if passed else ContractStatus.FAILED
         self.checks.append(ContractCheck(name=name, status=status, message=message))
@@ -78,7 +78,7 @@ class ContractResult:
     def failed_count(self) -> int:
         return sum(1 for c in self.checks if c.status == ContractStatus.FAILED)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "checks": [c.to_dict() for c in self.checks],
             "overall_passed": self.overall_passed,
@@ -86,7 +86,7 @@ class ContractResult:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ContractResult":
+    def from_dict(cls, data: dict[str, Any]) -> ContractResult:
         """Read a result. A missing ``overall_passed`` is derived from the checks."""
         checks = [ContractCheck.from_dict(c) for c in data.get("checks", [])]
         passed = all(c.status not in (ContractStatus.FAILED, ContractStatus.ERROR) for c in checks)
@@ -110,14 +110,14 @@ class QualityMetrics:
         custom_metrics: Further values by name
     """
 
-    ssim_score: Optional[float] = None
-    embedding_similarity: Optional[float] = None
-    compression_ratio: Optional[float] = None
-    token_reduction: Optional[float] = None
-    structure_score: Optional[float] = None
-    custom_metrics: Dict[str, float] = field(default_factory=dict)
+    ssim_score: float | None = None
+    embedding_similarity: float | None = None
+    compression_ratio: float | None = None
+    token_reduction: float | None = None
+    structure_score: float | None = None
+    custom_metrics: dict[str, float] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         result = {}
         if self.ssim_score is not None:
             result["ssim_score"] = self.ssim_score
@@ -134,7 +134,7 @@ class QualityMetrics:
         return result
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "QualityMetrics":
+    def from_dict(cls, data: dict[str, Any]) -> QualityMetrics:
         return cls(
             ssim_score=data.get("ssim_score"),
             embedding_similarity=data.get("embedding_similarity"),

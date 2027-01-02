@@ -5,7 +5,8 @@ If recording fails, the ingestion still succeeds and the log contains a warning.
 
 import asyncio
 import inspect
-from typing import Any, Dict, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from ..account_registry import account_scope
 from ..node_identity import extract_file_id_from_node
@@ -18,7 +19,7 @@ from .compression_handlers_common import (
 )
 
 
-def record_ingest_savings(skeleton: Any, args: Mapping[str, Any]) -> Dict[str, Any] | None:
+def record_ingest_savings(skeleton: Any, args: Mapping[str, Any]) -> dict[str, Any] | None:
     """Record the savings and metrics of an ingestion and return its cost savings."""
     file_id = args["file_id"]
     cost_savings = None

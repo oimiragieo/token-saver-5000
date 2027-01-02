@@ -18,7 +18,7 @@ registry_account = ContextVar("registry_account", default=None)
 
 def account_digest(owner: Any) -> str:
     """Return the SHA-256 digest of an account key, for use in file names."""
-    return hashlib.sha256(f"{type(owner).__qualname__}:{owner!r}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{type(owner).__qualname__}:{owner!r}".encode()).hexdigest()
 
 
 @contextmanager

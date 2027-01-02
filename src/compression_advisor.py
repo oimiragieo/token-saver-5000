@@ -4,7 +4,7 @@ The estimate uses the size of the document and repeated text. It needs no embedd
 """
 
 import re
-from typing import Dict, Any, Optional
+from typing import Any
 from dataclasses import dataclass
 
 import tiktoken
@@ -30,9 +30,9 @@ class CompressionEstimate:
     token_savings_pct: float
     confidence: str  # "high", "medium", "low"
     reasoning: str
-    best_case: Dict[str, Any]
-    worst_case: Dict[str, Any]
-    cost_telemetry: Optional[Dict[str, Any]] = None
+    best_case: dict[str, Any]
+    worst_case: dict[str, Any]
+    cost_telemetry: dict[str, Any] | None = None
 
 
 class CompressionAdvisor:
@@ -49,7 +49,7 @@ class CompressionAdvisor:
         self.encoder = tiktoken.get_encoding(encoding_name)
 
     def estimate_compression(
-        self, text: str, skeleton_ratio: float = 0.2, model: Optional[str] = None
+        self, text: str, skeleton_ratio: float = 0.2, model: str | None = None
     ) -> CompressionEstimate:
         """Estimate the result of compressing a document.
 
@@ -396,7 +396,7 @@ class CompressionAdvisor:
         return round(100.0 * (1.0 - (1.0 / ratio) / denom), 2)
 
 
-def estimate_compression_size(text: str, skeleton_ratio: float = 0.2) -> Dict[str, Any]:
+def estimate_compression_size(text: str, skeleton_ratio: float = 0.2) -> dict[str, Any]:
     """Estimate the compression of a text and return the estimate as a dictionary."""
     advisor = CompressionAdvisor()
     est = advisor.estimate_compression(text, skeleton_ratio)

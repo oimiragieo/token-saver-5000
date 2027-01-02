@@ -46,7 +46,7 @@ def test_json_estimate_on_empty_string(estimator):
 
 def test_byte_count_is_exact(estimator):
     text = "Hello"
-    assert estimator.count_bytes(text) == len("Hello".encode("utf-8"))
+    assert estimator.count_bytes(text) == len(b"Hello")
 
 
 def test_byte_count_on_empty_string(estimator):

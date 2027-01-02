@@ -73,4 +73,4 @@ def test_build_multimodal_request_requires_supported_content():
 
 def test_estimate_multimodal_payload_bytes_counts_binary_and_text():
     total = estimate_multimodal_payload_bytes([{"content": "hello"}, {"content": b"world"}])
-    assert total == len("hello".encode("utf-8")) + len(b"world")
+    assert total == len(b"hello") + len(b"world")

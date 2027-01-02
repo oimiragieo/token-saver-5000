@@ -3,7 +3,7 @@
 A new chunk starts where the embeddings of two consecutive sentences are not similar.
 """
 
-from typing import Callable, List, Optional
+from collections.abc import Callable
 
 import numpy as np
 
@@ -14,10 +14,10 @@ def _word_token_count(text: str) -> int:
 
 
 def detect_semantic_boundaries(
-    sentences: List[str],
-    encode_fn: Callable[[List[str]], np.ndarray],
+    sentences: list[str],
+    encode_fn: Callable[[list[str]], np.ndarray],
     threshold: float = 0.5,
-) -> List[int]:
+) -> list[int]:
     """Find the positions where the topic changes.
 
     Args:
@@ -53,12 +53,12 @@ def detect_semantic_boundaries(
 
 
 def chunk_by_semantics(
-    sentences: List[str],
-    encode_fn: Callable[[List[str]], np.ndarray],
+    sentences: list[str],
+    encode_fn: Callable[[list[str]], np.ndarray],
     threshold: float = 0.5,
     max_chunk_size: int = 512,
-    token_count_fn: Optional[Callable[[str], int]] = None,
-) -> List[List[str]]:
+    token_count_fn: Callable[[str], int] | None = None,
+) -> list[list[str]]:
     """Group consecutive sentences or paragraphs about the same topic.
 
     A new chunk starts where the similarity drops below ``threshold`` or where the chunk would
@@ -84,8 +84,8 @@ def chunk_by_semantics(
     boundaries = detect_semantic_boundaries(sentences, encode_fn, threshold)
     boundary_set = set(boundaries)
 
-    chunks: List[List[str]] = []
-    current_chunk: List[str] = []
+    chunks: list[list[str]] = []
+    current_chunk: list[str] = []
     current_tokens = 0
 
     for i, sentence in enumerate(sentences):

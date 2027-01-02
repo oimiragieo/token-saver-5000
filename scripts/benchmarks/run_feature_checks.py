@@ -638,8 +638,7 @@ def _install_wheel_into_venv(venv_python: Path, wheel_path: Path) -> str:
             ],
             check=True,
             timeout=120,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
         )
         return "pip_with_deps"
@@ -664,8 +663,7 @@ def _install_wheel_into_venv(venv_python: Path, wheel_path: Path) -> str:
             ],
             check=True,
             timeout=120,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
         )
         return "offline_cache_with_deps"

@@ -8,7 +8,8 @@ import contextvars
 import logging
 import os
 from contextlib import contextmanager
-from typing import Any, Dict, Generator, Optional
+from typing import Any, Optional
+from collections.abc import Generator
 
 from . import __version__
 
@@ -49,11 +50,11 @@ class NoOpSpan:
         """Return the span unchanged."""
         return self
 
-    def set_attributes(self, attributes: Dict[str, Any]) -> "NoOpSpan":
+    def set_attributes(self, attributes: dict[str, Any]) -> "NoOpSpan":
         """Return the span unchanged."""
         return self
 
-    def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
+    def add_event(self, name: str, attributes: dict[str, Any] | None = None) -> None:
         """Ignore the event."""
         pass
 
@@ -62,7 +63,7 @@ class NoOpSpan:
         pass
 
     def record_exception(
-        self, exception: Exception, attributes: Optional[Dict[str, Any]] = None
+        self, exception: Exception, attributes: dict[str, Any] | None = None
     ) -> None:
         """Ignore the exception."""
         pass
@@ -96,10 +97,10 @@ class ObservabilityManager:
     def __init__(
         self,
         service_name: str = "token-saver-5000",
-        service_version: Optional[str] = None,
+        service_version: str | None = None,
         environment: str = "development",
         sampling_rate: float = 1.0,
-        otlp_endpoint: Optional[str] = None,
+        otlp_endpoint: str | None = None,
         enable_console_export: bool = False,
     ):
         """Configure the tracer provider, or log a warning if OpenTelemetry is not installed.
@@ -216,7 +217,7 @@ class ObservabilityManager:
         return cls._instance
 
     @contextmanager
-    def trace(self, operation_name: str, **attributes) -> Generator[Optional[Any], None, None]:
+    def trace(self, operation_name: str, **attributes) -> Generator[Any | None, None, None]:
         """Run the block in a new span that has the given attributes.
 
         An exception is recorded in the span and raised again. Without tracing, a ``NoOpSpan`` is
@@ -267,7 +268,7 @@ class ObservabilityManager:
         if span and span.is_recording():
             span.set_attribute(key, value)
 
-    def set_attributes(self, attributes: Dict[str, Any]) -> None:
+    def set_attributes(self, attributes: dict[str, Any]) -> None:
         """Set several attributes of the current span. Without a span, nothing happens."""
         if not self._enabled:
             return
@@ -277,7 +278,7 @@ class ObservabilityManager:
             span.set_attributes(attributes)
 
     def record_exception(
-        self, exception: Exception, attributes: Optional[Dict[str, Any]] = None
+        self, exception: Exception, attributes: dict[str, Any] | None = None
     ) -> None:
         """Record an exception with its stack trace in the current span and set its status to ERROR.
 
@@ -297,7 +298,7 @@ class ObservabilityManager:
             span.set_attribute("error.type", type(exception).__name__)
             span.set_attribute("error.message", str(exception))
 
-    def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
+    def add_event(self, name: str, attributes: dict[str, Any] | None = None) -> None:
         """Add an event to the current span. Without a span, nothing happens."""
         if not self._enabled:
             return
@@ -306,7 +307,7 @@ class ObservabilityManager:
         if span and span.is_recording():
             span.add_event(name, attributes=attributes)
 
-    def record_cache_telemetry(self, telemetry: Dict[str, Any]) -> None:
+    def record_cache_telemetry(self, telemetry: dict[str, Any]) -> None:
         """Add normalized cache telemetry to the current span as attributes and as an event."""
         if not self._enabled:
             return
@@ -314,7 +315,7 @@ class ObservabilityManager:
         self.set_attributes(attributes)
         self.add_event("provider_cache_telemetry", attributes=attributes)
 
-    def get_current_trace_context(self) -> Dict[str, str]:
+    def get_current_trace_context(self) -> dict[str, str]:
         """Return the identifiers that connect a log message with the current trace.
 
         Returns:
@@ -373,10 +374,10 @@ def get_observability(**kwargs) -> ObservabilityManager:
 
 def configure_observability(
     service_name: str = "token-saver-5000",
-    service_version: Optional[str] = None,
-    environment: Optional[str] = None,
-    sampling_rate: Optional[float] = None,
-    otlp_endpoint: Optional[str] = None,
+    service_version: str | None = None,
+    environment: str | None = None,
+    sampling_rate: float | None = None,
+    otlp_endpoint: str | None = None,
     enable_console_export: bool = False,
 ) -> ObservabilityManager:
     """Configure tracing when the application starts and return the shared instance.

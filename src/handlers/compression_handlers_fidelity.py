@@ -1,14 +1,14 @@
 """Handler of the recommend_fidelity tool."""
 
 import json
-from typing import Any, Dict
+from typing import Any
 
 from ..fidelity_advisor import FidelityAdvisor, UseCase
 from ..types import HandlerContext
 from .compression_handlers_common import logger
 
 
-async def handle_recommend_fidelity(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_recommend_fidelity(context: HandlerContext, args: dict[str, Any]) -> str:
     """Recommend a fidelity level for a use case and a number of nodes.
 
     Args:

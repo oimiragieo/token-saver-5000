@@ -11,7 +11,8 @@ import logging
 import threading
 from uuid import uuid4
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 import numpy as np
 
@@ -94,11 +95,11 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         self,
         file_id: str,
         *,
-        workspace_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> tuple[Optional[str], str]:
+        workspace_id: str | None = None,
+        user_id: str | None = None,
+        agent_id: str | None = None,
+        session_id: str | None = None,
+    ) -> tuple[str | None, str]:
         if not isinstance(file_id, str) or not file_id:
             return None, "file_id must be a non-empty string"
         if file_id.startswith(SCOPE_PREFIX):
@@ -146,13 +147,13 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     def save_document(
         self,
         file_id: str,
-        chunks: Dict[str, Any],
-        graph_data: Dict[str, Any],
-        metadata: Dict[str, Any],
-        workspace_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        session_id: Optional[str] = None,
+        chunks: dict[str, Any],
+        graph_data: dict[str, Any],
+        metadata: dict[str, Any],
+        workspace_id: str | None = None,
+        user_id: str | None = None,
+        agent_id: str | None = None,
+        session_id: str | None = None,
     ) -> bool:
         """Save a document and replace an earlier version of it.
 
@@ -267,9 +268,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     def _save_document_chromadb(
         self,
         file_id: str,
-        chunks: Dict[str, Any],
-        graph_data: Dict[str, Any],
-        metadata: Dict[str, Any],
+        chunks: dict[str, Any],
+        graph_data: dict[str, Any],
+        metadata: dict[str, Any],
     ) -> bool:
         """Save a document as a new revision and remove the previous one.
 
@@ -373,9 +374,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     def _save_document_json(
         self,
         file_id: str,
-        chunks: Dict[str, Any],
-        graph_data: Dict[str, Any],
-        metadata: Dict[str, Any],
+        chunks: dict[str, Any],
+        graph_data: dict[str, Any],
+        metadata: dict[str, Any],
     ) -> bool:
         """Write text, graph and vectors to one file, which replaces the previous file in one step."""
         storage_key = storage_key_for_canonical_id(file_id)
@@ -401,11 +402,11 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     def load_document(
         self,
         file_id: str,
-        workspace_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> Optional[Dict[str, Any]]:
+        workspace_id: str | None = None,
+        user_id: str | None = None,
+        agent_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
         """Return a stored document with the keys ``chunks``, ``graph_data`` and ``metadata``.
 
         The result is None if the document does not exist or cannot be loaded. Errors are logged.
@@ -432,7 +433,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"Failed to load document {storage_key_or_err}: {e}", exc_info=True)
             return None
 
-    def _load_document_chromadb(self, file_id: str) -> Optional[Dict[str, Any]]:
+    def _load_document_chromadb(self, file_id: str) -> dict[str, Any] | None:
         """Return a document from ChromaDB, or None if it cannot be loaded."""
         storage_key = storage_key_for_canonical_id(file_id)
         try:
@@ -479,7 +480,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.debug(f"ChromaDB load failed for {storage_key}: {e}")
             return None
 
-    def _load_document_json(self, file_id: str) -> Optional[Dict[str, Any]]:
+    def _load_document_json(self, file_id: str) -> dict[str, Any] | None:
         """Return a document from its JSON file, or None if it cannot be loaded.
 
         Raises:
@@ -561,7 +562,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"JSON load failed for {file_id}: {e}")
             return None
 
-    def _list_all_internal_document_ids(self) -> List[str]:
+    def _list_all_internal_document_ids(self) -> list[str]:
         """Return the identifiers of all documents, with and without a scope."""
         if self.use_chromadb:
             with _CHROMA_LOCK:
@@ -570,11 +571,11 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
 
     def list_documents(
         self,
-        workspace_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> List[str]:
+        workspace_id: str | None = None,
+        user_id: str | None = None,
+        agent_id: str | None = None,
+        session_id: str | None = None,
+    ) -> list[str]:
         """Return the file IDs of the documents in a scope.
 
         Without a scope field, only documents without a scope are returned.
@@ -605,7 +606,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                 if file_id:
                     yield collection.name, file_id
 
-    def _list_documents_chromadb(self) -> List[str]:
+    def _list_documents_chromadb(self) -> list[str]:
         """Return the identifiers of the documents in ChromaDB.
 
         Revisions to which no manifest refers are left out.
@@ -624,7 +625,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"Failed to list ChromaDB documents: {e}")
             return []
 
-    def _list_documents_json(self) -> List[str]:
+    def _list_documents_json(self) -> list[str]:
         """Return the identifiers of the documents in JSON and pickle files."""
         try:
             file_ids = set()
@@ -634,7 +635,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                 return []
             base_dir = self.documents_dir.resolve()
 
-            def _confined_rel(f: Path) -> Optional[Path]:
+            def _confined_rel(f: Path) -> Path | None:
                 try:
                     raw_parts = f.relative_to(self.documents_dir).parts
                     if any(
@@ -724,10 +725,10 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
     def delete_document(
         self,
         file_id: str,
-        workspace_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        session_id: Optional[str] = None,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
+        agent_id: str | None = None,
+        session_id: str | None = None,
     ) -> bool:
         """Delete a document. Return False if it does not exist or cannot be deleted."""
         # Check file_id before it becomes part of a path, as in save_document.
@@ -825,7 +826,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"JSON delete failed for {storage_key}: {e}")
             return False
 
-    def save_file_sync_metadata(self, metadata_dict: Dict[str, Dict]) -> bool:
+    def save_file_sync_metadata(self, metadata_dict: dict[str, dict]) -> bool:
         """Save the file sync metadata, given by file ID. Return False if this fails."""
         sync_file = self.storage_dir / "file_sync_metadata.json"
 
@@ -838,7 +839,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"Failed to save file sync metadata: {e}")
             return False
 
-    def load_file_sync_metadata(self) -> Optional[Dict[str, Dict]]:
+    def load_file_sync_metadata(self) -> dict[str, dict] | None:
         """Return the file sync metadata by file ID, or None if it does not exist or cannot be read."""
         sync_file = self.storage_dir / "file_sync_metadata.json"
 
@@ -855,7 +856,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"Failed to load file sync metadata: {e}")
             return None
 
-    def get_storage_stats(self) -> Dict[str, Any]:
+    def get_storage_stats(self) -> dict[str, Any]:
         """Return the backend, the number of documents and conversations, and the disk usage in MB."""
         stats: dict[str, Any] = {
             "storage_dir": str(self.storage_dir),

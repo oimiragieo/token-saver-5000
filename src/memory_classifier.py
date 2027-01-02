@@ -11,7 +11,6 @@ The categories are:
 
 import re
 from dataclasses import dataclass
-from typing import List
 
 
 @dataclass
@@ -107,6 +106,6 @@ def classify_insight(text: str) -> ClassificationResult:
     )
 
 
-def classify_insights(texts: List[str]) -> List[ClassificationResult]:
+def classify_insights(texts: list[str]) -> list[ClassificationResult]:
     """Return the category of each text in the same order."""
     return [classify_insight(t) for t in texts]

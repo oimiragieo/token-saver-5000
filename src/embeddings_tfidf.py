@@ -5,7 +5,6 @@ fitted vocabulary. They cannot be compared with vectors of a neural model.
 """
 
 import logging
-from typing import List, Optional, Union
 
 import numpy as np
 
@@ -54,7 +53,7 @@ class TFIDFEmbeddingManager:
         self._fitted = False
         self._embedding_dim = max_features
 
-    def fit(self, texts: List[str]):
+    def fit(self, texts: list[str]):
         """Build the vocabulary from texts and replace the previous vocabulary.
 
         Example:
@@ -79,7 +78,7 @@ class TFIDFEmbeddingManager:
 
     def encode(
         self,
-        texts: Union[str, List[str]],
+        texts: str | list[str],
         normalize: bool = True,
     ) -> np.ndarray:
         """Return the TF-IDF vectors of texts.
@@ -122,7 +121,7 @@ class TFIDFEmbeddingManager:
 
     def fit_transform(
         self,
-        texts: List[str],
+        texts: list[str],
         normalize: bool = True,
     ) -> np.ndarray:
         """Build the vocabulary from texts and return their TF-IDF vectors.
@@ -179,7 +178,7 @@ class TFIDFEmbeddingManager:
             "vocabulary_size": self.get_vocabulary_size(),
         }
 
-    def get_feature_names(self) -> List[str]:
+    def get_feature_names(self) -> list[str]:
         """Return the terms of the vocabulary.
 
         Raises:
@@ -191,7 +190,7 @@ class TFIDFEmbeddingManager:
         return self.vectorizer.get_feature_names_out().tolist()
 
 
-_tfidf_manager_instance: Optional[TFIDFEmbeddingManager] = None
+_tfidf_manager_instance: TFIDFEmbeddingManager | None = None
 
 
 def get_tfidf_embedding_manager(

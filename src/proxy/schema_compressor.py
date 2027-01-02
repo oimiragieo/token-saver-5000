@@ -400,7 +400,7 @@ class ToolIndex:
         self._entries: list[ToolEntry] = list(tools)
 
     @classmethod
-    def from_tool_dicts(cls, tools: list[dict[str, Any]]) -> "ToolIndex":
+    def from_tool_dicts(cls, tools: list[dict[str, Any]]) -> ToolIndex:
         """Create a :class:`ToolIndex` from MCP tool dicts."""
         entries = [
             ToolEntry(

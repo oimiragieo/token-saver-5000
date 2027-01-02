@@ -18,7 +18,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 
 from .evidence_bundle import ContractResult, ContractStatus, EvidenceBundle
@@ -52,9 +52,9 @@ class ContractViolation:
     expected: str
     actual: str
     severity: str = "error"  # error, warning, info
-    remediation: Optional[str] = None
+    remediation: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "contract_name": self.contract_name,
             "contract_type": self.contract_type.value,
@@ -71,14 +71,14 @@ class VerificationResult:
 
     verified: bool
     timestamp: float = field(default_factory=time.time)
-    preconditions: Optional[ContractResult] = None
-    postconditions: Optional[ContractResult] = None
-    violations: List[ContractViolation] = field(default_factory=list)
-    replay_hash: Optional[str] = None
-    original_hash: Optional[str] = None
+    preconditions: ContractResult | None = None
+    postconditions: ContractResult | None = None
+    violations: list[ContractViolation] = field(default_factory=list)
+    replay_hash: str | None = None
+    original_hash: str | None = None
     hashes_match: bool = True
     verification_time_ms: float = 0.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def all_contracts_passed(self) -> bool:
@@ -86,7 +86,7 @@ class VerificationResult:
         post_passed = self.postconditions.overall_passed if self.postconditions else True
         return pre_passed and post_passed
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "verified": self.verified,
             "timestamp": self.timestamp,
@@ -107,7 +107,7 @@ class CompressionContract:
     def check_preconditions(
         document: str,
         fidelity_level: str,
-        file_path: Optional[str] = None,
+        file_path: str | None = None,
     ) -> ContractResult:
         """Check the input of a compression.
 
@@ -165,7 +165,7 @@ class CompressionContract:
     @staticmethod
     def check_postconditions(
         skeleton_text: str,
-        node_map: Dict[str, str],
+        node_map: dict[str, str],
         original_tokens: int,
         skeleton_tokens: int,
         fidelity_level: str,
@@ -255,8 +255,8 @@ class CompressionContract:
 
     @staticmethod
     def check_composition_invariants(
-        node_ids: List[str],
-        edges: List[Tuple[str, str]],
+        node_ids: list[str],
+        edges: list[tuple[str, str]],
         skeleton_text: str,
     ) -> ContractResult:
         """Check that the graph and the skeleton are consistent.
@@ -307,7 +307,7 @@ class CompressionContract:
 class CompressionVerifier:
     """Verifies compressions from their data or from evidence bundles, and counts the results."""
 
-    def __init__(self, compressor: Optional["SemanticCompressor"] = None):
+    def __init__(self, compressor: SemanticCompressor | None = None):
         """Create a verifier. ``compressor`` is stored, but no check uses it."""
         self.compressor = compressor
         self._verification_count = 0
@@ -317,7 +317,7 @@ class CompressionVerifier:
         self,
         document: str,
         fidelity_level: str,
-        file_path: Optional[str] = None,
+        file_path: str | None = None,
     ) -> ContractResult:
         """Check the input with :meth:`CompressionContract.check_preconditions`."""
         return CompressionContract.check_preconditions(document, fidelity_level, file_path)
@@ -325,7 +325,7 @@ class CompressionVerifier:
     def check_postconditions(
         self,
         skeleton_text: str,
-        node_map: Dict[str, str],
+        node_map: dict[str, str],
         original_tokens: int,
         skeleton_tokens: int,
         fidelity_level: str,
@@ -406,12 +406,12 @@ class CompressionVerifier:
         self,
         document: str,
         skeleton_text: str,
-        node_map: Dict[str, str],
+        node_map: dict[str, str],
         original_tokens: int,
         skeleton_tokens: int,
         fidelity_level: str,
         compression_ratio: float,
-        edges: Optional[List[Tuple[str, str]]] = None,
+        edges: list[tuple[str, str]] | None = None,
     ) -> VerificationResult:
         """Verify a compression from its input and output.
 
@@ -480,7 +480,7 @@ class CompressionVerifier:
         result.verification_time_ms = (time.time() - start_time) * 1000
         return result
 
-    def get_statistics(self) -> Dict[str, Any]:
+    def get_statistics(self) -> dict[str, Any]:
         """Return the number of verifications and the share that passed."""
         return {
             "total_verifications": self._verification_count,
@@ -497,12 +497,12 @@ class CompressionVerifier:
 class BatchVerifier:
     """Verifies several evidence bundles one after the other and summarizes the results."""
 
-    def __init__(self, verifier: Optional[CompressionVerifier] = None):
+    def __init__(self, verifier: CompressionVerifier | None = None):
         self.verifier = verifier or CompressionVerifier()
 
     def verify_bundles(
-        self, bundles: List[EvidenceBundle]
-    ) -> Tuple[List[VerificationResult], Dict[str, Any]]:
+        self, bundles: list[EvidenceBundle]
+    ) -> tuple[list[VerificationResult], dict[str, Any]]:
         """Verify the bundles and return the results and their statistics."""
         results = []
         for bundle in bundles:
@@ -512,7 +512,7 @@ class BatchVerifier:
         stats = self._aggregate_statistics(results)
         return results, stats
 
-    def _aggregate_statistics(self, results: List[VerificationResult]) -> Dict[str, Any]:
+    def _aggregate_statistics(self, results: list[VerificationResult]) -> dict[str, Any]:
         """Return the pass rate, the mean time and the number of violations by check."""
         if not results:
             return {"count": 0}
@@ -520,7 +520,7 @@ class BatchVerifier:
         passed = sum(1 for r in results if r.verified)
         total_violations = sum(len(r.violations) for r in results)
 
-        violation_types: Dict[str, int] = {}
+        violation_types: dict[str, int] = {}
         for result in results:
             for violation in result.violations:
                 key = violation.contract_name

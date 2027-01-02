@@ -13,7 +13,7 @@ else:
     UTC = timezone.utc
 from statistics import mean
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
 
 from .account_registry import AccountMapping
 from .benchmark_harness import (
@@ -75,7 +75,7 @@ class ExperimentRunRecord:
 class ExperimentTracker:
     """Run benchmark datasets and keep the latest ``max_runs`` results of each account in memory."""
 
-    _instance: Optional["ExperimentTracker"] = None
+    _instance: ExperimentTracker | None = None
 
     def __init__(
         self,
@@ -88,7 +88,7 @@ class ExperimentTracker:
         self._counter = 0
 
     @classmethod
-    def get_tracker(cls) -> "ExperimentTracker":
+    def get_tracker(cls) -> ExperimentTracker:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance

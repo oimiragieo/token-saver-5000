@@ -26,7 +26,6 @@ rendered in document order, although nodes are selected by importance.
 
 from __future__ import annotations
 
-from typing import Dict, List
 
 import pytest
 
@@ -54,7 +53,7 @@ from tests.fixtures.quality_gate_fixtures import (
 )
 
 
-def _sections(fixture: QualityGateFixture) -> List[str]:
+def _sections(fixture: QualityGateFixture) -> list[str]:
     return [s.strip() for s in fixture.source_text.split("\n\n") if s.strip()]
 
 
@@ -150,7 +149,7 @@ class TestSourceOrderGrader:
         assert "BETA_GATEWAY_SECTION" in result.missing
 
 
-def _make_compressor_with_raw_chunks(chunks: Dict[str, str]) -> SemanticCompressor:
+def _make_compressor_with_raw_chunks(chunks: dict[str, str]) -> SemanticCompressor:
     """Build a compressor from the given texts without loading a model.
 
     ``modulate_region`` reads only the text, the token count and the importance of a node, so the

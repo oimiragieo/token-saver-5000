@@ -1,6 +1,7 @@
 """Types of the dictionaries that are passed to the handlers of the tools."""
 
-from typing import TypedDict, Callable, Any, TYPE_CHECKING
+from typing import TypedDict, Any, TYPE_CHECKING
+from collections.abc import Callable
 from typing_extensions import NotRequired, ReadOnly
 
 from src.semantic_compressor import SemanticCompressor

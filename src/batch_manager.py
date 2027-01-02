@@ -8,7 +8,8 @@ import asyncio
 import logging
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 
 from src.semantic_compressor import SemanticCompressor, SkeletonResponse
 
@@ -21,7 +22,7 @@ class BatchDocument:
 
     file_id: str
     text: str
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
 
 @dataclass
@@ -33,8 +34,8 @@ class BatchResult:
 
     file_id: str
     success: bool
-    result: Optional[SkeletonResponse] = None
-    error: Optional[str] = None
+    result: SkeletonResponse | None = None
+    error: str | None = None
     processing_time: float = 0.0
 
 
@@ -46,7 +47,7 @@ class BatchProgress:
     completed: int
     successful: int
     failed: int
-    current_file: Optional[str] = None
+    current_file: str | None = None
 
     @property
     def progress_percentage(self) -> float:
@@ -76,7 +77,7 @@ class BatchProgressTracker:
     def __init__(
         self,
         total: int,
-        on_progress: Optional[Callable[[BatchProgress], None]] = None,
+        on_progress: Callable[[BatchProgress], None] | None = None,
     ):
         """Create a tracker for ``total`` documents.
 
@@ -86,7 +87,7 @@ class BatchProgressTracker:
         self.progress = BatchProgress(total=total, completed=0, successful=0, failed=0)
         self.on_progress = on_progress
 
-    def update(self, success: bool, file_id: Optional[str] = None) -> BatchProgress:
+    def update(self, success: bool, file_id: str | None = None) -> BatchProgress:
         """Count a finished document and call the callback.
 
         An exception in the callback is logged and does not stop the batch.
@@ -173,9 +174,9 @@ class BatchCompressionManager:
 
     async def compress_batch(
         self,
-        documents: List[BatchDocument],
-        on_progress: Optional[Callable[[BatchProgress], None]] = None,
-    ) -> List[BatchResult]:
+        documents: list[BatchDocument],
+        on_progress: Callable[[BatchProgress], None] | None = None,
+    ) -> list[BatchResult]:
         """Ingest several documents and return one result for each, in the same order.
 
         Args:
@@ -228,10 +229,10 @@ class BatchCompressionManager:
 
     async def compress_batch_with_retry(
         self,
-        documents: List[BatchDocument],
+        documents: list[BatchDocument],
         max_retries: int = 2,
-        on_progress: Optional[Callable[[BatchProgress], None]] = None,
-    ) -> Tuple[List[BatchResult], List[BatchDocument]]:
+        on_progress: Callable[[BatchProgress], None] | None = None,
+    ) -> tuple[list[BatchResult], list[BatchDocument]]:
         """Ingest several documents and repeat the failed ones.
 
         Args:
@@ -243,7 +244,7 @@ class BatchCompressionManager:
         Returns:
             The results, successful documents first, and the documents that failed in every attempt
         """
-        all_results: List[BatchResult] = []
+        all_results: list[BatchResult] = []
         remaining_docs = documents.copy()
 
         for attempt in range(max_retries + 1):
@@ -289,11 +290,11 @@ class BatchCompressionManager:
 
 async def batch_ingest_from_dict(
     compressor: SemanticCompressor,
-    documents_dict: Dict[str, str],
-    metadata_dict: Optional[Dict[str, Dict[str, Any]]] = None,
+    documents_dict: dict[str, str],
+    metadata_dict: dict[str, dict[str, Any]] | None = None,
     max_concurrent: int = 4,
-    on_progress: Optional[Callable[[BatchProgress], None]] = None,
-) -> List[BatchResult]:
+    on_progress: Callable[[BatchProgress], None] | None = None,
+) -> list[BatchResult]:
     """Ingest the texts of a dictionary and return one result for each.
 
     Args:
@@ -330,10 +331,10 @@ async def batch_ingest_from_dict(
 
 async def batch_ingest_from_files(
     compressor: SemanticCompressor,
-    file_paths: List[str],
+    file_paths: list[str],
     max_concurrent: int = 4,
-    on_progress: Optional[Callable[[BatchProgress], None]] = None,
-) -> List[BatchResult]:
+    on_progress: Callable[[BatchProgress], None] | None = None,
+) -> list[BatchResult]:
     """Ingest text files and return one result for each file that could be read.
 
     The document ID is the file name without its directory, or the given path if several files have
@@ -362,7 +363,7 @@ async def batch_ingest_from_files(
             continue
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
+            with open(file_path, encoding="utf-8") as f:
                 content = f.read()
 
             name = os.path.basename(file_path)

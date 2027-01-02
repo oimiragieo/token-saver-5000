@@ -19,9 +19,7 @@ def setup_function():
 def test_diagnose_cache_miss_detects_framework_uuid_injection():
     expectation = {
         "template_name": "review-default",
-        "cacheable_prefix_hash": hashlib.sha256(
-            "[system_instructions]\nBe accurate.".encode("utf-8")
-        ).hexdigest(),
+        "cacheable_prefix_hash": hashlib.sha256(b"[system_instructions]\nBe accurate.").hexdigest(),
         "expected_cache_hit": True,
     }
 
@@ -43,9 +41,7 @@ def test_diagnose_cache_miss_detects_framework_uuid_injection():
 def test_diagnose_cache_miss_detects_timestamp_in_prefix():
     expectation = {
         "template_name": "review-default",
-        "cacheable_prefix_hash": hashlib.sha256(
-            "[system_instructions]\nBe accurate.".encode("utf-8")
-        ).hexdigest(),
+        "cacheable_prefix_hash": hashlib.sha256(b"[system_instructions]\nBe accurate.").hexdigest(),
         "expected_cache_hit": True,
     }
 
@@ -123,7 +119,7 @@ def test_diagnose_cache_miss_detects_section_interleaving_before_uuid_injection(
     expectation = {
         "template_name": "review-default",
         "cacheable_prefix_hash": hashlib.sha256(
-            "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.".encode("utf-8")
+            b"[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs."
         ).hexdigest(),
         "expected_cache_hit": True,
         "expected_section_order": ["system_instructions", "rag_context", "user_query"],
@@ -153,7 +149,7 @@ def test_diagnose_cache_miss_detects_whitespace_only_semantic_drift():
         "template_name": "review-default",
         "cacheable_prefix": "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.",
         "cacheable_prefix_hash": hashlib.sha256(
-            "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.".encode("utf-8")
+            b"[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs."
         ).hexdigest(),
         "expected_cache_hit": True,
         "expected_section_order": ["system_instructions", "rag_context", "user_query"],
@@ -182,7 +178,7 @@ def test_diagnose_cache_miss_detects_json_serialization_semantic_drift():
         "template_name": "review-default",
         "cacheable_prefix": '[system_instructions]\nBe accurate.\n\n[rag_context]\n{"b":2,"a":1}',
         "cacheable_prefix_hash": hashlib.sha256(
-            '[system_instructions]\nBe accurate.\n\n[rag_context]\n{"b":2,"a":1}'.encode("utf-8")
+            b'[system_instructions]\nBe accurate.\n\n[rag_context]\n{"b":2,"a":1}'
         ).hexdigest(),
         "expected_cache_hit": True,
         "expected_section_order": ["system_instructions", "rag_context", "user_query"],
@@ -206,7 +202,7 @@ def test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance():
         "template_name": "review-default",
         "cacheable_prefix": "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.",
         "cacheable_prefix_hash": hashlib.sha256(
-            "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.".encode("utf-8")
+            b"[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs."
         ).hexdigest(),
         "expected_cache_hit": True,
         "expected_section_order": ["system_instructions", "rag_context", "user_query"],

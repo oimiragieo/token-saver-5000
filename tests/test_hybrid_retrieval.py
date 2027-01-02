@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 import pytest
@@ -37,7 +37,7 @@ def fake_embedder():
 
 
 def _make_compressor_with_chunks(
-    chunks: Dict[str, Dict[str, Any]],
+    chunks: dict[str, dict[str, Any]],
     embedder: _FakeEmbedder,
 ) -> Any:
     """Return a SemanticCompressor that uses the fake embedder.

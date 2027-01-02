@@ -16,7 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
-from typing import Dict, List, Optional
 
 from .atomic_io import read_json, write_json
 from .constants import DEFAULT_VERSION_RETENTION
@@ -36,9 +35,9 @@ class DocumentVersion:
     content: str
     timestamp: float
     checksum: str  # MD5
-    file_path: Optional[str]  # Source file, None for text without a file
-    metadata: Dict
-    compression_stats: Dict  # Token counts and compression ratio
+    file_path: str | None  # Source file, None for text without a file
+    metadata: dict
+    compression_stats: dict  # Token counts and compression ratio
 
 
 class VersionManager:
@@ -68,11 +67,11 @@ class VersionManager:
 
         self.max_versions = max_versions
 
-        self.versions: Dict[str, List[DocumentVersion]] = {}
+        self.versions: dict[str, list[DocumentVersion]] = {}
 
         # Highest version_id of each document. It is stored separately, because the numbers
         # continue after old versions are removed.
-        self._version_counters: Dict[str, int] = {}
+        self._version_counters: dict[str, int] = {}
 
         # Protects the shared state, because the async methods run in worker threads.
         self._lock = threading.Lock()
@@ -91,9 +90,9 @@ class VersionManager:
         doc_id: str,
         content: str,
         checksum: str,
-        file_path: Optional[str] = None,
-        metadata: Optional[Dict] = None,
-        compression_stats: Optional[Dict] = None,
+        file_path: str | None = None,
+        metadata: dict | None = None,
+        compression_stats: dict | None = None,
     ) -> DocumentVersion:
         """Add a version of a document and remove the versions that exceed max_versions.
 
@@ -169,9 +168,9 @@ class VersionManager:
         doc_id: str,
         content: str,
         checksum: str,
-        file_path: Optional[str] = None,
-        metadata: Optional[Dict] = None,
-        compression_stats: Optional[Dict] = None,
+        file_path: str | None = None,
+        metadata: dict | None = None,
+        compression_stats: dict | None = None,
     ) -> DocumentVersion:
         """Run add_version in the thread pool. Arguments and result are the same."""
         loop = asyncio.get_running_loop()
@@ -182,7 +181,7 @@ class VersionManager:
             ),
         )
 
-    def get_version(self, doc_id: str, version_id: int) -> Optional[DocumentVersion]:
+    def get_version(self, doc_id: str, version_id: int) -> DocumentVersion | None:
         """Return a version of a document, or None if it does not exist."""
         # Old versions are removed, so the number is not the position in the list.
         for version in self.versions.get(doc_id, []):
@@ -190,19 +189,19 @@ class VersionManager:
                 return version
         return None
 
-    def get_latest_version(self, doc_id: str) -> Optional[DocumentVersion]:
+    def get_latest_version(self, doc_id: str) -> DocumentVersion | None:
         """Return the most recent version of a document, or None without versions."""
         if doc_id not in self.versions or not self.versions[doc_id]:
             return None
 
         return self.versions[doc_id][-1]
 
-    def get_latest_content(self, doc_id: str) -> Optional[str]:
+    def get_latest_content(self, doc_id: str) -> str | None:
         """Return the content of the most recent version of a document, or None without versions."""
         latest = self.get_latest_version(doc_id)
         return latest.content if latest else None
 
-    def get_version_history(self, doc_id: str) -> List[Dict]:
+    def get_version_history(self, doc_id: str) -> list[dict]:
         """Return the versions of a document without their content, oldest first."""
         with self._lock:
             if doc_id not in self.versions:
@@ -220,14 +219,14 @@ class VersionManager:
                 for v in self.versions[doc_id]
             ]
 
-    async def get_version_history_async(self, doc_id: str) -> List[Dict]:
+    async def get_version_history_async(self, doc_id: str) -> list[dict]:
         """Run get_version_history in the thread pool."""
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._executor, lambda: self.get_version_history(doc_id))
 
     def diff_versions(
         self, doc_id: str, from_version: int, to_version: int, context_lines: int = 3
-    ) -> Optional[str]:
+    ) -> str | None:
         """Return a unified diff between two versions, or None if one of them does not exist.
 
         Args:
@@ -253,8 +252,8 @@ class VersionManager:
         return "".join(diff)
 
     def diff_with_current_file(
-        self, doc_id: str, cached_version_id: Optional[int] = None, context_lines: int = 3
-    ) -> Optional[str]:
+        self, doc_id: str, cached_version_id: int | None = None, context_lines: int = 3
+    ) -> str | None:
         """Compare a cached version with the file on disk.
 
         Args:
@@ -312,7 +311,7 @@ class VersionManager:
             )
 
         try:
-            with open(cached.file_path, "r", encoding="utf-8") as f:
+            with open(cached.file_path, encoding="utf-8") as f:
                 current_content = f.read()
         except PermissionError:
             return (
@@ -353,8 +352,8 @@ class VersionManager:
         return diff_text
 
     async def diff_with_current_file_async(
-        self, doc_id: str, cached_version_id: Optional[int] = None, context_lines: int = 3
-    ) -> Optional[str]:
+        self, doc_id: str, cached_version_id: int | None = None, context_lines: int = 3
+    ) -> str | None:
         """Run diff_with_current_file in the thread pool."""
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
@@ -362,7 +361,7 @@ class VersionManager:
             lambda: self.diff_with_current_file(doc_id, cached_version_id, context_lines),
         )
 
-    def get_all_documents(self) -> List[str]:
+    def get_all_documents(self) -> list[str]:
         """Return the IDs of all documents that have versions."""
         return list(self.versions.keys())
 
@@ -394,7 +393,7 @@ class VersionManager:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(self._executor, lambda: self.delete_versions(doc_id))
 
-    def prune_old_versions(self, doc_id: Optional[str] = None) -> Dict[str, int]:
+    def prune_old_versions(self, doc_id: str | None = None) -> dict[str, int]:
         """Remove the versions that exceed max_versions.
 
         add_version does this for the document that it changes. Call this method after
@@ -514,7 +513,7 @@ class VersionManager:
             storage_key = doc_id
         return self._confine_version_relpath(Path(f"{storage_key}.json"))
 
-    def _unhashed_version_file(self, doc_id: str) -> Optional[Path]:
+    def _unhashed_version_file(self, doc_id: str) -> Path | None:
         """Return the path of a history file that is named after the complete scoped document ID.
 
         Such a file is read. The next change of the document replaces it with a file that is named
@@ -586,7 +585,7 @@ class VersionManager:
                     continue
 
                 seen_version_ids: set[int] = set()
-                built_versions: List[DocumentVersion] = []
+                built_versions: list[DocumentVersion] = []
                 for v in versions_data:
                     if not all(field in v for field in required_fields):
                         raise ValueError("Missing required DocumentVersion field")
@@ -616,7 +615,7 @@ class VersionManager:
 
         logger.info(f"Loaded version history for {len(self.versions)} documents")
 
-    def get_stats(self) -> Dict:
+    def get_stats(self) -> dict:
         """Return the number and size of the stored versions and the retention settings."""
         total_versions = sum(len(v) for v in self.versions.values())
         total_size = 0

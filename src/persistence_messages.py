@@ -1,11 +1,11 @@
 """Serialization of the message records used by AFM history."""
 
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 
 
-def serialize_message(msg: Any) -> Dict[str, Any]:
+def serialize_message(msg: Any) -> dict[str, Any]:
     """Convert a Message into a dictionary that JSON can represent."""
     # The enums are stored by value.
     importance_val = msg.importance
@@ -39,7 +39,7 @@ def serialize_message(msg: Any) -> Dict[str, Any]:
     return safe_msg
 
 
-def deserialize_message(msg_data: Dict[str, Any]) -> Any:
+def deserialize_message(msg_data: dict[str, Any]) -> Any:
     """Create a Message from a dictionary. Unknown enum values become the lowest level."""
     from .afm import Message, ImportanceLevel, FidelityLevel
 

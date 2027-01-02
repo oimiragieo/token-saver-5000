@@ -3,7 +3,7 @@
 import json
 import logging
 from functools import lru_cache
-from typing import Any, Dict
+from typing import Any
 
 from ..types import HandlerContext
 from .help_tool_registry import (
@@ -23,7 +23,7 @@ def _infer_tool_category(tool_name: str) -> str:
     return _AUTO_CATEGORY_BY_TOOL.get(tool_name, "General")
 
 
-def _placeholder_value(param_name: str, schema: Dict[str, Any]) -> Any:
+def _placeholder_value(param_name: str, schema: dict[str, Any]) -> Any:
     explicit_values = {
         "file_id": "doc_1",
         "doc_id": "doc_1",
@@ -72,10 +72,10 @@ def _placeholder_value(param_name: str, schema: Dict[str, Any]) -> Any:
     return "example"
 
 
-def _schema_parameters(input_schema: Dict[str, Any]) -> Dict[str, str]:
+def _schema_parameters(input_schema: dict[str, Any]) -> dict[str, str]:
     properties = input_schema.get("properties", {})
     required = set(input_schema.get("required", []))
-    parameters: Dict[str, str] = {}
+    parameters: dict[str, str] = {}
     for name, schema in properties.items():
         description = schema.get("description") or f"{name} parameter"
         if name in required and "(required)" not in description.lower():
@@ -84,7 +84,7 @@ def _schema_parameters(input_schema: Dict[str, Any]) -> Dict[str, str]:
     return parameters
 
 
-def _schema_example_args(input_schema: Dict[str, Any]) -> Dict[str, Any]:
+def _schema_example_args(input_schema: dict[str, Any]) -> dict[str, Any]:
     properties = input_schema.get("properties", {})
     required = input_schema.get("required", [])
     if not required:
@@ -107,7 +107,7 @@ def _auto_related_tools(tool_name: str, category: str) -> list[str]:
 
 
 @lru_cache(maxsize=1)
-def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
+def get_tool_help_registry() -> dict[str, dict[str, Any]]:
     """Return the help of all registered MCP tools.
 
     Tools without an entry in TOOL_HELP_REGISTRY get one that is derived from their schema.
@@ -144,7 +144,7 @@ def get_tool_help_registry() -> Dict[str, Dict[str, Any]]:
     return registry
 
 
-async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_tool_help(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the help of one tool, or the list of all tools without ``tool_name``.
 
     With ``verbose``, the help contains all examples instead of the first one. The result is JSON.
@@ -154,7 +154,7 @@ async def handle_tool_help(context: HandlerContext, args: Dict[str, Any]) -> str
     registry = get_tool_help_registry()
 
     if not tool_name:
-        categories: Dict[str, list] = {}
+        categories: dict[str, list] = {}
         for name, info in registry.items():
             cat = info.get("category", "Other")
             if cat not in categories:

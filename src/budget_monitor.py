@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .bounded_registry import BoundedDict
 from .constants import MAX_SAVINGS_TRACKERS
@@ -18,7 +18,7 @@ class BudgetLimit:
     name: str  # "session", "daily", "monthly"
     max_tokens: int
     current_tokens: int = 0
-    alert_thresholds: List[float] = field(default_factory=lambda: [0.5, 0.75, 0.9])
+    alert_thresholds: list[float] = field(default_factory=lambda: [0.5, 0.75, 0.9])
 
     @property
     def usage_pct(self) -> float:
@@ -42,7 +42,7 @@ class BudgetLimit:
             return "info"
         return "ok"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "max_tokens": self.max_tokens,
@@ -57,12 +57,12 @@ class BudgetLimit:
 class BudgetCheckResult:
     """Usage of all limits and the projected usage."""
 
-    limits: List[BudgetLimit]
+    limits: list[BudgetLimit]
     overall_status: str = "ok"
     projected_daily_tokens: int = 0
     projected_monthly_tokens: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "overall_status": self.overall_status,
             "limits": [lim.to_dict() for lim in self.limits],
@@ -79,7 +79,7 @@ class TokenBudgetMonitor:
         session_limit: int = 0,
         daily_limit: int = 0,
         monthly_limit: int = 0,
-        alert_thresholds: Optional[List[float]] = None,
+        alert_thresholds: list[float] | None = None,
     ):
         self._thresholds = alert_thresholds or [0.5, 0.75, 0.9]
         self._session_default = session_limit
@@ -162,7 +162,7 @@ class TokenBudgetMonitor:
             projected_monthly_tokens=projected_monthly,
         )
 
-    def get_limit(self, name: str, *, session_id: str = "default") -> Optional[BudgetLimit]:
+    def get_limit(self, name: str, *, session_id: str = "default") -> BudgetLimit | None:
         return next(
             (
                 limit
@@ -173,10 +173,10 @@ class TokenBudgetMonitor:
         )
 
     @property
-    def active_limits(self) -> List[str]:
+    def active_limits(self) -> list[str]:
         return [limit.name for limit in self._limits_for("default") if limit.max_tokens > 0]
 
-    def reset(self, name: Optional[str] = None) -> None:
+    def reset(self, name: str | None = None) -> None:
         """Reset the usage of one limit, or of all limits if no name is passed."""
         if name is None or name == "session":
             for limit in self._sessions.values():

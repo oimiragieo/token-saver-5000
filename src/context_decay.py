@@ -3,7 +3,7 @@
 import math
 import time
 from collections import deque
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # Number of events that an AccessTracker keeps. Older events are removed.
 MAX_ACCESS_EVENTS = 10_000
@@ -13,7 +13,7 @@ class AccessTracker:
     """Records when and how often documents are used."""
 
     def __init__(self):
-        self._access_log: Dict[str, dict] = {}
+        self._access_log: dict[str, dict] = {}
         self._events: deque[dict[str, Any]] = deque(maxlen=MAX_ACCESS_EVENTS)
 
     def record_access(
@@ -50,11 +50,11 @@ class AccessTracker:
             maxlen=MAX_ACCESS_EVENTS,
         )
 
-    def get_access_info(self, doc_id: str) -> Optional[dict]:
+    def get_access_info(self, doc_id: str) -> dict | None:
         """Return the first access, the last access and the number of accesses, or None."""
         return self._access_log.get(doc_id)
 
-    def find_stale(self, max_age_seconds: float = 3600) -> List[str]:
+    def find_stale(self, max_age_seconds: float = 3600) -> list[str]:
         """Return the IDs of the documents that were last used more than ``max_age_seconds`` ago."""
         now = time.time()
         stale = []
@@ -64,7 +64,7 @@ class AccessTracker:
                 stale.append(doc_id)
         return stale
 
-    def get_all_stats(self) -> Dict[str, dict]:
+    def get_all_stats(self) -> dict[str, dict]:
         """Return the access data of all documents by ID."""
         return dict(self._access_log)
 
@@ -76,9 +76,9 @@ class AccessTracker:
         until: float | None = None,
         access_type: str | None = None,
         limit: int | None = 50,
-    ) -> List[dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Return the matching access events, newest first."""
-        events: List[dict[str, Any]] = []
+        events: list[dict[str, Any]] = []
         for event in reversed(self._events):
             if doc_id is not None and event["doc_id"] != doc_id:
                 continue

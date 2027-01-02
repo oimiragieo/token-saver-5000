@@ -193,9 +193,7 @@ def test_needle_in_long_table_survives_at_any_position():
         for i in range(n_rows):
             if i == needle_at:
                 rows.append(
-                    "| {} | quetzalcoatl-anomaly-9471 | the unique query-relevant marker row |".format(
-                        i
-                    )
+                    f"| {i} | quetzalcoatl-anomaly-9471 | the unique query-relevant marker row |"
                 )
             else:
                 rows.append(f"| {i} | filler-{i} | ordinary boilerplate content for row {i} |")

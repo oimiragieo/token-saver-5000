@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
-from typing import Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
 
 from .cli_output_optimizer import CLIOutputOptimizer, STRATEGY_MAP
 from .compression_replay import CompressionReplayLog
@@ -37,7 +37,7 @@ class HeldOutFixture:
     fixture_id: str
     content_type: str
     text: str
-    required_terms: Tuple[str, ...]
+    required_terms: tuple[str, ...]
     baseline_tokens: int
     baseline_recall: float
 
@@ -46,18 +46,18 @@ class HeldOutFixture:
 class OptimizationResult:
     """Accepted and rejected rules with the recall and tokens before and after."""
 
-    accepted: List[CandidateRuleDiff] = field(default_factory=list)
-    rejected: List[Tuple[CandidateRuleDiff, str]] = field(default_factory=list)
+    accepted: list[CandidateRuleDiff] = field(default_factory=list)
+    rejected: list[tuple[CandidateRuleDiff, str]] = field(default_factory=list)
     baseline_recall: float = 0.0
     new_recall: float = 0.0
     baseline_tokens: int = 0
     new_tokens: int = 0
 
 
-EvaluatorFn = Callable[[HeldOutFixture, CandidateRuleDiff], Tuple[float, int]]
+EvaluatorFn = Callable[[HeldOutFixture, CandidateRuleDiff], tuple[float, int]]
 
 
-def _hint_keywords(pattern_hint: str) -> List[str]:
+def _hint_keywords(pattern_hint: str) -> list[str]:
     tokens = [t.lower() for t in re.split(r"[^A-Za-z0-9]+", pattern_hint) if len(t) >= 3]
     stop = {"preserve", "keep", "rule", "hint", "for", "the", "and", "with"}
     filtered = [t for t in tokens if t not in stop]
@@ -67,8 +67,8 @@ def _hint_keywords(pattern_hint: str) -> List[str]:
 
 
 def _apply_rules_to_fixture(
-    fixture: HeldOutFixture, rules: List[CandidateRuleDiff]
-) -> Tuple[float, int]:
+    fixture: HeldOutFixture, rules: list[CandidateRuleDiff]
+) -> tuple[float, int]:
     """Return the recall and the number of tokens of a fixture with the given rules."""
     matching = [r for r in rules if r.content_type == fixture.content_type]
     if not matching:
@@ -87,7 +87,7 @@ def _apply_rules_to_fixture(
     max_ratio = max(r.target_ratio for r in matching)
     keep_count = max(1, int(round(len(lines) * min(1.0, max(0.05, max_ratio)))))
 
-    keywords: List[str] = []
+    keywords: list[str] = []
     for r in matching:
         keywords.extend(_hint_keywords(r.pattern_hint))
 
@@ -116,7 +116,7 @@ def _apply_rules_to_fixture(
 
 def default_fixture_evaluator(
     fixture: HeldOutFixture, candidate: CandidateRuleDiff
-) -> Tuple[float, int]:
+) -> tuple[float, int]:
     """Return the recall and the number of tokens of a fixture with one rule."""
     return _apply_rules_to_fixture(fixture, [candidate])
 
@@ -129,7 +129,7 @@ class AconRuleOptimizer:
         min_fidelity: float = 0.8,
         ratio_step: float = 0.1,
         max_ratio: float = 0.9,
-        evaluator: Optional[EvaluatorFn] = None,
+        evaluator: EvaluatorFn | None = None,
     ) -> None:
         if not (0.0 < min_fidelity <= 1.0):
             raise ValueError("min_fidelity must be in (0, 1]")
@@ -140,26 +140,26 @@ class AconRuleOptimizer:
         self.max_ratio = max_ratio
         self._evaluator = evaluator or default_fixture_evaluator
 
-    def collect_recall_misses(self, replay_log: CompressionReplayLog) -> List[dict]:
+    def collect_recall_misses(self, replay_log: CompressionReplayLog) -> list[dict]:
         """Return the recorded compressions with low fidelity or missing information."""
-        misses: List[dict] = []
+        misses: list[dict] = []
         for entry in replay_log.get_timeline(limit=10_000):
             meta = entry.get("metadata") or {}
             if entry.get("fidelity_score", 1.0) < self.min_fidelity or meta.get("recall_miss"):
                 misses.append(entry)
         return misses
 
-    def propose_candidates(self, replay_log: CompressionReplayLog) -> List[CandidateRuleDiff]:
+    def propose_candidates(self, replay_log: CompressionReplayLog) -> list[CandidateRuleDiff]:
         """Propose one rule for each content type with failures."""
         misses = self.collect_recall_misses(replay_log)
         if not misses:
             return []
 
-        by_type: Dict[str, List[dict]] = {}
+        by_type: dict[str, list[dict]] = {}
         for entry in misses:
             by_type.setdefault(entry["content_type"], []).append(entry)
 
-        candidates: List[CandidateRuleDiff] = []
+        candidates: list[CandidateRuleDiff] = []
         for idx, (content_type, entries) in enumerate(sorted(by_type.items()), start=1):
             worst = min(entries, key=lambda e: e.get("fidelity_score", 0.0))
             base_ratio = float(worst.get("ratio", 0.3))
@@ -183,8 +183,8 @@ class AconRuleOptimizer:
     def verify_candidate(
         self,
         candidate: CandidateRuleDiff,
-        held_out_fixtures: List[HeldOutFixture],
-    ) -> Tuple[bool, str, float, int]:
+        held_out_fixtures: list[HeldOutFixture],
+    ) -> tuple[bool, str, float, int]:
         """Test one rule. Returns whether it passed, the reason, the recall and the tokens."""
         if not held_out_fixtures:
             return False, "empty_held_out_fixtures", 0.0, 0
@@ -192,7 +192,7 @@ class AconRuleOptimizer:
         baseline_recall = sum(f.baseline_recall for f in held_out_fixtures) / len(held_out_fixtures)
         baseline_tokens = sum(f.baseline_tokens for f in held_out_fixtures)
 
-        recalls: List[float] = []
+        recalls: list[float] = []
         total_tokens = 0
         for fixture in held_out_fixtures:
             rec, tok = self._evaluator(fixture, candidate)
@@ -218,9 +218,9 @@ class AconRuleOptimizer:
 
     def evaluate_ruleset(
         self,
-        rules: List[CandidateRuleDiff],
-        held_out_fixtures: List[HeldOutFixture],
-    ) -> Tuple[bool, str, float, int]:
+        rules: list[CandidateRuleDiff],
+        held_out_fixtures: list[HeldOutFixture],
+    ) -> tuple[bool, str, float, int]:
         """Test several rules together. Returns the same values as verify_candidate."""
         if not held_out_fixtures:
             return False, "empty_held_out_fixtures", 0.0, 0
@@ -228,7 +228,7 @@ class AconRuleOptimizer:
         baseline_recall = sum(f.baseline_recall for f in held_out_fixtures) / len(held_out_fixtures)
         baseline_tokens = sum(f.baseline_tokens for f in held_out_fixtures)
 
-        recalls: List[float] = []
+        recalls: list[float] = []
         total_tokens = 0
         for fixture in held_out_fixtures:
             matching = [r for r in rules if r.content_type == fixture.content_type]
@@ -267,7 +267,7 @@ class AconRuleOptimizer:
     def optimize(
         self,
         replay_log: CompressionReplayLog,
-        held_out_fixtures: List[HeldOutFixture],
+        held_out_fixtures: list[HeldOutFixture],
     ) -> OptimizationResult:
         """Propose rules from *replay_log* and accept those that pass alone and together."""
         baseline_recall = (

@@ -18,7 +18,7 @@ import asyncio
 import math
 import os
 import time
-from typing import Any, Dict
+from typing import Any
 
 from .error_types import RateLimitExceededError
 from .structured_logging import get_logger
@@ -124,7 +124,7 @@ class RateLimiter:
         )
         return True
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Return the settings, the available tokens and the statistics since the last reset.
 
         ``total_requests`` includes the rejected calls. Only calls with ``blocking=False`` can be
@@ -166,7 +166,7 @@ def _configured_rate(variable: str, value: str) -> float:
     return rate
 
 
-def build_rate_limiters() -> Dict[str, RateLimiter]:
+def build_rate_limiters() -> dict[str, RateLimiter]:
     """Create the limiters of the tool handlers from ``RATE_LIMIT_*``, in calls per second."""
     rates = {
         "ingest": ("RATE_LIMIT_INGEST", os.getenv("RATE_LIMIT_INGEST") or "10"),
@@ -181,7 +181,7 @@ def build_rate_limiters() -> Dict[str, RateLimiter]:
     return limiters
 
 
-RATE_LIMITERS: Dict[str, RateLimiter] = build_rate_limiters()
+RATE_LIMITERS: dict[str, RateLimiter] = build_rate_limiters()
 
 
 def get_rate_limiter(operation: str) -> RateLimiter:

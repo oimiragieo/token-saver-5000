@@ -10,7 +10,7 @@ import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .data_dir import data_path
 
@@ -35,7 +35,7 @@ class TeamMemberStats:
             return 0.0
         return self.tokens_saved / self.total_original_tokens * 100
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "user_id": self.user_id,
             "sessions": self.sessions,
@@ -51,7 +51,7 @@ class TeamMemberStats:
 class TeamReport:
     """Token counts of each member and of the whole team."""
 
-    members: List[TeamMemberStats] = field(default_factory=list)
+    members: list[TeamMemberStats] = field(default_factory=list)
     total_original_tokens: int = 0
     total_compressed_tokens: int = 0
     total_sessions: int = 0
@@ -67,7 +67,7 @@ class TeamReport:
             return 0.0
         return self.total_tokens_saved / self.total_original_tokens * 100
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "total_original_tokens": self.total_original_tokens,
             "total_compressed_tokens": self.total_compressed_tokens,
@@ -82,9 +82,9 @@ class TeamReport:
 class TeamExporter:
     """Add up the token counts of team members and export them."""
 
-    def __init__(self, data_dir: Optional[str] = None):
+    def __init__(self, data_dir: str | None = None):
         self._data_dir = Path(data_dir) if data_dir else data_path()
-        self._members: Dict[str, TeamMemberStats] = {}
+        self._members: dict[str, TeamMemberStats] = {}
 
     def add_member_stats(
         self,
@@ -115,12 +115,12 @@ class TeamExporter:
         )
         return report
 
-    def export_json(self, report: Optional[TeamReport] = None) -> str:
+    def export_json(self, report: TeamReport | None = None) -> str:
         """Return the report, or a new one, as JSON."""
         report = report or self.build_report()
         return json.dumps(report.to_dict(), indent=2)
 
-    def export_csv(self, report: Optional[TeamReport] = None) -> str:
+    def export_csv(self, report: TeamReport | None = None) -> str:
         """Return the report, or a new one, as CSV. The last row contains the totals."""
         report = report or self.build_report()
         output = io.StringIO()
@@ -161,7 +161,7 @@ class TeamExporter:
         )
         return output.getvalue()
 
-    def export_prometheus(self, report: Optional[TeamReport] = None) -> str:
+    def export_prometheus(self, report: TeamReport | None = None) -> str:
         """Return the report, or a new one, in the text format of Prometheus."""
         report = report or self.build_report()
         lines = [

@@ -1,7 +1,5 @@
 """Recommend models, documents to remove and a strategy from the token counts of all documents."""
 
-from typing import List
-
 # Context window sizes in tokens by model.
 MODEL_CONTEXT_WINDOWS = {
     "gpt-4o": 128_000,
@@ -21,7 +19,7 @@ MODEL_CONTEXT_WINDOWS = {
 
 
 def advise_context(
-    doc_stats: List[dict],
+    doc_stats: list[dict],
     safety_margin: float = 0.75,
 ) -> dict:
     """Recommend how to fit a set of documents into a context window.

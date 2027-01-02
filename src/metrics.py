@@ -247,7 +247,7 @@ class MetricsCollector:
         """Forget the shared instance, so that the next call creates a new one. Used by tests."""
         cls._instance = None
 
-    def _validate_fidelity(self, fidelity: Optional[str]) -> bool:
+    def _validate_fidelity(self, fidelity: str | None) -> bool:
         """Return whether the fidelity level is allowed. None is allowed."""
         if fidelity is None:
             return True

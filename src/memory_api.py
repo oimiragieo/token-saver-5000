@@ -14,7 +14,7 @@ else:
     UTC = timezone.utc
 from difflib import SequenceMatcher
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
 
 from .bounded_registry import BoundedDict
 from .constants import MAX_MEMORY_ENTRIES
@@ -30,11 +30,11 @@ def _utc_now() -> str:
 
 
 def _scope_request(
-    workspace_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    agent_id: Optional[str] = None,
-    session_id: Optional[str] = None,
-) -> dict[str, Optional[str]]:
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+) -> dict[str, str | None]:
     return {
         "workspace_id": workspace_id,
         "user_id": user_id,
@@ -44,12 +44,12 @@ def _scope_request(
 
 
 def _scope_matches(
-    entry: "MemoryEntry",
+    entry: MemoryEntry,
     *,
-    workspace_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    agent_id: Optional[str] = None,
-    session_id: Optional[str] = None,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
 ) -> bool:
     requested = _scope_request(
         workspace_id=workspace_id,
@@ -112,7 +112,7 @@ class MemoryAPI:
     Without a scope field, only memories without a scope are used.
     """
 
-    _instance: Optional["MemoryAPI"] = None
+    _instance: MemoryAPI | None = None
 
     def __init__(self, max_entries: int = MAX_MEMORY_ENTRIES):
         self._lock = RLock()
@@ -120,7 +120,7 @@ class MemoryAPI:
         self._counter = 0
 
     @classmethod
-    def get_api(cls) -> "MemoryAPI":
+    def get_api(cls) -> MemoryAPI:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance

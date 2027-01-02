@@ -2,12 +2,12 @@
 
 import base64
 import io
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 
 
-def serialize_chunks(chunks: Dict[str, Any]) -> Dict[str, Any]:
+def serialize_chunks(chunks: dict[str, Any]) -> dict[str, Any]:
     """Return the nodes as JSON-compatible data. NumPy vectors keep their data type and shape."""
     safe_chunks = {}
 
@@ -31,7 +31,7 @@ def serialize_chunks(chunks: Dict[str, Any]) -> Dict[str, Any]:
     return safe_chunks
 
 
-def deserialize_chunks(safe_chunks: Dict[str, Any]) -> Dict[str, Any]:
+def deserialize_chunks(safe_chunks: dict[str, Any]) -> dict[str, Any]:
     """Return the nodes from JSON-compatible data.
 
     A vector is a NumPy array in ``embedding_npy`` or a list of numbers in ``embedding``.

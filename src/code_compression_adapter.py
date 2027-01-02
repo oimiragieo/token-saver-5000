@@ -10,7 +10,8 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any
+from collections.abc import Callable, Mapping
 
 import networkx as nx
 import numpy as np
@@ -69,16 +70,16 @@ class AdapterNode:
     text: str  # 'text' for SemanticNode, 'code' for CodeChunk
     embedding: np.ndarray
     importance: float
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
     source_type: str  # 'text' or 'code'
 
     # Set for code nodes only.
-    chunk_type: Optional[str] = None  # 'function', 'class', 'import', etc.
-    name: Optional[str] = None
-    docstring: Optional[str] = None
-    start_line: Optional[int] = None
-    end_line: Optional[int] = None
-    dependencies: Optional[List[str]] = None
+    chunk_type: str | None = None  # 'function', 'class', 'import', etc.
+    name: str | None = None
+    docstring: str | None = None
+    start_line: int | None = None
+    end_line: int | None = None
+    dependencies: list[str] | None = None
 
 
 class CodeCompressionAdapter:
@@ -94,7 +95,7 @@ class CodeCompressionAdapter:
         code_model: str = "microsoft/codebert-base",
         preload_code_model: bool = False,
         similarity_threshold: float = 0.75,
-        skeleton_ratio: Union[float, str] = 0.2,
+        skeleton_ratio: float | str = 0.2,
     ):
         """Create both compressors, the one for code only if ``preload_code_model`` is set.
 
@@ -114,9 +115,9 @@ class CodeCompressionAdapter:
 
         self._code_model_name = code_model
         self._code_similarity_threshold = 0.70
-        self._code_compressor: Optional[CodeSemanticCompressor] = None
-        self._code_model_available: Optional[bool] = None  # None until the first attempt to load
-        self._code_model_error: Optional[str] = None
+        self._code_compressor: CodeSemanticCompressor | None = None
+        self._code_model_available: bool | None = None  # None until the first attempt to load
+        self._code_model_error: str | None = None
 
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="code_compress_")
 
@@ -178,7 +179,7 @@ class CodeCompressionAdapter:
         return getattr(self._text_compressor, name)
 
     @property
-    def graphs(self) -> Dict[str, nx.Graph]:
+    def graphs(self) -> dict[str, nx.Graph]:
         """Graphs of both compressors by document."""
         result = dict(self._text_compressor.graphs)
         if self._code_compressor:
@@ -186,7 +187,7 @@ class CodeCompressionAdapter:
         return result
 
     @property
-    def chunks(self) -> Dict[str, Union[SemanticNode, CodeChunk]]:
+    def chunks(self) -> dict[str, SemanticNode | CodeChunk]:
         """Nodes of both compressors by node ID."""
         result: dict[str, SemanticNode | CodeChunk] = dict(self._text_compressor.chunks)
         if self._code_compressor:
@@ -194,7 +195,7 @@ class CodeCompressionAdapter:
         return result
 
     @property
-    def file_metadata(self) -> Dict[str, Dict]:
+    def file_metadata(self) -> dict[str, dict]:
         """Metadata of both compressors by document."""
         result = dict(self._text_compressor.file_metadata)
         if self._code_compressor:
@@ -204,9 +205,9 @@ class CodeCompressionAdapter:
     def restore_persisted_document(
         self,
         file_id: str,
-        chunks: Dict[str, Any],
+        chunks: dict[str, Any],
         graph_data: Any,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Add a saved document to the text compressor.
 
@@ -318,7 +319,7 @@ class CodeCompressionAdapter:
         """Embedding model of the text compressor."""
         return self._text_compressor.model
 
-    def _load_code_compressor(self) -> Optional[CodeSemanticCompressor]:
+    def _load_code_compressor(self) -> CodeSemanticCompressor | None:
         """Return the code compressor, or None if it cannot be created.
 
         The compressor is created with the first call. A failed attempt is not repeated.
@@ -357,7 +358,7 @@ class CodeCompressionAdapter:
             return self._load_code_compressor() is not None
         return self._code_model_available
 
-    def get_code_model_status(self) -> Dict[str, Any]:
+    def get_code_model_status(self) -> dict[str, Any]:
         """Return the state of the code model."""
         return {
             "available": self._code_model_available,
@@ -371,8 +372,8 @@ class CodeCompressionAdapter:
         self,
         text: str,
         file_id: str,
-        metadata: Optional[Dict] = None,
-        file_path: Optional[str] = None,
+        metadata: dict | None = None,
+        file_path: str | None = None,
         chunking_strategy: str = "auto",
     ):
         """Ingest a document with the compressor that fits its file type.
@@ -425,13 +426,13 @@ class CodeCompressionAdapter:
         self._forget_code_document(file_id)
         return skeleton
 
-    def _convert_code_stats_to_skeleton(self, stats: Dict, file_id: str, *, exclude_node_ids=None):
+    def _convert_code_stats_to_skeleton(self, stats: dict, file_id: str, *, exclude_node_ids=None):
         """Build a SkeletonResponse from the chunks and statistics of a code file."""
         from .semantic_compressor import SkeletonResponse
 
         skeleton_lines = [f"## Code Structure: {file_id}", ""]
 
-        node_map: Dict[str, str] = {}
+        node_map: dict[str, str] = {}
 
         if self._code_compressor and file_id in self._code_compressor.graphs:
             graph = self._code_compressor.graphs[file_id]
@@ -526,7 +527,7 @@ class CodeCompressionAdapter:
 
     def modulate_region(
         self,
-        node_ids: List[str],
+        node_ids: list[str],
         fidelity: FidelityLevel = FidelityLevel.STRUCTURE,
     ) -> str:
         """Return the nodes at the given fidelity, text nodes first."""
@@ -551,7 +552,7 @@ class CodeCompressionAdapter:
 
     def _modulate_code_region(
         self,
-        node_ids: List[str],
+        node_ids: list[str],
         fidelity: FidelityLevel,
     ) -> str:
         """Return code nodes as Markdown.
@@ -606,19 +607,19 @@ class CodeCompressionAdapter:
     def search_semantic(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
-    ) -> List[str]:
+    ) -> list[str]:
         """Return the IDs of the most relevant nodes, best first."""
         return [node_id for node_id, _ in self.search_semantic_with_scores(query, file_id, top_k)]
 
     def search_semantic_with_scores(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
-        file_filter: Optional[Callable[[str], bool]] = None,
-    ) -> List[Tuple[str, float]]:
+        file_filter: Callable[[str], bool] | None = None,
+    ) -> list[tuple[str, float]]:
         """Search the nodes of all documents or of one document.
 
         Text and code nodes are each compared with a query vector of the model that embedded them.
@@ -638,10 +639,10 @@ class CodeCompressionAdapter:
     def _rank_text_and_code(
         self,
         query: str,
-        file_id: Optional[str],
+        file_id: str | None,
         top_k: int,
-        file_filter: Optional[Callable[[str], bool]],
-    ) -> List[Tuple[str, float]]:
+        file_filter: Callable[[str], bool] | None,
+    ) -> list[tuple[str, float]]:
         """Rank text and code nodes by similarity, each with a query vector of its own model."""
         self._text_compressor.refresh_vectors(file_id, file_filter)
         candidates: list[tuple[str, float]] = []
@@ -678,10 +679,10 @@ class CodeCompressionAdapter:
     def search_semantic_with_scores_typed(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
-        file_filter: Optional[Callable[[str], bool]] = None,
-    ) -> Tuple[List[Tuple[str, float]], str]:
+        file_filter: Callable[[str], bool] | None = None,
+    ) -> tuple[list[tuple[str, float]], str]:
         """Return the ranked nodes and the type of their score.
 
         Text documents use the configured ranking method. Code nodes have vectors of another model,
@@ -697,7 +698,7 @@ class CodeCompressionAdapter:
         """Summarize text with the text compressor."""
         return self._text_compressor._generate_summary(text, max_length)
 
-    def get_stats(self, file_id: Optional[str] = None) -> Dict:
+    def get_stats(self, file_id: str | None = None) -> dict:
         """Return the statistics of one document or of all documents."""
         if file_id:
             if file_id in self._code_file_ids and self._code_compressor:
@@ -730,7 +731,7 @@ class CodeCompressionAdapter:
 
         return result
 
-    def _get_code_stats(self, file_id: str) -> Dict:
+    def _get_code_stats(self, file_id: str) -> dict:
         """Return the statistics of a code file."""
         if not self._code_compressor or file_id not in self._code_compressor.graphs:
             raise ValueError(f"Code file {file_id} not found")

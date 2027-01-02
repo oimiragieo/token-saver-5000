@@ -35,4 +35,4 @@ def test_summarize_payload_bytes_counts_text_and_binary():
             {"content": 123},
         ]
     )
-    assert total == len("hello".encode("utf-8")) + len(b"world")
+    assert total == len(b"hello") + len(b"world")

@@ -5,7 +5,7 @@ import logging
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Optional, Any
+from typing import Any
 from dataclasses import dataclass
 
 try:
@@ -51,16 +51,16 @@ class ResourceManager:
     thread-safe.
     """
 
-    def __init__(self, limits: Optional[ResourceLimits] = None):
+    def __init__(self, limits: ResourceLimits | None = None):
         """Create a manager without documents.
 
         Args:
             limits: The limits, or None for the default values
         """
         self.limits = limits or ResourceLimits()
-        self.document_sizes: Dict[str, float] = {}  # file_id -> size in MB
-        self.pending_reservations: Dict[str, ReservationToken] = {}  # file_id -> ReservationToken
-        self.reservations_by_token: Dict[str, ReservationToken] = {}  # token_id -> ReservationToken
+        self.document_sizes: dict[str, float] = {}  # file_id -> size in MB
+        self.pending_reservations: dict[str, ReservationToken] = {}  # file_id -> ReservationToken
+        self.reservations_by_token: dict[str, ReservationToken] = {}  # token_id -> ReservationToken
 
         # The lock protects short dictionary operations only, so async code can hold it directly.
         self._lock = threading.Lock()
@@ -70,7 +70,7 @@ class ResourceManager:
 
         logger.info(f"Resource manager initialized: {self.limits}")
 
-    def check_document_size(self, file_id: str, size_bytes: int) -> tuple[bool, Optional[str]]:
+    def check_document_size(self, file_id: str, size_bytes: int) -> tuple[bool, str | None]:
         """Check whether a document fits within the limits, without reserving capacity.
 
         When the document already exists, its old size does not count towards the total.
@@ -128,7 +128,7 @@ class ResourceManager:
 
     def reserve_document(
         self, file_id: str, size_bytes: int
-    ) -> tuple[Optional[ReservationToken], Optional[str]]:
+    ) -> tuple[ReservationToken | None, str | None]:
         """Check the limits and reserve capacity for the ingestion of a document.
 
         Both happen under one lock, and open reservations count towards the limits. Concurrent
@@ -231,7 +231,7 @@ class ResourceManager:
 
     async def reserve_document_async(
         self, file_id: str, size_bytes: int
-    ) -> tuple[Optional[ReservationToken], Optional[str]]:
+    ) -> tuple[ReservationToken | None, str | None]:
         # Called directly, not in the executor. If the caller were cancelled while waiting for
         # the executor, the token of a successful reservation would be lost.
         return self.reserve_document(file_id, size_bytes)
@@ -265,7 +265,7 @@ class ResourceManager:
                 size_mb = self.document_sizes.pop(file_id)
                 logger.info(f"Unregistered document {file_id}: {size_mb:.2f}MB")
 
-    def check_health(self) -> Dict[str, Any]:
+    def check_health(self) -> dict[str, Any]:
         """Compare storage, document count and process memory with the limits.
 
         Returns:
@@ -336,14 +336,14 @@ class ResourceManager:
             },
         }
 
-    async def check_health_async(self) -> Dict[str, Any]:
+    async def check_health_async(self) -> dict[str, Any]:
         """Run ``check_health`` in a worker thread. Reading the memory use can take some time."""
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._executor, self.check_health)
 
     async def check_document_size_async(
         self, file_id: str, size_bytes: int
-    ) -> tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         """Run ``check_document_size`` in a worker thread.
 
         Args:
@@ -381,7 +381,7 @@ class ResourceManager:
 
     def check_connector_batch(
         self, feed_name: str, document_count: int, total_size_bytes: int
-    ) -> tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         """Check the number and size of the documents of one connector sync."""
         total_size_mb = total_size_bytes / (1024 * 1024)
         if document_count <= 0:
@@ -400,7 +400,7 @@ class ResourceManager:
 
     def check_multimodal_batch(
         self, doc_id: str, asset_count: int, total_size_bytes: int
-    ) -> tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         total_size_mb = total_size_bytes / (1024 * 1024)
         if asset_count > self.limits.max_multimodal_assets_per_document:
             return False, (
@@ -416,7 +416,7 @@ class ResourceManager:
 
     async def check_connector_batch_async(
         self, feed_name: str, document_count: int, total_size_bytes: int
-    ) -> tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         """Run ``check_connector_batch`` in a worker thread."""
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
@@ -426,7 +426,7 @@ class ResourceManager:
 
     async def check_multimodal_batch_async(
         self, doc_id: str, asset_count: int, total_size_bytes: int
-    ) -> tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
             self._executor,
@@ -474,7 +474,7 @@ class ResourceManager:
 
         return "\n".join(lines)
 
-    def get_memory_usage(self) -> Dict[str, float]:
+    def get_memory_usage(self) -> dict[str, float]:
         """Return the size of the stored documents and, with psutil, the memory use in MB."""
         stats = {
             "documents_count": len(self.document_sizes),
@@ -503,7 +503,7 @@ class ResourceManager:
 
         return stats
 
-    def check_memory_health(self) -> tuple[bool, Optional[str]]:
+    def check_memory_health(self) -> tuple[bool, str | None]:
         """Check whether document storage and process memory are within their limits.
 
         Returns:
@@ -538,7 +538,7 @@ class ResourceManager:
 
         return True, None
 
-    def get_stats(self) -> Dict[str, any]:
+    def get_stats(self) -> dict[str, any]:
         """Return the memory use, the limits, the documents and the health status."""
         stats = self.get_memory_usage()
 
@@ -565,7 +565,7 @@ class ResourceManager:
 
         return stats
 
-    def suggest_cleanup(self) -> Optional[str]:
+    def suggest_cleanup(self) -> str | None:
         """Name the largest documents when storage use is above the warning threshold.
 
         Returns:

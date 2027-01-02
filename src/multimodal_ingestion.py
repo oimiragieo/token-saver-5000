@@ -38,7 +38,7 @@ class MultimodalIngestionService:
     texts are stored as text.
     """
 
-    _instance: "MultimodalIngestionService | None" = None
+    _instance: MultimodalIngestionService | None = None
 
     def __init__(self):
         self._lock = RLock()
@@ -48,7 +48,7 @@ class MultimodalIngestionService:
         self._projects: dict[str, MultimodalProjectRecord] = {}
 
     @classmethod
-    def get_service(cls) -> "MultimodalIngestionService":
+    def get_service(cls) -> MultimodalIngestionService:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance

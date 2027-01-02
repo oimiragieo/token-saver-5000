@@ -3,18 +3,16 @@
 A section that is relevant to the query keeps a larger share of its content than other sections.
 """
 
-from typing import List, Optional
-
 import numpy as np
 
 
 def compute_section_ratios(
-    sections: List[dict],
-    query_embedding: Optional[np.ndarray],
+    sections: list[dict],
+    query_embedding: np.ndarray | None,
     base_ratio: float = 0.3,
     min_ratio: float = 0.05,
     max_ratio: float = 1.0,
-) -> List[float]:
+) -> list[float]:
     """Return the share of its content that each section keeps.
 
     The ratio of a section is proportional to its cosine similarity with the query, and the average

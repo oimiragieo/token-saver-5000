@@ -26,7 +26,8 @@ import json
 import math
 import re
 from collections import Counter
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from .schema_compressor import compact_schema_l0, validate_tool_arguments
 from .schema_levels import RouterPolicy

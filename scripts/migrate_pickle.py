@@ -22,7 +22,7 @@ import argparse
 import pickle
 import sys
 from pathlib import Path
-from typing import Any, List
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -56,7 +56,7 @@ class LegacyUnpickler(pickle.Unpickler):
         return super().find_class(module, name)
 
 
-def find_pickle_files(storage_dir: Path) -> List[Path]:
+def find_pickle_files(storage_dir: Path) -> list[Path]:
     """Return the pickle files that versions before 0.8.0 wrote below ``storage_dir``."""
     documents = (storage_dir / "documents").rglob("*.pkl")
     sessions = (storage_dir / "afm_history").glob("*.pkl")

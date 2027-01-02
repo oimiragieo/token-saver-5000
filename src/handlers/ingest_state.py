@@ -8,7 +8,8 @@ import inspect
 import logging
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 import networkx as nx
 
@@ -121,8 +122,8 @@ async def record_source(
     text: str,
     skeleton: Any,
     *,
-    file_path: Optional[str] = None,
-    metadata: Optional[Dict[str, Any]] = None,
+    file_path: str | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Record the source of a document and add the text to its version history.
 
@@ -169,9 +170,9 @@ async def ingest_batch(
     documents: Sequence[BatchDocument],
     *,
     max_concurrent: int,
-    file_paths: Optional[Sequence[str]] = None,
-    skeleton_ratio: Optional[float] = None,
-) -> Tuple[List[BatchResult], Set[str], bool]:
+    file_paths: Sequence[str] | None = None,
+    skeleton_ratio: float | None = None,
+) -> tuple[list[BatchResult], set[str], bool]:
     """Ingest documents concurrently, with the same state afterwards as after single ingestions.
 
     Args:
@@ -185,9 +186,9 @@ async def ingest_batch(
         One result per document in the given order, the IDs of the saved documents, and whether
         the sync metadata was saved
     """
-    results: List[Optional[BatchResult]] = [None] * len(documents)
-    tokens: Dict[int, Any] = {}
-    persisted: Set[str] = set()
+    results: list[BatchResult | None] = [None] * len(documents)
+    tokens: dict[int, Any] = {}
+    persisted: set[str] = set()
     try:
         for i, document in enumerate(documents):
             try:

@@ -7,7 +7,6 @@ the importance of a node. Image items need the CLIP model and Pillow.
 import base64
 import logging
 from io import BytesIO
-from typing import Dict, List, Tuple, Optional, Union
 from dataclasses import dataclass
 from enum import Enum
 
@@ -35,10 +34,10 @@ class MultiModalNode:
 
     node_id: str
     modality: ModalityType
-    content: Union[str, bytes]  # bytes for images
+    content: str | bytes  # bytes for images
     embedding: np.ndarray
     importance: float = 0.0
-    metadata: Dict = None
+    metadata: dict = None
 
     def __post_init__(self):
         if self.metadata is None:
@@ -79,8 +78,8 @@ class MultiModalCompressor:
             except Exception as e:
                 logger.warning("Images are not supported because CLIP is not available: %s", e)
 
-        self.nodes: Dict[str, MultiModalNode] = {}
-        self.graphs: Dict[str, nx.Graph] = {}
+        self.nodes: dict[str, MultiModalNode] = {}
+        self.graphs: dict[str, nx.Graph] = {}
 
         self.embedding_dim = embedding_dimension(self.text_encoder)
 
@@ -92,7 +91,7 @@ class MultiModalCompressor:
         """Return the embedding of source code."""
         return self.code_encoder.encode([code], show_progress_bar=True)[0]
 
-    def _encode_image(self, image_data: bytes) -> Optional[np.ndarray]:
+    def _encode_image(self, image_data: bytes) -> np.ndarray | None:
         """Return the CLIP embedding of an image.
 
         Args:
@@ -125,10 +124,10 @@ class MultiModalCompressor:
 
     def ingest_mixed_content(
         self,
-        content_items: List[Dict] | str,
-        project_id: str | List[Dict],
+        content_items: list[dict] | str,
+        project_id: str | list[dict],
         similarity_threshold: float = 0.70,
-    ) -> Dict:
+    ) -> dict:
         """Build the graph of a project from text, code and image items.
 
         The first two arguments can be passed in either order.
@@ -255,12 +254,12 @@ class MultiModalCompressor:
 
     def search_cross_modal(
         self,
-        query: Union[str, bytes],
+        query: str | bytes,
         query_type: str = "text",
-        project_id: Optional[str] = None,
+        project_id: str | None = None,
         top_k: int = 5,
-        filter_modality: Optional[str] = None,
-    ) -> List[Tuple[str, float, str]]:
+        filter_modality: str | None = None,
+    ) -> list[tuple[str, float, str]]:
         """Search the nodes by similarity to a query.
 
         Args:
@@ -307,7 +306,7 @@ class MultiModalCompressor:
         candidates.sort(key=lambda x: x[1], reverse=True)
         return candidates[:top_k]
 
-    def get_node_content(self, node_id: str) -> Dict:
+    def get_node_content(self, node_id: str) -> dict:
         """Return the content, type, importance and metadata of a node.
 
         The content of an image is encoded as base64. An unknown ID returns a dictionary with the

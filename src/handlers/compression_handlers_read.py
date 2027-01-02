@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from typing import Any, Dict
+from typing import Any
 
 from .compression_handlers_common import (
     FidelityLevel,
@@ -40,7 +40,7 @@ def _search_ranking() -> str:
     return SEARCH_RANKING
 
 
-async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the skeleton of a document.
 
     Args:
@@ -234,7 +234,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
         ) from e
 
 
-async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_modulate_region(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the content of nodes at a fidelity level.
 
     Args:
@@ -346,7 +346,7 @@ The cached version is used.
         ) from e
 
 
-async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_search_semantic(context: HandlerContext, args: dict[str, Any]) -> str:
     """Search one document or all documents in the scope of the caller for a query.
 
     Each result has two scores:
@@ -506,7 +506,7 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
     return json.dumps(response, indent=2)
 
 
-async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_adapt_to_context_window(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a skeleton that fits the free part of the context window.
 
     Args:
@@ -552,7 +552,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
         ) from e
 
 
-async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_multilevel_encode(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a skeleton that adds less important nodes while enough tokens remain.
 
     Args:

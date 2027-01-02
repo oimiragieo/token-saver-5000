@@ -12,7 +12,8 @@ Usage:
 
 import asyncio
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 
 from .error_types import (
     CircuitBreakerOpenError,
@@ -28,7 +29,7 @@ class TimeoutManager:
     """Time limits for asynchronous operations, by type of operation."""
 
     # Time limits in seconds. "default" applies to operations that are not listed.
-    TIMEOUT_CONFIG: Dict[str, float] = {
+    TIMEOUT_CONFIG: dict[str, float] = {
         "embedding_generation": 30.0,
         "graph_construction": 60.0,
         "compression": 120.0,
@@ -38,7 +39,7 @@ class TimeoutManager:
     }
 
     @staticmethod
-    async def with_timeout(coro, operation: str, timeout: Optional[float] = None) -> Any:
+    async def with_timeout(coro, operation: str, timeout: float | None = None) -> Any:
         """Wait for a coroutine and return its result. Cancel it at the time limit.
 
         Args:
@@ -116,7 +117,7 @@ class CircuitBreaker:
 
         self.failure_count = 0
         self.success_count = 0
-        self.last_failure_time: Optional[float] = None
+        self.last_failure_time: float | None = None
         self.state = "CLOSED"
         self.half_open_calls = 0
 
@@ -213,7 +214,7 @@ class CircuitBreaker:
 
             raise
 
-    def get_state(self) -> Dict[str, Any]:
+    def get_state(self) -> dict[str, Any]:
         """Return the state, the counters and the Unix time of the last failure."""
         return {
             "state": self.state,
@@ -250,7 +251,7 @@ class RetryPolicy:
         base_delay: float = 1.0,
         max_delay: float = 60.0,
         backoff_factor: float = 2.0,
-        retryable_exceptions: Optional[Tuple[type, ...]] = None,
+        retryable_exceptions: tuple[type, ...] | None = None,
     ):
         """Store the settings of the policy.
 
@@ -351,7 +352,7 @@ class RetryPolicy:
 
 
 # Retry policies by type of operation.
-RETRY_POLICIES: Dict[str, RetryPolicy] = {
+RETRY_POLICIES: dict[str, RetryPolicy] = {
     "embedding_generation": RetryPolicy(max_retries=2, base_delay=1.0),
     "persistence": RetryPolicy(max_retries=3, base_delay=0.5),
     "file_sync": RetryPolicy(max_retries=2, base_delay=1.0),

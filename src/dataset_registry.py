@@ -13,7 +13,8 @@ else:
     UTC = timezone.utc
 from pathlib import Path
 from threading import RLock
-from typing import Any, Iterable, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from .account_registry import AccountMapping, registry_account
 from .benchmark_harness import BenchmarkCase, default_corpus_path, load_benchmark_cases
@@ -64,7 +65,7 @@ class DatasetRecord:
 class DatasetRegistry:
     """Stores named datasets in memory, separately for each account. The registry is thread-safe."""
 
-    _instance: Optional["DatasetRegistry"] = None
+    _instance: DatasetRegistry | None = None
 
     def __init__(self, seed_defaults: bool = True, max_datasets: int = MAX_DATASETS):
         if max_datasets < 1:
@@ -81,7 +82,7 @@ class DatasetRegistry:
                 registry_account.reset(token)
 
     @classmethod
-    def get_registry(cls) -> "DatasetRegistry":
+    def get_registry(cls) -> DatasetRegistry:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
@@ -109,9 +110,9 @@ class DatasetRegistry:
         *,
         name: str,
         description: str,
-        cases: Optional[Iterable[dict[str, Any]]] = None,
+        cases: Iterable[dict[str, Any]] | None = None,
         source_path: str | None = None,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if name in self._datasets or (

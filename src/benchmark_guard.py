@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -17,18 +17,18 @@ class GuardViolation:
     message: str
 
 
-def load_json(path: Path | str) -> Dict[str, Any]:
+def load_json(path: Path | str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def evaluate_report_against_thresholds(
     *,
     mode: str,
-    report: Dict[str, Any],
-    thresholds: Dict[str, Any],
-) -> List[GuardViolation]:
+    report: dict[str, Any],
+    thresholds: dict[str, Any],
+) -> list[GuardViolation]:
     """Return the violations of the limits for a mode. The list is empty if the report passes."""
-    violations: List[GuardViolation] = []
+    violations: list[GuardViolation] = []
     mode_thresholds = thresholds.get(mode, {})
     if not mode_thresholds:
         violations.append(

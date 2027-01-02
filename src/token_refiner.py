@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 from src import constants
 
@@ -115,7 +114,7 @@ class MIGScorer:
 
     def __init__(
         self,
-        config: Optional[MIGConfig] = None,
+        config: MIGConfig | None = None,
         preserve_patterns: list[re.Pattern] | None = None,
     ) -> None:
         self.config = config or MIGConfig()
@@ -202,13 +201,13 @@ class TokenRefiner:
         filler_words: frozenset[str] = FILLER_WORDS,
         preserve_patterns: list[re.Pattern] | None = None,
         scoring_mode: str = "heuristic",
-        mig_config: Optional[MIGConfig] = None,
+        mig_config: MIGConfig | None = None,
     ) -> None:
         self.filler_words = filler_words
         self.preserve_patterns = preserve_patterns or PRESERVE_PATTERNS
         self.scoring_mode = scoring_mode
         self.mig_config = mig_config
-        self._mig_scorer: Optional[MIGScorer] = None
+        self._mig_scorer: MIGScorer | None = None
         if scoring_mode == "mig":
             self._mig_scorer = MIGScorer(
                 config=mig_config,
@@ -244,7 +243,7 @@ class TokenRefiner:
         self,
         text: str,
         target_ratio: float = 0.7,
-        query: Optional[str] = None,
+        query: str | None = None,
     ) -> RefinedResult:
         """Remove words with low scores from each sentence.
 

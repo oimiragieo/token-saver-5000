@@ -5,7 +5,7 @@ Both tools compare the embedding of an AI response with the nodes of a document.
 
 import logging
 import re
-from typing import Any, Dict
+from typing import Any
 
 from ..identity_scope import (
     compose_scoped_file_id,
@@ -20,7 +20,7 @@ from ..error_types import RateLimitExceededError
 logger = logging.getLogger("semantic-modulator")
 
 
-def _scoped_file_id(args: Dict[str, Any]) -> str:
+def _scoped_file_id(args: dict[str, Any]) -> str:
     return compose_scoped_file_id(
         args["file_id"],
         workspace_id=args.get("workspace_id"),
@@ -30,7 +30,7 @@ def _scoped_file_id(args: Dict[str, Any]) -> str:
     )
 
 
-def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None = None) -> None:
+def _validate_file_id(file_id: str, compressor: Any, args: dict[str, Any] | None = None) -> None:
     """Check that file_id is well formed and names a document in the scope of the caller.
 
     Raises:
@@ -86,7 +86,7 @@ def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None
         )
 
 
-async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_check_blind_spots(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a report of the relevant nodes that a response did not use.
 
     The report contains the command that retrieves the critical nodes.
@@ -124,7 +124,7 @@ async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]
     return result
 
 
-async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_detect_hallucination(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a warning if a response has a low similarity to every node of the document.
 
     Raises:

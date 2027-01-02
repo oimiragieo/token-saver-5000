@@ -9,7 +9,6 @@ import ast
 import logging
 import os
 import re
-from typing import Dict, List, Optional, Set, Tuple
 from dataclasses import dataclass
 from enum import Enum
 
@@ -32,7 +31,7 @@ _SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256")
 _MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
 
 
-def _definition_source(code: str, node: ast.AST) -> Tuple[str, int]:
+def _definition_source(code: str, node: ast.AST) -> tuple[str, int]:
     """Return the source of a function or class with its decorators, and its first line."""
     source = ast.get_source_segment(code, node) or ""
     if not node.decorator_list:
@@ -55,11 +54,11 @@ def _signature(code: str) -> str:
     return code.split("{")[0].strip() if "{" in code else code.split("\n")[0]
 
 
-def _remaining_blocks(code: str, covered: Set[int], file_id: str) -> List["CodeChunk"]:
+def _remaining_blocks(code: str, covered: set[int], file_id: str) -> list["CodeChunk"]:
     """Return the lines that no other chunk contains, one chunk for each run of lines."""
     lines = code.split("\n")
-    blocks: List[CodeChunk] = []
-    run: List[int] = []
+    blocks: list[CodeChunk] = []
+    run: list[int] = []
     for number in range(1, len(lines) + 2):
         if number <= len(lines) and number not in covered:
             if run or lines[number - 1].strip():
@@ -84,9 +83,9 @@ def _remaining_blocks(code: str, covered: Set[int], file_id: str) -> List["CodeC
     return blocks
 
 
-def _with_unique_ids(chunks: List["CodeChunk"]) -> List["CodeChunk"]:
+def _with_unique_ids(chunks: list["CodeChunk"]) -> list["CodeChunk"]:
     """Number the definitions that share a name, such as the getter and setter of a property."""
-    seen: Dict[str, int] = {}
+    seen: dict[str, int] = {}
     for chunk in chunks:
         seen[chunk.chunk_id] = seen.get(chunk.chunk_id, 0) + 1
         if seen[chunk.chunk_id] > 1:
@@ -129,11 +128,11 @@ class CodeChunk:
     chunk_type: str  # "function", "class", "import" or "block"
     code: str
     name: str
-    docstring: Optional[str]
+    docstring: str | None
     start_line: int
     end_line: int
-    dependencies: List[str]  # Called names, method names of a class, or imported modules
-    embedding: Optional[np.ndarray] = None
+    dependencies: list[str]  # Called names, method names of a class, or imported modules
+    embedding: np.ndarray | None = None
     importance: float = 0.0
 
 
@@ -166,9 +165,9 @@ class CodeSemanticCompressor:
             self.model = _EmbeddingManagerAdapter(embedding_manager)
         self.similarity_threshold = similarity_threshold
 
-        self.chunks: Dict[str, CodeChunk] = {}
-        self.graphs: Dict[str, nx.DiGraph] = {}
-        self.file_metadata: Dict[str, Dict] = {}
+        self.chunks: dict[str, CodeChunk] = {}
+        self.graphs: dict[str, nx.DiGraph] = {}
+        self.file_metadata: dict[str, dict] = {}
 
     def detect_language(self, filepath: str) -> CodeLanguage:
         """Detect the programming language from the file extension."""
@@ -195,7 +194,7 @@ class CodeSemanticCompressor:
 
         return ext_map.get(os.path.splitext(filepath)[1].lower(), CodeLanguage.UNKNOWN)
 
-    def chunk_python_code(self, code: str, file_id: str) -> List[CodeChunk]:
+    def chunk_python_code(self, code: str, file_id: str) -> list[CodeChunk]:
         """Split Python code into chunks with the ``ast`` module.
 
         The chunks are the import statements (as one chunk), every function, method and class, and
@@ -224,7 +223,7 @@ class CodeSemanticCompressor:
                 for alias in node.names:
                     imports.append(f"{module}.{alias.name}")
 
-        covered: Set[int] = set()
+        covered: set[int] = set()
         for node in tree.body:
             if isinstance(node, _PYTHON_DEFINITIONS):
                 first_line = _definition_source(code, node)[1]
@@ -232,7 +231,7 @@ class CodeSemanticCompressor:
 
         if imports:
             # Imports inside functions and classes are part of these chunks.
-            import_lines: Set[int] = set()
+            import_lines: set[int] = set()
             for node in tree.body:
                 if isinstance(node, (ast.Import, ast.ImportFrom)):
                     import_lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
@@ -312,14 +311,14 @@ class CodeSemanticCompressor:
 
         return _with_unique_ids(chunks + _remaining_blocks(code, covered, file_id))
 
-    def chunk_javascript_code(self, code: str, file_id: str) -> List[CodeChunk]:
+    def chunk_javascript_code(self, code: str, file_id: str) -> list[CodeChunk]:
         """Split JavaScript or TypeScript code into chunks with regular expressions.
 
         The chunks are the import statements (as one chunk), the outermost functions and the
         lines between them. A class is part of these lines.
         """
         chunks = []
-        covered: Set[int] = set()
+        covered: set[int] = set()
 
         import_pattern = r'(?:import|require)\s+.*?(?:from\s+[\'"](.+?)[\'"]|[\'"](.+?)[\'"])'
         imports = re.findall(import_pattern, code)
@@ -502,7 +501,7 @@ class CodeSemanticCompressor:
 
     def _chunk_by_lines(
         self, code: str, file_id: str, lines_per_chunk: int = 50
-    ) -> List[CodeChunk]:
+    ) -> list[CodeChunk]:
         """Split code into blocks of lines, for languages without a parser and for invalid code."""
         lines = code.split("\n")
         chunks = []
@@ -527,17 +526,17 @@ class CodeSemanticCompressor:
         return chunks
 
     @staticmethod
-    def _build_dependency_edges(chunks: List[CodeChunk]) -> List[Tuple[str, str]]:
+    def _build_dependency_edges(chunks: list[CodeChunk]) -> list[tuple[str, str]]:
         """Resolve the dependencies of all chunks into (src_chunk_id, dst_chunk_id) edges.
 
         A chunk is connected to every other chunk whose name equals one of its dependencies. The
         name index keeps the cost linear in the number of dependencies.
         """
-        name_index: Dict[str, List[str]] = {}
+        name_index: dict[str, list[str]] = {}
         for chunk in chunks:
             name_index.setdefault(chunk.name, []).append(chunk.chunk_id)
 
-        edges: List[Tuple[str, str]] = []
+        edges: list[tuple[str, str]] = []
         seen: set = set()
         for chunk in chunks:
             for dep in chunk.dependencies:
@@ -553,11 +552,11 @@ class CodeSemanticCompressor:
     @staticmethod
     def _build_similarity_edges(
         embeddings: np.ndarray,
-        chunk_ids: List[str],
+        chunk_ids: list[str],
         similarity_threshold: float,
         block_size: int = _SIMILARITY_BLOCK_SIZE,
         max_chunks: int = _MAX_GRAPH_CHUNKS,
-    ) -> List[Tuple[str, str, float]]:
+    ) -> list[tuple[str, str, float]]:
         """Return pairs of similar chunks.
 
         CodeBERT does not return unit vectors, so the embeddings are normalized first.
@@ -570,9 +569,9 @@ class CodeSemanticCompressor:
         self,
         code: str,
         file_id: str,
-        filepath: Optional[str] = None,
-        metadata: Optional[Dict] = None,
-    ) -> Dict:
+        filepath: str | None = None,
+        metadata: dict | None = None,
+    ) -> dict:
         """Split a source file into chunks and create its graph.
 
         Args:
@@ -694,7 +693,7 @@ class CodeSemanticCompressor:
         self,
         file_id: str,
         show_top_n: int = None,
-        budget_tokens: Optional[int] = None,
+        budget_tokens: int | None = None,
         query: str = "",
     ) -> str:
         """Return an overview of a source file.
@@ -804,8 +803,8 @@ class CodeSemanticCompressor:
         return "\n".join(skeleton_lines)
 
     def search_code(
-        self, query: str, file_id: Optional[str] = None, top_k: int = 5
-    ) -> List[Tuple[str, float]]:
+        self, query: str, file_id: str | None = None, top_k: int = 5
+    ) -> list[tuple[str, float]]:
         """Search the chunks by semantic similarity.
 
         Args:

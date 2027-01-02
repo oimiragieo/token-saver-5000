@@ -1,6 +1,6 @@
 """Score a compression from 0 to 1 by the similarity of the embeddings before and after it."""
 
-from typing import Callable, List
+from collections.abc import Callable
 
 import numpy as np
 
@@ -8,7 +8,7 @@ import numpy as np
 def compute_fidelity_score(
     original_text: str,
     compressed_text: str,
-    encode_fn: Callable[[List[str]], np.ndarray],
+    encode_fn: Callable[[list[str]], np.ndarray],
 ) -> float:
     """Return the cosine similarity of the embeddings of two texts, limited to 0 through 1.
 

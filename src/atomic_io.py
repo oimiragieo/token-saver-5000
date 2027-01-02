@@ -12,7 +12,8 @@ import threading
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, BinaryIO, Iterator
+from typing import Any, BinaryIO
+from collections.abc import Iterator
 
 # Windows can refuse a rename while a reader has the target open.
 _replace_lock = threading.Lock()

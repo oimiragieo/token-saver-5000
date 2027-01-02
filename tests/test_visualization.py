@@ -165,7 +165,7 @@ class TestGraphMLExport:
             assert "Exported graph" in result
             assert output_path in result
 
-            with open(output_path, "r") as f:
+            with open(output_path) as f:
                 content = f.read()
                 assert "<?xml" in content
                 assert "graphml" in content.lower()
@@ -201,7 +201,7 @@ class TestHTMLVisualization:
             assert "Generated interactive visualization" in result
             assert output_path in result
 
-            with open(output_path, "r", encoding="utf-8") as f:
+            with open(output_path, encoding="utf-8") as f:
                 content = f.read()
                 assert "<html" in content.lower()
                 assert "<script" in content.lower()

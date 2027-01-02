@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
 
 # Classes that src.server imports. A test can replace them in that module.
 SERVER_ALIAS_KEYS: tuple[str, ...] = (

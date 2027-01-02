@@ -15,7 +15,6 @@ reaches the quality a caller asks for.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from src.constants import (
     COMPRESSION_PROFILES,
@@ -138,7 +137,7 @@ class QualityPredictor:
         self,
         original: str,
         compressed: str,
-        query: Optional[str] = None,
+        query: str | None = None,
     ) -> float:
         """Return the estimated quality (0.0 to 1.0) of a compressed text.
 
@@ -175,7 +174,7 @@ class QualityPredictor:
         )
         return max(0.0, min(1.0, score))
 
-    def predict_all_profiles(self, text: str, query: Optional[str] = None) -> dict[str, float]:
+    def predict_all_profiles(self, text: str, query: str | None = None) -> dict[str, float]:
         """Return the estimated quality (0.0 to 1.0) for each profile name."""
         results: dict[str, float] = {}
         for profile_name in COMPRESSION_PROFILES:

@@ -10,7 +10,8 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 
 from .bounded_registry import BoundedDict
 from .constants import MAX_SAVINGS_TRACKERS
@@ -20,8 +21,8 @@ from .token_estimation import TokenEstimator
 
 logger = logging.getLogger(__name__)
 
-_ScopedKey = Tuple[str, str, str]
-_Scope = Tuple[str, str]
+_ScopedKey = tuple[str, str, str]
+_Scope = tuple[str, str]
 
 
 @dataclass
@@ -62,17 +63,17 @@ class ContextVisibilityManager:
 
     def __init__(
         self,
-        tee_store: Optional[TeeStore] = None,
-        token_estimator: Optional[TokenEstimator] = None,
-        savings_tracker_factory: Optional[Callable[[str], SavingsTracker]] = None,
+        tee_store: TeeStore | None = None,
+        token_estimator: TokenEstimator | None = None,
+        savings_tracker_factory: Callable[[str], SavingsTracker] | None = None,
     ) -> None:
         self._tee_store = tee_store if tee_store is not None else TeeStore(mode=TEE_MODE_ALWAYS)
         self._estimator = token_estimator or TokenEstimator()
         self._tracker_factory = savings_tracker_factory
-        self._trackers: Dict[_Scope, SavingsTracker] = BoundedDict(MAX_SAVINGS_TRACKERS)
-        self._handles: Dict[_ScopedKey, ContextHandle] = {}
-        self._originals: Dict[_ScopedKey, str] = {}
-        self._tee_ids: Dict[_ScopedKey, str] = {}
+        self._trackers: dict[_Scope, SavingsTracker] = BoundedDict(MAX_SAVINGS_TRACKERS)
+        self._handles: dict[_ScopedKey, ContextHandle] = {}
+        self._originals: dict[_ScopedKey, str] = {}
+        self._tee_ids: dict[_ScopedKey, str] = {}
 
     def _get_tracker(self, workspace_id: str, session_id: str) -> SavingsTracker:
         scope = (workspace_id, session_id)
@@ -226,7 +227,7 @@ class ContextVisibilityManager:
         keys: list[str],
         workspace_id: str = "default",
         session_id: str = "default",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Hide the outputs of *keys* and return their placeholders."""
         dedup_keys = self._dedup_keys(keys)
         validated = self._validate_disable_keys(dedup_keys, workspace_id, session_id)
@@ -239,7 +240,7 @@ class ContextVisibilityManager:
         )
 
         disabled: list[str] = []
-        handles: Dict[str, str] = {}
+        handles: dict[str, str] = {}
         tokens_hidden = 0
         for key, _, handle in validated:
             if handle.visible:
@@ -259,7 +260,7 @@ class ContextVisibilityManager:
         keys: list[str],
         workspace_id: str = "default",
         session_id: str = "default",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Return the original outputs of *keys* and subtract their tokens from the savings."""
         dedup_keys = self._dedup_keys(keys)
         validated = self._validate_enable_keys(dedup_keys, workspace_id, session_id)
@@ -273,7 +274,7 @@ class ContextVisibilityManager:
 
         tracker = self._get_tracker(workspace_id, session_id)
         enabled: list[str] = []
-        restored: Dict[str, str] = {}
+        restored: dict[str, str] = {}
         tokens_debited = 0
         for key, _, handle, original in validated:
             was_visible = handle.visible
@@ -316,7 +317,7 @@ class ContextVisibilityManager:
         """Return the description of the output of *tool_key*."""
         return self._get_scoped_handle(tool_key, workspace_id, session_id)
 
-    def manage(self, request: ManageContextRequest) -> Dict[str, Any]:
+    def manage(self, request: ManageContextRequest) -> dict[str, Any]:
         """Hide and restore outputs in one operation.
 
         If an error occurs, the visibility of all outputs stays as it was.

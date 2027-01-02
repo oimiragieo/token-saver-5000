@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, TypedDict
+from typing import Any, TypedDict
+from collections.abc import Callable
 
 from src.semantic_modulator.app.contract_validation import (
     contract_key_mismatch_message as _contract_key_mismatch_message,

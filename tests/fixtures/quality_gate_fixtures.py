@@ -13,7 +13,6 @@ used with the real compressor.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 
 @dataclass(frozen=True)
@@ -24,13 +23,13 @@ class QualityGateFixture:
     doc_type: str  # "prose" | "code" | "mixed" | "json" | "qa"
     source_text: str
     # Text that the skeleton must contain so that the questions about the document can be answered.
-    answer_spans: List[str] = field(default_factory=list)
+    answer_spans: list[str] = field(default_factory=list)
     # Numbers, identifiers, hashes and code that must appear unchanged in the skeleton.
-    load_bearing_tokens: List[str] = field(default_factory=list)
+    load_bearing_tokens: list[str] = field(default_factory=list)
     # Unique tokens that must appear in the skeleton in the order of this list.
-    order_markers: List[str] = field(default_factory=list)
+    order_markers: list[str] = field(default_factory=list)
     # The question that the answer spans answer. The graders do not use it.
-    query: Optional[str] = None
+    query: str | None = None
 
 
 PROSE_FIXTURE = QualityGateFixture(
@@ -185,7 +184,7 @@ INTEGRATION_FIXTURE = QualityGateFixture(
 )
 
 
-ALL_FIXTURES: List[QualityGateFixture] = [
+ALL_FIXTURES: list[QualityGateFixture] = [
     PROSE_FIXTURE,
     CODE_FIXTURE,
     MIXED_FIXTURE,

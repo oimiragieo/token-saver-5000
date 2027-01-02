@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 import pytest
@@ -313,7 +313,7 @@ def fake_embedder():
     return _FakeEmbedder()
 
 
-def _make_compressor_with_chunks(chunks: Dict[str, Dict[str, Any]], embedder: _FakeEmbedder):
+def _make_compressor_with_chunks(chunks: dict[str, dict[str, Any]], embedder: _FakeEmbedder):
     from src.semantic_compressor import SemanticCompressor, SemanticNode
     from src.semantic_compressor_types import CompressorState
 

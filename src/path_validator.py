@@ -8,7 +8,8 @@ import logging
 import os
 import re
 from urllib.parse import urlparse
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 from .data_dir import data_path
 
@@ -21,7 +22,7 @@ def _is_within(path: str, directory: str) -> bool:
     return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
 
 
-def local_access_rules(cwd: str, home_dir: str) -> Dict[str, Any]:
+def local_access_rules(cwd: str, home_dir: str) -> dict[str, Any]:
     """Return the ``PathValidator`` arguments of a server on the user's own computer.
 
     ``GOTCONTEXT_ALLOWED_DIRS`` names the readable directories. Without it, tools may read the
@@ -79,8 +80,8 @@ class PathValidator:
 
     def __init__(
         self,
-        allowed_base_dirs: Optional[List[str]] = None,
-        is_refused: Optional[Callable[[str], bool]] = None,
+        allowed_base_dirs: list[str] | None = None,
+        is_refused: Callable[[str], bool] | None = None,
     ):
         """Create a validator.
 
@@ -169,7 +170,7 @@ class PathValidator:
         except ValueError:
             return False
 
-    def get_allowed_directories(self) -> List[str]:
+    def get_allowed_directories(self) -> list[str]:
         """Return the absolute paths of the allowed directories."""
         return self.allowed_base_dirs.copy()
 

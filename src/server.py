@@ -7,7 +7,6 @@ serves one client over standard input and output, or several clients over HTTP w
 """
 
 import os
-from typing import List
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
@@ -147,7 +146,7 @@ class SemanticModulatorServer:
             must_exist=must_exist,
         )
 
-    def _validate_node_ids(self, node_ids: List[str]) -> None:
+    def _validate_node_ids(self, node_ids: list[str]) -> None:
         """Raise ValueError if the list is empty or contains an unknown node ID."""
         self.service_adapter.validate_node_ids(compressor=self.compressor, node_ids=node_ids)
 

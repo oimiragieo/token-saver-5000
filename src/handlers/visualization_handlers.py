@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import json
-from typing import Any, Dict
+from typing import Any
 
 from ..graph_visualizer import GraphVisualizer, VisualizationConfig
 from ..error_helpers import SmartError
@@ -14,7 +14,7 @@ from .compression_handlers_common import validate_file_id
 logger = logging.getLogger(__name__)
 
 
-def _scoped_file_id(args: Dict[str, Any]) -> str:
+def _scoped_file_id(args: dict[str, Any]) -> str:
     return compose_scoped_file_id(
         args.get("file_id", ""),
         workspace_id=args.get("workspace_id"),
@@ -24,7 +24,7 @@ def _scoped_file_id(args: Dict[str, Any]) -> str:
     )
 
 
-async def handle_export_graph_json(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_export_graph_json(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the graph of a document as JSON."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -56,7 +56,7 @@ async def handle_export_graph_json(context: Dict[str, Any], args: Dict[str, Any]
         raise
 
 
-async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_visualize_graph_html(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Write an interactive HTML page with the graph of a document."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -94,7 +94,7 @@ async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, A
         raise
 
 
-async def handle_export_graph_graphml(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_export_graph_graphml(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Write the graph of a document as GraphML."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -120,7 +120,7 @@ async def handle_export_graph_graphml(context: Dict[str, Any], args: Dict[str, A
         raise
 
 
-async def handle_explain_compression_decision(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_explain_compression_decision(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Explain why a node was kept in the skeleton or left out."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)

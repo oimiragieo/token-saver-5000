@@ -10,14 +10,15 @@ import ast
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 import json
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any
+from collections.abc import Iterable, Sequence
 
 from .code_budget_knapsack import estimate_code_tokens
 
-_TRY_TYPES: Tuple[type, ...] = tuple(
+_TRY_TYPES: tuple[type, ...] = tuple(
     t for t in (ast.Try, getattr(ast, "TryStar", None)) if t is not None
 )
-_TERMINAL_TYPES: Tuple[type, ...] = (ast.Return, ast.Raise, ast.Break, ast.Continue)
+_TERMINAL_TYPES: tuple[type, ...] = (ast.Return, ast.Raise, ast.Break, ast.Continue)
 
 
 @dataclass(frozen=True)
@@ -32,18 +33,18 @@ class FunctionFlowSummary:
     branches: int
     loops: int
     try_blocks: int
-    calls: List[str]
+    calls: list[str]
     returns: int
-    defs: List[str]
-    uses: List[str]
-    unreachable_lines: List[int]
-    branch_conditions: List[str] = field(default_factory=list)
-    call_expressions: List[str] = field(default_factory=list)
-    return_expressions: List[str] = field(default_factory=list)
-    def_use_edges: List[str] = field(default_factory=list)
-    unreachable_stmts: List[str] = field(default_factory=list)
+    defs: list[str]
+    uses: list[str]
+    unreachable_lines: list[int]
+    branch_conditions: list[str] = field(default_factory=list)
+    call_expressions: list[str] = field(default_factory=list)
+    return_expressions: list[str] = field(default_factory=list)
+    def_use_edges: list[str] = field(default_factory=list)
+    unreachable_stmts: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -56,14 +57,14 @@ class FlowDeltaReport:
     statements that cannot run.
     """
 
-    added_functions: List[str]
-    removed_functions: List[str]
-    changed_functions: List[str]
-    missing_expected_changes: List[str]
-    unreached_edits: List[str]
+    added_functions: list[str]
+    removed_functions: list[str]
+    changed_functions: list[str]
+    missing_expected_changes: list[str]
+    unreached_edits: list[str]
     summary_tokens: int
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -83,12 +84,12 @@ def _call_name(node: ast.Call) -> str:
     return "<call>"
 
 
-_NESTED_SCOPE_TYPES: Tuple[type, ...] = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_NESTED_SCOPE_TYPES: tuple[type, ...] = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
 def _iter_enclosing_nodes(root: ast.AST) -> Iterable[ast.AST]:
     """Yield the nodes below ``root``, except for nested functions and classes."""
-    stack: List[ast.AST] = [root]
+    stack: list[ast.AST] = [root]
     while stack:
         node = stack.pop()
         yield node
@@ -98,7 +99,7 @@ def _iter_enclosing_nodes(root: ast.AST) -> Iterable[ast.AST]:
             stack.append(child)
 
 
-def _collect_expr_names(expr: Optional[ast.AST], ctx_type: type) -> List[str]:
+def _collect_expr_names(expr: ast.AST | None, ctx_type: type) -> list[str]:
     if expr is None:
         return []
     return [
@@ -108,7 +109,7 @@ def _collect_expr_names(expr: Optional[ast.AST], ctx_type: type) -> List[str]:
     ]
 
 
-def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: Dict[int, str]) -> bool:
+def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: dict[int, str]) -> bool:
     """Collect unreachable statements by line. Return whether the end of ``stmts`` is unreachable."""
     terminated = False
     for stmt in stmts:
@@ -140,20 +141,20 @@ def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: Dict[int, str]) -
 
 
 def _summarize_function(
-    fn_node: Union[ast.FunctionDef, ast.AsyncFunctionDef],
+    fn_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
 ) -> FunctionFlowSummary:
     branches = 0
     loops = 0
     try_blocks = 0
     returns = 0
-    calls: Set[str] = set()
-    defs: Set[str] = set()
-    uses: Set[str] = set()
-    branch_conditions: List[str] = []
-    call_expressions: List[str] = []
-    return_expressions: List[str] = []
-    def_use_edges: List[str] = []
+    calls: set[str] = set()
+    defs: set[str] = set()
+    uses: set[str] = set()
+    branch_conditions: list[str] = []
+    call_expressions: list[str] = []
+    return_expressions: list[str] = []
+    def_use_edges: list[str] = []
 
     for arg in (
         list(fn_node.args.posonlyargs) + list(fn_node.args.args) + list(fn_node.args.kwonlyargs)
@@ -207,7 +208,7 @@ def _summarize_function(
         elif isinstance(node, ast.ExceptHandler) and node.name:
             defs.add(node.name)
 
-    unreachable: Dict[int, str] = {}
+    unreachable: dict[int, str] = {}
     _find_unreachable_in_stmts(fn_node.body, unreachable)
     sorted_unreach = sorted(unreachable)
 
@@ -232,7 +233,7 @@ def _summarize_function(
 def _walk_functions(
     stmts: Sequence[ast.stmt],
     prefix: str,
-    out: Dict[str, FunctionFlowSummary],
+    out: dict[str, FunctionFlowSummary],
 ) -> None:
     for stmt in stmts:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -244,7 +245,7 @@ def _walk_functions(
             _walk_functions(stmt.body, qual, out)
 
 
-def extract_code_flow(source_code: str) -> Dict[str, FunctionFlowSummary]:
+def extract_code_flow(source_code: str) -> dict[str, FunctionFlowSummary]:
     """Return the summary of every function in Python code by its qualified name.
 
     Raises:
@@ -257,7 +258,7 @@ def extract_code_flow(source_code: str) -> Dict[str, FunctionFlowSummary]:
     except SyntaxError as exc:
         raise ValueError(f"Invalid Python syntax: {exc}") from exc
 
-    summaries: Dict[str, FunctionFlowSummary] = {}
+    summaries: dict[str, FunctionFlowSummary] = {}
     _walk_functions(tree.body, "", summaries)
     return summaries
 
@@ -270,10 +271,10 @@ def _validate_non_negative_int(value: Any, field_name: str, fn_name: str) -> int
     return value
 
 
-def _validate_str_collection(value: Any, field_name: str, fn_name: str) -> List[str]:
+def _validate_str_collection(value: Any, field_name: str, fn_name: str) -> list[str]:
     if not isinstance(value, (list, tuple, set)):
         raise ValueError(f"{field_name} for '{fn_name}' must be a list of non-empty strings")
-    validated: List[str] = []
+    validated: list[str] = []
     for item in value:
         if not isinstance(item, str) or not item.strip():
             raise ValueError(
@@ -289,7 +290,7 @@ _ALLOWED_CONSTRAINT_KEYS = frozenset(
 
 
 def _validate_expected_changes(
-    expected_changes: Optional[Union[Sequence[str], Dict[str, Any]]],
+    expected_changes: Sequence[str] | dict[str, Any] | None,
 ) -> None:
     if expected_changes is None:
         return
@@ -330,7 +331,7 @@ def _validate_expected_changes(
 def verify_code_flow_delta(
     before_code: str,
     after_code: str,
-    expected_changes: Optional[Union[Sequence[str], Dict[str, Any]]] = None,
+    expected_changes: Sequence[str] | dict[str, Any] | None = None,
 ) -> FlowDeltaReport:
     """Compare the functions of two versions of Python code.
 
@@ -357,7 +358,7 @@ def verify_code_flow_delta(
     common = sorted(before_names & after_names)
     changed = [name for name in common if before_flow[name] != after_flow[name]]
 
-    missing_expected: List[str] = []
+    missing_expected: list[str] = []
     for name in common:
         b = before_flow[name]
         a = after_flow[name]
@@ -401,7 +402,7 @@ def verify_code_flow_delta(
             if item not in touched:
                 missing_expected.append(f"expected_change:{item}")
 
-    unreached_edits: List[str] = []
+    unreached_edits: list[str] = []
     for name in sorted(after_flow):
         after_unreach = after_flow[name].unreachable_lines
         if not after_unreach:

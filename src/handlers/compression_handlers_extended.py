@@ -7,7 +7,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any
 
 from ..batch_manager import BatchDocument, BatchResult
 from .compression_handlers_common import (
@@ -38,12 +38,12 @@ from .token_optimization_handlers import selected_profile
 DEFAULT_PATTERNS = ["*.py", "*.js", "*.ts"]
 
 
-def _profile_ratio(context: HandlerContext, args: Dict[str, Any]) -> float | None:
+def _profile_ratio(context: HandlerContext, args: dict[str, Any]) -> float | None:
     profile = selected_profile(context, args)
     return profile.skeleton_ratio if profile else None
 
 
-def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
+def _warn_if_not_persisted(response: dict[str, Any]) -> None:
     """Add a warning that names the ingested documents that could not be saved."""
     unsaved = [r["file_id"] for r in response["results"] if r["success"] and not r["persisted"]]
     if unsaved:
@@ -53,7 +53,7 @@ def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
         )
 
 
-def _record_batch_savings(results: List[BatchResult], tool_name: str, args: Dict[str, Any]) -> None:
+def _record_batch_savings(results: list[BatchResult], tool_name: str, args: dict[str, Any]) -> None:
     """Record the savings of a batch, because batches do not pass through ``handle_ingest``."""
     try:
         from .token_optimization_handlers import _get_tracker
@@ -73,7 +73,7 @@ def _record_batch_savings(results: List[BatchResult], tool_name: str, args: Dict
         logger.warning(f"SavingsTracker.record failed for {tool_name}: {exc}")
 
 
-async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_batch_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     """Ingest several documents concurrently. A failed document does not stop the others.
 
     Args:
@@ -219,8 +219,8 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
 
 
 def _read_matching_files(
-    directory: Path, path_validator: Any, args: Dict[str, Any]
-) -> Tuple[int, int, List[BatchDocument], List[Dict[str, str]]]:
+    directory: Path, path_validator: Any, args: dict[str, Any]
+) -> tuple[int, int, list[BatchDocument], list[dict[str, str]]]:
     """Read up to ``max_files`` files of a directory that match the patterns.
 
     Files that resolve to a path outside the allowed directories are left out.
@@ -233,8 +233,8 @@ def _read_matching_files(
         args.get("patterns", DEFAULT_PATTERNS),
         args.get("exclude_patterns", DEFAULT_EXCLUDES),
     )
-    documents: List[BatchDocument] = []
-    skipped: List[Dict[str, str]] = []
+    documents: list[BatchDocument] = []
+    skipped: list[dict[str, str]] = []
     for path in included:
         if len(documents) + len(skipped) >= args.get("max_files", 50):
             break
@@ -244,7 +244,7 @@ def _read_matching_files(
             logger.warning(f"Skipping file outside the allowed directories: {path}")
             continue
         try:
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            with open(file_path, encoding="utf-8", errors="replace") as f:
                 text = f.read()
             try:
                 file_id = file_path.relative_to(directory).as_posix()
@@ -267,8 +267,8 @@ def _read_matching_files(
     return len(included), excluded_count, documents, skipped
 
 
-def _directory_entry(result: BatchResult, persisted_ids: Set[str]) -> Dict[str, Any]:
-    entry: Dict[str, Any] = {
+def _directory_entry(result: BatchResult, persisted_ids: set[str]) -> dict[str, Any]:
+    entry: dict[str, Any] = {
         "file_id": display_file_id(result.file_id),
         "success": result.success,
         "processing_time": round(result.processing_time, 2),
@@ -283,7 +283,7 @@ def _directory_entry(result: BatchResult, persisted_ids: Set[str]) -> Dict[str, 
     return entry
 
 
-async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ingest_directory(context: HandlerContext, args: dict[str, Any]) -> str:
     """Ingest the files of a directory that match glob patterns.
 
     Args:
@@ -418,7 +418,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
     return json.dumps(response, indent=2)
 
 
-async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_diff_reingest(context: HandlerContext, args: dict[str, Any]) -> str:
     """Ingest a new version of a document and reuse the embeddings of unchanged chunks."""
     file_id = args.get("file_id")
     text = args.get("text")
@@ -457,7 +457,7 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
         except Exception as e:
             logger.warning(f"Failed to save version for diff-reingested {file_id}: {e}")
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "status": "success",
             "file_id": file_id,
             "persisted": doc_persisted,
@@ -483,7 +483,7 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
         return json.dumps({"error": f"Diff re-ingestion failed: {e}"}, indent=2)
 
 
-async def handle_find_duplicates(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_find_duplicates(context: HandlerContext, args: dict[str, Any]) -> str:
     """Find near-duplicate chunks across different documents."""
     threshold = args.get("threshold", 0.9)
     timeout_seconds = args.get("timeout_seconds", 30.0)
@@ -513,7 +513,7 @@ async def handle_find_duplicates(context: HandlerContext, args: Dict[str, Any]) 
         return json.dumps({"error": f"Duplicate detection failed: {e}"}, indent=2)
 
 
-async def handle_get_presets(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_get_presets(context: HandlerContext, args: dict[str, Any]) -> str:
     """List the compression presets."""
     from ..compression_presets import list_presets
 
@@ -528,7 +528,7 @@ async def handle_get_presets(context: HandlerContext, args: Dict[str, Any]) -> s
     )
 
 
-async def handle_check_context_budget(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_check_context_budget(context: HandlerContext, args: dict[str, Any]) -> str:
     """Compare the used tokens with the context window and recommend an action."""
     current_tokens = args.get("current_tokens")
     if current_tokens is None:
@@ -541,7 +541,7 @@ async def handle_check_context_budget(context: HandlerContext, args: Dict[str, A
     return json.dumps(result.to_dict(), indent=2)
 
 
-async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_prune_by_relevance(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the nodes of a document that are most relevant to a query."""
     from ..attention_pruning import prune_by_relevance
 
@@ -590,7 +590,7 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
     )
 
 
-async def handle_multi_level_skeleton(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_multi_level_skeleton(context: HandlerContext, args: dict[str, Any]) -> str:
     """Generate a skeleton at three levels: headline, summary and full."""
     from ..multi_level_skeleton import generate_multi_level_skeleton
 
@@ -622,7 +622,7 @@ async def handle_multi_level_skeleton(context: HandlerContext, args: Dict[str, A
     )
 
 
-async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_evict_stale(context: HandlerContext, args: dict[str, Any]) -> str:
     """List the documents that were not accessed recently. Nothing is deleted."""
     max_age_hours = args.get("max_age_hours", 1.0)
     max_age_seconds = max_age_hours * 3600
@@ -661,7 +661,7 @@ async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> s
     )
 
 
-async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_advise_context(context: HandlerContext, args: dict[str, Any]) -> str:
     """Compare the size of the stored documents with context windows and recommend a strategy."""
     from ..context_advisor import advise_context
 
@@ -717,7 +717,7 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
     return json.dumps(advice, indent=2)
 
 
-async def handle_get_compression_insights(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_get_compression_insights(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return statistics of the recorded compressions."""
     from ..account_registry import account_scope
 
@@ -736,7 +736,7 @@ async def handle_get_compression_insights(context: HandlerContext, args: Dict[st
         return json.dumps({"insights": insights}, indent=2)
 
 
-async def handle_generate_rewrite_prompt(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_generate_rewrite_prompt(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a prompt that asks the language model of the client to shorten a text."""
     from ..generative_rewrite import generate_rewrite_prompt
 
@@ -767,7 +767,7 @@ from .compression_handlers_code_flow import (  # noqa: E402, F401
 )
 
 
-async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_search_code(context: HandlerContext, args: dict[str, Any]) -> str:
     """Search the code of a directory with tensor-grep.
 
     If tensor-grep is not installed, the response has the status "fallback" and no matches.

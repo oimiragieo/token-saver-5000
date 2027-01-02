@@ -3,7 +3,7 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -21,10 +21,10 @@ class AFMHistoryFiles:
 
     afm_dir: Path
 
-    def _serialize_message_safe(self, msg: Any) -> Dict[str, Any]:
+    def _serialize_message_safe(self, msg: Any) -> dict[str, Any]:
         return serialize_message(msg)
 
-    def _deserialize_message_safe(self, msg_data: Dict[str, Any]) -> Any:
+    def _deserialize_message_safe(self, msg_data: dict[str, Any]) -> Any:
         return deserialize_message(msg_data)
 
     def _afm_storage_dir(self) -> Path:
@@ -39,9 +39,9 @@ class AFMHistoryFiles:
     def save_afm_history(
         self,
         session_id: str,
-        messages: List[Any],
+        messages: list[Any],
         turn_counter: int,
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
     ) -> bool:
         """Save the history of an AFM conversation.
 
@@ -96,7 +96,7 @@ class AFMHistoryFiles:
             logger.error(f"Failed to save AFM history {session_id}: {e}")
             return False
 
-    def load_afm_history(self, session_id: str) -> Optional[Dict[str, Any]]:
+    def load_afm_history(self, session_id: str) -> dict[str, Any] | None:
         """Return the history of an AFM conversation.
 
         Returns:
@@ -164,7 +164,7 @@ class AFMHistoryFiles:
             logger.error(f"Failed to load AFM history {session_id}: {e}")
             return None
 
-    def list_afm_sessions(self) -> List[str]:
+    def list_afm_sessions(self) -> list[str]:
         """Return the IDs of all stored AFM sessions, including sessions in pickle files."""
         try:
             afm_dir = self._afm_storage_dir()

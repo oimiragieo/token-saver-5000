@@ -9,13 +9,12 @@ from __future__ import annotations
 import csv as _csv
 import io
 import json
-from typing import Optional
 
 # A collection with fewer records has nothing to split.
 _MIN_RECORDS = 2
 
 
-def detect_structured_content(text: str) -> Optional[str]:
+def detect_structured_content(text: str) -> str | None:
     """Return ``"json_array"``, ``"json_object"``, ``"jsonl"``, ``"csv"`` or ``None``.
 
     Prose and Markdown return ``None`` and go to the text chunker.
@@ -64,7 +63,7 @@ def detect_structured_content(text: str) -> Optional[str]:
     return None
 
 
-def split_json_records(text: str) -> Optional[list[str]]:
+def split_json_records(text: str) -> list[str] | None:
     """Split a JSON array into the source text of its elements.
 
     The elements are cut out of the source instead of being serialized again. This keeps duplicate
@@ -94,7 +93,7 @@ def split_json_records(text: str) -> Optional[list[str]]:
     return records
 
 
-def split_jsonl_records(text: str) -> Optional[list[str]]:
+def split_jsonl_records(text: str) -> list[str] | None:
     """Split JSON Lines into one string per line.
 
     The JSON text of each line is kept as it is. Whitespace around it and empty lines are removed.
@@ -118,7 +117,7 @@ def split_jsonl_records(text: str) -> Optional[list[str]]:
     return lines
 
 
-def split_csv_records(text: str) -> "Optional[tuple[str, list[str]]]":
+def split_csv_records(text: str) -> tuple[str, list[str]] | None:
     """Split a CSV table into the header line and the data lines.
 
     The lines are kept as they are, except that empty lines are removed. The header is returned

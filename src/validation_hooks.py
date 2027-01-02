@@ -1,6 +1,6 @@
 """Checks of tool arguments that run before the handlers."""
 
-from typing import Any, Dict, List
+from typing import Any
 
 from .safe_identifier import validate_safe_storage_id
 
@@ -17,7 +17,7 @@ def _register(tool_name: str):
     return decorator
 
 
-def validate_tool_input(tool_name: str, args: Dict[str, Any]) -> List[str]:
+def validate_tool_input(tool_name: str, args: dict[str, Any]) -> list[str]:
     """Return the errors in the arguments of a tool. The list is empty for valid arguments."""
     validator = _VALIDATORS.get(tool_name)
     if validator is None:
@@ -26,7 +26,7 @@ def validate_tool_input(tool_name: str, args: Dict[str, Any]) -> List[str]:
 
 
 @_register("search_semantic")
-def _validate_search(args: Dict[str, Any]) -> List[str]:
+def _validate_search(args: dict[str, Any]) -> list[str]:
     errors = []
     query = args.get("query", "")
     if len(query.strip()) < 3:
@@ -38,7 +38,7 @@ def _validate_search(args: Dict[str, Any]) -> List[str]:
 
 
 @_register("ingest_context")
-def _validate_ingest(args: Dict[str, Any]) -> List[str]:
+def _validate_ingest(args: dict[str, Any]) -> list[str]:
     errors = []
     text = args.get("text", "")
     file_url = args.get("file_url")
@@ -56,7 +56,7 @@ def _validate_ingest(args: Dict[str, Any]) -> List[str]:
 
 
 @_register("modulate_region")
-def _validate_modulate(args: Dict[str, Any]) -> List[str]:
+def _validate_modulate(args: dict[str, Any]) -> list[str]:
     errors = []
     # node_id is a short form for a list with one node.
     node_ids = args.get("node_ids") or ([args["node_id"]] if args.get("node_id") else [])
@@ -66,7 +66,7 @@ def _validate_modulate(args: Dict[str, Any]) -> List[str]:
 
 
 @_register("delete_document")
-def _validate_delete(args: Dict[str, Any]) -> List[str]:
+def _validate_delete(args: dict[str, Any]) -> list[str]:
     errors = []
     file_id = args.get("file_id", "")
     if not file_id or len(file_id.strip()) == 0:
@@ -81,7 +81,7 @@ def _validate_delete(args: Dict[str, Any]) -> List[str]:
 
 
 @_register("batch_ingest_documents")
-def _validate_batch_ingest(args: Dict[str, Any]) -> List[str]:
+def _validate_batch_ingest(args: dict[str, Any]) -> list[str]:
     errors = []
     documents = args.get("documents", [])
     if not documents:

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any
 
 from ..identity_scope import compose_scoped_file_id
 from ..types import HandlerContext
@@ -19,7 +19,7 @@ from .ingest_state import replacement_capacity, save_document, save_sync_metadat
 logger = logging.getLogger("semantic-modulator")
 
 
-def _scope_kwargs(args: Dict[str, Any]) -> Dict[str, Any]:
+def _scope_kwargs(args: dict[str, Any]) -> dict[str, Any]:
     return {
         "workspace_id": args.get("workspace_id"),
         "user_id": args.get("user_id"),
@@ -28,7 +28,7 @@ def _scope_kwargs(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def handle_check_file_sync(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_check_file_sync(context: HandlerContext, args: dict[str, Any]) -> str:
     """Compare the cached document with its source file by modification time and checksum.
 
     The result is JSON.
@@ -81,7 +81,7 @@ async def handle_check_file_sync(context: HandlerContext, args: Dict[str, Any]) 
             path_validator = context.get("path_validator")
             if path_validator is not None:
                 read_path = path_validator.validate(read_path)
-            with open(read_path, "r", encoding="utf-8", newline="") as f:
+            with open(read_path, encoding="utf-8", newline="") as f:
                 content = f.read()
             response["reread"] = sync_manager.track_or_diff_reread(
                 session_id=args.get("session_id") or "default",
@@ -93,7 +93,7 @@ async def handle_check_file_sync(context: HandlerContext, args: Dict[str, Any]) 
     return json.dumps(response, indent=2)
 
 
-async def handle_diff_cached_file(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_diff_cached_file(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the differences between the cached version and the source file.
 
     ``context_lines`` is the number of unchanged lines around each change, 3 by default. The result
@@ -127,7 +127,7 @@ async def handle_diff_cached_file(context: HandlerContext, args: Dict[str, Any])
     return diff
 
 
-async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_refresh_document(context: HandlerContext, args: dict[str, Any]) -> str:
     """Ingest the source file of a document again and store the result as a new version.
 
     The result is a confirmation with the new token counts, or an error message.
@@ -174,7 +174,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
             )
 
     try:
-        with open(read_path, "r", encoding="utf-8") as f:
+        with open(read_path, encoding="utf-8") as f:
             content = f.read()
     except Exception as e:
         return (
@@ -250,7 +250,7 @@ async def handle_refresh_document(context: HandlerContext, args: Dict[str, Any])
     )
 
 
-async def handle_get_version_history(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_get_version_history(context: HandlerContext, args: dict[str, Any]) -> str:
     """List the stored versions of a document with timestamp, checksum, path and statistics.
 
     The result is JSON.

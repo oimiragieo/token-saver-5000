@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 import re
-from typing import List, Sequence, Set
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -71,7 +71,7 @@ class CodeBlockItem:
 class KnapsackResult:
     """Selected blocks in source order and the code that they form."""
 
-    selected_blocks: List[CodeBlockItem]
+    selected_blocks: list[CodeBlockItem]
     total_tokens: int
     total_value: float
     budget_tokens: int
@@ -100,8 +100,8 @@ def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> 
         if item.token_cost < 0:
             raise ValueError(f"token_cost must be non-negative, got {item.token_cost}")
 
-    free_items: List[CodeBlockItem] = []
-    pos_items: List[CodeBlockItem] = []
+    free_items: list[CodeBlockItem] = []
+    pos_items: list[CodeBlockItem] = []
     for item in items:
         if item.importance_score <= 0:
             continue
@@ -110,7 +110,7 @@ def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> 
         elif item.token_cost <= budget_tokens:
             pos_items.append(item)
 
-    chosen_pos: List[CodeBlockItem] = []
+    chosen_pos: list[CodeBlockItem] = []
     if budget_tokens > 0 and pos_items:
         total_pos_cost = sum(item.token_cost for item in pos_items)
         if total_pos_cost <= budget_tokens:
@@ -173,9 +173,9 @@ def _classify_stmt(node: ast.AST) -> str:
     return "statement"
 
 
-def _tokenize_terms(text: str) -> Set[str]:
+def _tokenize_terms(text: str) -> set[str]:
     raw = _IDENT_RE.findall(text)
-    terms: Set[str] = set()
+    terms: set[str] = set()
     for tok in raw:
         lower = tok.lower()
         terms.add(lower)
@@ -190,7 +190,7 @@ def _score_block(
     name: str,
     kind: str,
     node: ast.AST | None,
-    query_terms: Set[str],
+    query_terms: set[str],
 ) -> float:
     role_score = _ROLE_WEIGHTS.get(kind, 0.30)
 
@@ -213,15 +213,15 @@ def _score_block(
     return round(role_score + id_density + query_overlap, 6)
 
 
-def _slice_lines(lines: List[str], start_line: int, end_line: int) -> str:
+def _slice_lines(lines: list[str], start_line: int, end_line: int) -> str:
     start_idx = max(0, start_line - 1)
     end_idx = min(len(lines), end_line)
     return "\n".join(lines[start_idx:end_idx])
 
 
 def _collect_block(
-    pending: List[tuple[str, str, int, int, str, ast.AST | None]],
-    lines: List[str],
+    pending: list[tuple[str, str, int, int, str, ast.AST | None]],
+    lines: list[str],
     kind: str,
     name: str,
     start_line: int,
@@ -235,9 +235,9 @@ def _collect_block(
 
 
 def _finalize_blocks(
-    pending: List[tuple[str, str, int, int, str, ast.AST | None]],
-    query_terms: Set[str],
-) -> List[CodeBlockItem]:
+    pending: list[tuple[str, str, int, int, str, ast.AST | None]],
+    query_terms: set[str],
+) -> list[CodeBlockItem]:
     if not pending:
         return []
 
@@ -251,7 +251,7 @@ def _finalize_blocks(
         and TokenEstimator.count_tokens is _DEFAULT_TOKEN_ESTIMATOR_COUNT_TOKENS
     )
     enc = getattr(estimator, "_encoder", None) if use_direct_encode else None
-    token_costs: List[int] | None = None
+    token_costs: list[int] | None = None
     encode = getattr(enc, "encode", None) if enc is not None else None
     if encode is not None:
         try:
@@ -261,7 +261,7 @@ def _finalize_blocks(
     if token_costs is None:
         token_costs = [estimate_code_tokens(c) for c in codes]
 
-    blocks: List[CodeBlockItem] = []
+    blocks: list[CodeBlockItem] = []
     for idx, ((kind, name, start_line, end_line, code, node), token_cost) in enumerate(
         zip(pending, token_costs)
     ):
@@ -287,8 +287,8 @@ def _first_line(node: ast.stmt) -> int:
 
 
 def _collect_signature(
-    pending: List[tuple[str, str, int, int, str, ast.AST | None]],
-    lines: List[str],
+    pending: list[tuple[str, str, int, int, str, ast.AST | None]],
+    lines: list[str],
     node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
     qualname: str,
 ) -> bool:
@@ -304,7 +304,7 @@ def _collect_signature(
 
 
 def _shares_line_with_signature(
-    lines: List[str], node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    lines: list[str], node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 ) -> bool:
     """Return whether code of the signature stands before the first statement of the body."""
     first = node.body[0]
@@ -313,8 +313,8 @@ def _shares_line_with_signature(
 
 
 def _partition_function(
-    pending: List[tuple[str, str, int, int, str, ast.AST | None]],
-    lines: List[str],
+    pending: list[tuple[str, str, int, int, str, ast.AST | None]],
+    lines: list[str],
     fn_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
 ) -> None:
@@ -331,7 +331,7 @@ def _partition_function(
         _collect_block(pending, lines, kind, qualname, s_line, e_line, stmt)
 
 
-def partition_ast_blocks(source_code: str, query: str = "") -> List[CodeBlockItem]:
+def partition_ast_blocks(source_code: str, query: str = "") -> list[CodeBlockItem]:
     """Split Python code into blocks and score them.
 
     A block is the first lines of a function or class up to its body, or one statement. Statements
@@ -343,7 +343,7 @@ def partition_ast_blocks(source_code: str, query: str = "") -> List[CodeBlockIte
 
     lines = source_code.splitlines()
     query_terms = _tokenize_terms(query) if query else set()
-    pending: List[tuple[str, str, int, int, str, ast.AST | None]] = []
+    pending: list[tuple[str, str, int, int, str, ast.AST | None]] = []
 
     try:
         tree = ast.parse(source_code)
