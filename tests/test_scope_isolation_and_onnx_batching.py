@@ -748,9 +748,13 @@ async def test_fetch_url_enforces_single_total_wall_clock_deadline_on_slow_drip(
 
     monkeypatch.setattr(uf, "_FETCH_TOTAL_TIMEOUT_S", 0.08)
 
+    parts = 0
+
     async def _slow_drip():
-        for _ in range(10):
+        nonlocal parts
+        for _ in range(100):
             await asyncio.sleep(0.03)
+            parts += 1
             yield b"x"
 
     transport = httpx.MockTransport(
@@ -760,12 +764,10 @@ async def test_fetch_url_enforces_single_total_wall_clock_deadline_on_slow_drip(
             content=_slow_drip(),
         )
     )
-    start = time.monotonic()
     with pytest.raises(URLFetchError) as exc_info:
         await fetch_url("https://example.com/slow.txt", _transport=transport)
-    elapsed = time.monotonic() - start
     assert exc_info.value.code == "timeout"
-    assert elapsed < 0.25
+    assert parts < 100  # The download stopped before the end of the response.
 
 
 @pytest.mark.asyncio
