@@ -100,7 +100,7 @@ class TestCodeSkeletonWithNodeMap:
                 file_id="src/main.py",
             )
 
-            for node_id, desc in skeleton.node_map.items():
+            for _node_id, desc in skeleton.node_map.items():
                 assert isinstance(desc, str)
                 assert len(desc) > 0
                 assert "function" in desc.lower() or "main" in desc.lower()

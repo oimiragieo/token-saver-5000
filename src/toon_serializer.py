@@ -106,7 +106,7 @@ class TOONSerializer:
             raise ValueError(f"A row needs {len(fields)} values, but has {len(cells)}: {row!r}")
         return {
             self._decode_text(field): self._decode_cell(cell)
-            for field, cell in zip(fields, cells)
+            for field, cell in zip(fields, cells, strict=True)
             if cell
         }
 
@@ -448,16 +448,16 @@ def quantize_numeric_columns(rows: list[dict[str, Any]], bits: int = 8) -> dict[
             }
 
         quantized_rows: list[dict[str, Any]] = []
-        for row, dec_map in zip(rows, row_decimals):
+        for row, dec_map in zip(rows, row_decimals, strict=True):
             new_row: dict[str, Any] = {}
             for key, val in row.items():
-                dval = dec_map.get(key)
-                if dval is not None:
+                value = dec_map.get(key)
+                if value is not None:
                     col_min, span = col_bounds[key]
                     if span == 0:
                         new_row[key] = 0
                     else:
-                        scaled = ((dval - col_min) / span) * q_max_dec
+                        scaled = ((value - col_min) / span) * q_max_dec
                         q_int = int(scaled.to_integral_value(rounding=ROUND_HALF_EVEN))
                         new_row[key] = max(0, min(q_max, q_int))
                 else:

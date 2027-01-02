@@ -263,7 +263,7 @@ def _finalize_blocks(
 
     blocks: list[CodeBlockItem] = []
     for idx, ((kind, name, start_line, end_line, code, node), token_cost) in enumerate(
-        zip(pending, token_costs)
+        zip(pending, token_costs, strict=True)
     ):
         blocks.append(
             CodeBlockItem(

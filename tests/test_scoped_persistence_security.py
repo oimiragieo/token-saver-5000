@@ -95,7 +95,7 @@ def test_valid_scoped_roundtrip_precomposed_and_kwargs(tmp_path: Path, use_chrom
     assert pm.list_documents() == ["docs/guides/public.md"]
     with pytest.raises(TypeError):
         pm.list_documents(include_all_scoped=True)  # type: ignore[call-arg]
-    assert set(pm._list_all_internal_document_ids()) == {canonical, "docs/guides/public.md"}
+    assert set(pm.list_stored_document_ids()) == {canonical, "docs/guides/public.md"}
     assert pm.list_documents(workspace_id=long_ws, user_id="alice_1") == [long_file]
 
     assert pm.delete_document(canonical) is True
@@ -198,8 +198,8 @@ def test_chromadb_no_hyphen_underscore_collision_or_metadata_file_id_overwrite(t
     canonical = compose_scoped_file_id("doc", user_id="alice")
     assert pm.save_document(canonical, _make_chunks(canonical, "ok"), {}, {"file_id": "forged_doc"})
     assert pm.list_documents(user_id="alice") == ["doc"]
-    assert canonical in pm._list_all_internal_document_ids()
-    assert "forged_doc" not in pm._list_all_internal_document_ids()
+    assert canonical in pm.list_stored_document_ids()
+    assert "forged_doc" not in pm.list_stored_document_ids()
 
 
 def test_json_listing_skips_malformed_and_tampered_sc_records(tmp_path: Path):

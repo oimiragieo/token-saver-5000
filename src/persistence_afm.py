@@ -9,14 +9,14 @@ import numpy as np
 
 from .account_registry import account_digest, registry_account
 from .atomic_io import read_json
-from .persistence_files import PERSISTENCE_FORMAT_VERSION
+from .persistence_files import PERSISTENCE_FORMAT_VERSION, ConfinedFiles
 from .persistence_messages import deserialize_message, serialize_message
 from .safe_identifier import validate_safe_storage_id
 
 logger = logging.getLogger("persistence")
 
 
-class AFMHistoryFiles:
+class AFMHistoryFiles(ConfinedFiles):
     """Conversation storage of ``PersistenceManager``."""
 
     afm_dir: Path
@@ -128,7 +128,8 @@ class AFMHistoryFiles:
                     indices = npz_data["indices"]
                     embeddings = npz_data["embeddings"]
 
-                    for idx, emb in zip(indices, embeddings):
+                    # A history with incomplete embeddings is still loaded.
+                    for idx, emb in zip(indices, embeddings, strict=False):
                         if idx < len(data["messages"]):
                             data["messages"][idx]["embedding"] = emb.tolist()
 

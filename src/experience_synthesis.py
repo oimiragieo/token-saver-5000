@@ -238,8 +238,8 @@ A multilingual document presents unique challenges for compression.
         """Return a document with unusual Unicode characters."""
         content = """
 Normal text followed by special characters:
-- Zero-width space: ​word​joined​
-- Right-to-left mark: ‎reversed text‎
+- Zero-width space: \u200bword\u200bjoined\u200b
+- Right-to-left mark: \u200freversed text\u200f
 - Combining characters: é̃ñ̃ (with multiple combining marks)
 - Emoji: 🔥💯🚀 (fire, 100, rocket)
 - Mathematical symbols: ∀x∈ℝ, ∃y∈ℂ
@@ -569,7 +569,8 @@ print(fibonacci(10))
                 build_time = (time.time() - build_start) * 1000
                 build_times.append(build_time)
 
-                if "allergy" not in context.lower() and "peanut" not in context.lower():
+                text = " ".join(content for _, content in context).lower()
+                if "allergy" not in text and "peanut" not in text:
                     errors.append(f"The allergy is missing at budget {budget}")
 
         except Exception as e:
@@ -609,7 +610,7 @@ print(fibonacci(10))
         Returns:
             Tuples of document name, success and error message
         """
-        results = []
+        results: list[tuple[str, bool, str | None]] = []
         documents = self.generate_boundary_cases()
 
         for doc in documents:
@@ -618,7 +619,7 @@ print(fibonacci(10))
                     try:
                         compressor.ingest_file(doc.content, doc.name)
                         results.append((doc.name, False, "The empty document was not rejected"))
-                    except (ValueError, Exception):
+                    except Exception:
                         results.append((doc.name, True, None))
                     continue
 

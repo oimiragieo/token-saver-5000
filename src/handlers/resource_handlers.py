@@ -438,7 +438,7 @@ async def handle_check_environment(context: HandlerContext, args: dict[str, Any]
     # to a caller with a scope.
     cache_stats: dict[str, Any] = {}
     cache_hit_ratio = 0.0
-    embedding_manager = getattr(text_compressor, "_embedding_manager", None)
+    embedding_manager: Any = getattr(text_compressor, "_embedding_manager", None)
     if not is_scoped and hasattr(embedding_manager, "get_cache_stats"):
         cache_stats = embedding_manager.get_cache_stats().get("lru_cache") or {}
         cache_hit_ratio = cache_stats.get("hit_rate", 0.0)

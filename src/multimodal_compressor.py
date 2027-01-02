@@ -7,7 +7,8 @@ the importance of a node. Image items need the CLIP model and Pillow.
 import base64
 import logging
 from io import BytesIO
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 from enum import Enum
 
 import numpy as np
@@ -37,11 +38,15 @@ class MultiModalNode:
     content: str | bytes  # bytes for images
     embedding: np.ndarray
     importance: float = 0.0
-    metadata: dict = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def __post_init__(self):
-        if self.metadata is None:
-            self.metadata = {}
+
+def _as_text(content: str | bytes) -> str:
+    return content if isinstance(content, str) else content.decode("utf-8", errors="replace")
+
+
+def _as_bytes(content: str | bytes) -> bytes:
+    return content if isinstance(content, bytes) else content.encode("utf-8")
 
 
 class MultiModalCompressor:
@@ -166,6 +171,7 @@ class MultiModalCompressor:
             content = item.get("content", "")
             metadata = item.get("metadata", {})
 
+            embedding: np.ndarray | None
             if content_type == "text":
                 modality = ModalityType.TEXT
                 embedding = self._encode_text(content)
@@ -226,8 +232,8 @@ class MultiModalCompressor:
 
         self.graphs[project_id] = graph
 
-        edge_types = {}
-        for u, v, data in graph.edges(data=True):
+        edge_types: dict[str, int] = {}
+        for _u, _v, data in graph.edges(data=True):
             conn_type = data.get("connection_type", "unknown")
             edge_types[conn_type] = edge_types.get(conn_type, 0) + 1
 
@@ -276,17 +282,17 @@ class MultiModalCompressor:
             # Find the documentation of a function.
             search_cross_modal("def train_model():", query_type='code', filter_modality='text')
         """
-        if query_type == "text":
-            query_embedding = self._encode_text(query)
-        elif query_type == "code":
-            query_embedding = self._encode_code(query)
-        elif query_type == "image":
-            query_embedding = self._encode_image(query)
+        query_embedding: np.ndarray | None
+        if query_type == "image":
+            query_embedding = self._encode_image(_as_bytes(query))
             if query_embedding is None:
                 return []
+        elif query_type == "code":
+            query_embedding = self._encode_code(_as_text(query))
         else:
-            logger.warning("Unknown query type %r is treated as text", query_type)
-            query_embedding = self._encode_text(str(query))
+            if query_type != "text":
+                logger.warning("Unknown query type %r is treated as text", query_type)
+            query_embedding = self._encode_text(_as_text(query))
 
         project_nodes = self.graphs.get(project_id, ()) if project_id else None
         candidates = []
@@ -316,7 +322,7 @@ class MultiModalCompressor:
         if not node:
             return {"error": f"Node {node_id} not found"}
 
-        result = {
+        result: dict[str, Any] = {
             "node_id": node_id,
             "modality": node.modality.value,
             "importance": node.importance,
@@ -324,7 +330,7 @@ class MultiModalCompressor:
         }
 
         if node.modality == ModalityType.IMAGE:
-            result["content"] = base64.b64encode(node.content).decode("utf-8")
+            result["content"] = base64.b64encode(_as_bytes(node.content)).decode("utf-8")
             result["content_type"] = "base64"
         else:
             result["content"] = node.content
@@ -356,7 +362,7 @@ class MultiModalCompressor:
             lines.append(f"TEXT DOCUMENTS ({len(text_nodes)}):")
             text_nodes.sort(key=lambda x: x[1].importance, reverse=True)
             for nid, node in text_nodes[:3]:
-                preview = node.content[:80].replace("\n", " ")
+                preview = _as_text(node.content)[:80].replace("\n", " ")
                 lines.append(f"  {nid}: {preview}... (importance: {node.importance:.3f})")
             if len(text_nodes) > 3:
                 lines.append(f"  ... and {len(text_nodes) - 3} more")
@@ -367,7 +373,7 @@ class MultiModalCompressor:
             code_nodes.sort(key=lambda x: x[1].importance, reverse=True)
             for nid, node in code_nodes[:3]:
                 file_name = node.metadata.get("file", "unknown")
-                preview = node.content[:60].replace("\n", " ")
+                preview = _as_text(node.content)[:60].replace("\n", " ")
                 lines.append(
                     f"  {nid} ({file_name}): {preview}... (importance: {node.importance:.3f})"
                 )

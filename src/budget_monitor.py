@@ -113,7 +113,7 @@ class TokenBudgetMonitor:
     ) -> None:
         """Change the limits that are passed and keep the recorded usage."""
         for limit, maximum in zip(
-            self._limits_for(session_id), (session_limit, daily_limit, monthly_limit)
+            self._limits_for(session_id), (session_limit, daily_limit, monthly_limit), strict=True
         ):
             if maximum is not None:
                 limit.max_tokens = maximum

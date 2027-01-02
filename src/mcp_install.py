@@ -617,7 +617,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def _format_all_agents_report(status: dict[str, dict[str, Any]]) -> str:
     """Return the status of all clients as text."""
     lines = ["Token Saver agent configuration", "-" * 31]
-    for agent, info in status.items():
+    for _agent, info in status.items():
         state = "configured" if info["configured"] else "not configured"
         lines.append(f"  {info['description']:<30} {state:<15} {info['path']}")
     configured = sum(1 for v in status.values() if v["configured"])

@@ -239,10 +239,10 @@ class GraphVisualizer:
         """
         try:
             from pyvis.network import Network
-        except ImportError:
+        except ImportError as error:
             raise ImportError(
                 "pyvis is required for HTML visualization. Install it with: pip install pyvis"
-            )
+            ) from error
 
         config = config or self.config
 

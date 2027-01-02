@@ -1,10 +1,11 @@
 """Checks of tool arguments that run before the handlers."""
 
+from collections.abc import Callable
 from typing import Any
 
 from .safe_identifier import validate_safe_storage_id
 
-_VALIDATORS = {}
+_VALIDATORS: dict[str, Callable[[dict[str, Any]], list[str]]] = {}
 
 
 def _register(tool_name: str):

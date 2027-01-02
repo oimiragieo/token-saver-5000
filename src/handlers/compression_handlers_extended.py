@@ -92,11 +92,11 @@ async def handle_batch_ingest(context: HandlerContext, args: dict[str, Any]) -> 
     """
     try:
         await RATE_LIMITERS["batch_ingest"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for batch ingestion. Retry in a moment.\n"
             "RATE_LIMIT_BATCH sets the number of operations per second."
-        )
+        ) from error
 
     documents_list = args.get("documents", [])
     max_concurrent = args.get("max_concurrent", 4)
@@ -317,7 +317,7 @@ async def handle_ingest_directory(context: HandlerContext, args: dict[str, Any])
         raise ValueError(
             f"Invalid directory path: {e}\n"
             "Tip: The directory must be within the allowed directories."
-        )
+        ) from e
 
     if not os.path.isdir(validated_dir):
         raise ValueError(

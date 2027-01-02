@@ -57,11 +57,11 @@ async def handle_recommend_fidelity(context: HandlerContext, args: dict[str, Any
 
     try:
         use_case_enum = UseCase(use_case_str)
-    except ValueError:
+    except ValueError as error:
         valid_cases = [case.value for case in UseCase]
         raise ValueError(
             f"Unknown use_case: '{use_case_str}'\nValid options: {', '.join(valid_cases)}"
-        )
+        ) from error
 
     logger.info(
         f"Recommending fidelity for use_case={use_case_str}, "

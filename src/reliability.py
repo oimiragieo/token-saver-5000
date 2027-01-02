@@ -65,13 +65,13 @@ class TimeoutManager:
             logger.debug("timeout_completed", operation=operation)
             return result
 
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as error:
             logger.error(
                 "operation_timeout",
                 operation=operation,
                 timeout_seconds=timeout,
             )
-            raise OperationTimeoutError(operation, timeout)
+            raise OperationTimeoutError(operation, timeout) from error
 
     @staticmethod
     def configure_timeout(operation: str, timeout: float) -> None:
@@ -137,7 +137,7 @@ class CircuitBreaker:
                 calls is reached
         """
         if self.state == "OPEN":
-            if time.time() - self.last_failure_time < self.timeout:
+            if time.time() - (self.last_failure_time or 0.0) < self.timeout:
                 logger.warning(
                     "circuit_breaker_blocked",
                     state="OPEN",
@@ -266,7 +266,9 @@ class RetryPolicy:
         self.base_delay = base_delay
         self.max_delay = max_delay
         self.backoff_factor = backoff_factor
-        self.retryable_exceptions = retryable_exceptions or TRANSIENT_ERRORS
+        self.retryable_exceptions: tuple[type[BaseException], ...] = (
+            retryable_exceptions or TRANSIENT_ERRORS
+        )
 
         logger.debug(
             "retry_policy_initialized",
@@ -284,7 +286,7 @@ class RetryPolicy:
         Raises:
             RetryExhaustedError: If the last attempt also fails
         """
-        last_exception = None
+        last_exception: BaseException | None = None
 
         for attempt in range(self.max_retries + 1):
             try:
@@ -332,7 +334,7 @@ class RetryPolicy:
                         operation=func.__name__,
                         max_retries=self.max_retries,
                         last_exception=e,
-                    )
+                    ) from e
 
             except Exception as e:
                 logger.error(

@@ -293,7 +293,7 @@ The cached version is used.
 
     try:
         fidelity = FidelityLevel[fidelity_str]
-    except KeyError:
+    except KeyError as error:
         valid_levels = [level.name for level in FidelityLevel]
         raise ValueError(
             f"Invalid fidelity_level: '{fidelity_str}'\n"
@@ -303,7 +303,7 @@ The cached version is used.
             f"   STRUCTURE: ~50 tokens (summary, entities, token count and importance)\n"
             f"   DETAILED: ~100 tokens (summary, entities and the first sentences)\n"
             f"   RAW: original text"
-        )
+        ) from error
 
     logger.info(f"Modulating {len(node_ids)} nodes at {fidelity_str} fidelity")
 

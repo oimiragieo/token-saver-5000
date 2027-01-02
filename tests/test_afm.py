@@ -324,7 +324,7 @@ class TestFocusManager:
         context, stats = manager.build_context(current_query="Fourth message", budget_tokens=500)
 
         indices = []
-        for role, content in context:
+        for _role, content in context:
             if "First" in content:
                 indices.append(0)
             elif "Second" in content:

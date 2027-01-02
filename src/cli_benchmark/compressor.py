@@ -57,6 +57,7 @@ def compress_file(file_path: Path, mode: str = "baseline", refine: bool = True) 
         cwd=str(SKILLS_DIR),
         timeout=120,
         env=env,
+        check=False,
     )
     if result.returncode != 0:
         raise RuntimeError(

@@ -24,6 +24,8 @@ import socket
 import time
 from threading import BoundedSemaphore, Thread
 
+from typing import Any
+
 import httpx
 
 from .outbound_address_policy import normalize_address, rejection_reason
@@ -116,7 +118,7 @@ def _resolve_host(host: str) -> set[str]:
             f"DNS resolution failed for host '{host}': {exc}",
             code="dns_error",
         ) from exc
-    return {sockaddr[0] for _family, _type, _proto, _canonname, sockaddr in results}
+    return {str(sockaddr[0]) for _family, _type, _proto, _canonname, sockaddr in results}
 
 
 def _check_resolved_ips(host: str, ips: set[str]) -> None:
@@ -217,12 +219,14 @@ async def _run_dns(function, *args):
 
     def worker():
         try:
+            result: Any = None
+            error: BaseException | None = None
             try:
-                outcome = (function(*args), None)
-            except BaseException as error:
-                outcome = (None, error)
+                result = function(*args)
+            except BaseException as exc:
+                error = exc
             try:
-                loop.call_soon_threadsafe(publish, *outcome)
+                loop.call_soon_threadsafe(publish, result, error)
             except RuntimeError:
                 pass  # The event loop was closed while the lookup was running.
         finally:

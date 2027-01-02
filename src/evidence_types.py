@@ -118,7 +118,7 @@ class QualityMetrics:
     custom_metrics: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        result = {}
+        result: dict[str, Any] = {}
         if self.ssim_score is not None:
             result["ssim_score"] = self.ssim_score
         if self.embedding_similarity is not None:

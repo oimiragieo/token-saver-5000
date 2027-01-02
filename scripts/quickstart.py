@@ -57,7 +57,7 @@ def main() -> int:
     steps = STEPS if args.skip_install else [INSTALL_STEP, *STEPS]
     for number, (name, command) in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {name}", flush=True)
-        status = subprocess.run([sys.executable, *command], cwd=REPO_ROOT).returncode
+        status = subprocess.run([sys.executable, *command], cwd=REPO_ROOT, check=False).returncode
         if status != 0:
             print(f"\nStep {number} failed with exit status {status}.")
             return status

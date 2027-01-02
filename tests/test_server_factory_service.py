@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 
 import pytest
 from unittest.mock import Mock
@@ -173,14 +174,6 @@ def test_resolve_class_overrides_merges_known_keys_and_defaults():
     assert resolved["FocusManager"] is override_focus
 
 
-def test_default_class_map_covers_allowed_override_keys():
-    module = importlib.import_module("src.semantic_modulator.app.server_factory_service")
-
-    default_map = module.ServerFactoryService.default_class_map()
-
-    assert set(default_map.keys()) == set(module.ALLOWED_OVERRIDE_KEYS)
-
-
 def test_build_default_uses_resolve_class_overrides_result_for_build_wiring():
     module = importlib.import_module("src.semantic_modulator.app.server_factory_service")
 
@@ -283,76 +276,6 @@ def test_build_kwargs_from_resolved_classes_maps_expected_build_arguments():
     assert kwargs["path_validator_cls"] is resolved["PathValidator"]
     assert kwargs["server_service_adapter_cls"] is resolved["ServerServiceAdapter"]
     assert len(kwargs) == 23
-
-
-def test_build_default_uses_build_kwargs_helper_for_build_invocation():
-    module = importlib.import_module("src.semantic_modulator.app.server_factory_service")
-
-    sentinel_result = {"ok": True}
-    helper_kwargs = {"code_adapter_cls": object()}
-
-    original_default_map = module.ServerFactoryService.default_class_map
-    original_validate = module.ServerFactoryService.__dict__["validate_default_class_map"]
-    original_resolve = module.ServerFactoryService.resolve_class_overrides
-    original_validate_build_kwargs = module.ServerFactoryService.__dict__[
-        "validate_build_kwargs_map"
-    ]
-    original_helper = module.ServerFactoryService.build_kwargs_from_resolved_classes
-    original_build = module.ServerFactoryService.__dict__["build"]
-
-    captured = {}
-
-    def fake_default_map():
-        return {"CodeCompressionAdapter": object()}
-
-    def fake_validate(default_map):
-        return default_map
-
-    def fake_resolve(*, defaults, overrides):
-        captured["defaults"] = defaults
-        captured["overrides"] = overrides
-        return {"CodeCompressionAdapter": object()}
-
-    def fake_helper(resolved):
-        captured["resolved"] = resolved
-        return helper_kwargs
-
-    def fake_validate_build_kwargs(build_kwargs):
-        return build_kwargs
-
-    def fake_build(_cls, **kwargs):
-        captured["build_kwargs"] = kwargs
-        return sentinel_result
-
-    module.ServerFactoryService.default_class_map = staticmethod(fake_default_map)
-    module.ServerFactoryService.validate_default_class_map = staticmethod(fake_validate)
-    module.ServerFactoryService.resolve_class_overrides = staticmethod(fake_resolve)
-    module.ServerFactoryService.build_kwargs_from_resolved_classes = staticmethod(fake_helper)
-    module.ServerFactoryService.validate_build_kwargs_map = staticmethod(fake_validate_build_kwargs)
-    module.ServerFactoryService.build = classmethod(fake_build)
-    try:
-        result = module.ServerFactoryService.build_default(
-            preload_code_model=True,
-            cwd="C:/repo",
-            home_dir="C:/Users/test",
-            max_ace_contexts=9,
-            logger=Mock(),
-            class_overrides={"CodeCompressionAdapter": object()},
-        )
-    finally:
-        module.ServerFactoryService.default_class_map = original_default_map
-        module.ServerFactoryService.validate_default_class_map = original_validate
-        module.ServerFactoryService.resolve_class_overrides = original_resolve
-        module.ServerFactoryService.build_kwargs_from_resolved_classes = original_helper
-        module.ServerFactoryService.validate_build_kwargs_map = original_validate_build_kwargs
-        module.ServerFactoryService.build = original_build
-
-    assert result is sentinel_result
-    assert captured["build_kwargs"]["code_adapter_cls"] is helper_kwargs["code_adapter_cls"]
-    assert captured["build_kwargs"]["preload_code_model"] is True
-    assert captured["build_kwargs"]["cwd"] == "C:/repo"
-    assert captured["build_kwargs"]["home_dir"] == "C:/Users/test"
-    assert captured["build_kwargs"]["max_ace_contexts"] == 9
 
 
 def test_build_helpers_expose_expected_default_configs():
@@ -1024,3 +947,19 @@ def test_build_delegates_core_runtime_construction_through_helper():
     assert components["path_validator"] is sentinel_core["path_validator"]
     assert components["ace_framework"] is sentinel_core["ace_framework"]
     assert components["ace_contexts"] is sentinel_core["ace_contexts"]
+
+
+def test_class_names_and_class_arguments_agree():
+    """A new class must be added to each of these places."""
+    module = importlib.import_module("src.semantic_modulator.app.server_factory_service")
+    factory = module.ServerFactoryService
+    defaults = factory.default_class_map()
+
+    assert set(defaults) == set(module.ALLOWED_OVERRIDE_KEYS)
+    assert set(module.FactoryClassMap.__annotations__) == set(defaults)
+
+    arguments = factory.build_kwargs_from_resolved_classes(defaults)
+    accepted = {name for name in inspect.signature(factory.build).parameters if name[-4:] == "_cls"}
+    assert set(arguments) == accepted
+    assert set(module.BuildKwargsMap.__annotations__) == accepted
+    assert set(arguments.values()) == set(defaults.values())

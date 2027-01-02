@@ -70,7 +70,7 @@ class TestHandleExplainCompressionDecision:
             MockViz.return_value.explain_compression_decision.side_effect = ValueError(
                 "No graph found"
             )
-            with pytest.raises(Exception):
+            with pytest.raises(ValueError):
                 await handle_explain_compression_decision(ctx, {"file_id": "doc1", "node_id": "n0"})
 
     @pytest.mark.asyncio
@@ -357,26 +357,25 @@ class TestStressTestAFM:
     def test_stress_test_afm_success(self):
         from src.experience_synthesis import ExperienceSynthesizer
 
-        synth = ExperienceSynthesizer(seed=42)
-        mgr = Mock()
-        mgr.build_context.return_value = (
-            "I have a peanut allergy and more context",
-            {"tokens": 50},
-        )
+        from src.afm import AFMConfig, FocusManager
 
-        result = synth.stress_test_afm(mgr, turns=5)
+        synth = ExperienceSynthesizer(seed=42)
+
+        result = synth.stress_test_afm(FocusManager(AFMConfig()), turns=5)
         assert result.test_name == "afm_stress_test"
         assert result.iterations == 5
+        assert not [error for error in result.errors if "failed" in error]
+        assert result.metrics["max_build_time_ms"] > 0
 
     def test_stress_test_afm_lost_safety_info(self):
         from src.experience_synthesis import ExperienceSynthesizer
 
         synth = ExperienceSynthesizer(seed=42)
         mgr = Mock()
-        mgr.build_context.return_value = ("generic response without keywords", {})
+        mgr.build_context.return_value = ([("user", "generic response without keywords")], {})
 
         result = synth.stress_test_afm(mgr, turns=5)
-        assert len(result.errors) > 0
+        assert {error.partition(" at ")[0] for error in result.errors} == {"The allergy is missing"}
 
 
 class TestValidateBoundaryCases:

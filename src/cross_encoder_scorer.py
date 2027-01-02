@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from typing import Any
 from pathlib import Path
 from collections.abc import Sequence
 
@@ -26,8 +27,8 @@ class _LoadedState:
     therefore never see a partly loaded scorer.
     """
 
-    tokenizer: object
-    model: object
+    tokenizer: Any
+    model: Any
     session_input_names: frozenset
     raw_ort: bool
 
@@ -111,8 +112,8 @@ class CrossEncoderScorer:
 
             # If loading fails, the state stays empty and the next call tries again.
             raw_ort: bool
-            tokenizer_local = None
-            model_local = None
+            tokenizer_local: Any
+            model_local: Any
             session_input_names: frozenset = frozenset()
 
             # onnxruntime and tokenizers do not import torch, which optimum and transformers do.

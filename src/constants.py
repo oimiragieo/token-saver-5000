@@ -2,6 +2,7 @@
 
 import logging
 import os
+from typing import Any
 
 from . import __version__
 
@@ -304,7 +305,7 @@ Clients that compact early receive a lower recommended skeleton ratio.
 DEFAULT_COMPRESSION_PROFILE = "balanced"
 """Profile that applies when a session has not selected one."""
 
-COMPRESSION_PROFILES = {
+COMPRESSION_PROFILES: dict[str, dict[str, Any]] = {
     "minimal": {
         "skeleton_ratio": 0.05,
         "fidelity": "ABSTRACT",

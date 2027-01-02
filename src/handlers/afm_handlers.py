@@ -5,6 +5,7 @@ AFM keeps the messages of a dialogue and builds a context for a query within a t
 """
 
 from collections import OrderedDict
+from collections.abc import Mapping
 from contextlib import contextmanager
 import logging
 from typing import Any
@@ -24,7 +25,7 @@ _ACCOUNT_FOCUS_MANAGERS: WeakKeyDictionary[Any, OrderedDict[Any, FocusManager]] 
 )
 
 
-def _resolve_afm_owner(context: dict[str, Any], args: dict[str, Any]) -> Any:
+def _resolve_afm_owner(context: Mapping[str, Any], args: dict[str, Any]) -> Any:
     """Return the account that owns the dialogue, or None when no account is active.
 
     Only the account that the server set counts. ``args['user_id']`` comes from the caller and
@@ -94,11 +95,11 @@ async def handle_afm_add_message(context: HandlerContext, args: dict[str, Any]) 
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     role = args["role"]
     content = args["content"]
@@ -158,11 +159,11 @@ async def handle_afm_build_context(context: HandlerContext, args: dict[str, Any]
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     current_query = args["current_query"]
     budget_tokens = args["budget_tokens"]
@@ -219,11 +220,11 @@ async def handle_afm_get_stats(context: HandlerContext, args: dict[str, Any]) ->
     """Report the number of messages, the current turn and the messages per importance level."""
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     focus_manager = _get_focus_manager(context, args)
     stats = focus_manager.get_stats()
@@ -248,11 +249,11 @@ async def handle_afm_clear_history(context: HandlerContext, args: dict[str, Any]
     """Delete all messages of the dialogue and reset the turn counter."""
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     focus_manager = _get_focus_manager(context, args)
     prev_count = len(focus_manager.messages)
@@ -289,11 +290,11 @@ async def handle_afm_export_history(context: HandlerContext, args: dict[str, Any
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     session_id = args.get("session_id", "default")
     focus_manager = _get_focus_manager(context, args)
@@ -361,11 +362,11 @@ async def handle_afm_import_history(context: HandlerContext, args: dict[str, Any
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for AFM operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     session_id = args.get("session_id", "default")
     focus_manager = _get_focus_manager(context, args)

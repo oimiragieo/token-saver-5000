@@ -68,7 +68,7 @@ class TokenSavingsTelemetry:
 def compute_cost_savings(
     original_tokens: int,
     compressed_tokens: int,
-    model: str = None,
+    model: str | None = None,
 ) -> TokenSavingsTelemetry:
     """Estimate the input cost that compression saves.
 
@@ -313,7 +313,7 @@ class MetricsCollector:
 
         self.compression_ratio.labels(fidelity_level=fidelity).observe(ratio)
 
-    def record_latency(self, operation: str, latency_seconds: float, fidelity: str = None):
+    def record_latency(self, operation: str, latency_seconds: float, fidelity: str | None = None):
         """Record the duration of an operation.
 
         Args:
@@ -450,7 +450,7 @@ class MetricsCollector:
         if not self._enabled:
             return
 
-        self.__init__()
+        MetricsCollector.__init__(self)
         logger.info("All metrics reset to initial state")
 
     def generate_metrics_text(self) -> str:

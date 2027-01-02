@@ -5,6 +5,7 @@ import logging
 import json
 from typing import Any
 
+from ..types import HandlerContext
 from ..graph_visualizer import GraphVisualizer, VisualizationConfig
 from ..error_helpers import SmartError
 from ..export_paths import reserved_export_path
@@ -24,7 +25,7 @@ def _scoped_file_id(args: dict[str, Any]) -> str:
     )
 
 
-async def handle_export_graph_json(context: dict[str, Any], args: dict[str, Any]) -> str:
+async def handle_export_graph_json(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the graph of a document as JSON."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -56,7 +57,7 @@ async def handle_export_graph_json(context: dict[str, Any], args: dict[str, Any]
         raise
 
 
-async def handle_visualize_graph_html(context: dict[str, Any], args: dict[str, Any]) -> str:
+async def handle_visualize_graph_html(context: HandlerContext, args: dict[str, Any]) -> str:
     """Write an interactive HTML page with the graph of a document."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -84,17 +85,17 @@ async def handle_visualize_graph_html(context: dict[str, Any], args: dict[str, A
             return visualizer.visualize_html(scoped_file_id, safe_path, config)
     except ValueError:
         raise
-    except ImportError:
+    except ImportError as error:
         raise ValueError(
             "The HTML page needs pyvis, which is not installed. "
             "Install it with: pip install pyvis"
-        )
+        ) from error
     except Exception as e:
         logger.error(f"visualize_graph_html error: {e}")
         raise
 
 
-async def handle_export_graph_graphml(context: dict[str, Any], args: dict[str, Any]) -> str:
+async def handle_export_graph_graphml(context: HandlerContext, args: dict[str, Any]) -> str:
     """Write the graph of a document as GraphML."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -120,7 +121,7 @@ async def handle_export_graph_graphml(context: dict[str, Any], args: dict[str, A
         raise
 
 
-async def handle_explain_compression_decision(context: dict[str, Any], args: dict[str, Any]) -> str:
+async def handle_explain_compression_decision(context: HandlerContext, args: dict[str, Any]) -> str:
     """Explain why a node was kept in the skeleton or left out."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(args)
@@ -145,7 +146,7 @@ async def handle_explain_compression_decision(context: dict[str, Any], args: dic
             raise ValueError(
                 f"Node '{node_id}' not found in document '{file_id}'. "
                 f"Use export_graph_json to see the node IDs."
-            )
+            ) from e
         raise
     except Exception as e:
         logger.error(f"explain_compression_decision error: {e}")

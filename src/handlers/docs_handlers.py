@@ -215,7 +215,7 @@ def _bm25_scores(query: str, chunks: list[DocChunk]) -> list[tuple[DocChunk, flo
     b = 0.75
     scored: list[tuple[DocChunk, float]] = []
 
-    for chunk, doc in zip(chunks, documents):
+    for chunk, doc in zip(chunks, documents, strict=True):
         if not doc:
             continue
         score = 0.0

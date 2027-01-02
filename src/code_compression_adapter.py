@@ -146,12 +146,6 @@ class CodeCompressionAdapter:
     def read_skeleton(self, file_id, **kwargs):
         return self._text_compressor.read_skeleton(file_id, **kwargs)
 
-    def compress(self, text, **kwargs):
-        return self._text_compressor.compress(text, **kwargs)
-
-    def ingest_mixed_content(self, *args, **kwargs):
-        return self._text_compressor.ingest_mixed_content(*args, **kwargs)
-
     def find_duplicates(self, *args, **kwargs):
         return self._text_compressor.find_duplicates(*args, **kwargs)
 
@@ -668,9 +662,11 @@ class CodeCompressionAdapter:
             # Batches limit the memory that cosine_similarity needs for a large store.
             batch_size = 512
             for start in range(0, len(nodes), batch_size):
-                ids, vectors = zip(*nodes[start : start + batch_size])
+                ids, vectors = zip(*nodes[start : start + batch_size], strict=True)
                 scores = cosine_similarity([query_vector], vectors)[0]
-                candidates.extend((node_id, float(score)) for node_id, score in zip(ids, scores))
+                candidates.extend(
+                    (node_id, float(score)) for node_id, score in zip(ids, scores, strict=True)
+                )
 
         candidates.sort(key=lambda x: x[1], reverse=True)
 

@@ -45,7 +45,7 @@ class BoundedDict(OrderedDict):
         self[key] = default
         return default
 
-    def __ior__(self, other):
+    def __ior__(self, other):  # type: ignore[misc]  # dict.__or__ stays as it is
         self.update(other)
         return self
 

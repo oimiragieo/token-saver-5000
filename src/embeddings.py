@@ -283,6 +283,9 @@ class EmbeddingManager:
             namespace = f"ingest:{len(model_name)}:{model_name}"
         else:
             namespace = f"{tier.value}:{int(normalize)}"
+        keys: list[str] = []
+        cached: list[np.ndarray | None] = []
+        misses: list[int] = []
         if cache is not None:
             keys = [f"{namespace}:{text}" for text in texts]
             cached, misses = cache.get_batch(keys)
@@ -319,7 +322,7 @@ class EmbeddingManager:
         if np.isfinite(missing_embeddings).all():
             # The rows are copied, because a view would keep the whole batch in memory.
             cache.put_batch([keys[i] for i in misses], [row.copy() for row in missing_embeddings])
-        for i, vector in zip(misses, missing_embeddings):
+        for i, vector in zip(misses, missing_embeddings, strict=True):
             cached[i] = vector
         return np.asarray(cached)
 

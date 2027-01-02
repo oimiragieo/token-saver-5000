@@ -5,10 +5,6 @@ from __future__ import annotations
 from typing import Any, TypedDict, cast
 
 from ...path_validator import local_access_rules
-from .contract_validation import (
-    contract_key_mismatch_message as _contract_key_mismatch_message,
-    validate_contract_keys as _validate_contract_keys,
-)
 from .server_aliases import ALLOWED_FACTORY_OVERRIDE_KEYS, validate_override_keys
 
 ALLOWED_OVERRIDE_KEYS: frozenset[str] = ALLOWED_FACTORY_OVERRIDE_KEYS
@@ -108,70 +104,8 @@ class BuildArtifacts(CoreRuntimeArtifacts, ServiceLayerArtifacts):
     retrieval_history: dict[str, Any]
 
 
-class FactoryValidationResult(TypedDict):
-    """Checked classes and the class arguments for build()."""
-
-    resolved_classes: FactoryClassMap
-    build_kwargs: BuildKwargsMap
-
-
-class DefaultBuildInputs(TypedDict):
-    """Checked inputs of build_default()."""
-
-    request: BuildDefaultRequest
-    validation: FactoryValidationResult
-
-
-class BuildDefaultRequest(TypedDict):
-    """Arguments of build_default() other than class_overrides."""
-
-    preload_code_model: bool
-    cwd: str
-    home_dir: str
-    max_ace_contexts: int
-    logger: Any
-
-
-class BuildRequest(BuildKwargsMap, BuildDefaultRequest):
-    """All arguments of ServerFactoryService.build()."""
-
-
-BUILD_DEFAULT_REQUEST_KEYS: frozenset[str] = frozenset(BuildDefaultRequest.__annotations__.keys())
-FACTORY_VALIDATION_RESULT_KEYS: frozenset[str] = frozenset(
-    FactoryValidationResult.__annotations__.keys()
-)
-DEFAULT_BUILD_INPUTS_KEYS: frozenset[str] = frozenset(DefaultBuildInputs.__annotations__.keys())
-BUILD_REQUEST_KEYS: frozenset[str] = frozenset(BuildRequest.__annotations__.keys())
-BUILD_KWARGS_KEYS: frozenset[str] = frozenset(BuildKwargsMap.__annotations__.keys())
-
-
 class ServerFactoryService:
     """Create the objects and the shared state of the server."""
-
-    @staticmethod
-    def contract_key_mismatch_message(
-        *,
-        contract_name: str,
-        missing: list[str],
-        extra: list[str],
-    ) -> str:
-        """Return the error message for missing and unexpected keys."""
-        return _contract_key_mismatch_message(
-            contract_name=contract_name, missing=missing, extra=extra
-        )
-
-    @classmethod
-    def validate_contract_keys(
-        cls,
-        *,
-        contract_name: str,
-        payload: dict[str, Any],
-        expected_keys: frozenset[str],
-    ) -> None:
-        """Raise ValueError unless ``payload`` has exactly the expected keys."""
-        _validate_contract_keys(
-            contract_name=contract_name, payload=payload, expected_keys=expected_keys
-        )
 
     @staticmethod
     def default_class_map() -> FactoryClassMap:
@@ -222,17 +156,6 @@ class ServerFactoryService:
             "ServerServiceAdapter": ServerServiceAdapter,
         }
 
-    @classmethod
-    def validate_default_class_map(cls, default_map: dict[str, Any]) -> FactoryClassMap:
-        """Raise ValueError unless the map has the keys that overrides can use."""
-        cls.validate_contract_keys(
-            contract_name="default_class_map",
-            payload=default_map,
-            expected_keys=ALLOWED_OVERRIDE_KEYS,
-        )
-
-        return cast(FactoryClassMap, default_map)
-
     @staticmethod
     def resolve_class_overrides(
         *,
@@ -247,62 +170,31 @@ class ServerFactoryService:
     @staticmethod
     def build_kwargs_from_resolved_classes(resolved_classes: FactoryClassMap) -> BuildKwargsMap:
         """Return the class arguments of build()."""
-        return cast(
-            BuildKwargsMap,
-            {
-                "code_adapter_cls": resolved_classes["CodeCompressionAdapter"],
-                "blind_spot_cls": resolved_classes["BlindSpotDetector"],
-                "halo_cls": resolved_classes["HaloEffectDetector"],
-                "context_window_adapter_cls": resolved_classes["ContextWindowAdapter"],
-                "multilevel_encoder_cls": resolved_classes["MultiLevelSemanticEncoder"],
-                "afm_config_cls": resolved_classes["AFMConfig"],
-                "focus_manager_cls": resolved_classes["FocusManager"],
-                "persistence_cls": resolved_classes["PersistenceManager"],
-                "resource_limits_cls": resolved_classes["ResourceLimits"],
-                "resource_manager_cls": resolved_classes["ResourceManager"],
-                "file_sync_cls": resolved_classes["FileSyncManager"],
-                "version_manager_cls": resolved_classes["VersionManager"],
-                "path_validator_cls": resolved_classes["PathValidator"],
-                "ace_framework_cls": resolved_classes["ACEFramework"],
-                "ace_context_manager_cls": resolved_classes["ACEContextManager"],
-                "tooling_gateway_cls": resolved_classes["MCPToolingGateway"],
-                "context_service_cls": resolved_classes["ServerContextService"],
-                "lifecycle_service_cls": resolved_classes["ServerLifecycleService"],
-                "progress_service_cls": resolved_classes["ProgressRenderService"],
-                "persistence_service_cls": resolved_classes["PersistenceOrchestrationService"],
-                "tool_profile_service_cls": resolved_classes["ToolProfileBootstrapService"],
-                "runtime_service_cls": resolved_classes["RuntimeService"],
-                "server_service_adapter_cls": resolved_classes["ServerServiceAdapter"],
-            },
-        )
-
-    @classmethod
-    def validate_build_kwargs_map(cls, build_kwargs: dict[str, Any]) -> BuildKwargsMap:
-        """Raise ValueError unless the map has the class arguments of build()."""
-        cls.validate_contract_keys(
-            contract_name="build_kwargs_map",
-            payload=build_kwargs,
-            expected_keys=BUILD_KWARGS_KEYS,
-        )
-
-        return cast(BuildKwargsMap, build_kwargs)
-
-    @staticmethod
-    def validate_build_request_map(build_request: dict[str, Any]) -> BuildRequest:
-        """Raise ValueError for a missing runtime argument or an unknown argument."""
-        actual_keys = set(build_request.keys())
-        missing = sorted(BUILD_DEFAULT_REQUEST_KEYS - actual_keys)
-        extra = sorted(actual_keys - BUILD_REQUEST_KEYS)
-        if missing or extra:
-            raise ValueError(
-                ServerFactoryService.contract_key_mismatch_message(
-                    contract_name="build_request_map",
-                    missing=missing,
-                    extra=extra,
-                )
-            )
-
-        return cast(BuildRequest, build_request)
+        return {
+            "code_adapter_cls": resolved_classes["CodeCompressionAdapter"],
+            "blind_spot_cls": resolved_classes["BlindSpotDetector"],
+            "halo_cls": resolved_classes["HaloEffectDetector"],
+            "context_window_adapter_cls": resolved_classes["ContextWindowAdapter"],
+            "multilevel_encoder_cls": resolved_classes["MultiLevelSemanticEncoder"],
+            "afm_config_cls": resolved_classes["AFMConfig"],
+            "focus_manager_cls": resolved_classes["FocusManager"],
+            "persistence_cls": resolved_classes["PersistenceManager"],
+            "resource_limits_cls": resolved_classes["ResourceLimits"],
+            "resource_manager_cls": resolved_classes["ResourceManager"],
+            "file_sync_cls": resolved_classes["FileSyncManager"],
+            "version_manager_cls": resolved_classes["VersionManager"],
+            "path_validator_cls": resolved_classes["PathValidator"],
+            "ace_framework_cls": resolved_classes["ACEFramework"],
+            "ace_context_manager_cls": resolved_classes["ACEContextManager"],
+            "tooling_gateway_cls": resolved_classes["MCPToolingGateway"],
+            "context_service_cls": resolved_classes["ServerContextService"],
+            "lifecycle_service_cls": resolved_classes["ServerLifecycleService"],
+            "progress_service_cls": resolved_classes["ProgressRenderService"],
+            "persistence_service_cls": resolved_classes["PersistenceOrchestrationService"],
+            "tool_profile_service_cls": resolved_classes["ToolProfileBootstrapService"],
+            "runtime_service_cls": resolved_classes["RuntimeService"],
+            "server_service_adapter_cls": resolved_classes["ServerServiceAdapter"],
+        }
 
     @staticmethod
     def code_adapter_config(*, preload_code_model: bool) -> dict[str, Any]:
@@ -393,7 +285,7 @@ class ServerFactoryService:
         path_validator_cls,
         ace_framework_cls,
         ace_context_manager_cls,
-        logger,
+        logger: Any,
     ) -> CoreRuntimeArtifacts:
         """Create the managers for dialogue memory, storage, limits, files and paths."""
         from ...handlers.token_optimization_handlers import get_context_visibility_manager
@@ -447,7 +339,7 @@ class ServerFactoryService:
         tool_profile_service_cls,
         runtime_service_cls,
         server_service_adapter_cls,
-        logger,
+        logger: Any,
     ) -> ServiceLayerArtifacts:
         """Create the services and the adapter that connects them."""
         context_service = context_service_cls()
@@ -474,70 +366,6 @@ class ServerFactoryService:
         }
 
     @classmethod
-    def validate_factory_contracts(
-        cls,
-        *,
-        class_overrides: dict[str, Any] | None,
-    ) -> FactoryValidationResult:
-        """Return the checked classes and the class arguments for build()."""
-        defaults = cls.validate_default_class_map(cls.default_class_map())
-        resolved_classes = cls.resolve_class_overrides(
-            defaults=defaults,
-            overrides=class_overrides,
-        )
-        build_kwargs = cls.validate_build_kwargs_map(
-            cls.build_kwargs_from_resolved_classes(resolved_classes)
-        )
-        return {
-            "resolved_classes": resolved_classes,
-            "build_kwargs": build_kwargs,
-        }
-
-    @staticmethod
-    def build_default_request(
-        *,
-        preload_code_model: bool,
-        cwd: str,
-        home_dir: str,
-        max_ace_contexts: int,
-        logger,
-    ) -> BuildDefaultRequest:
-        """Return the arguments as one dictionary."""
-        return {
-            "preload_code_model": preload_code_model,
-            "cwd": cwd,
-            "home_dir": home_dir,
-            "max_ace_contexts": max_ace_contexts,
-            "logger": logger,
-        }
-
-    @classmethod
-    def validate_build_default_request_map(
-        cls,
-        request: dict[str, Any],
-    ) -> BuildDefaultRequest:
-        """Raise ValueError unless the map has the keys of BuildDefaultRequest."""
-        cls.validate_contract_keys(
-            contract_name="build_default_request_map",
-            payload=request,
-            expected_keys=BUILD_DEFAULT_REQUEST_KEYS,
-        )
-        return cast(BuildDefaultRequest, request)
-
-    @classmethod
-    def validate_factory_validation_result_map(
-        cls,
-        validation: dict[str, Any],
-    ) -> FactoryValidationResult:
-        """Raise ValueError unless the map has the keys of FactoryValidationResult."""
-        cls.validate_contract_keys(
-            contract_name="factory_validation_result_map",
-            payload=validation,
-            expected_keys=FACTORY_VALIDATION_RESULT_KEYS,
-        )
-        return cast(FactoryValidationResult, validation)
-
-    @classmethod
     def build_default(
         cls,
         *,
@@ -545,100 +373,25 @@ class ServerFactoryService:
         cwd: str,
         home_dir: str,
         max_ace_contexts: int,
-        logger,
+        logger: Any,
         class_overrides: dict[str, Any] | None = None,
     ) -> BuildArtifacts:
-        inputs = cls.validate_default_build_inputs_map(
-            cls.validate_default_build_inputs(
-                preload_code_model=preload_code_model,
-                cwd=cwd,
-                home_dir=home_dir,
-                max_ace_contexts=max_ace_contexts,
-                logger=logger,
-                class_overrides=class_overrides,
-            )
-        )
-        return cls.build_default_from_validation(
-            request=inputs["request"],
-            validation=inputs["validation"],
-        )
+        """Create the server objects with the default classes, or the ones in ``class_overrides``.
 
-    @classmethod
-    def validate_default_build_inputs_map(
-        cls,
-        inputs: dict[str, Any],
-    ) -> DefaultBuildInputs:
-        """Raise ValueError unless the map and its parts have the expected keys."""
-        cls.validate_contract_keys(
-            contract_name="default_build_inputs_map",
-            payload=inputs,
-            expected_keys=DEFAULT_BUILD_INPUTS_KEYS,
+        Raises:
+            ValueError: If ``class_overrides`` contains an unknown class name
+        """
+        classes = cls.resolve_class_overrides(
+            defaults=cls.default_class_map(), overrides=class_overrides
         )
-        validated_request = cls.validate_build_default_request_map(
-            cast(dict[str, Any], inputs["request"])
-        )
-        validated_validation = cls.validate_factory_validation_result_map(
-            cast(dict[str, Any], inputs["validation"])
-        )
-        return {"request": validated_request, "validation": validated_validation}
-
-    @classmethod
-    def validate_default_build_inputs(
-        cls,
-        *,
-        preload_code_model: bool,
-        cwd: str,
-        home_dir: str,
-        max_ace_contexts: int,
-        logger,
-        class_overrides: dict[str, Any] | None,
-    ) -> DefaultBuildInputs:
-        """Return the checked inputs of build_default()."""
-        request = cls.build_default_request(
+        return cls.build(
             preload_code_model=preload_code_model,
             cwd=cwd,
             home_dir=home_dir,
             max_ace_contexts=max_ace_contexts,
             logger=logger,
+            **cls.build_kwargs_from_resolved_classes(classes),
         )
-        validated_request = cls.validate_build_default_request_map(request)
-        validation = cls.validate_factory_contracts(class_overrides=class_overrides)
-        return {"request": validated_request, "validation": validation}
-
-    @classmethod
-    def build_default_from_validation(
-        cls,
-        *,
-        request: BuildDefaultRequest,
-        validation: FactoryValidationResult,
-    ) -> BuildArtifacts:
-        """Create the server objects from checked inputs."""
-        validated_request = cls.validate_build_default_request_map(request)
-        validated_validation = cls.validate_factory_validation_result_map(validation)
-        build_request = cls.build_request_from_default_validation(
-            request=validated_request,
-            validation=validated_validation,
-        )
-        return cls.build_from_request(request=build_request)
-
-    @staticmethod
-    def build_request_from_default_validation(
-        *,
-        request: BuildDefaultRequest,
-        validation: FactoryValidationResult,
-    ) -> BuildRequest:
-        """Return all arguments of build() as one dictionary."""
-        return cast(BuildRequest, {**request, **validation["build_kwargs"]})
-
-    @classmethod
-    def build_from_request(
-        cls,
-        *,
-        request: BuildRequest,
-    ) -> BuildArtifacts:
-        """Check the arguments and call build()."""
-        validated_request = cls.validate_build_request_map(request)
-        return cls.build(**validated_request)
 
     @classmethod
     def build(
@@ -671,7 +424,7 @@ class ServerFactoryService:
         tool_profile_service_cls,
         runtime_service_cls,
         server_service_adapter_cls,
-        logger,
+        logger: Any,
     ) -> BuildArtifacts:
         compressor = code_adapter_cls(
             **cls.code_adapter_config(preload_code_model=preload_code_model)

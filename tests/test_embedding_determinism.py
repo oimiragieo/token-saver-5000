@@ -93,6 +93,7 @@ def test_cross_process_embedding_is_byte_identical() -> None:
             capture_output=True,
             cwd=str(REPO_ROOT),
             timeout=600,
+            check=False,
         )
         out = proc.stdout
         begin = out.find(b"RESULT_BYTES_BEGIN")

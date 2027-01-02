@@ -173,7 +173,7 @@ class TestHandleExportGraphGraphml:
         ctx = {"compressor": Mock(graphs={"doc1": object()})}
         with patch("src.handlers.visualization_handlers.GraphVisualizer") as MockViz:
             MockViz.return_value.export_graphml.side_effect = ValueError("No graph found")
-            with pytest.raises(Exception):
+            with pytest.raises(ValueError):
                 await handle_export_graph_graphml(
                     ctx, {"file_id": "doc1", "output_path": "out.graphml"}
                 )

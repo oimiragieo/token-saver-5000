@@ -538,9 +538,9 @@ class ResourceManager:
 
         return True, None
 
-    def get_stats(self) -> dict[str, any]:
+    def get_stats(self) -> dict[str, Any]:
         """Return the memory use, the limits, the documents and the health status."""
-        stats = self.get_memory_usage()
+        stats: dict[str, Any] = {**self.get_memory_usage()}
 
         stats.update(
             {

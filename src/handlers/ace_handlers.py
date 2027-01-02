@@ -8,6 +8,7 @@ The method is based on Agentic Context Engineering (arXiv:2510.04618v1).
 
 import json
 import logging
+from collections.abc import MutableMapping
 from typing import Any
 
 from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
@@ -39,7 +40,7 @@ def _storage_key(ace_contexts: Any, context_id: str) -> str:
 
 
 def _get_or_create_context(
-    ace_contexts: dict[str, ACEContext],
+    ace_contexts: MutableMapping[str, ACEContext],
     ace_framework: ACEFramework,
     context_id: str,
 ) -> ACEContext:
@@ -188,11 +189,11 @@ async def handle_ace_generate(context: HandlerContext, args: dict[str, Any]) -> 
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         task = args["task"]
@@ -246,11 +247,11 @@ async def handle_ace_reflect(context: HandlerContext, args: dict[str, Any]) -> s
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         trajectory = args["trajectory"]
@@ -294,11 +295,11 @@ async def handle_ace_curate(context: HandlerContext, args: dict[str, Any]) -> st
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         insights = args["insights"]
@@ -348,11 +349,11 @@ async def handle_ace_grow_context(context: HandlerContext, args: dict[str, Any])
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         bullets_data = args["bullets"]
@@ -396,11 +397,11 @@ async def handle_ace_refine_context(context: HandlerContext, args: dict[str, Any
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         bullet_ids = args["bullet_ids"]
@@ -455,11 +456,11 @@ async def handle_ace_get_playbook(context: HandlerContext, args: dict[str, Any])
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         context_id = args.get("context_id", "default")
@@ -519,11 +520,11 @@ async def handle_ace_execute_cycle(context: HandlerContext, args: dict[str, Any]
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         task = args["task"]

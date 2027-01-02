@@ -170,7 +170,7 @@ def _function_signature(node: ast.FunctionDef | ast.AsyncFunctionDef, indent: in
         params.append("*" + _parameter_str(args.vararg))
     elif args.kwonlyargs:
         params.append("*")
-    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
         params.append(_parameter_str(arg, default is not None))
 
     if args.kwarg:

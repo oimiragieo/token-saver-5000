@@ -46,6 +46,7 @@ def _run(body: str) -> subprocess.CompletedProcess:
         text=True,
         cwd=str(REPO_ROOT),
         timeout=600,
+        check=False,
     )
 
 
@@ -234,7 +235,7 @@ def test_batching_matches_singleton_on_fp32_artifact() -> None:
     singleton = [scorer(query, [d])[0] for d in docs]
 
     assert len(batched) == len(singleton) == len(docs)
-    for i, (b, s) in enumerate(zip(batched, singleton)):
+    for i, (b, s) in enumerate(zip(batched, singleton, strict=True)):
         assert abs(b - s) < 1e-4, (
             f"doc {i}: batched={b} singleton={s} delta={abs(b - s):.3e} -- "
             "correct attention-mask padding should make these agree on the "

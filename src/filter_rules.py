@@ -20,17 +20,15 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-try:
+if sys.version_info >= (3, 11):
     import tomllib
-except ImportError:
-    try:
-        import tomli as tomllib  # type: ignore[no-redef]
-    except ImportError:
-        tomllib = None  # type: ignore[assignment]
+else:
+    import tomli as tomllib
 
 logger = logging.getLogger(__name__)
 
@@ -222,9 +220,6 @@ class FilterRuleEngine:
     @staticmethod
     def _load_file(path: str) -> FilterRuleSet:
         """Read a TOML file. Rules with a value of the wrong type are logged and left out."""
-        if tomllib is None:
-            return FilterRuleSet(source_file=path)
-
         file_path = Path(path)
         if not file_path.exists():
             return FilterRuleSet(source_file=path)

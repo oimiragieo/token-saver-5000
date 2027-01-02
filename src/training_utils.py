@@ -5,9 +5,9 @@ of the SCAR paper. The server does not use this module. It requires PyTorch and 
 """
 
 import logging
+from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
@@ -107,7 +107,7 @@ class SCARTrainer:
 
     def __init__(
         self,
-        model: nn.Module,
+        model: Any,
         config: TrainingConfig,
         model_type: str = "compressor",
     ):
@@ -129,14 +129,14 @@ class SCARTrainer:
             weight_decay=config.weight_decay,
         )
 
-        self.scheduler = None  # Set when training starts
+        self.scheduler: optim.lr_scheduler.LRScheduler | None = None  # Set when training starts
 
         self.global_step = 0
         self.current_epoch = 0
         self.best_loss = float("inf")
 
-        self.train_losses = []
-        self.eval_losses = []
+        self.train_losses: list[float] = []
+        self.eval_losses: list[float] = []
 
     def _setup_scheduler(self, num_training_steps: int):
         """Create the learning rate scheduler."""

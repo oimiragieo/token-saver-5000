@@ -96,7 +96,7 @@ def classify_insight(text: str) -> ClassificationResult:
     if not scores:
         return ClassificationResult(text=text, category="general", confidence=0.3)
 
-    best_category = max(scores, key=scores.get)
+    best_category = max(scores, key=lambda category: scores[category])
     confidence = min(1.0, scores[best_category] * 3)
 
     return ClassificationResult(

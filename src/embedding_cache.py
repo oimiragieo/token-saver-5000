@@ -168,7 +168,7 @@ class LRUEmbeddingCache:
         """
         metadata = metadata or [{} for _ in texts]
 
-        for text, embedding, meta in zip(texts, embeddings, metadata):
+        for text, embedding, meta in zip(texts, embeddings, metadata, strict=True):
             self.put(text, embedding, meta)
 
     def clear(self):

@@ -6,6 +6,7 @@ Train them with training_utils.py, or load trained weights, before you rely on t
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import torch
@@ -379,7 +380,7 @@ class SCAREnhancedCompressor:
 
     def get_compression_stats(self) -> dict:
         """Return which networks are active and the dimensions of the compression."""
-        stats = {
+        stats: dict[str, Any] = {
             "learnable_compression_enabled": self.use_learnable_compression,
             "alignment_guidance_enabled": self.use_alignment_guidance,
         }

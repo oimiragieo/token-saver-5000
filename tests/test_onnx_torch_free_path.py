@@ -178,6 +178,7 @@ def test_a_real_encode_does_not_load_torch() -> None:
         text=True,
         cwd=str(REPO_ROOT),
         timeout=600,
+        check=False,
     )
     line = next((x for x in proc.stdout.splitlines() if x.startswith("RESULT")), None)
     assert line, f"probe produced no result; stderr tail: {proc.stderr.strip()[-400:]}"

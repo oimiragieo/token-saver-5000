@@ -25,7 +25,7 @@ _ENCODER_COUNT_CACHES: WeakKeyDictionary[Any, OrderedDict[tuple[bytes, int], int
 def _load_tiktoken_encoder():
     """Return the cl100k_base encoder of tiktoken, or None if it cannot be loaded."""
     try:
-        import tiktoken  # type: ignore
+        import tiktoken
 
         if tiktoken is None:
             return None

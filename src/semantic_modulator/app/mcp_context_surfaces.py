@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from urllib.parse import urlparse
 
 from mcp.types import (
@@ -15,12 +16,13 @@ from mcp.types import (
     TextContent,
     TextResourceContents,
 )
+from pydantic import AnyUrl
 
 from ...handlers.help_handlers import handle_tool_help
 from ...mcp_install import SERVER_KEY, inspect_mcp_installation
 
 
-def _prompt_catalog() -> list[dict[str, object]]:
+def _prompt_catalog() -> list[dict[str, Any]]:
     return [
         {
             "name": "document_compression_workflow",
@@ -177,54 +179,54 @@ def get_prompt(name: str, arguments: dict[str, object] | None) -> GetPromptResul
     raise ValueError(f"Unknown prompt '{name}'.")
 
 
-def list_resources(tooling: object, profile: str) -> list[Resource]:
+def list_resources(tooling: Any, profile: str) -> list[Resource]:
     tools = tooling.list_tools(profile=profile)
     return [
         Resource(
             name="tool_catalog",
-            uri="token-saver://catalog/tools",
+            uri=AnyUrl("token-saver://catalog/tools"),
             description="Tools of the active profile.",
             mimeType="application/json",
         ),
         Resource(
             name="prompt_catalog",
-            uri="token-saver://catalog/prompts",
+            uri=AnyUrl("token-saver://catalog/prompts"),
             description="Prompts of the server with their arguments.",
             mimeType="application/json",
         ),
         Resource(
             name="server_instructions",
-            uri="token-saver://instructions/server",
+            uri=AnyUrl("token-saver://instructions/server"),
             description="Instructions for using the tools of the server.",
             mimeType="text/markdown",
         ),
         Resource(
             name="document_workflow",
-            uri="token-saver://workflow/document-compression",
+            uri=AnyUrl("token-saver://workflow/document-compression"),
             description="Steps to compress and read a document.",
             mimeType="text/markdown",
         ),
         Resource(
             name="prompt_cache_workflow",
-            uri="token-saver://workflow/prompt-caching",
+            uri=AnyUrl("token-saver://workflow/prompt-caching"),
             description="Steps to check prompt caching.",
             mimeType="text/markdown",
         ),
         Resource(
             name="install_modes",
-            uri="token-saver://config/install-modes",
+            uri=AnyUrl("token-saver://config/install-modes"),
             description="Commands that install, check and remove the server.",
             mimeType="text/markdown",
         ),
         Resource(
             name="installation_status",
-            uri="token-saver://status/mcp-installation",
+            uri=AnyUrl("token-saver://status/mcp-installation"),
             description="Whether the server is configured in Claude Desktop and in the project.",
             mimeType="application/json",
         ),
         Resource(
             name="tool_count",
-            uri="token-saver://status/tool-count",
+            uri=AnyUrl("token-saver://status/tool-count"),
             description="Number of tools in the active profile.",
             mimeType="application/json",
             size=len(tools),
@@ -244,7 +246,7 @@ def list_resource_templates() -> list[ResourceTemplate]:
 
 
 async def read_resource(
-    uri: str, *, tooling: object, profile: str, context: object
+    uri: str, *, tooling: Any, profile: str, context: Any
 ) -> list[TextResourceContents]:
     parsed = urlparse(uri)
     tools = tooling.list_tools(profile=profile)
@@ -259,7 +261,7 @@ async def read_resource(
             },
             indent=2,
         )
-        return [TextResourceContents(uri=uri, mimeType="application/json", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="application/json", text=text)]
 
     if uri == "token-saver://catalog/prompts":
         text = json.dumps(
@@ -282,7 +284,7 @@ async def read_resource(
             },
             indent=2,
         )
-        return [TextResourceContents(uri=uri, mimeType="application/json", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="application/json", text=text)]
 
     if uri == "token-saver://instructions/server":
         text = "\n".join(
@@ -296,7 +298,7 @@ async def read_resource(
                 f"- Active profile: `{profile}` with {len(tool_names)} tools.",
             ]
         )
-        return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="text/markdown", text=text)]
 
     if uri == "token-saver://workflow/document-compression":
         text = "\n".join(
@@ -310,7 +312,7 @@ async def read_resource(
                 "5. `check_blind_spots` shows important nodes that the answer missed.",
             ]
         )
-        return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="text/markdown", text=text)]
 
     if uri == "token-saver://workflow/prompt-caching":
         text = "\n".join(
@@ -324,7 +326,7 @@ async def read_resource(
                 "5. `diagnose_cache_miss` finds the cause of a cache miss.",
             ]
         )
-        return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="text/markdown", text=text)]
 
     if uri == "token-saver://config/install-modes":
         text = "\n".join(
@@ -344,24 +346,26 @@ async def read_resource(
                 "- `token-saver-install-mcp --doctor [--human]`: check the command and both entries.",
             ]
         )
-        return [TextResourceContents(uri=uri, mimeType="text/markdown", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="text/markdown", text=text)]
 
     if uri == "token-saver://status/mcp-installation":
         text = json.dumps(inspect_mcp_installation(), indent=2)
-        return [TextResourceContents(uri=uri, mimeType="application/json", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="application/json", text=text)]
 
     if uri == "token-saver://status/tool-count":
         text = json.dumps(
             {"profile": profile, "total_tools": len(tools), "server_key": SERVER_KEY},
             indent=2,
         )
-        return [TextResourceContents(uri=uri, mimeType="application/json", text=text)]
+        return [TextResourceContents(uri=AnyUrl(uri), mimeType="application/json", text=text)]
 
     if parsed.scheme == "token-saver" and parsed.netloc == "tool":
         path_parts = [part for part in parsed.path.split("/") if part]
         if len(path_parts) == 2 and path_parts[1] == "help":
             tool_name = path_parts[0]
             help_text = await handle_tool_help(context, {"tool_name": tool_name, "verbose": True})
-            return [TextResourceContents(uri=uri, mimeType="application/json", text=help_text)]
+            return [
+                TextResourceContents(uri=AnyUrl(uri), mimeType="application/json", text=help_text)
+            ]
 
     raise ValueError(f"Unknown resource '{uri}'.")

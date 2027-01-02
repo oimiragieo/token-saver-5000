@@ -94,6 +94,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         # PageRank scores per document and graph hash.
         self._pagerank_cache: dict[str, dict[str, float]] = {}
 
+        self.tokenizer: tiktoken.Encoding | None
         try:
             self.tokenizer = tiktoken.get_encoding("cl100k_base")
             self.use_tiktoken = True

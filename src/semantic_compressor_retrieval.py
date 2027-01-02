@@ -144,7 +144,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         sims_out = [float("nan")] * len(block)
         if np.any(finite_mask):
             finite_sims = cosine_similarity(q_arr, block_raw[finite_mask])[0]
-            for idx, sim in zip(np.flatnonzero(finite_mask), finite_sims):
+            for idx, sim in zip(np.flatnonzero(finite_mask), finite_sims, strict=True):
                 sims_out[int(idx)] = float(sim)
         return sims_out
 
@@ -184,12 +184,15 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                         ]
                         block_scores = [0.0] * len(block)
                         for idx, sim in zip(
-                            f32_idx, self._score_dense_block(q_arr, [block[i] for i in f32_idx])
+                            f32_idx,
+                            self._score_dense_block(q_arr, [block[i] for i in f32_idx]),
+                            strict=True,
                         ):
                             block_scores[idx] = sim
                         for idx, sim in zip(
                             other_idx,
                             self._score_dense_block(q_arr, [block[i] for i in other_idx]),
+                            strict=True,
                         ):
                             block_scores[idx] = sim
                         scores.extend(block_scores)
@@ -387,7 +390,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         raw_scores = _bm25_score_texts(query, texts)
 
         scored = [
-            (node_id, float(score)) for node_id, score in zip(node_ids, raw_scores) if score > 0.0
+            (node_id, float(score))
+            for node_id, score in zip(node_ids, raw_scores, strict=True)
+            if score > 0.0
         ]
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored
@@ -474,7 +479,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         query_embedding = self.model.encode([query])[0]
         sims = self._batched_dense_cosine(query_embedding, [node for _, node in candidate_nodes])
         dense_ranked: list[tuple[str, float]] = [
-            (node_id, sim) for (node_id, _), sim in zip(candidate_nodes, sims) if math.isfinite(sim)
+            (node_id, sim)
+            for (node_id, _), sim in zip(candidate_nodes, sims, strict=True)
+            if math.isfinite(sim)
         ]
         dense_ranked.sort(key=lambda x: x[1], reverse=True)
 

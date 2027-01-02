@@ -35,7 +35,7 @@ def _hash_text(value: str) -> str:
 
 
 def _first_difference_index(expected: str, actual: str) -> int | None:
-    for index, (expected_char, actual_char) in enumerate(zip(expected, actual)):
+    for index, (expected_char, actual_char) in enumerate(zip(expected, actual, strict=False)):
         if expected_char != actual_char:
             return index
     if len(expected) != len(actual):
@@ -103,16 +103,20 @@ class PromptCacheMiddleware:
     """
 
     _max_records_per_account = 1_000
-    _expectations: dict[str, PromptCacheExpectation] = AccountMapping(lambda: BoundedDict(1_000))
-    _sessions: dict[str, dict[str, Any]] = AccountMapping(lambda: BoundedDict(1_000))
-    _prefix_collisions: dict[str, dict[str, Any]] = AccountMapping(lambda: BoundedDict(1_000))
-    _deployment_cache_health: dict[tuple[str, str], dict[str, Any]] = AccountMapping(
+    _expectations: AccountMapping[str, PromptCacheExpectation] = AccountMapping(
         lambda: BoundedDict(1_000)
     )
-    _prefix_integrity_history: dict[str, dict[str, int]] = AccountMapping(
+    _sessions: AccountMapping[str, dict[str, Any]] = AccountMapping(lambda: BoundedDict(1_000))
+    _prefix_collisions: AccountMapping[str, dict[str, Any]] = AccountMapping(
         lambda: BoundedDict(1_000)
     )
-    _cache_creation_history: dict[tuple[str, str, str], dict[str, Any]] = AccountMapping(
+    _deployment_cache_health: AccountMapping[tuple[str, str], dict[str, Any]] = AccountMapping(
+        lambda: BoundedDict(1_000)
+    )
+    _prefix_integrity_history: AccountMapping[str, dict[str, int]] = AccountMapping(
+        lambda: BoundedDict(1_000)
+    )
+    _cache_creation_history: AccountMapping[tuple[str, str, str], dict[str, Any]] = AccountMapping(
         lambda: BoundedDict(1_000)
     )
     # Limits for the warnings: responses before a label has a baseline hit ratio, decrease below
@@ -282,7 +286,7 @@ class PromptCacheMiddleware:
                 f"label '{label}', from {baseline_display:.2f} "
                 f"to {health['current_hit_ratio']:.2f}."
             )
-            health["coherence"] = cls.build_cache_health_coherence(
+            coherence = cls.build_cache_health_coherence(
                 template_name=expectation.template_name,
                 label=label,
                 prefix_hash=expectation.cacheable_prefix_hash,
@@ -290,11 +294,14 @@ class PromptCacheMiddleware:
             warnings: list[str] = []
             if degraded:
                 warnings.append(degradation_warning)
-            if health["coherence"]["warning"] is not None:
-                warnings.append(health["coherence"]["warning"])
+            if coherence["warning"] is not None:
+                warnings.append(coherence["warning"])
+            health["coherence"] = coherence
             health["warnings"] = warnings
 
-            snapshots.append(cls.get_deployment_cache_health(expectation.template_name, label))
+            snapshot = cls.get_deployment_cache_health(expectation.template_name, label)
+            if snapshot is not None:
+                snapshots.append(snapshot)
 
         return snapshots
 

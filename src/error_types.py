@@ -22,7 +22,7 @@ class OperationTimeoutError(ReliabilityError):
 class CircuitBreakerOpenError(ReliabilityError):
     """Raised when a circuit breaker rejects a call because the component failed too often."""
 
-    def __init__(self, component: str, failure_count: int = None):
+    def __init__(self, component: str, failure_count: int | None = None):
         self.component = component
         self.failure_count = failure_count
         message = f"Circuit breaker for {component} is OPEN"
@@ -34,7 +34,9 @@ class CircuitBreakerOpenError(ReliabilityError):
 class RetryExhaustedError(ReliabilityError):
     """Raised when an operation still fails after the last retry."""
 
-    def __init__(self, operation: str, max_retries: int, last_exception: Exception = None):
+    def __init__(
+        self, operation: str, max_retries: int, last_exception: BaseException | None = None
+    ):
         self.operation = operation
         self.max_retries = max_retries
         self.last_exception = last_exception
@@ -51,7 +53,7 @@ class RateLimitExceededError(ReliabilityError):
     next request is possible.
     """
 
-    def __init__(self, operation: str, rate: float, wait_time: float = None):
+    def __init__(self, operation: str, rate: float, wait_time: float | None = None):
         self.operation = operation
         self.rate = rate
         self.wait_time = wait_time
@@ -64,7 +66,7 @@ class RateLimitExceededError(ReliabilityError):
 class GracefulDegradationError(ReliabilityError):
     """Reports that a component uses its fallback, for example after a model failed to load."""
 
-    def __init__(self, component: str, fallback: str, reason: str = None):
+    def __init__(self, component: str, fallback: str, reason: str | None = None):
         self.component = component
         self.fallback = fallback
         self.reason = reason

@@ -8,7 +8,7 @@ from weakref import WeakValueDictionary
 import os
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from collections.abc import Callable
 from enum import Enum
 
@@ -131,6 +131,35 @@ class CompressorState:
         self._refresh_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4))
 
+    if TYPE_CHECKING:
+        # Methods of SemanticCompressor and its mixins that the other parts call.
+        def _build_similarity_edges(
+            self,
+            embeddings: np.ndarray,
+            node_ids: list[str],
+            similarity_threshold: float,
+            block_size: int = ...,
+            max_chunks: int = ...,
+        ) -> list[tuple[str, str, float]]: ...
+        def _clear_cache_for_doc(self, file_id: str) -> int: ...
+        def _count_tokens(self, text: str) -> int: ...
+        def _extract_heading_metadata(self, text: str) -> dict: ...
+        def _extract_key_entities(self, text: str, max_entities: int = 5) -> list[str]: ...
+        def _generate_skeleton(
+            self, file_id: str, query: str | None = None, *args: Any, **kwargs: Any
+        ) -> "SkeletonResponse": ...
+        def _generate_summary(self, text: str, max_length: int = 100) -> str: ...
+        def _get_cached_pagerank(self, graph: nx.Graph, doc_id: str) -> dict[str, float]: ...
+        def _prepare_raw_chunks(
+            self, text: str, structured_kind: Any, strategy: str = "auto", *, max_chunk_size: int
+        ) -> list[str]: ...
+        def _skeleton_budget(
+            self,
+            file_id: str,
+            file_nodes: list[tuple[str, "SemanticNode"]],
+            requested_ratio: float | None = None,
+        ) -> tuple[float, int]: ...
+
     def model_for_file(self, file_id: str) -> _TextEncoder:
         """Return the encoder for the vectors of a document. All text documents share one encoder."""
         return self.model
@@ -175,7 +204,7 @@ class CompressorState:
                 graph = self.graphs.get(candidate)
                 if document:
                     vectors = self.model.encode([node.text for node in document])
-                    for node, vector in zip(document, vectors):
+                    for node, vector in zip(document, vectors, strict=True):
                         node.embedding = np.asarray(vector)
                 if graph is not None:
                     graph.graph["embedding_model"] = self.embedding_model

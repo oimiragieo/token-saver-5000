@@ -315,7 +315,7 @@ def main() -> None:
             file=sys.stderr,
         )
 
-    if getattr(args, "json"):
+    if args.json:
         print(json.dumps(report_to_dict(report), indent=2))
         return
 

@@ -29,7 +29,6 @@ from .identity_scope import (
     storage_key_for_canonical_id,
 )
 from .persistence_afm import AFMHistoryFiles
-from .persistence_files import ConfinedFiles
 from .safe_identifier import validate_safe_storage_id, validate_scope_value
 
 # In version 3, one file contains the text, the graph and the vectors. Documents of earlier versions
@@ -51,7 +50,7 @@ except ImportError:
 logger = logging.getLogger("persistence")
 
 
-class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
+class PersistenceManager(AFMHistoryFiles):
     """Stores documents in ChromaDB or JSON files, and conversations and metadata in JSON files."""
 
     def __init__(self, storage_dir: str | Path | None = None):
@@ -235,7 +234,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
         name = self._collection_name_for_key(file_id)
         try:
             self._chroma.get_collection(name=name)
-        except Exception:
+        except Exception as error:
             if file_id.startswith(SCOPE_PREFIX):
                 raise
             legacy = f"doc_{file_id}".replace("-", "_").replace(".", "_")
@@ -243,7 +242,9 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                 raise
             coll = self._chroma.get_collection(name=legacy)
             if (coll.metadata or {}).get("file_id") != file_id:
-                raise ValueError("The ChromaDB collection belongs to a different document")
+                raise ValueError(
+                    "The ChromaDB collection belongs to a different document"
+                ) from error
             return legacy, key
         return name, key
 
@@ -527,7 +528,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
                             ids = list(data.get("chunks", {}))
                     if not isinstance(ids, list) or len(ids) != len(embeddings):
                         raise ValueError("The numbers of stored vectors and node IDs are different")
-                    for node_id, embedding in zip(ids, embeddings):
+                    for node_id, embedding in zip(ids, embeddings, strict=True):
                         if str(node_id) in data.get("chunks", {}):
                             data["chunks"][str(node_id)]["embedding"] = embedding
 
@@ -562,7 +563,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             logger.error(f"JSON load failed for {file_id}: {e}")
             return None
 
-    def _list_all_internal_document_ids(self) -> list[str]:
+    def list_stored_document_ids(self) -> list[str]:
         """Return the identifiers of all documents, with and without a scope."""
         if self.use_chromadb:
             with _CHROMA_LOCK:
@@ -580,7 +581,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
 
         Without a scope field, only documents without a scope are returned.
         """
-        file_ids = sorted(self._list_all_internal_document_ids())
+        file_ids = sorted(self.list_stored_document_ids())
 
         if not has_scope(workspace_id, user_id, agent_id, session_id):
             return [file_id for file_id in file_ids if scope_matches(file_id)]
@@ -862,7 +863,7 @@ class PersistenceManager(ConfinedFiles, AFMHistoryFiles):
             "storage_dir": str(self.storage_dir),
             "backend": "ChromaDB" if self.use_chromadb else "JSON",
             "chromadb_available": CHROMADB_AVAILABLE,
-            "documents_count": len(self._list_all_internal_document_ids()),
+            "documents_count": len(self.list_stored_document_ids()),
             "afm_sessions_count": len(self.list_afm_sessions()),
         }
 

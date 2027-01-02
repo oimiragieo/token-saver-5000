@@ -8,6 +8,7 @@ import logging
 import os
 import threading
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -49,8 +50,8 @@ class ONNXEmbeddingManager:
         self.cache_dir = Path(cache_dir or os.path.expanduser("~/.cache/token-saver-5000"))
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
-        self._session = None
-        self._tokenizer = None
+        self._session: Any = None
+        self._tokenizer: Any = None
         self._initialized = False
         # True when the model runs without optimum. _initialize() sets it.
         self._raw_ort = False

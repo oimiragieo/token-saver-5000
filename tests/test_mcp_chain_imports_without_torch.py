@@ -37,6 +37,7 @@ def _run(body: str) -> subprocess.CompletedProcess:
         text=True,
         cwd=str(REPO_ROOT),
         timeout=600,
+        check=False,
     )
 
 

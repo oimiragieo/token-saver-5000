@@ -28,7 +28,7 @@ class _KeywordEncoder:
         if self.fail:
             raise RuntimeError("encoder is down")
         rows = np.zeros((len(texts), len(self.topics) + 1))
-        for row, text in zip(rows, texts):
+        for row, text in zip(rows, texts, strict=True):
             hits = [i for i, topic in enumerate(self.topics) if topic in text.lower()]
             row[hits[0] if hits else -1] = 1.0
         return rows

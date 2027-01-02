@@ -135,12 +135,12 @@ class ObservabilityManager:
         else:
             self.enable_otlp_export = bool(explicit_otlp_endpoint)
 
+        self.tracer: Any = None
         if not OPENTELEMETRY_AVAILABLE:
             logger.warning(
                 "OpenTelemetry is not installed. Tracing is disabled. Install it with: "
                 "pip install opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp"
             )
-            self.tracer = None
             self._enabled = False
             return
 
@@ -171,6 +171,7 @@ class ObservabilityManager:
             }
         )
 
+        sampler: sampling.Sampler
         if self.sampling_rate >= 1.0:
             sampler = sampling.ALWAYS_ON
         elif self.sampling_rate <= 0.0:

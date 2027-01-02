@@ -95,7 +95,11 @@ class HealthChecker:
         is degraded.
         """
         now = datetime.now(timezone.utc)
-        if self._last_readiness_check and (now - self._last_readiness_check) < self.cache_duration:
+        if (
+            self._cached_readiness is not None
+            and self._last_readiness_check is not None
+            and (now - self._last_readiness_check) < self.cache_duration
+        ):
             logger.debug("Returning cached readiness check")
             return self._cached_readiness
 
@@ -142,7 +146,8 @@ class HealthChecker:
         """
         now = datetime.now(timezone.utc)
         if (
-            self._last_diagnostics_check
+            self._cached_diagnostics is not None
+            and self._last_diagnostics_check is not None
             and (now - self._last_diagnostics_check) < self.cache_duration
         ):
             logger.debug("Returning cached diagnostics")

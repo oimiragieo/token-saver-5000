@@ -294,7 +294,7 @@ class TestArgParser:
         assert args.daily is True
         assert args.by_tool is True
         assert args.cost is True
-        assert getattr(args, "json") is True
+        assert args.json is True
         assert args.csv is True
 
     def test_weekly_flag(self):

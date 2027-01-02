@@ -89,7 +89,7 @@ class SemanticPreservationResult:
             self.structure_preservation,
             self.keyword_retention,
         ]
-        return sum(w * s for w, s in zip(weights, scores))
+        return sum(w * s for w, s in zip(weights, scores, strict=True))
 
 
 @dataclass

@@ -162,7 +162,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             if len(embeddings) != len(missing):
                 raise ValueError("Embedding count does not match the number of requested chunks")
             if len(missing) != len(raw_chunks):
-                vectors.update(zip(missing, embeddings))
+                vectors.update(zip(missing, embeddings, strict=True))
                 embeddings = np.asarray([vectors[chunk] for chunk in raw_chunks])
 
             # A NaN or infinite value would corrupt the similarities and the importance scores.
@@ -639,7 +639,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             query_emb = self.model.encode([query])[0]
             sections = [{"embedding": node.embedding} for _, node in file_nodes]
             ratios = compute_section_ratios(sections, query_emb, base_ratio=ratio)
-            priorities = {node_id: r for (node_id, _), r in zip(file_nodes, ratios)}
+            priorities = {node_id: r for (node_id, _), r in zip(file_nodes, ratios, strict=True)}
             return priorities, max(num_skeleton, sum(1 for r in ratios if r >= ratio))
         except Exception as exc:
             logger.warning(f"Query-dependent ratios failed for '{file_id}': {exc}")
@@ -784,10 +784,11 @@ class SemanticCompressorIngestMixin(CompressorState):
 
         has_query_text = bool(query and query.strip())
         mig_importance: dict[str, float] | None = None
-        if selection_strategy == "mig" and has_query_text:
+        if selection_strategy == "mig" and query and has_query_text:
             mig_importance = self._mig_importance(file_id, query, file_nodes)
             if mig_importance is not None:
-                file_nodes.sort(key=lambda x: mig_importance[x[0]], reverse=True)
+                scores = mig_importance
+                file_nodes.sort(key=lambda x: scores[x[0]], reverse=True)
 
         priorities = None
         if query and len(file_nodes) > 1:

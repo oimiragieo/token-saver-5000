@@ -96,11 +96,11 @@ async def handle_check_blind_spots(context: HandlerContext, args: dict[str, Any]
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for detection operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     ai_response = args["ai_response"]
     scoped_file_id = _scoped_file_id(args)
@@ -132,11 +132,11 @@ async def handle_detect_hallucination(context: HandlerContext, args: dict[str, A
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for detection operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     ai_response = args["ai_response"]
     scoped_file_id = _scoped_file_id(args)

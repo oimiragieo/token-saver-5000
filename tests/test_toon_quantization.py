@@ -23,7 +23,7 @@ def test_quantize_dequantize_within_eps_max_across_bit_widths():
 
         for col, meta in payload["columns"].items():
             eps_max = meta["eps_max"]
-            for orig, rec in zip(rows, restored):
+            for orig, rec in zip(rows, restored, strict=True):
                 assert abs(float(orig[col]) - float(rec[col])) <= eps_max + 1e-12
 
         # Other columns and missing values are not changed.
@@ -89,6 +89,6 @@ def test_quantize_mixed_large_int_and_float_preserves_precision():
     q = quantize_numeric_columns(rows, bits=8)
     restored = dequantize_numeric_columns(q)
     eps = Decimal(str(q["columns"]["id"]["eps_max"]))
-    for orig, rec in zip(rows, restored):
+    for orig, rec in zip(rows, restored, strict=True):
         err = abs(Decimal(str(orig["id"])) - Decimal(str(rec["id"])))
         assert err <= eps + Decimal("1e-12")

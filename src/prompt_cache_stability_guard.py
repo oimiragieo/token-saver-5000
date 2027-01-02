@@ -73,7 +73,7 @@ def cache_align_sections(
                 break
 
     aligned_sections: list[dict[str, Any]] = [dict(sec) for sec in sections]
-    for slot_idx, (_, _, sec) in zip(movable_slots, movable_items):
+    for slot_idx, (_, _, sec) in zip(movable_slots, movable_items, strict=True):
         aligned_sections[slot_idx] = sec
 
     has_volatile_prefix_leak = False

@@ -73,7 +73,7 @@ class Message:
     role: str  # "user", "assistant", "system"
     content: str
     turn_index: int  # Position in the dialogue, starting at 0
-    message_id: str = None
+    message_id: str | None = None
 
     # Computed on first use
     embedding: np.ndarray | None = None
@@ -138,6 +138,7 @@ class TokenCounter:
 
     def __init__(self, model_name: str = "gpt-4o-mini"):
         self.model_name = model_name
+        self.encoding: tiktoken.Encoding | None
         try:
             self.encoding = tiktoken.encoding_for_model(model_name)
         except Exception:
@@ -222,7 +223,7 @@ class HeuristicCompressor(Compressor):
 
         selected = []
         current_tokens = 0
-        for score, idx, sent, tokens in scored_sentences:
+        for _score, idx, sent, tokens in scored_sentences:
             if current_tokens + tokens <= target_tokens:
                 selected.append((idx, sent))
                 current_tokens += tokens
@@ -466,6 +467,7 @@ class FocusManager:
 
         self.token_counter = TokenCounter(model_name="gpt-4o-mini")
 
+        self.embedder: SentenceTransformerEmbedder | HashingEmbedder
         if SENTENCE_TRANSFORMERS_AVAILABLE:
             try:
                 self.embedder = SentenceTransformerEmbedder(self.config.embedding_model_name)
@@ -478,6 +480,7 @@ class FocusManager:
         else:
             self.embedder = HashingEmbedder()
 
+        self.compressor: LLMCompressor | HeuristicCompressor
         if self.config.use_llm_compression and self.config.llm_api_key:
             self.compressor = LLMCompressor(
                 self.token_counter, self.config.llm_api_key, self.config.llm_model

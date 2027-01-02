@@ -160,8 +160,8 @@ def _scope_filtered_duplicates(
     scope_kwargs = _scope_kwargs(args)
     filtered = []
     for pair in duplicates:
-        node_a = pair.get("node_a")
-        node_b = pair.get("node_b")
+        node_a = pair["node_a"]
+        node_b = pair["node_b"]
         if node_a == "__timeout__" or node_b == "__timeout__":
             filtered.append(pair)
             continue
@@ -290,9 +290,9 @@ def _generate_skeleton_with_optional_filters(
         kwargs["anchor_node_ids"] = anchor_node_ids
 
     try:
-        params = inspect.signature(compressor._generate_skeleton).parameters
+        params = set(inspect.signature(compressor._generate_skeleton).parameters)
     except (TypeError, ValueError):
-        params = {}
+        params = set()
 
     if exclude_node_ids and "exclude_node_ids" in params:
         kwargs["exclude_node_ids"] = exclude_node_ids
@@ -556,7 +556,7 @@ def validate_node_ids(
         raise SmartError.node_id_not_found(invalid_nodes[0], valid_nodes, display_file_id(file_id))
 
 
-def validate_token_count(available_tokens: int, max_tokens: int = None) -> None:
+def validate_token_count(available_tokens: int, max_tokens: int | None = None) -> None:
     """Raise ValueError if ``available_tokens`` is not positive or exceeds ``max_tokens``."""
     if available_tokens < 0:
         raise ValueError(f"available_tokens must be non-negative, got {available_tokens}")

@@ -914,7 +914,7 @@ class TestToonQuantizationPerfAndParity:
                 actual_d = dequantize_numeric_columns(actual_q)
                 expected_d = _ref_dequantize(expected_q)
                 assert len(actual_d) == len(expected_d)
-                for a_row, e_row in zip(actual_d, expected_d):
+                for a_row, e_row in zip(actual_d, expected_d, strict=True):
                     assert list(a_row.keys()) == list(e_row.keys())
                     for k in a_row:
                         _assert_exact_value_and_type(a_row[k], e_row[k])

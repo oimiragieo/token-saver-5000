@@ -163,7 +163,7 @@ class TestAdaptiveCurveHasNoCliff:
         """A larger document never keeps a higher share of its nodes."""
         sizes = [0, 1000, 7999, 8000, 20000, 31999, 32000, 60000, 99999, 100000, 500000]
         ratios = [compute_adaptive_ratio(s) for s in sizes]
-        for prev, cur in zip(ratios, ratios[1:]):
+        for prev, cur in zip(ratios, ratios[1:], strict=False):
             assert cur <= prev, f"curve not monotone: {prev} -> {cur}"
 
     def test_no_single_step_exceeds_first_step(self):

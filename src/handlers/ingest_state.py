@@ -203,7 +203,7 @@ async def ingest_batch(
             compressor=context["compressor"], max_concurrent=max_concurrent
         )
         ingested = await manager.compress_batch([documents[i] for i in accepted])
-        for i, result in zip(accepted, ingested):
+        for i, result in zip(accepted, ingested, strict=True):
             results[i] = result
             if not result.success:
                 continue

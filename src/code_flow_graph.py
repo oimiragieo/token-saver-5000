@@ -128,6 +128,7 @@ def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: dict[int, str]) -
             _find_unreachable_in_stmts(stmt.body, out)
             _find_unreachable_in_stmts(stmt.orelse, out)
         elif isinstance(stmt, _TRY_TYPES):
+            assert isinstance(stmt, ast.Try)
             body_term = _find_unreachable_in_stmts(stmt.body, out)
             handlers_term = all(_find_unreachable_in_stmts(h.body, out) for h in stmt.handlers)
             else_term = (not stmt.orelse) or _find_unreachable_in_stmts(stmt.orelse, out)
@@ -412,7 +413,7 @@ def verify_code_flow_delta(
                 unreached_edits.append(f"{name}:L{line}")
             continue
         before_counts = Counter(before_flow[name].unreachable_stmts)
-        for line, stmt_text in zip(after_unreach, after_flow[name].unreachable_stmts):
+        for line, stmt_text in zip(after_unreach, after_flow[name].unreachable_stmts, strict=True):
             if before_counts[stmt_text] > 0:
                 before_counts[stmt_text] -= 1
             else:

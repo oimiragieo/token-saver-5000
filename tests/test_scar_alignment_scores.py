@@ -70,7 +70,7 @@ def test_alignment_module_accepts_a_batch():
     sources, targets = torch.randn(3, 8), torch.randn(3, 8)
     with torch.no_grad():
         _, batch = module(sources, targets)
-        rows = [module(source, target)[1] for source, target in zip(sources, targets)]
+        rows = [module(source, target)[1] for source, target in zip(sources, targets, strict=True)]
 
     for name, value in batch.items():
         assert value == pytest.approx(sum(row[name] for row in rows) / 3, abs=1e-5), name

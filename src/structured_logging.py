@@ -27,11 +27,8 @@ from .constants import VERSION
 from .redaction import redact_fields, redact_secrets
 
 # Context variables, because asynchronous tasks inherit them.
-_trace_context: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
-    "trace_context", default={}
-)
-_operation_stack: contextvars.ContextVar[list] = contextvars.ContextVar(
-    "operation_stack", default=[]
+_operation_stack: contextvars.ContextVar[tuple[dict[str, Any], ...]] = contextvars.ContextVar(
+    "operation_stack", default=()
 )
 
 
@@ -51,7 +48,7 @@ class JSONFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Return the record as JSON."""
-        log_data = {
+        log_data: dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname,
             "message": redact_secrets(record.getMessage()),
@@ -61,7 +58,7 @@ class JSONFormatter(logging.Formatter):
             "logger": record.name,
         }
 
-        if record.exc_info:
+        if record.exc_info and record.exc_info[0]:
             log_data["exception"] = {
                 "type": record.exc_info[0].__name__,
                 "message": redact_secrets(str(record.exc_info[1])),
@@ -159,6 +156,7 @@ class StructuredLogger:
 
         # The stdio transport uses stdout for protocol messages, so logs go to stderr.
         handler = logging.StreamHandler(sys.stderr)
+        formatter: logging.Formatter
         if format == "json":
             formatter = JSONFormatter(service, version, environment)
         else:
@@ -208,21 +206,8 @@ class StructuredLogger:
         """Return the fields of the surrounding operations. Inner operations override outer ones."""
         context = {}
 
-        try:
-            trace_ctx = _trace_context.get()
-            if trace_ctx:
-                context.update(trace_ctx)
-        except LookupError:
-            pass
-
-        try:
-            op_stack = _operation_stack.get()
-            if op_stack:
-                for op_ctx in op_stack:
-                    context.update(op_ctx)
-        except LookupError:
-            pass
-
+        for operation in _operation_stack.get():
+            context.update(operation)
         return context
 
     def _format_context(self, **context) -> dict[str, Any]:
@@ -348,13 +333,7 @@ class StructuredLogger:
         if "request_id" not in op_context:
             op_context["request_id"] = str(uuid.uuid4())
 
-        try:
-            stack = _operation_stack.get().copy()
-        except LookupError:
-            stack = []
-
-        stack.append(op_context)
-        token = _operation_stack.set(stack)
+        token = _operation_stack.set((*_operation_stack.get(), op_context))
 
         try:
             yield

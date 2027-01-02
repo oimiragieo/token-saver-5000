@@ -89,7 +89,7 @@ async def test_exports_require_the_matching_extension(context, exports, name):
 
 @pytest.mark.asyncio
 async def test_failed_export_leaves_nothing_behind(context, exports):
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         await handle_export_graph_graphml(
             context, {"file_id": "missing", "output_path": "graph.graphml"}
         )

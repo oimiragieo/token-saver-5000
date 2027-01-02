@@ -125,9 +125,9 @@ class CacheRouter:
             name = raw.get("name", "")
             if not name:
                 continue
-            input_schema = (
-                raw.get("inputSchema") if isinstance(raw.get("inputSchema"), dict) else {}
-            )
+            input_schema = raw.get("inputSchema")
+            if not isinstance(input_schema, dict):
+                input_schema = {}
             pre = raw.get("x-preconditions")
             if pre is None:
                 pre = input_schema.get("x-preconditions")

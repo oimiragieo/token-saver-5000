@@ -46,7 +46,7 @@ def run_prompt(
         print(f"Prompt length: {len(prompt)} characters")
         return CLIResult(provider=provider, model=model or "", is_dry_run=True)
 
-    cmd = _build_command(provider, model, cwd)
+    cmd = _build_command(provider, model, Path(cwd) if cwd else None)
     stdin_prompt = prompt
 
     result = subprocess.run(
@@ -58,6 +58,7 @@ def run_prompt(
         errors="replace",
         timeout=timeout,
         cwd=str(cwd) if cwd else None,
+        check=False,
     )
 
     if result.returncode != 0 and not result.stdout.strip():

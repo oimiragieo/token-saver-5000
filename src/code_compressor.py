@@ -10,6 +10,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
+from typing import Any
 from enum import Enum
 
 import numpy as np
@@ -31,7 +32,9 @@ _SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256")
 _MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
 
 
-def _definition_source(code: str, node: ast.AST) -> tuple[str, int]:
+def _definition_source(
+    code: str, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+) -> tuple[str, int]:
     """Return the source of a function or class with its decorators, and its first line."""
     source = ast.get_source_segment(code, node) or ""
     if not node.decorator_list:
@@ -159,6 +162,7 @@ class CodeSemanticCompressor:
         from .embeddings import _EmbeddingManagerAdapter
 
         embedding_manager = EmbeddingManager()
+        self.model: Any
         try:
             self.model = embedding_manager.get_code_embedder(model_name)
         except (ImportError, TypeError):
@@ -255,7 +259,7 @@ class CodeSemanticCompressor:
         # unique chunk ID for each of them.
         for _parent in ast.walk(tree):
             for _child in ast.iter_child_nodes(_parent):
-                _child._tsk_parent = _parent
+                _child._tsk_parent = _parent  # type: ignore[attr-defined]
 
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -362,14 +366,17 @@ class CodeSemanticCompressor:
             if close_idx is None:
                 continue  # The source is incomplete.
             func_name = match.group(1)
-            start = prefix_pattern.search(code, last_end, match.start()).start()
+            prefix = prefix_pattern.search(code, last_end, match.start())
+            start = prefix.start() if prefix else match.start()
             full = code[start : close_idx + 1]
             # Only a comment directly before the declaration belongs to it.
             jsdoc_match = jsdoc_pattern.search(code, last_end, match.start())
             docstring = jsdoc_match.group(1) if jsdoc_match else None
             if jsdoc_match:
                 comment_line = code.count("\n", 0, jsdoc_match.start()) + 1
-                covered.update(range(comment_line, comment_line + docstring.count("\n") + 1))
+                covered.update(
+                    range(comment_line, comment_line + jsdoc_match.group(1).count("\n") + 1)
+                )
             last_end = close_idx + 1
 
             first_line = code.count("\n", 0, start) + 1
@@ -692,7 +699,7 @@ class CodeSemanticCompressor:
     def generate_code_skeleton(
         self,
         file_id: str,
-        show_top_n: int = None,
+        show_top_n: int | None = None,
         budget_tokens: int | None = None,
         query: str = "",
     ) -> str:
@@ -738,18 +745,18 @@ class CodeSemanticCompressor:
             ]
             return solve_knapsack_exact(items, budget_tokens).reconstructed_code
 
-        file_chunks = [(cid, self.chunks[cid]) for cid in graph.nodes() if cid.startswith(file_id)]
-        file_chunks.sort(key=lambda x: x[1].importance, reverse=True)
+        ranked = [self.chunks[cid] for cid in graph.nodes() if cid.startswith(file_id)]
+        ranked.sort(key=lambda chunk: chunk.importance, reverse=True)
 
         if show_top_n is None:
-            show_top_n = max(1, len(file_chunks) // 4)
+            show_top_n = max(1, len(ranked) // 4)
 
         skeleton_lines = []
         skeleton_lines.append(f"=== CODE SKELETON: {file_id} ===")
-        skeleton_lines.append(f"Total chunks: {len(file_chunks)} | Showing: {show_top_n}")
+        skeleton_lines.append(f"Total chunks: {len(ranked)} | Showing: {show_top_n}")
         skeleton_lines.append("")
 
-        import_chunks = [c for cid, c in file_chunks if c.chunk_type == "import"]
+        import_chunks = [c for c in ranked if c.chunk_type == "import"]
         if import_chunks:
             skeleton_lines.append("[IMPORTS]")
             for chunk in import_chunks:
@@ -760,7 +767,7 @@ class CodeSemanticCompressor:
 
         # Chunks are selected by importance and shown in source order, so that the overview keeps
         # the structure of the file.
-        top_chunks = [c for cid, c in file_chunks[:show_top_n] if c.chunk_type != "import"]
+        top_chunks = [c for c in ranked[:show_top_n] if c.chunk_type != "import"]
         # chunk_id makes the order unique when two chunks share the line and the name.
         top_chunks.sort(key=lambda c: (c.start_line, c.name, c.chunk_id))
 
@@ -795,7 +802,7 @@ class CodeSemanticCompressor:
                 skeleton_lines.append(f"   {first_code_line.strip()[:80]}")
                 skeleton_lines.append("")
 
-        hidden_count = len(file_chunks) - len(top_chunks) - len(import_chunks)
+        hidden_count = len(ranked) - len(top_chunks) - len(import_chunks)
         if hidden_count > 0:
             skeleton_lines.append(f"[HIDDEN] {hidden_count} additional chunks hidden")
             skeleton_lines.append("   Use search_code() or get_code_chunk() to retrieve them")

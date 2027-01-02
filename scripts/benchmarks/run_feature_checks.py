@@ -508,7 +508,7 @@ def check_code_budget() -> dict[str, Any]:
     max_abs_err = 0.0
     for col, meta in q_payload["columns"].items():
         eps_max = float(meta["eps_max"])
-        for orig, rec in zip(rows, restored_rows):
+        for orig, rec in zip(rows, restored_rows, strict=True):
             err = abs(float(orig[col]) - float(rec[col]))
             assert err <= eps_max + 1e-12
             max_abs_err = max(max_abs_err, err)
@@ -642,13 +642,15 @@ def _install_wheel_into_venv(venv_python: Path, wheel_path: Path) -> str:
             text=True,
         )
         return "pip_with_deps"
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError as error:
         cache_dir = subprocess.check_output(
             [str(venv_python), "-m", "pip", "cache", "dir"], text=True, timeout=30
         ).strip()
         wheels_cache = Path(cache_dir) / "wheels"
         if not wheels_cache.is_dir():
-            raise RuntimeError("The wheel could not be installed and there is no pip wheel cache")
+            raise RuntimeError(
+                "The wheel could not be installed and there is no pip wheel cache"
+            ) from error
         subprocess.run(
             [
                 str(venv_python),

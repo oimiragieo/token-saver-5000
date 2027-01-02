@@ -920,6 +920,7 @@ class CLIOutputOptimizer:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                check=False,
             )
             if proc.returncode != 0:
                 return None

@@ -119,7 +119,7 @@ class FileSyncManager:
 
         return metadata
 
-    def check_file_sync(self, doc_id: str) -> dict[str, any]:
+    def check_file_sync(self, doc_id: str) -> dict[str, Any]:
         """Compare a cached document with its source file.
 
         Returns:
@@ -265,7 +265,7 @@ class FileSyncManager:
         with self._lock:
             doc_ids = list(self.file_metadata.keys())
 
-        stale = []
+        stale: list[str] = []
         for doc_id in doc_ids:
             sync_status = self.check_file_sync(doc_id)
             if not sync_status["in_sync"]:
@@ -273,7 +273,7 @@ class FileSyncManager:
 
         return stale
 
-    def get_sync_summary(self) -> dict[str, any]:
+    def get_sync_summary(self) -> dict[str, Any]:
         """Return the sync status of all documents with counts and details."""
         with self._lock:
             total = len(self.file_metadata)
@@ -324,8 +324,16 @@ class FileSyncManager:
         """Register a document again after its content was ingested again. The source is kept."""
         with self._lock:
             known = self.file_metadata.get(doc_id)
-        source = {"source_type": known.source_type, "source_id": known.source_id} if known else {}
-        self.register_file(doc_id, file_path, content, **source)
+        if known:
+            self.register_file(
+                doc_id,
+                file_path,
+                content,
+                source_type=known.source_type,
+                source_id=known.source_id,
+            )
+        else:
+            self.register_file(doc_id, file_path, content)
         logger.info(f"Updated metadata for {doc_id}")
 
     def remove_metadata(self, doc_id: str):
@@ -360,7 +368,7 @@ class FileSyncManager:
 
         logger.info(f"Imported metadata for {len(metadata_dict)} documents")
 
-    def get_stats(self) -> dict[str, any]:
+    def get_stats(self) -> dict[str, Any]:
         """Return the number, size and age of the entries and the limit."""
         with self._lock:
             total_entries = len(self.file_metadata)
