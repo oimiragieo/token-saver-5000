@@ -4,6 +4,7 @@ Rate limiters and other shared state are reset between the tests.
 """
 
 import json
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -24,7 +25,7 @@ _RESET_SHARED_STATE_LOCK = threading.Lock()
 
 @pytest.fixture(autouse=True)
 def _reset_shared_state():
-    """Reset the rate limiters and the shared EmbeddingManager before and after each test."""
+    """Reset the state that the tests of one process share."""
     from src.rate_limiter import RATE_LIMITERS, RateLimiter
     from src.embeddings import EmbeddingManager
 
@@ -43,6 +44,12 @@ def _reset_shared_state():
 
         for limiter in RATE_LIMITERS.values():
             limiter.reset()
+
+        # A profile or model that one test sets for a session must not apply to the next test.
+        options = sys.modules.get("src.handlers.token_optimization_handlers")
+        if options is not None:
+            options._profile_manager = type(options._profile_manager)()
+            options._session_config_store = type(options._session_config_store)()
 
         yield
 
