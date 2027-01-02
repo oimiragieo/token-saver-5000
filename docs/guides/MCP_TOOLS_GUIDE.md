@@ -445,7 +445,7 @@ Returns the imports, classes and function signatures of a source file and replac
 
 ### `search_code`
 
-Searches source files for a pattern and returns paths and matching lines. It needs the optional `code` extra (`tensor-grep`). Without it, the tool returns `"status": "fallback"` and no matches.
+Searches source files for a pattern and returns paths and matching lines. It needs the optional `code` extra (`tensor-grep`). Without it, the tool returns `"status": "fallback"` and no matches. If the search fails or takes longer than 30 seconds, the tool returns `"status": "error"` with the reason. The result contains at most 50 matches. `total_matches` counts all that were found, and `overflow` is true if the search stopped early because there were too many.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -930,12 +930,12 @@ Shortens the output of a command. It removes ANSI codes and progress bars, and k
 
 ### `compress_meta_tokens`
 
-Replaces repeated phrases with short symbols and returns the dictionary. The original text can be restored from both.
+Replaces repeated phrases with short symbols and returns the dictionary. The original text can be restored from both. A text that would not need fewer tokens is returned unchanged, with an empty dictionary. Token counts use the encoding `cl100k_base`. The `savings` of a dictionary entry is a number of words.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `text` | string | Yes |  | Text to compress |
-| `min_length` | integer | No | `2` | Minimum phrase length in tokens |
+| `min_length` | integer | No | `2` | Minimum phrase length in words |
 | `min_frequency` | integer | No | `2` | Minimum number of occurrences |
 | `max_entries` | integer | No | `50` | Maximum number of dictionary entries |
 

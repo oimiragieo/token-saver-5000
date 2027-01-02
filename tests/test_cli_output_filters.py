@@ -305,6 +305,20 @@ def test_lint_output_keeps_all_rules_locations_and_other_lines():
         assert part in result
 
 
+def test_lint_output_shows_each_message_of_a_rule():
+    names = ["alpha", "beta", "gamma"]
+    lines = [f"src/a.py:{i}:1: F821 Undefined name `{name}`" for i, name in enumerate(names, 1)]
+    lines += [f"src/b.py:{i}:1: E501 Line too long ({100 + i} > 100)" for i in range(1, 9)]
+    lines += [f"src/c.py:{i}:1: N801 Class name `C{i}x` is wrong" for i in range(1, 13)]
+    result = _filter("\n".join(lines)).filtered_text
+
+    assert "  F821 (3x):\n    Undefined name `alpha`: src/a.py:1\n" in result
+    assert "    Undefined name `gamma`: src/a.py:3\n" in result
+    # These messages differ only in a number.
+    assert "  E501 (8x): Line too long (101 > 100)\n    src/b.py:1, src/b.py:2," in result
+    assert "    Class name `C10x` is wrong: src/c.py:10\n    ... +2 more messages\n" in result
+
+
 @pytest.mark.parametrize(
     "text",
     [

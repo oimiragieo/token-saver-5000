@@ -83,13 +83,12 @@ class SavingsDashboard:
         else:
             orig = int(ev.get("original_tokens", 0))
             comp = int(ev.get("compressed_tokens", 0))
-            saved = int(ev.get("tokens_saved", max(0, orig - comp)))
+            saved = int(ev.get("tokens_saved", orig - comp))
 
         tool = ev.get("tool_name", "expansion" if is_debit else "unknown")
-        dollars = float(ev.get("dollars_saved", 0.0))
-        if dollars == 0.0 and saved != 0:
-            dollars = saved * input_rate / 1_000_000
-        if not isinstance(tool, str) or not math.isfinite(dollars):
+        # The journal contains the price of the model during the call, not of the selected one.
+        dollars = saved * input_rate / 1_000_000
+        if not isinstance(tool, str) or not math.isfinite(float(ev.get("dollars_saved", 0.0))):
             raise ValueError("Invalid journal values")
 
         # An invalid timestamp must raise an error before any total changes.

@@ -1,8 +1,18 @@
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from src.meta_tokens import MetaTokenCompressor, MetaTokenEntry, MetaTokenResult
+from src.token_estimation import TokenEstimator
+
+# Replacing the long phrase saves tokens, not only words.
+REPETITIVE = "\n".join(
+    f"The scheduled maintenance window for the primary database cluster starts at {hour}:00."
+    for hour in range(8)
+)
+count_tokens = TokenEstimator().count_tokens
 
 
 def make_compressor(**kwargs) -> MetaTokenCompressor:
@@ -24,6 +34,39 @@ class TestFindRepeatedSubsequences:
         tokens = [Word(str(i)) for i in range(200)]
         assert make_compressor().find_repeated_subsequences(tokens) == {}
         assert hashes <= 8 * len(tokens)
+
+    def test_a_limit_avoids_the_work_for_phrases_that_rank_too_low(self):
+        # Every phrase of a text that occurs three times repeats, up to the maximum length.
+        hashes = 0
+
+        class Word(str):
+            def __hash__(self):
+                nonlocal hashes
+                hashes += 1
+                return super().__hash__()
+
+        rng = random.Random(1)
+        common = [f"{rng.choice('abcdefgh')} {i % 7}".split() for i in range(2000)]
+        text = [Word(word) for i, pair in enumerate(common) for word in (*pair, str(i))] * 3
+        compressor = make_compressor()
+        found = compressor.find_repeated_subsequences(text, limit=50)
+        assert hashes <= 20 * len(text)
+        everything = compressor.find_repeated_subsequences(text)
+        ranked = compressor.rank_by_savings(everything)
+        assert compressor.rank_by_savings(found)[:50] == ranked[:50]
+
+    @pytest.mark.parametrize("limit", [1, 3, 50])
+    def test_a_limit_keeps_the_first_results_and_their_order(self, limit):
+        rng = random.Random(limit)
+        for _ in range(150):
+            tokens = [rng.choice("abcde") for _ in range(rng.randint(0, 90))]
+            tokens *= rng.randint(1, 3)
+            compressor = make_compressor(min_frequency=rng.randint(1, 4))
+            min_length = rng.randint(0, 4)
+            everything = compressor.find_repeated_subsequences(tokens, min_length)
+            found = compressor.find_repeated_subsequences(tokens, min_length, limit=limit)
+            expected = compressor.rank_by_savings(everything)[:limit]
+            assert compressor.rank_by_savings(found)[:limit] == expected
 
     def test_overlapping_matches_keep_start_positions_and_tie_order(self):
         found = make_compressor(min_frequency=3).find_repeated_subsequences(list("abababab"))
@@ -101,9 +144,31 @@ class TestRankBySavings:
 
 
 class TestCompress:
+    def test_tokens_are_counted_with_the_tokenizer(self):
+        result = make_compressor().compress(REPETITIVE)
+        assert result.original_tokens == count_tokens(REPETITIVE)
+        assert result.compressed_tokens == count_tokens(result.compressed_text)
+        assert result.savings_tokens == result.original_tokens - result.compressed_tokens > 0
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "the cat sat the cat ran the cat jumped",
+            "The user opened the page.\n" * 3 + "In the case of an error, the server logs the "
+            "error in the log file of the server.",
+        ],
+    )
+    def test_text_that_would_need_more_tokens_is_unchanged(self, text):
+        """The replacement has fewer words, but a symbol such as §1 alone has two tokens."""
+        result = make_compressor().compress(text)
+        assert result.compressed_text == text
+        assert result.dictionary == []
+        assert result.original_tokens == result.compressed_tokens == count_tokens(text)
+        assert (result.savings_tokens, result.compression_ratio) == (0, 1.0)
+
     def test_compress_finds_repeats(self):
         c = make_compressor()
-        text = "the cat sat the cat ran the cat jumped"
+        text = REPETITIVE
         result = c.compress(text)
         assert isinstance(result, MetaTokenResult)
         assert result.savings_tokens > 0
@@ -141,22 +206,18 @@ class TestCompress:
     def test_compress_dictionary_format(self):
         """The dictionary comes first and is separated from the text by "---"."""
         c = make_compressor()
-        text = "the cat sat the cat ran the cat jumped"
-        result = c.compress(text)
-        if result.savings_tokens > 0:
-            assert "§1=" in result.compressed_text
-            assert "---" in result.compressed_text
+        result = c.compress(REPETITIVE)
+        assert result.compressed_text.startswith("§1=")
+        assert "\n---\n" in result.compressed_text
 
     def test_compress_savings_positive(self):
         c = make_compressor()
-        text = "machine learning model machine learning algorithm machine learning framework"
-        result = c.compress(text)
+        result = c.compress(REPETITIVE)
         assert result.savings_tokens > 0
 
     def test_compress_ratio_gt_1(self):
         c = make_compressor()
-        text = "machine learning model machine learning algorithm machine learning framework"
-        result = c.compress(text)
+        result = c.compress(REPETITIVE)
         assert result.compression_ratio > 1.0
 
     def test_compress_multiline(self):
@@ -198,7 +259,6 @@ class TestCompress:
         assert isinstance(result.compression_ratio, float)
 
     def test_compress_original_tokens_count(self):
-        """Tokens are counted as words."""
         c = make_compressor()
         text = "one two three four five"
         result = c.compress(text)
@@ -223,7 +283,11 @@ class TestDecompress:
             "the python interpreter optimizes the python bytecode",
         ],
     )
-    def test_decompress_restores_the_text(self, text):
+    def test_decompress_restores_the_text(self, text, monkeypatch):
+        # These texts are too short to save tokens, so every replacement counts as a saving here.
+        monkeypatch.setattr(
+            TokenEstimator, "count_tokens", lambda _, text: 1 if text.startswith("§1=") else 2
+        )
         compressor = make_compressor()
         compressed = compressor.compress(text).compressed_text
         assert compressed != text

@@ -821,12 +821,22 @@ async def handle_search_code(context: HandlerContext, args: dict[str, Any]) -> s
         )
 
     result = code_search(pattern, directory)
+    if result.error:
+        return json.dumps(
+            {
+                "status": "error",
+                "error": result.error,
+                "message": "The search failed, so it is not known whether the pattern occurs.",
+                "tensor_grep_available": result.available,
+            }
+        )
     return json.dumps(
         {
             "status": "success",
             "pattern": result.pattern,
             "total_matches": result.total_matches,
             "matches": result.matches[:50],
+            "overflow": result.overflow,
             "tensor_grep_available": result.available,
         }
     )

@@ -10,6 +10,7 @@ import json
 from src.proxy.response_interceptor import InterceptionStats, ResponseInterceptor
 from src.proxy.schema_compressor import SchemaCompressor, ToolIndex
 from src.proxy.proxy_server import ProxyConfig, ProxyServer
+from src.token_estimation import TokenEstimator
 
 LONG_TEXT = (
     "The quick brown fox jumps over the lazy dog. "
@@ -157,6 +158,14 @@ class TestResponseInterceptor:
         interceptor = ResponseInterceptor()
         assert interceptor.intercept_tool_descriptions([]) == []
 
+    def test_text_that_would_need_more_tokens_is_unchanged(self) -> None:
+        """The phrase dictionary would shorten this text, but symbols need several tokens."""
+        names = ["Menu", "Search", "Footer", "Sidebar", "Header", "Dialog", "Table"]
+        text = "\n".join(f"{name} may be empty" for name in names)
+        result, stats = ResponseInterceptor().intercept_text(text)
+        assert result == text
+        assert (stats.pipeline_stages, stats.tokens_saved_estimate) == ([], 0)
+
     def test_meta_tokens_disabled(self) -> None:
         interceptor = ResponseInterceptor(enable_meta_tokens=False)
         _, stats = interceptor.intercept_text(LONG_TEXT)
@@ -187,6 +196,14 @@ class TestToolIndex:
         index = ToolIndex.from_tool_dicts(SAMPLE_TOOLS)
         results = index.search("", top_k=3)
         assert len(results) == 3
+
+    def test_a_tool_without_a_description_can_be_found(self) -> None:
+        """Some servers send null as the description."""
+        index = ToolIndex.from_tool_dicts([{"name": "run_query", "description": None}])
+        expected = {"name": "run_query", "description": ""}
+        assert index.search("query") == [{**expected, "relevance": 1}]
+        assert index.search("") == [{**expected, "relevance": 0}]
+        assert index.list_all() == [expected]
 
     def test_search_respects_top_k(self) -> None:
         index = ToolIndex.from_tool_dicts(SAMPLE_TOOLS)
@@ -441,3 +458,26 @@ def test_a_call_through_invoke_tool_is_counted_once():
     proxy.handle_meta_tool_call("invoke_tool", {"tool_name": name, "arguments": {}})
     proxy.process_tool_result(name, SHORT_TEXT)
     assert proxy._schema_compressor._call_counts[name] == 1
+
+
+def test_savings_are_counted_in_tokens_and_not_estimated_from_characters():
+    """Indentation has many characters and few tokens."""
+    data = {"items": [{"name": f"item {i}", "tags": ["a", "b"]} for i in range(50)]}
+    original = json.dumps(data, indent=8)
+    shortened, stats = ResponseInterceptor().intercept_text(original)
+    count_tokens = TokenEstimator().count_tokens
+
+    assert json.loads(shortened) == data
+    assert stats.original_tokens_estimate == count_tokens(original)
+    assert stats.tokens_saved_estimate == count_tokens(original) - count_tokens(shortened)
+    assert stats.tokens_saved_estimate < (len(original) - len(shortened)) // 4
+
+
+def test_a_result_that_would_not_need_fewer_tokens_is_unchanged(monkeypatch):
+    original = json.dumps({"values": list(range(200))})
+    monkeypatch.setattr(TokenEstimator, "count_tokens", lambda self, text: 100)
+    result = {"content": [{"type": "text", "text": original}]}
+    shortened, stats = ResponseInterceptor().intercept_mcp_result(result)
+
+    assert shortened == result
+    assert (stats.tokens_saved_estimate, stats.pipeline_stages) == (0, [])

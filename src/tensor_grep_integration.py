@@ -1,7 +1,8 @@
 """Optional use of the tensor-grep command line tool (``tg``) for code search.
 
 Without the tool, the functions return an empty result with ``available=False``. When the tool
-fails, they return an empty result with ``available=True``. Version 1.8.0 or later is required.
+fails, they return an empty result with ``available=True``, and :func:`code_search` also returns the
+error. Version 1.8.0 or later is required.
 
 These functions run the commands of the tool:
 
@@ -18,6 +19,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from concurrent import futures
@@ -28,6 +30,7 @@ from typing import IO, Any
 _TG_ARG_MAX_LEN = 512
 _MAX_STREAM_BYTES = 10 * 1024 * 1024  # Largest output of the tool that is read, in bytes
 _MAX_STREAM_MATCHES = 5000  # Largest number of matches that is returned
+_MAX_ERROR_BYTES = 500  # Largest part of an error message of the tool that is returned
 
 
 class TgInputError(ValueError):
@@ -68,13 +71,14 @@ class RepoMapResult:
 
 @dataclass
 class CodeSearchResult:
-    """Result from ``code_search()``."""
+    """Result from ``code_search()``. ``error`` is the reason why a search failed."""
 
     pattern: str = ""
     matches: list[dict[str, Any]] = field(default_factory=list)
     total_matches: int = 0
     available: bool = True
     overflow: bool = False
+    error: str = ""
 
 
 @dataclass
@@ -220,49 +224,56 @@ def code_search(
             cmd.append("--index")
 
         deadline = time.monotonic() + timeout
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-        result: futures.Future[tuple[list[dict[str, Any]], bool]] = futures.Future()
+        with tempfile.TemporaryFile() as messages:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=messages,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            result: futures.Future[tuple[list[dict[str, Any]], bool]] = futures.Future()
 
-        def read_matches() -> None:
-            # This thread closes the pipe. Closing it in the calling thread could block beyond
-            # the timeout.
+            def read_matches() -> None:
+                # This thread closes the pipe. Closing it in the calling thread could block beyond
+                # the timeout.
+                try:
+                    assert proc.stdout is not None
+                    with proc.stdout as stream:
+                        parsed = _read_search_matches(stream, max_bytes, max_matches)
+                    result.set_result(parsed)
+                except Exception as exc:
+                    result.set_exception(exc)
+
+            reader = threading.Thread(target=read_matches, daemon=True)
             try:
-                assert proc.stdout is not None
-                with proc.stdout as stream:
-                    parsed = _read_search_matches(stream, max_bytes, max_matches)
-                result.set_result(parsed)
-            except Exception as exc:
-                result.set_exception(exc)
-
-        reader = threading.Thread(target=read_matches, daemon=True)
-        try:
-            reader.start()
-            matches, overflow = result.result(timeout=max(0, deadline - time.monotonic()))
-            if overflow:
-                proc.kill()
-            proc.wait(timeout=max(0, deadline - time.monotonic()))
-        except (futures.TimeoutError, subprocess.TimeoutExpired):
-            proc.kill()
-            proc.wait()
-            return CodeSearchResult(pattern=pattern, available=True)
-        finally:
-            if proc.poll() is None:
+                reader.start()
+                matches, overflow = result.result(timeout=max(0, deadline - time.monotonic()))
+                if overflow:
+                    proc.kill()
+                proc.wait(timeout=max(0, deadline - time.monotonic()))
+            except (futures.TimeoutError, subprocess.TimeoutExpired):
                 proc.kill()
                 proc.wait()
-            if reader.ident is None and proc.stdout:
-                proc.stdout.close()
-            elif reader.is_alive():
-                reader.join(timeout=0.2)
+                error = f"The search did not finish within {timeout:g} seconds"
+                return CodeSearchResult(pattern=pattern, error=error)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                if reader.ident is None and proc.stdout:
+                    proc.stdout.close()
+                elif reader.is_alive():
+                    reader.join(timeout=0.2)
 
-        if proc.returncode != 0 and not overflow:
-            return CodeSearchResult(pattern=pattern, available=True)
+            if proc.returncode != 0 and not overflow:
+                messages.seek(0)
+                error = messages.read(_MAX_ERROR_BYTES).decode("utf-8", errors="replace").strip()
+                # Like grep, the tool ends with 1 and without a message when nothing matches.
+                if error or proc.returncode != 1:
+                    error = error or f"tensor-grep failed with exit code {proc.returncode}"
+                    return CodeSearchResult(pattern=pattern, error=error)
 
         return CodeSearchResult(
             pattern=pattern,
@@ -271,8 +282,8 @@ def code_search(
             available=True,
             overflow=overflow,
         )
-    except (OSError, TgInputError):
-        return CodeSearchResult(pattern=pattern, available=True)
+    except (OSError, TgInputError) as exc:
+        return CodeSearchResult(pattern=pattern, error=f"The search was not started: {exc}")
 
 
 def ast_search(

@@ -141,6 +141,8 @@ LINT_LINE_RE = re.compile(
     r"^((?:[A-Za-z]:)?[^\s:]+):(\d+):\d+:\s+([A-Z]+\d+|invalid-syntax|SyntaxError):?\s+(.*)"
 )
 _MAX_LOCATIONS = 5
+_MAX_MESSAGES = 10  # For each rule
+_NUMBER_RE = re.compile(r"\b\d+\b")
 
 
 def filter_lint_output(text: str) -> str:
@@ -169,12 +171,21 @@ def filter_lint_output(text: str) -> str:
 
     result = [f"Lint: {len(issues)} issues in {len(files)} files", "", "By rule:"]
     for code, found in sorted(rules.items(), key=lambda item: -len(item[1])):
-        result.append(f"  {code} ({len(found)}x): {found[0]['message'].strip()[:80]}")
-        places = [f"{issue['path']}:{issue['line']}" for issue in found if issue["line"]]
-        if places:
-            more = len(places) - _MAX_LOCATIONS
-            suffix = f", +{more} more" if more > 0 else ""
-            result.append(f"    {', '.join(places[:_MAX_LOCATIONS])}{suffix}")
+        # Messages that differ only in a number, such as the length of a line, belong together.
+        messages: dict[str, list[dict[str, Any]]] = {}
+        for issue in found:
+            messages.setdefault(_NUMBER_RE.sub("#", issue["message"]), []).append(issue)
+        title = f"  {code} ({len(found)}x):"
+        if len(messages) == 1:
+            result.append(f"{title} {found[0]['message'].strip()[:80]}")
+            result += [f"    {places}" for places in _list_places(found)]
+            continue
+        result.append(title)
+        lines = [
+            ": ".join([same[0]["message"].strip()[:80], *_list_places(same)])
+            for same in messages.values()
+        ]
+        result += [f"    {line}" for line in shorten(lines, "messages", _MAX_MESSAGES)]
     result += ["", "By file:"]
     result += [f"  {path}: {count} issues" for path, count in files.most_common(10)]
     if len(files) > 10:
@@ -183,6 +194,15 @@ def filter_lint_output(text: str) -> str:
     if fixable:
         result.append(f"\n{fixable} auto-fixable (use --fix)")
     return "\n".join(result + shorten(other, "other lines"))
+
+
+def _list_places(issues: list[dict[str, Any]]) -> list[str]:
+    """Return one text with the first locations of the issues, or no text if none has a line."""
+    places = [f"{issue['path']}:{issue['line']}" for issue in issues if issue["line"]]
+    if not places:
+        return []
+    more = len(places) - _MAX_LOCATIONS
+    return [", ".join(places[:_MAX_LOCATIONS]) + (f", +{more} more" if more > 0 else "")]
 
 
 def _json_lint_issues(text: str) -> list[dict[str, Any]] | None:

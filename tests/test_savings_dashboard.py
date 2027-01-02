@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from src.cli_benchmark.pricing import get_model_rates
 from src.savings_dashboard import (
     AggregatedReport,
     SavingsDashboard,
@@ -97,6 +98,31 @@ class TestSavingsDashboard:
         assert report.total_tokens_saved == 1350
         assert report.total_original_tokens == 1500
         assert report.total_compressed_tokens == 150
+
+    def test_costs_use_the_price_of_the_selected_model(self, tmp_storage: Path):
+        """The journal contains the price of the model that was set during the call."""
+        data = {
+            "tool_name": "ingest_context",
+            "original_tokens": 1_000_000,
+            "compressed_tokens": 0,
+            "tokens_saved": 1_000_000,
+            "dollars_saved": 3.0,
+        }
+        _create_session_db(tmp_storage, "session-1", [{"data": data}])
+        for model in ("claude-sonnet-4-6", "gpt-4.1-nano"):
+            report = SavingsDashboard(storage_dir=tmp_storage, model=model).aggregate()
+            price = get_model_rates(model)["input"]
+            assert report.total_dollars_saved == price
+            assert report.by_tool["ingest_context"]["dollars_saved"] == price
+
+    def test_an_operation_that_made_a_text_longer_is_a_loss(self, tmp_storage: Path):
+        events = [
+            {"data": {"original_tokens": 100, "compressed_tokens": 150}},
+            {"data": {"original_tokens": 100, "compressed_tokens": 20}},
+        ]
+        _create_session_db(tmp_storage, "session-1", events)
+        report = SavingsDashboard(storage_dir=tmp_storage).aggregate()
+        assert report.total_tokens_saved == 30
 
     def test_sessions_of_a_scope_are_included(self, tmp_storage: Path):
         directory = tmp_storage / "scopes" / "0123abcd"

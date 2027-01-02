@@ -162,6 +162,24 @@ version.
 - A value that JSON cannot represent no longer destroys the evidence file.
 - `token-saver-install-mcp --agent` uses `--config-path` and refuses `--server-key`.
 - The proxy counts a call through `invoke_tool` once.
+- **Proxy for other MCP servers:**
+  - It accepts arguments with more than 1,024 values, whole numbers such as `5.0`, and properties that
+    `patternProperties` can allow.
+  - The search finds tools without a description. After the upstream server has stopped, each call
+    returns an error that says so.
+  - A `--` after arguments of the upstream command is passed on to that command, and options such as
+    `--blocklist` in front of it still apply.
+  - The summary covers only the current session and counts tokens instead of estimating them from the
+    number of characters. A result that would not need fewer tokens stays as it is.
+- **`compress_meta_tokens`** reports token counts instead of word counts and returns a text unchanged if
+  replacing its phrases would not save tokens. Long texts take about a fifth of the time.
+- **Setup:** installing again keeps the `env` settings of the entry, uninstalling also works if the
+  configuration file is a link, and `--print-config` shows the configuration for the other options.
+- **`gotcontext-stats`:** `--model` applies to the cost of all operations, and an operation that made a
+  text longer counts as a loss.
+- **`search_code`** reports a failed or interrupted search as an error and returns `overflow` if there
+  were too many matches.
+- Shortened linter output lists each message of a rule with its locations.
 - `refresh_document` keeps the connector of a document.
 - `advise_context` returns the recommended models in the same form with and without documents.
 

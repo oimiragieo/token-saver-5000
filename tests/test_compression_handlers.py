@@ -1524,6 +1524,31 @@ async def test_search_code_requires_a_path_validator():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "found, expected",
+    [
+        ({"error": "regex parse error"}, {"status": "error", "error": "regex parse error"}),
+        ({}, {"status": "success", "total_matches": 0, "overflow": False}),
+        (
+            {"matches": [{"file": "a.py"}], "total_matches": 1, "overflow": True},
+            {"status": "success", "total_matches": 1, "overflow": True},
+        ),
+    ],
+)
+async def test_search_code_separates_failures_from_searches_without_matches(found, expected):
+    from src.tensor_grep_integration import CodeSearchResult
+
+    context = {"path_validator": SimpleNamespace(validate=str)}
+    with (
+        patch("src.tensor_grep_integration.is_available", return_value=True),
+        patch("src.tensor_grep_integration.code_search", return_value=CodeSearchResult(**found)),
+    ):
+        result = json.loads(await ch.handle_search_code(context, {"pattern": "x"}))
+    assert {key: result.get(key) for key in expected} == expected
+    assert ("total_matches" in result) == (expected["status"] == "success")
+
+
+@pytest.mark.asyncio
 async def test_a_present_validator_still_admits_an_in_tree_directory():
     """A directory inside the allowed tree is accepted.
 

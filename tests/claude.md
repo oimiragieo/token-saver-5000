@@ -922,6 +922,7 @@ Tests for the cli_benchmark package. They make no API calls.
 | `class` | `TestAggregateRepeats` |
 | `class` | `TestProjectScaffold` |
 | `class` | `TestRunBenchmarkDryRun` |
+| `def` | `test_compressed_size_is_counted_in_tokens_like_the_original` |
 
 #### `test_cli_output_filters.py`
 
@@ -939,6 +940,7 @@ The output filters keep every problem that a command reports.
 | `def` | `test_git_status_shows_conflicts_and_untracked_files` |
 | `def` | `test_git_diff_counts_every_change` |
 | `def` | `test_lint_output_keeps_all_rules_locations_and_other_lines` |
+| `def` | `test_lint_output_shows_each_message_of_a_rule` |
 | `def` | `test_text_with_slashes_is_not_a_tree` |
 | `def` | `test_tree_keeps_the_directories` |
 | `def` | `test_docker_output_keeps_the_status_and_following_logs` |
@@ -1247,6 +1249,7 @@ Tests for the MCP handlers of the compression tools.
 | `async def` | `test_search_code_rejects_out_of_tree_directory` |
 | `async def` | `test_compress_codebase_requires_a_path_validator` |
 | `async def` | `test_search_code_requires_a_path_validator` |
+| `async def` | `test_search_code_separates_failures_from_searches_without_matches` |
 | `async def` | `test_a_present_validator_still_admits_an_in_tree_directory` |
 
 #### `test_compression_pipeline.py`
@@ -2570,6 +2573,11 @@ The installer writes files that clients read and leaves everything else as it wa
 | `def` | `test_python_3_10_gets_no_option_that_it_does_not_know` |
 | `def` | `test_agent_option_uses_the_given_file` |
 | `def` | `test_agent_option_refuses_a_server_key` |
+| `def` | `test_settings_of_the_user_survive_a_second_installation` |
+| `def` | `test_uninstall_removes_the_entry_from_a_linked_file` |
+| `def` | `_printed_config` |
+| `def` | `test_printed_configuration_is_the_one_that_would_be_written` |
+| `def` | `test_printed_configuration_for_codex_is_its_toml_entry` |
 
 #### `test_integration_workflows.py`
 
@@ -3696,6 +3704,8 @@ Tests for ResponseInterceptor, SchemaCompressor, ToolIndex, ProxyServer and Prox
 | `class` | `TestProxyServer` |
 | `def` | `test_the_tool_count_leaves_out_blocked_tools` |
 | `def` | `test_a_call_through_invoke_tool_is_counted_once` |
+| `def` | `test_savings_are_counted_in_tokens_and_not_estimated_from_characters` |
+| `def` | `test_a_result_that_would_not_need_fewer_tokens_is_unchanged` |
 
 #### `test_proxy_fidelity.py`
 
@@ -3711,7 +3721,10 @@ The proxy returns tool results unchanged in meaning and starts any upstream comm
 | `def` | `test_ordinary_text_with_a_rule_is_not_mistaken_for_a_dictionary` |
 | `def` | `test_tool_list_without_schema_compression_hides_refused_tools` |
 | `class` | `TestCommandLine` |
+| `def` | `_call_through_proxy` |
 | `def` | `test_proxy_forwards_environment_and_ends_slow_calls` |
+| `def` | `test_calls_after_the_end_of_the_upstream_server_explain_the_problem` |
+| `def` | `test_summary_covers_only_the_current_session` |
 
 #### `test_proxy_read_guard.py`
 

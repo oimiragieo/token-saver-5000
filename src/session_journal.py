@@ -223,8 +223,8 @@ class SessionJournal:
             if event.event_type == "expansion_debit":
                 summary.total_tokens_saved -= record["expanded_tokens"]
             else:
-                summary.total_tokens_saved += max(
-                    0, record["original_tokens"] - record["compressed_tokens"]
+                summary.total_tokens_saved += (
+                    record["original_tokens"] - record["compressed_tokens"]
                 )
         return summary
 

@@ -328,6 +328,7 @@ Filters for the output of test runners, package managers, linters, Git, Docker a
 | `def` | `_take_entry` |
 | `def` | `filter_install_output` |
 | `def` | `filter_lint_output` |
+| `def` | `_list_places` |
 | `def` | `_json_lint_issues` |
 | `def` | `filter_git_diff` |
 | `def` | `_describe_file` |
@@ -1021,12 +1022,14 @@ Add the MCP server to the configuration of a client, remove it or print the conf
 | `def` | `_install_agents_md` |
 | `def` | `_uninstall_agents_md` |
 | `def` | `codex_registration` |
+| `def` | `_vscode_server_config` |
 | `def` | `install_agent_config` |
 | `def` | `uninstall_agent_config` |
 | `def` | `inspect_all_agents` |
 | `def` | `build_arg_parser` |
 | `def` | `_format_all_agents_report` |
 | `def` | `main` |
+| `def` | `_print_config` |
 | `def` | `_run` |
 
 #### `media_metadata.py`
@@ -1070,6 +1073,7 @@ Reversible shortening of repetitive text, inspired by arXiv 2506.00307.
 |------|------|
 | `class` | `MetaTokenEntry` |
 | `class` | `MetaTokenResult` |
+| `def` | `_saved_words` |
 | `class` | `MetaTokenCompressor` |
 
 #### `metrics.py`

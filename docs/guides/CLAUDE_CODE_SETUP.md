@@ -25,7 +25,7 @@ This page explains how to connect Claude Code to the server and how to make it u
 
 5. Try the [sample document](../getting-started/GETTING_STARTED.md#retrieve-a-source-passage).
 
-To see the entry without writing a file, run `token-saver-install-mcp --project-config --print-config`. To remove it, run `gotcontext-setup --uninstall --project`.
+To see the entry without writing a file, run `token-saver-install-mcp --project-config --print-config`. Use `--portable-project-config` for the shared form. To remove the entry, run `gotcontext-setup --uninstall --project`.
 
 ### Settings
 
@@ -45,6 +45,8 @@ Add an `env` object to the entry for the settings of the server:
   }
 }
 ```
+
+When you run the setup command again, it keeps these settings.
 
 | Setting | Use |
 | --- | --- |

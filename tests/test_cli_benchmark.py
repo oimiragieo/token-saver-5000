@@ -897,3 +897,15 @@ class TestRunBenchmarkDryRun:
             dry_run=True,
         )
         assert {r.provider for r in report.results} == {"claude", "gemini"}
+
+
+def test_compressed_size_is_counted_in_tokens_like_the_original():
+    """Counting the words of the refined text would report a ratio that is much too high."""
+    from src.cli_benchmark.compressor import compress_text
+    from src.token_estimation import TokenEstimator
+
+    count_tokens = TokenEstimator().count_tokens
+    text = (Path(__file__).parents[1] / "docs/reference/TOKEN_ECONOMY.md").read_text("utf-8")
+    result = compress_text(text, refine=True)
+    assert result.original_tokens == count_tokens(text)
+    assert result.compressed_tokens == count_tokens(result.compressed_text)
