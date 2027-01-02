@@ -6,6 +6,7 @@ The handlers come from ``registry``, which also provides the schemas for ``setup
 import difflib
 from typing import Any
 
+from ...identity_scope import SCOPE_FIELDS, SCOPE_PREFIX, display_file_id, scope_matches
 from ...structured_logging import get_logger
 from ._profile import _normalize_tool_profile
 from .registry import get_registered_tool, registered_tool_names
@@ -53,6 +54,16 @@ async def route_tool_call(
             },
             indent=2,
         )
+
+    for field in ("file_id", "doc_id"):
+        value = args.get(field)
+        if (
+            isinstance(value, str)
+            and value.startswith(SCOPE_PREFIX)
+            and not scope_matches(value, **{name: args.get(name) for name in SCOPE_FIELDS})
+        ):
+            # The caller has passed the internal identifier of a document in another scope.
+            raise ValueError(f"Document '{display_file_id(value)}' not found")
 
     handler = registered.handler
     handler_module = getattr(handler, "__module__", "unknown")

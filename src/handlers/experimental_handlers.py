@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import TYPE_CHECKING, Any
+from src.handlers.bundle_handlers import evidence_store
 from src.identity_scope import compose_scoped_file_id
 from src.node_identity import extract_file_id_from_node
 
@@ -218,7 +219,7 @@ async def handle_scar_get_stats(context: HandlerContext, args: dict[str, Any]) -
     """
     try:
         pytorch_available = False
-        pytorch_version = None
+        pytorch_version: str | None = None
         try:
             import torch
 
@@ -227,7 +228,7 @@ async def handle_scar_get_stats(context: HandlerContext, args: dict[str, Any]) -
         except ImportError:
             pass
 
-        stats = {
+        stats: dict[str, Any] = {
             "pytorch_available": pytorch_available,
             "pytorch_version": pytorch_version,
             "model_trained": False,
@@ -342,14 +343,7 @@ def _get_reward_calculator():
     return CompressionRewardCalculator()
 
 
-def _get_evidence_store():
-    """Return the shared EvidenceStore."""
-    from src.evidence_bundle import get_evidence_store
-
-    return get_evidence_store()
-
-
-def _get_experience_synthesizer(seed: int = None):
+def _get_experience_synthesizer(seed: int | None = None):
     """Return an ExperienceSynthesizer."""
     from src.experience_synthesis import ExperienceSynthesizer
 
@@ -463,14 +457,14 @@ async def handle_get_evidence_stats(context: HandlerContext, args: dict[str, Any
     """Return statistics of the evidence store and check its hash chain.
 
     Args:
-        context: Not used
+        context: Can contain a store in "evidence_store"
         args: Not used
 
     Returns:
         JSON with the number of bundles, the operations and the state of the chain
     """
     try:
-        store = _get_evidence_store()
+        store = evidence_store(context)
 
         stats = store.get_statistics()
         chain_valid, chain_errors = store.verify_chain()

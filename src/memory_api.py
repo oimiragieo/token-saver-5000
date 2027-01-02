@@ -16,13 +16,14 @@ from difflib import SequenceMatcher
 from threading import RLock
 from typing import Any
 
+from .account_registry import AccountObjects
 from .bounded_registry import BoundedDict
 from .constants import MAX_MEMORY_ENTRIES
+from .identity_scope import SCOPE_FIELDS
 from .memory_classifier import classify_insight
 from .personalization import build_user_profile, summarize_user_memories
 
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
-_SCOPE_FIELDS = ("workspace_id", "user_id", "agent_id", "session_id")
 
 
 def _utc_now() -> str:
@@ -59,7 +60,7 @@ def _scope_matches(
     )
 
     if not any(requested.values()):
-        return not any(getattr(entry, field) for field in _SCOPE_FIELDS)
+        return not any(getattr(entry, field) for field in SCOPE_FIELDS)
 
     for scope_field, value in requested.items():
         if value is not None and getattr(entry, scope_field) != value:
@@ -112,7 +113,7 @@ class MemoryAPI:
     Without a scope field, only memories without a scope are used.
     """
 
-    _instance: MemoryAPI | None = None
+    _instances: AccountObjects[MemoryAPI]
 
     def __init__(self, max_entries: int = MAX_MEMORY_ENTRIES):
         self._lock = RLock()
@@ -121,13 +122,12 @@ class MemoryAPI:
 
     @classmethod
     def get_api(cls) -> MemoryAPI:
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+        """Return the store of the current account."""
+        return cls._instances.get()
 
     @classmethod
     def reset_singleton(cls) -> None:
-        cls._instance = None
+        cls._instances.clear()
 
     def add_memory(
         self,
@@ -279,3 +279,6 @@ class MemoryAPI:
             session_id=session_id,
         )
         return build_user_profile(memories, user_id)
+
+
+MemoryAPI._instances = AccountObjects(MemoryAPI)

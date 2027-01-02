@@ -550,14 +550,10 @@ class TeeStore:
 
 def get_default_tee_dir() -> str:
     """Return the directory of the files. Each account of the HTTP server has its own."""
-    from .account_registry import account_digest, registry_account
+    from .account_registry import account_directory
     from .data_dir import data_path
 
-    base = str(data_path("tee"))
-    owner = registry_account.get()
-    if owner is None:
-        return base
-    return os.path.join(base, "accounts", account_digest(owner))
+    return str(account_directory(data_path("tee")))
 
 
 def create_tee_store(

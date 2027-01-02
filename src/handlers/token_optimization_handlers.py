@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from ..token_estimation import TokenEstimator
-from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
+from ..account_registry import AccountMapping, account_directory, account_scope
 from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
@@ -40,11 +41,9 @@ def _get_journal(session_id: str) -> Any:
     from ..session_journal import SessionJournal, default_journal_dir
 
     if session_id not in _session_journals:
-        owner = registry_account.get()
-        storage_dir = None
-        if owner is not None:
-            storage_dir = default_journal_dir() / "accounts" / account_digest(owner)
-        _session_journals[session_id] = SessionJournal(session_id, storage_dir=storage_dir)
+        _session_journals[session_id] = SessionJournal(
+            session_id, storage_dir=account_directory(default_journal_dir())
+        )
     return _session_journals[session_id]
 
 
@@ -58,7 +57,7 @@ def get_profile_manager() -> ProfileManager:
     return _profile_manager
 
 
-def selected_profile(context: dict[str, Any], args: dict[str, Any]) -> CompressionProfile | None:
+def selected_profile(context: Mapping[str, Any], args: dict[str, Any]) -> CompressionProfile | None:
     """Return the compression profile that the session of a tool call has set, or None."""
     with account_scope(context):
         return _profile_manager.selected_profile(args.get("session_id") or "default")

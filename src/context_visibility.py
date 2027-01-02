@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Callable
 
+from .account_registry import AccountMapping, AccountObjects
 from .bounded_registry import BoundedDict
 from .constants import MAX_SAVINGS_TRACKERS
 from .savings_tracker import SavingsTracker
@@ -59,7 +60,7 @@ def format_hidden_handle(handle: ContextHandle) -> str:
 
 
 class ContextVisibilityManager:
-    """Register tool outputs, and hide or restore them per workspace and session."""
+    """Register tool outputs, and hide or restore them per account, workspace and session."""
 
     def __init__(
         self,
@@ -67,13 +68,21 @@ class ContextVisibilityManager:
         token_estimator: TokenEstimator | None = None,
         savings_tracker_factory: Callable[[str], SavingsTracker] | None = None,
     ) -> None:
-        self._tee_store = tee_store if tee_store is not None else TeeStore(mode=TEE_MODE_ALWAYS)
+        self._tee_stores: AccountObjects[TeeStore] = AccountObjects(
+            lambda: tee_store if tee_store is not None else TeeStore(mode=TEE_MODE_ALWAYS)
+        )
         self._estimator = token_estimator or TokenEstimator()
         self._tracker_factory = savings_tracker_factory
-        self._trackers: dict[_Scope, SavingsTracker] = BoundedDict(MAX_SAVINGS_TRACKERS)
-        self._handles: dict[_ScopedKey, ContextHandle] = {}
-        self._originals: dict[_ScopedKey, str] = {}
-        self._tee_ids: dict[_ScopedKey, str] = {}
+        self._trackers: AccountMapping[_Scope, SavingsTracker] = AccountMapping(
+            lambda: BoundedDict(MAX_SAVINGS_TRACKERS)
+        )
+        self._handles: AccountMapping[_ScopedKey, ContextHandle] = AccountMapping()
+        self._originals: AccountMapping[_ScopedKey, str] = AccountMapping()
+        self._tee_ids: AccountMapping[_ScopedKey, str] = AccountMapping()
+
+    @property
+    def _tee_store(self) -> TeeStore:
+        return self._tee_stores.get()
 
     def _get_tracker(self, workspace_id: str, session_id: str) -> SavingsTracker:
         scope = (workspace_id, session_id)

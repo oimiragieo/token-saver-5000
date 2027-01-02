@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from .account_registry import account_digest, registry_account
+from .account_registry import account_directory
 from .atomic_io import read_json
 from .persistence_files import PERSISTENCE_FORMAT_VERSION, ConfinedFiles
 from .persistence_messages import deserialize_message, serialize_message
@@ -29,12 +29,9 @@ class AFMHistoryFiles(ConfinedFiles):
 
     def _afm_storage_dir(self) -> Path:
         """Return the directory of the AFM files. Each account has its own directory."""
-        owner = registry_account.get()
-        if owner is None:
-            return self.afm_dir
-        acct_dir = self.afm_dir / "accounts" / account_digest(owner)
-        acct_dir.mkdir(parents=True, exist_ok=True)
-        return acct_dir
+        directory = account_directory(self.afm_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
 
     def save_afm_history(
         self,

@@ -10,15 +10,28 @@ from collections.abc import Callable, Mapping, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
+from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, Generic, TypeVar
 
-registry_account = ContextVar("registry_account", default=None)
+K = TypeVar("K")
+V = TypeVar("V")
+
+registry_account: ContextVar[Any] = ContextVar("registry_account", default=None)
 
 
 def account_digest(owner: Any) -> str:
     """Return the SHA-256 digest of an account key, for use in file names."""
     return hashlib.sha256(f"{type(owner).__qualname__}:{owner!r}".encode()).hexdigest()
+
+
+def account_directory(base: Path) -> Path:
+    """Return the directory of the current account below ``base``, or ``base`` without an account.
+
+    The directory name is a digest, so an account key cannot lead out of ``base``.
+    """
+    owner = registry_account.get()
+    return base if owner is None else base / "accounts" / account_digest(owner)
 
 
 @contextmanager
@@ -37,7 +50,37 @@ def account_scope(context: Mapping[str, Any] | None):
         yield
 
 
-class AccountMapping(MutableMapping):
+class AccountObjects(Generic[V]):
+    """One object for each account, for stores that the whole process shares.
+
+    ``factory`` creates the object when an account needs it for the first time. When there are more
+    than ``max_accounts`` objects, the least recently used one is removed.
+    """
+
+    def __init__(self, factory: Callable[[], V], *, max_accounts: int = 10_000):
+        self._factory = factory
+        self._max_accounts = max_accounts
+        self._objects: OrderedDict[Any, V] = OrderedDict()
+        self._lock = RLock()
+
+    def get(self) -> V:
+        """Return the object of the current account."""
+        owner = registry_account.get()
+        with self._lock:
+            if owner not in self._objects:
+                self._objects[owner] = self._factory()
+                if len(self._objects) > self._max_accounts:
+                    self._objects.popitem(last=False)
+            self._objects.move_to_end(owner)
+            return self._objects[owner]
+
+    def clear(self) -> None:
+        """Remove the objects of all accounts."""
+        with self._lock:
+            self._objects.clear()
+
+
+class AccountMapping(MutableMapping[K, V]):
     """Mapping with a separate store for each account.
 
     Every operation uses the store of the current ``registry_account``. ``store_factory`` creates
@@ -47,7 +90,7 @@ class AccountMapping(MutableMapping):
 
     def __init__(
         self,
-        store_factory: Callable[[], MutableMapping] = dict,
+        store_factory: Callable[[], MutableMapping[K, V]] = dict,
         *,
         max_accounts: int = 10_000,
     ):
@@ -57,7 +100,7 @@ class AccountMapping(MutableMapping):
             raise ValueError("max_accounts must be >= 1")
         self._store_factory = store_factory
         self._max_accounts = max_accounts
-        self._accounts: OrderedDict[Any, MutableMapping] = OrderedDict()
+        self._accounts: OrderedDict[Any, MutableMapping[K, V]] = OrderedDict()
         self._lock = RLock()
 
     def __getitem__(self, key):

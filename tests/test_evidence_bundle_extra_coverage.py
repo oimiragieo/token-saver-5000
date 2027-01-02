@@ -118,6 +118,16 @@ class TestEvidenceBundle_boost4b:
         assert len(result) == 1
         assert result[0].timestamp == 200.0
 
+    def test_time_range_without_limits_is_a_copy(self):
+        from src.evidence_bundle import EvidenceStore
+
+        store = EvidenceStore()
+        store._bundles.append(MagicMock(timestamp=100.0))
+
+        store.get_by_time_range().clear()
+
+        assert len(store.get_by_time_range()) == 1
+
     def test_store_save_and_load(self, tmp_path):
         from src.evidence_bundle import EvidenceStore
 

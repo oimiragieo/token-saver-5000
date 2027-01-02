@@ -22,6 +22,7 @@ _FIELD_TOKENS = (
     ("agent_id", "a"),
     ("session_id", "s"),
 )
+SCOPE_FIELDS = tuple(field for field, _ in _FIELD_TOKENS)
 _STRICT_PERCENT_RE = re.compile(r"\A(?:[^%]|%[0-9A-Fa-f]{2})+\Z")
 
 

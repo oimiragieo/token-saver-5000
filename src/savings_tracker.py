@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .account_registry import account_digest, registry_account
+from .account_registry import account_directory
 from .cli_benchmark.pricing import PRO_PLAN_PRICE, get_model_rates
 
 logger = logging.getLogger("semantic-modulator")
@@ -102,12 +102,10 @@ class SavingsTracker:
         try:
             from .session_journal import SessionJournal, default_journal_dir
 
-            owner = registry_account.get()
-            storage_dir = self._storage_dir
-            if owner is not None:
-                base_dir = Path(storage_dir) if storage_dir is not None else default_journal_dir()
-                storage_dir = base_dir / "accounts" / account_digest(owner)
-            self._journal = SessionJournal(self._session_id, storage_dir=storage_dir)
+            base_dir = Path(self._storage_dir) if self._storage_dir else default_journal_dir()
+            self._journal = SessionJournal(
+                self._session_id, storage_dir=account_directory(base_dir)
+            )
         except Exception as exc:
             logger.warning(
                 f"The savings journal cannot be opened. Savings are kept in memory only: {exc}"

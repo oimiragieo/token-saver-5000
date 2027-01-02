@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from .account_registry import AccountObjects
 from .media_metadata import inspect_media_path, summarize_payload_bytes
 from .multimodal_compressor import MultiModalCompressor
 
@@ -32,13 +33,13 @@ class MultimodalProjectRecord:
 
 
 class MultimodalIngestionService:
-    """Shared store of multimodal documents, which are kept only while the process runs.
+    """Store of multimodal documents, which are kept only while the process runs.
 
     The image model is not loaded, so images themselves cannot be found. Their captions and OCR
     texts are stored as text.
     """
 
-    _instance: MultimodalIngestionService | None = None
+    _instances: AccountObjects[MultimodalIngestionService]
 
     def __init__(self):
         self._lock = RLock()
@@ -49,13 +50,12 @@ class MultimodalIngestionService:
 
     @classmethod
     def get_service(cls) -> MultimodalIngestionService:
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+        """Return the store of the current account."""
+        return cls._instances.get()
 
     @classmethod
     def reset_singleton(cls) -> None:
-        cls._instance = None
+        cls._instances.clear()
 
     def ingest(
         self, doc_id: str, content_items: list[dict[str, Any]], manifest: list[dict[str, Any]]
@@ -119,6 +119,9 @@ class MultimodalIngestionService:
             if doc_id not in self._projects:
                 raise ValueError(f"Multimodal project '{doc_id}' not found")
             return self._projects[doc_id].to_dict()
+
+
+MultimodalIngestionService._instances = AccountObjects(MultimodalIngestionService)
 
 
 def build_multimodal_request(

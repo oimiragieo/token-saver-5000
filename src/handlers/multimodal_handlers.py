@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..account_registry import account_scope
 from ..identity_scope import compose_scoped_file_id
 from ..multimodal_ingestion import (
     MultimodalIngestionService,
@@ -15,7 +16,8 @@ from ..multimodal_ingestion import (
 
 
 def _service(context: dict[str, Any]) -> MultimodalIngestionService:
-    return context.get("multimodal_ingestion") or MultimodalIngestionService.get_service()
+    with account_scope(context):
+        return context.get("multimodal_ingestion") or MultimodalIngestionService.get_service()
 
 
 def _scoped_doc_id(args: dict[str, Any]) -> str:

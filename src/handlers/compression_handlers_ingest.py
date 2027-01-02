@@ -234,11 +234,11 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     """
     try:
         await RATE_LIMITERS["ingest"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for document ingestion. Retry in a moment.\n"
             "RATE_LIMIT_INGEST sets the number of operations per second."
-        )
+        ) from error
 
     text, source_url = await _ingest_source(args)
     file_id = args["file_id"]
@@ -332,11 +332,10 @@ async def handle_get_stats(context: HandlerContext, args: dict[str, Any]) -> str
     )
 
     if file_id:
-        display_stats_file_id = file_id or display_file_id(scoped_file_id)
         scope_label = _scope_label(scoped_file_id or file_id)
         scope_line = f"Scope: {scope_label}\n\n" if scope_label else ""
         result = f"""
-[STATS] Document Statistics: {display_stats_file_id}
+[STATS] Document Statistics: {file_id}
 
 {scope_line}Total nodes: {stats['total_nodes']}
 Total edges: {stats['total_edges']}
@@ -527,7 +526,8 @@ Tip: Use list_documents() to see all documents.
                 compressor.purge_document_caches(scoped_file_id)
 
         context["retrieval_history"].pop(scoped_file_id, None)
-        bundles = context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
+        with account_scope(context):
+            bundles = context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
         bundles_deleted = bundles.forget_document(scoped_file_id)
         with account_scope(context):
             for store in ("_temporal_graph", "_access_tracker", "_compression_replay"):

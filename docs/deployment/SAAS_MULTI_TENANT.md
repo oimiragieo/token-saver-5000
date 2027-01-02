@@ -29,6 +29,15 @@ The fields prevent accidental mixing. They do not enforce access rights, because
 
 Some features have no scope or are shared by the whole process. Dialogue memory has one history for the whole server, and connector feeds are visible to every caller. Check the [data that is kept in memory](../guides/MCP_TOOLS_GUIDE.md#data-that-is-kept-in-memory) before you use these features for several people.
 
+## Programs that call the tools directly
+
+A Python program can pass its own context to `route_tool_call` instead of running the server. To serve several accounts in one process, the program must do two things for every call:
+
+- Set `_registry_account` in the context to the authenticated account. Every store that the process shares then has separate data for each account: memories, handoff bundles, evidence, multimodal documents, hidden tool outputs, templates, datasets, connector feeds, experiments, savings and journals.
+- Supply a separate `compressor`, `persistence`, `version_manager` and `sync_manager` for each account, because documents are kept in these objects.
+
+The server itself does not set an account.
+
 ## Request routing
 
 Place a gateway in front of the servers. It performs these steps for every request:

@@ -182,7 +182,7 @@ class TestExperimentalHandlers:
 
         ctx = _make_mock_context()
         with patch(
-            "src.handlers.experimental_handlers._get_evidence_store", side_effect=Exception("boom")
+            "src.handlers.experimental_handlers.evidence_store", side_effect=Exception("boom")
         ):
             result = await handle_get_evidence_stats(ctx, {})
             parsed = json.loads(result)

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
+from ..account_registry import account_scope
 from ..bundle_distiller import distill_handoff_bundle
-from ..evidence_bundle import get_evidence_store
+from ..evidence_bundle import EvidenceStore, get_evidence_store
 from ..identity_scope import compose_scoped_file_id, scope_matches
 from ..observability import get_observability
 from ..structured_bundles import HandoffBundleRegistry
@@ -26,7 +28,17 @@ def _scoped_file_id(file_id: str, args: dict[str, Any]) -> str:
 
 
 def _registry(context: dict[str, Any]) -> HandoffBundleRegistry:
-    return context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
+    with account_scope(context):
+        return context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
+
+
+def evidence_store(context: Mapping[str, Any]) -> EvidenceStore:
+    """Return the store of the context, or the store of the account."""
+    store = context.get("evidence_store")
+    if store is not None:  # An empty store is false.
+        return store
+    with account_scope(context):
+        return get_evidence_store()
 
 
 def get_bundle_output_fields() -> list[str]:
@@ -65,8 +77,7 @@ async def handle_create_handoff_bundle(context: dict[str, Any], args: dict[str, 
             bundle_id=args.get("bundle_id"),
             created_at=args.get("created_at"),
         )
-        evidence_store = context.get("evidence_store") or get_evidence_store()
-        evidence_store.append(payload["evidence_bundle"])
+        evidence_store(context).append(payload["evidence_bundle"])
         bundle = _registry(context).create_bundle(
             bundle_id=args.get("bundle_id"),
             scoped_doc_id=scoped_file_id,

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from src.account_registry import AccountObjects
 from src.atomic_io import write_json
 from src.constants import MAX_EVIDENCE_BUNDLES
 from src.evidence_types import (
@@ -289,11 +290,12 @@ class EvidenceStore:
                 errors.append(f"Bundle {i} ({bundle.bundle_id}): hash mismatch")
 
             if i > 0:
-                expected_prev = self._bundles[i - 1].bundle_hash
-                if bundle.previous_bundle_hash != expected_prev:
+                expected = str(self._bundles[i - 1].bundle_hash)
+                actual = str(bundle.previous_bundle_hash)
+                if actual != expected:
                     errors.append(
                         f"Bundle {i} ({bundle.bundle_id}): chain link broken "
-                        f"(expected {expected_prev[:16]}..., got {bundle.previous_bundle_hash[:16] if bundle.previous_bundle_hash else 'None'}...)"
+                        f"(expected {expected[:16]}..., got {actual[:16]}...)"
                     )
 
         self._chain_valid = len(errors) == 0
@@ -307,7 +309,7 @@ class EvidenceStore:
         self, start_time: float | None = None, end_time: float | None = None
     ) -> list[EvidenceBundle]:
         """Return the bundles between two Unix timestamps. Both limits are inclusive."""
-        result = self._bundles
+        result = list(self._bundles)
         if start_time is not None:
             result = [b for b in result if b.timestamp >= start_time]
         if end_time is not None:
@@ -410,18 +412,14 @@ class EvidenceStore:
             self._storage_path.unlink()
 
 
-_global_store: EvidenceStore | None = None
+_stores: AccountObjects[EvidenceStore] = AccountObjects(EvidenceStore)
 
 
-def get_evidence_store(storage_path: Path | None = None) -> EvidenceStore:
-    """Return the shared store. ``storage_path`` is used only by the first call."""
-    global _global_store
-    if _global_store is None:
-        _global_store = EvidenceStore(storage_path)
-    return _global_store
+def get_evidence_store() -> EvidenceStore:
+    """Return the store of the current account, which is kept in memory only."""
+    return _stores.get()
 
 
 def reset_evidence_store() -> None:
-    """Discard the shared store, so that the next call creates a new one. Used by tests."""
-    global _global_store
-    _global_store = None
+    """Discard the stores of all accounts. Used by tests."""
+    _stores.clear()
