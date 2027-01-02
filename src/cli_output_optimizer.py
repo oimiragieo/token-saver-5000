@@ -48,6 +48,7 @@ from .cli_generic_cleanup import (
     _strip_progress_noise_lines,
 )
 from .cli_output_filters import (
+    PYTEST_PASSED_RE,
     filter_docker_tables,
     filter_git_diff,
     filter_git_status,
@@ -387,7 +388,9 @@ class CLIOutputOptimizer:
             "CONTAINER" in text or "IMAGE" in text or "REPOSITORY" in text
         ) and _DETECT_DOCKER_RE.search(text):
             return "docker_output"
-        if ("PASSED" in text or "FAILED" in text) and _DETECT_TEST_PAIR_RE.search(text):
+        if ("PASSED" in text or "FAILED" in text) and (
+            _DETECT_TEST_PAIR_RE.search(text) or len(PYTEST_PASSED_RE.findall(text)) >= 3
+        ):
             return "test_output"
         if (
             (not text.isascii() or "passed" in text.lower() or "failed" in text.lower())

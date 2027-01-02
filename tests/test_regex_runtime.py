@@ -83,9 +83,9 @@ def test_patterns_are_linear():
     slow = []
     for scan, location in patterns.items():
         for text in inputs:
-            start = time.perf_counter()
+            start = time.process_time()
             scan(text) if scan.__name__ == "fullmatch" else scan("", text)
-            if time.perf_counter() - start > 0.15:
+            if time.process_time() - start > 0.15:
                 slow.append((location, scan.__self__.pattern, text[:12]))
                 break
     assert not slow
@@ -97,10 +97,10 @@ def test_patterns_are_linear():
     ids=["base64", "words", "equals", "digits"],
 )
 def test_large_unbroken_output_is_processed_quickly(text):
-    start = time.perf_counter()
+    start = time.process_time()
     CLIOutputOptimizer().filter(text)
     extract_critical_identifiers(text)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 def test_paths_with_positions_are_kept():

@@ -412,3 +412,20 @@ def test_long_lines_are_processed_quickly(text):
     for hint in (None, "test_output", "lint_output", "tree_output", "git_status", "install_output"):
         _filter(text, hint)
     assert time.perf_counter() - start < 3
+
+
+def test_passed_tests_without_a_summary_are_counted():
+    text = "\n".join(f"PASSED tests/test_mod_{i}.py::test_ok" for i in range(40))
+    result = CLIOutputOptimizer().filter(text, command_hint="pytest")
+    assert (result.command_detected, result.filtered_text) == ("test_output", "40 passed")
+
+
+def test_a_failure_with_details_is_listed_once():
+    text = (
+        "tests/test_a.py::TestA::test_one FAILED\ntests/test_a.py::test_two FAILED\n"
+        "=== FAILURES ===\n___ TestA.test_one ___\nE   assert 2 == 1\n"
+        "=== 2 failed in 0.23s ==="
+    )
+    result = CLIOutputOptimizer().filter(text, command_hint="test_output").filtered_text
+    assert result.count("test_one") == 1
+    assert "tests/test_a.py::test_two FAILED" in result

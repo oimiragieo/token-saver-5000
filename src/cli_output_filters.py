@@ -27,6 +27,7 @@ _PYTEST_NAME_RE = re.compile(r"^_+ (.*[^_ ].*) _+$")
 _PYTEST_LOCATION_RE = re.compile(r"^\S+:\d+: ")
 _PYTEST_ENTRY_RE = re.compile(r"^(?:FAILED|ERROR) ([^\s:]+\.\w+(?:::.*?)?)(?: - .*)?$")
 _PYTEST_VERBOSE_RE = re.compile(r"^(\S+::.+?) (?:FAILED|ERROR)\b")
+PYTEST_PASSED_RE = re.compile(r"^(?:PASSED \S+::|\S+::.+? PASSED\b)", re.MULTILINE)
 _TEST_COUNT_RE = re.compile(
     r"\d\s+(?:passed|failed)\b|^Ran \d+ tests?\b|^(?:ok|FAIL)\s+\S+\s+(?:\(cached\)|[\d.]+s)",
     re.IGNORECASE,
@@ -77,16 +78,22 @@ def filter_test_output(text: str) -> str:
     result += shorten(titles + entries, "failures") + shorten(unnamed, "failures")
 
     shown = "\n".join(result)
+    names = {failure["name"] for failure in failures}
     counts = [line for line in other if _TEST_COUNT_RE.search(line)]
     rest = []
     for line in other:
         verbose = _PYTEST_VERBOSE_RE.match(line)
-        if not (verbose and verbose.group(1) in shown):
-            rest.append(line)
+        if verbose:
+            node = verbose.group(1)
+            if node in shown or node.partition("::")[2].replace("::", ".") in names:
+                continue
+        rest.append(line)
     # The counts are at the end and do not reduce the number of problems that are shown.
     counted = set(counts)
     result += missing_problems((line for line in rest if line not in counted), result)
     result += counts[-10:]
+    if not counts and (passed := len(PYTEST_PASSED_RE.findall(text))):
+        result.append(f"{passed} passed")
     return "\n".join(result) if result else text
 
 

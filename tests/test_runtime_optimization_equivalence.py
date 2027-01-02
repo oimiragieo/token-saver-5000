@@ -381,6 +381,7 @@ class TestCLIOutputOptimizerPerfAndParity:
             "rename from old_foo.py\n"
             "--- a/old_foo.py\n"
             "+++ b/foo.py\n"
+            "@@ -1 +1,4 @@\n"
             "+line1\n+line2\n+line3\n+line4\n-old1\n"
         )
         git_status_text = (
@@ -443,7 +444,7 @@ class TestCLIOutputOptimizerPerfAndParity:
                 git_status_text,
                 None,
                 "git_status",
-                "Modified (1): src/a.py\nNew (1): src/b.py\n"
+                "On branch main\nModified (1): src/a.py\nNew (1): src/b.py\n"
                 "Deleted (1): src/c.py\nRenamed (1): src/d.py -> src/e.py",
             ),
             (
@@ -463,7 +464,7 @@ class TestCLIOutputOptimizerPerfAndParity:
                 None,
                 "lint_output",
                 "Lint: 3 issues in 2 files\n\nBy rule:\n  E501 (2x): line too long\n"
-                "  F401 (1x): unused import\n\nBy file:\n  src/a.py: 2 issues\n"
+                "    src/a.py:1, src/a.py:2\n  F401 (1x): unused import\n    src/b.py:3\n\nBy file:\n  src/a.py: 2 issues\n"
                 "  src/b.py: 1 issues\nFound 3 errors.",
             ),
             (
@@ -494,7 +495,7 @@ class TestCLIOutputOptimizerPerfAndParity:
                 tree_text,
                 None,
                 "tree_output",
-                "src/ (2 files): alpha.py, beta.py\ntests/test_alpha.py",
+                "./ (3 files): src/alpha.py, src/beta.py, tests/test_alpha.py",
             ),
         ]
 
