@@ -28,7 +28,16 @@ version.
 - Programs that serve several accounts in one process now have separate memories, handoff bundles,
   evidence, multimodal documents and hidden tool outputs for each account. See
   [Programs that call the tools directly](docs/deployment/SAAS_MULTI_TENANT.md#programs-that-call-the-tools-directly).
-- Every tool rejects the internal identifier of a document in another scope.
+  The analysis tools use the documents of the calling account.
+- Every tool rejects the internal identifier of a document in another scope. Names of files,
+  multimodal documents and connector feeds that start with `scope__` are refused.
+- Prompt templates, datasets, experiment runs, playbooks, saved outputs, session settings, savings
+  and journals are separate for each workspace, user and agent. Templates, datasets, experiment runs
+  and playbooks are also separate for each session. Pass the same scope fields to create and to use
+  them. Savings of calls with a workspace, user or agent start at zero after the update, because each
+  scope has its own journal.
+- `search_timeline` and `get_stats` without scope fields use only data without a scope.
+  `manage_context` accepts all scope fields.
 
 ### Fixed
 
@@ -57,6 +66,9 @@ version.
 - Multimodal documents are limited to `MAX_MULTIMODAL_DOCUMENTS` (200) for each account, and a new
   version of a document releases the memory of the previous one.
 - The shutdown of tracing waits for the remaining spans no longer than its `timeout`.
+- Experiment runs have random identifiers instead of numbers.
+- Messages about a missing document contain the name that the client used, and an invalid time is
+  reported with the accepted formats.
 - `check_budget` returns the recorded tokens of each tool in `tokens_by_tool`. The argument
   `tool_name` had no effect.
 - An evidence store in the context is used also while it is empty.

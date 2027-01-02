@@ -325,10 +325,10 @@ class TestScopesAndPersistence:
     @pytest.mark.asyncio
     async def test_manage_context_validation_and_schema(self):
         from src.handlers.mcp_core.schemas_token_optimization import TOKEN_OPTIMIZATION_TOOLS
+        from src.identity_scope import SCOPE_FIELDS
 
         schema = next(t.inputSchema for t in TOKEN_OPTIMIZATION_TOOLS if t.name == "manage_context")
-        assert "user_id" not in schema["properties"]
-        assert "agent_id" not in schema["properties"]
+        assert set(SCOPE_FIELDS) <= set(schema["properties"])
 
         mgr = ContextVisibilityManager()
         mgr.register("k1", "hello world", workspace_id="w1", session_id="s1")
@@ -342,6 +342,7 @@ class TestScopesAndPersistence:
             {"disable": [f"k{i}" for i in range(101)]},
             {"enable": ["k1"], "workspace_id": ""},
             {"enable": ["k1"], "session_id": 42},
+            {"enable": ["k1"], "workspace_id": "w1", "session_id": "s1", "user_id": "another"},
         ]
         for args in bad_cases:
             resp = json.loads(

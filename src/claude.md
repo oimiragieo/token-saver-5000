@@ -20,14 +20,23 @@ _No top-level classes or functions._
 
 #### `account_registry.py`
 
-Separate in-memory registries for each account.
+Separate in-memory registries for each account and scope.
 
 | Kind | Name |
 |------|------|
+| `def` | `full_scope` |
+| `def` | `group_scope` |
+| `def` | `owner_scope` |
+| `def` | `has_own_store` |
+| `def` | `without_scope` |
+| `def` | `shared_store` |
 | `def` | `account_digest` |
 | `def` | `account_directory` |
+| `def` | `scope_directory` |
 | `def` | `account_scope` |
+| `def` | `_log_removed_account` |
 | `class` | `AccountObjects` |
+| `class` | `_ScopedKey` |
 | `class` | `AccountMapping` |
 
 #### `ace_framework.py`
@@ -498,6 +507,7 @@ Default values and limits. Many can be changed with environment variables.
 
 | Kind | Name |
 |------|------|
+| `def` | `get_model_revision` |
 | `def` | `get_semantic_chunk_boundary_threshold` |
 | `def` | `get_evidence_similarity_threshold` |
 | `def` | `search_ranking_from_env` |
@@ -1361,6 +1371,7 @@ Checks of identifiers that callers supply.
 | Kind | Name |
 |------|------|
 | `def` | `validate_scope_value` |
+| `def` | `reserved_prefix_error` |
 | `def` | `validate_safe_storage_id` |
 
 #### `savings_dashboard.py`
@@ -1757,6 +1768,7 @@ Checks of tool arguments that run before the handlers.
 | `def` | `_validate_search` |
 | `def` | `_validate_ingest` |
 | `def` | `_validate_modulate` |
+| `def` | `_validate_multimodal` |
 | `def` | `_validate_delete` |
 | `def` | `_validate_batch_ingest` |
 

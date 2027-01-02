@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .account_registry import account_directory
+from .account_registry import full_scope, scope_directory
 from .data_dir import data_path
 from .memory_api import MemoryAPI
 
@@ -104,7 +104,7 @@ class KnowledgeCompiler:
         output_dir: Path | str | None = None,
     ):
         self._output_dir = (
-            Path(output_dir) if output_dir else account_directory(data_path("compiled"))
+            Path(output_dir) if output_dir else scope_directory(data_path("compiled"), full_scope())
         )
 
     def compile(

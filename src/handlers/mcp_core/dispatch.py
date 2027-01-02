@@ -6,6 +6,7 @@ The handlers come from ``registry``, which also provides the schemas for ``setup
 import difflib
 from typing import Any
 
+from ...account_registry import account_scope, caller_scope
 from ...identity_scope import SCOPE_FIELDS, SCOPE_PREFIX, display_file_id, scope_matches
 from ...structured_logging import get_logger
 from ._profile import _normalize_tool_profile
@@ -72,10 +73,9 @@ async def route_tool_call(
         "tool_routing", tool_name=name, handler_module=handler_module, handler_function=handler_name
     )
 
-    from ...account_registry import registry_account
-
-    token = registry_account.set(context.get("_registry_account"))
+    scope = caller_scope.set(tuple(args.get(field) or None for field in SCOPE_FIELDS))
     try:
-        return await handler(context, args)
+        with account_scope(context):
+            return await handler(context, args)
     finally:
-        registry_account.reset(token)
+        caller_scope.reset(scope)

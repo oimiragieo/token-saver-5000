@@ -4,7 +4,12 @@ import json
 
 import pytest
 
-from src.account_registry import AccountObjects, account_directory, registry_account
+from src.account_registry import (
+    AccountObjects,
+    account_directory,
+    account_scope,
+    registry_account,
+)
 from src.evidence_bundle import EvidenceStore
 from src.handlers.mcp_core.dispatch import route_tool_call
 from src.server import SemanticModulatorServer
@@ -158,3 +163,65 @@ def test_account_directory_does_not_contain_the_account_name(tmp_path, as_accoun
     assert first.parent == account_directory(tmp_path).parent == tmp_path / "accounts"
     assert first != account_directory(tmp_path)
     assert first.name.isalnum()
+
+
+@pytest.mark.asyncio
+async def test_the_dispatcher_uses_the_current_account_without_one_in_the_context(
+    handler_context,
+):
+    async def call_as(account, name, **arguments):
+        with account_scope({"_registry_account": account}):
+            return json.loads(await route_tool_call(name, arguments, handler_context))
+
+    await call_as("owner", "add_memory", text="A private note")
+
+    assert (await call_as("another", "list_memories"))["total_memories"] == 0
+    assert (await call_as("owner", "list_memories"))["total_memories"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("adapt_to_context_window", {"available_tokens": 500}),
+        ("multilevel_encode", {"available_tokens": 500}),
+        (
+            "check_blind_spots",
+            {"ai_response": "The deployment key rotates.", "retrieved_nodes": []},
+        ),
+        ("detect_hallucination", {"ai_response": "The deployment key rotates."}),
+    ],
+)
+async def test_analysis_tools_use_the_documents_of_the_account(
+    tmp_path, monkeypatch, name, arguments
+):
+    monkeypatch.setenv("GOTCONTEXT_DATA_DIR", str(tmp_path))
+    shared, own = (SemanticModulatorServer()._build_context() for _ in range(2))
+    documents = ("compressor", "persistence", "version_manager", "sync_manager")
+    account_context = {**shared, **{key: own[key] for key in documents}}
+    await route_tool_call("ingest_context", {"file_id": "notes", "text": DOCUMENT}, account_context)
+
+    arguments = {"file_id": "notes", **arguments}
+    expected = await route_tool_call(name, arguments, {**account_context, **_detectors(own)})
+    assert await route_tool_call(name, arguments, account_context) == expected
+
+
+def _detectors(context):
+    names = (
+        "context_window_adapter",
+        "multilevel_encoder",
+        "blind_spot_detector",
+        "halo_detector",
+    )
+    return {name: context[name] for name in names}
+
+
+def test_the_removal_of_an_account_is_logged(as_account, caplog):
+    stores = AccountObjects(dict, max_accounts=1)
+    as_account("first")
+    stores.get()["key"] = "value"
+    as_account("second")
+    stores.get()
+
+    assert "account limit of 1" in caplog.text
+    assert "first" not in caplog.text

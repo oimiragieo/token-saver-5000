@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-from src.account_registry import AccountMapping
+from src.account_registry import AccountMapping, group_scope, without_scope
 from src.bounded_registry import BoundedDict
 from src.constants import COMPRESSION_PROFILES, DEFAULT_COMPRESSION_PROFILE, MAX_SAVINGS_TRACKERS
 
@@ -69,10 +69,16 @@ def list_profiles() -> list[str]:
 
 
 class ProfileManager:
-    """Stores the selected profile of each session, separately for each account."""
+    """Stores the selected profile of each session, separately for each account and scope.
+
+    A profile that a session has without a scope also applies to its calls with a scope, unless the
+    scope has its own.
+    """
 
     def __init__(self) -> None:
-        self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+        self._store: AccountMapping = AccountMapping(
+            lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+        )
 
     def set_profile(self, session_id: str, profile_name: str) -> None:
         """Set the profile of a session.
@@ -90,6 +96,9 @@ class ProfileManager:
     def selected_profile(self, session_id: str) -> CompressionProfile | None:
         """Return the profile that was set for a session, or None."""
         name = self._store.get(session_id)
+        if name is None:
+            with without_scope():
+                name = self._store.get(session_id)
         return None if name is None else get_profile(name)
 
 

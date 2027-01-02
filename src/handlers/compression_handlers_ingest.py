@@ -324,11 +324,7 @@ async def handle_get_stats(context: HandlerContext, args: dict[str, Any]) -> str
     stats = (
         context["compressor"].get_stats(scoped_file_id)
         if scoped_file_id
-        else (
-            _scoped_global_stats(context, args)
-            if _has_scope_args(args)
-            else context["compressor"].get_stats()
-        )
+        else _scoped_global_stats(context, args)
     )
 
     if file_id:
@@ -348,18 +344,11 @@ Token savings: {stats['total_tokens'] - stats['skeleton_tokens']:,} ({(1 - stats
 Metadata: {json.dumps(stats['metadata'], indent=2)}
 """
     else:
-        scope_lines = (
-            [
-                (
-                    f"  - {display_file_id(fid)} ({label})"
-                    if (label := _scope_label(fid))
-                    else f"  - {display_file_id(fid)}"
-                )
-                for fid in _scope_filtered_file_ids(list(context["compressor"].graphs.keys()), args)
-            ]
+        scope_lines = [
+            f"  - {display_file_id(fid)} ({_scope_label(fid)})"
+            for fid in _scope_filtered_file_ids(list(context["compressor"].graphs.keys()), args)
             if _has_scope_args(args)
-            else None
-        )
+        ]
         files_output = (
             chr(10).join(scope_lines) if scope_lines else ", ".join(stats.get("files", []))
         )

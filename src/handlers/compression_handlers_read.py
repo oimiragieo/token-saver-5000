@@ -7,6 +7,7 @@ from typing import Any
 from .compression_handlers_common import (
     FidelityLevel,
     HandlerContext,
+    analysis_tool,
     chunks_for_file,
     coerce_timestamp,
     display_file_id,
@@ -538,7 +539,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: dict[str
     )
 
     try:
-        result = context["context_window_adapter"].adapt_to_context_window(
+        result = analysis_tool(context, "context_window_adapter").adapt_to_context_window(
             file_id=scoped_file_id,
             available_tokens=available_tokens,
             max_tokens=max_tokens,
@@ -575,7 +576,7 @@ async def handle_multilevel_encode(context: HandlerContext, args: dict[str, Any]
     )
 
     try:
-        result = context["multilevel_encoder"].generate_adaptive_skeleton(
+        result = analysis_tool(context, "multilevel_encoder").generate_adaptive_skeleton(
             scoped_file_id, available_tokens
         )
         return result

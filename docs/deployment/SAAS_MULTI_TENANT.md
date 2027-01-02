@@ -33,8 +33,10 @@ Some features have no scope or are shared by the whole process. Dialogue memory 
 
 A Python program can pass its own context to `route_tool_call` instead of running the server. To serve several accounts in one process, the program must do two things for every call:
 
-- Set `_registry_account` in the context to the authenticated account. Every store that the process shares then has separate data for each account: memories, handoff bundles, evidence, multimodal documents, hidden tool outputs, templates, datasets, connector feeds, experiments, savings and journals.
-- Supply a separate `compressor`, `persistence`, `version_manager` and `sync_manager` for each account, because documents are kept in these objects.
+- Set `_registry_account` in the context to the authenticated account, or the context variable `registry_account` of `src.account_registry`. Every store that the process shares then has separate data for each account: memories, handoff bundles, evidence, multimodal documents, hidden tool outputs, templates, datasets, connector feeds, experiments, savings and journals.
+- Supply a separate `compressor`, `persistence`, `version_manager`, `sync_manager`, `resource_manager` and `retrieval_history` for each account, because documents and their sizes are kept in these objects.
+
+Each store keeps the data of up to 10,000 accounts in memory. When there are more, the data of the account that has not been used for the longest time is removed, and the log contains a warning. Distribute a larger number of accounts over several processes.
 
 The server itself does not set an account.
 

@@ -98,6 +98,16 @@ class TestSavingsDashboard:
         assert report.total_original_tokens == 1500
         assert report.total_compressed_tokens == 150
 
+    def test_sessions_of_a_scope_are_included(self, tmp_storage: Path):
+        directory = tmp_storage / "scopes" / "0123abcd"
+        directory.mkdir(parents=True)
+        event = {"data": {"tool_name": "ingest_context", "original_tokens": 10, "tokens_saved": 9}}
+        for storage in (tmp_storage, directory):
+            _create_session_db(storage, "daily", [event])
+
+        report = SavingsDashboard(storage_dir=tmp_storage).aggregate()
+        assert (report.total_sessions, report.total_tokens_saved) == (2, 18)
+
     def test_multi_session_aggregation(self, tmp_storage: Path):
         now = time.time()
         _create_session_db(

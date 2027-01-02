@@ -549,11 +549,11 @@ class TeeStore:
 
 
 def get_default_tee_dir() -> str:
-    """Return the directory of the files. Each account of the HTTP server has its own."""
-    from .account_registry import account_directory
+    """Return the directory of the files. Each account, user and agent has its own."""
+    from .account_registry import owner_scope, scope_directory
     from .data_dir import data_path
 
-    return str(account_directory(data_path("tee")))
+    return str(scope_directory(data_path("tee"), owner_scope()))
 
 
 def create_tee_store(

@@ -8,8 +8,10 @@ import os
 from unittest.mock import ANY, AsyncMock, Mock, call, patch
 from types import SimpleNamespace
 
+import networkx as nx
 import pytest
 from src.handlers import compression_handlers as ch
+from src.identity_scope import compose_scoped_file_id
 from src.semantic_compressor import FidelityLevel
 
 
@@ -1214,18 +1216,17 @@ class TestHandleGetStats:
 
     @pytest.mark.asyncio
     async def test_get_global_stats(self):
-        self.mock_compressor.get_stats.return_value = {
-            "total_files": 3,
-            "total_nodes": 50,
-            "files": ["doc1", "doc2", "doc3"],
+        self.mock_compressor.graphs = {
+            name: nx.path_graph([f"{name}_n0", f"{name}_n1"])
+            for name in ("doc1", "doc2", compose_scoped_file_id("doc3", workspace_id="acme"))
         }
 
-        args = {}
-
-        result = await ch.handle_get_stats(self.context, args)
+        result = await ch.handle_get_stats(self.context, {})
 
         assert "[STATS] Global Statistics" in result
-        assert "Total files ingested: 3" in result
+        assert "Total files ingested: 2" in result
+        assert "Total nodes: 4" in result
+        assert "Files: doc1, doc2\n" in result
 
 
 class TestHandleListDocuments:

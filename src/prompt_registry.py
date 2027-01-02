@@ -21,7 +21,7 @@ from .compression_presets import list_presets
 from .prompt_cache_audit import audit_prompt_cacheability
 from .prompt_cache_stability_guard import cache_align_sections, evaluate_prompt_stability
 from .bounded_registry import BoundedDict
-from .account_registry import AccountMapping, registry_account
+from .account_registry import AccountMapping, full_scope, has_own_store, shared_store
 from .constants import MAX_PROMPT_TEMPLATES
 
 
@@ -143,15 +143,12 @@ class PromptRegistry:
         if max_templates < 1:
             raise ValueError("max_templates must be >= 1")
         self._lock = RLock()
-        self._templates = AccountMapping(lambda: BoundedDict(max_templates))
+        self._templates = AccountMapping(lambda: BoundedDict(max_templates), scope=full_scope)
         self._defaults = {}
         if seed_defaults:
-            token = registry_account.set(None)
-            try:
+            with shared_store():
                 self._seed_from_presets()
                 self._defaults = deepcopy(dict(self._templates))
-            finally:
-                registry_account.reset(token)
 
     @classmethod
     def get_registry(cls) -> PromptRegistry:
@@ -192,9 +189,7 @@ class PromptRegistry:
         deployment_label: str | None = None,
     ) -> PromptTemplateRecord:
         with self._lock:
-            if name in self._templates or (
-                registry_account.get() is not None and name in self._defaults
-            ):
+            if name in self._templates or (has_own_store() and name in self._defaults):
                 raise ValueError(f"Prompt template '{name}' already exists")
 
             timestamp = _utc_now()
@@ -277,8 +272,7 @@ class PromptRegistry:
             return [
                 self._require_template(name).to_dict(include_versions=include_versions)
                 for name in sorted(
-                    set(self._templates)
-                    | (set(self._defaults) if registry_account.get() is not None else set())
+                    set(self._templates) | (set(self._defaults) if has_own_store() else set())
                 )
             ]
 
@@ -487,11 +481,7 @@ class PromptRegistry:
             }
 
     def _require_template(self, name: str, *, writable: bool = False) -> PromptTemplateRecord:
-        if (
-            name not in self._templates
-            and registry_account.get() is not None
-            and name in self._defaults
-        ):
+        if name not in self._templates and has_own_store() and name in self._defaults:
             record = deepcopy(self._defaults[name])
             if writable:
                 self._templates[name] = record

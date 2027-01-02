@@ -14,7 +14,7 @@ else:
 from typing import Any
 from uuid import uuid4
 
-from .account_registry import AccountMapping
+from .account_registry import AccountMapping, full_scope
 from .bounded_registry import BoundedDict
 
 from .cache_diagnostics import (
@@ -104,20 +104,22 @@ class PromptCacheMiddleware:
 
     _max_records_per_account = 1_000
     _expectations: AccountMapping[str, PromptCacheExpectation] = AccountMapping(
-        lambda: BoundedDict(1_000)
+        lambda: BoundedDict(1_000), scope=full_scope
     )
-    _sessions: AccountMapping[str, dict[str, Any]] = AccountMapping(lambda: BoundedDict(1_000))
+    _sessions: AccountMapping[str, dict[str, Any]] = AccountMapping(
+        lambda: BoundedDict(1_000), scope=full_scope
+    )
     _prefix_collisions: AccountMapping[str, dict[str, Any]] = AccountMapping(
-        lambda: BoundedDict(1_000)
+        lambda: BoundedDict(1_000), scope=full_scope
     )
     _deployment_cache_health: AccountMapping[tuple[str, str], dict[str, Any]] = AccountMapping(
-        lambda: BoundedDict(1_000)
+        lambda: BoundedDict(1_000), scope=full_scope
     )
     _prefix_integrity_history: AccountMapping[str, dict[str, int]] = AccountMapping(
-        lambda: BoundedDict(1_000)
+        lambda: BoundedDict(1_000), scope=full_scope
     )
     _cache_creation_history: AccountMapping[tuple[str, str, str], dict[str, Any]] = AccountMapping(
-        lambda: BoundedDict(1_000)
+        lambda: BoundedDict(1_000), scope=full_scope
     )
     # Limits for the warnings: responses before a label has a baseline hit ratio, decrease below
     # this baseline, difference between labels, share of changed prefixes, and number of cache
@@ -131,12 +133,12 @@ class PromptCacheMiddleware:
     @classmethod
     def reset(cls) -> None:
         cap = cls._max_records_per_account
-        cls._expectations = AccountMapping(lambda: BoundedDict(cap))
-        cls._sessions = AccountMapping(lambda: BoundedDict(cap))
-        cls._prefix_collisions = AccountMapping(lambda: BoundedDict(cap))
-        cls._deployment_cache_health = AccountMapping(lambda: BoundedDict(cap))
-        cls._prefix_integrity_history = AccountMapping(lambda: BoundedDict(cap))
-        cls._cache_creation_history = AccountMapping(lambda: BoundedDict(cap))
+        cls._expectations = AccountMapping(lambda: BoundedDict(cap), scope=full_scope)
+        cls._sessions = AccountMapping(lambda: BoundedDict(cap), scope=full_scope)
+        cls._prefix_collisions = AccountMapping(lambda: BoundedDict(cap), scope=full_scope)
+        cls._deployment_cache_health = AccountMapping(lambda: BoundedDict(cap), scope=full_scope)
+        cls._prefix_integrity_history = AccountMapping(lambda: BoundedDict(cap), scope=full_scope)
+        cls._cache_creation_history = AccountMapping(lambda: BoundedDict(cap), scope=full_scope)
 
     @classmethod
     def record_expectation(cls, template_name: str, rendered: dict[str, Any]) -> str:

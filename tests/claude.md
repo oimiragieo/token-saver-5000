@@ -130,6 +130,10 @@ Each account has its own data in the stores that the whole process shares.
 | `def` | `test_account_objects_creates_one_object_for_each_account` |
 | `def` | `test_account_objects_removes_the_least_recently_used_object` |
 | `def` | `test_account_directory_does_not_contain_the_account_name` |
+| `async def` | `test_the_dispatcher_uses_the_current_account_without_one_in_the_context` |
+| `async def` | `test_analysis_tools_use_the_documents_of_the_account` |
+| `def` | `_detectors` |
+| `def` | `test_the_removal_of_an_account_is_logged` |
 
 #### `test_ace_context_manager_module.py`
 
@@ -1421,6 +1425,7 @@ The cross-encoder scorer works without torch when its model is cached.
 | `def` | `test_logits_shape_n1_squeezes_to_flat_list` |
 | `def` | `test_is_loaded_requires_the_single_state_object` |
 | `class` | `_RealTokenizerStub` |
+| `def` | `test_the_default_model_is_loaded_in_a_fixed_version` |
 
 #### `test_cross_encoder_scorer.py`
 
@@ -1676,6 +1681,7 @@ The documentation and the tool help must match the registered tools.
 | `async def` | `test_fetch_url_markdown_rejects_private_https_host` |
 | `async def` | `test_read_doc_ssrf_url_returns_error_not_fetch` |
 | `async def` | `test_the_number_of_remembered_sessions_is_limited` |
+| `async def` | `test_the_pages_a_session_has_seen_are_separate_for_each_scope` |
 
 #### `test_document_handlers.py`
 
@@ -1799,6 +1805,8 @@ Additional tests for the embedding manager.
 | `def` | `test_tfidf_refit_does_not_reuse_vectors_from_an_old_vocabulary` |
 | `def` | `test_incomplete_embedding_batch_does_not_populate_cache` |
 | `def` | `test_tfidf_encodes_a_single_text` |
+| `def` | `test_default_models_are_loaded_in_a_fixed_version` |
+| `def` | `test_the_default_onnx_model_is_exported_from_a_fixed_version` |
 
 #### `test_embeddings_hf_import.py`
 
@@ -4179,6 +4187,26 @@ Isolation between tenants, limits of the URL fetcher and batching of the ONNX em
 | `async def` | `test_evict_stale_check_env_and_replay_insights_isolate_tenants` |
 | `def` | `test_persistence_afm_history_handles_storage_dir_oserror` |
 | `def` | `test_onnx_encode_batched_empty_input_derives_embedding_dim` |
+
+#### `test_scope_separation.py`
+
+The data that a tool stores with scope fields is not visible from another scope.
+
+| Kind | Name |
+|------|------|
+| `def` | `call` |
+| `async def` | `test_prompt_templates` |
+| `async def` | `test_a_changed_default_template_stays_in_its_scope` |
+| `async def` | `test_datasets` |
+| `async def` | `test_journals_and_savings` |
+| `async def` | `test_a_session_without_other_fields_keeps_its_journal_file` |
+| `async def` | `test_settings_without_a_scope_apply_until_the_scope_has_its_own` |
+| `async def` | `test_playbooks` |
+| `async def` | `test_saved_originals_belong_to_one_user` |
+| `async def` | `test_experiment_identifiers_do_not_count_the_runs_of_other_scopes` |
+| `async def` | `test_totals_without_a_scope_contain_only_documents_without_a_scope` |
+| `async def` | `test_a_file_name_cannot_name_a_document_of_another_scope` |
+| `async def` | `test_names_with_the_reserved_prefix_are_rejected` |
 
 #### `test_scoped_persistence_security.py`
 

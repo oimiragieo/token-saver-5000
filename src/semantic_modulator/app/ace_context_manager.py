@@ -6,7 +6,7 @@ from collections import OrderedDict
 from collections.abc import MutableMapping
 from typing import Any
 
-from src.account_registry import AccountMapping
+from src.account_registry import AccountMapping, full_scope
 from src.constants import MAX_ACE_CONTEXTS
 from src.structured_logging import get_logger
 
@@ -46,14 +46,14 @@ class _LRUContextStore(OrderedDict):
 class ACEContextManager(MutableMapping):
     """Mapping from context IDs to ACE contexts.
 
-    Each account sees only its own contexts and can store up to ``max_contexts`` of them. 0 means no
-    limit.
+    Each account and scope sees only its own contexts. An account can store up to ``max_contexts``
+    of them. 0 means no limit.
     """
 
     def __init__(self, max_contexts: int = MAX_ACE_CONTEXTS):
         self.max_contexts = max_contexts
         self._stores: AccountMapping = AccountMapping(
-            lambda: _LRUContextStore(max_contexts=self.max_contexts)
+            lambda: _LRUContextStore(max_contexts=self.max_contexts), scope=full_scope
         )
         logger.info(
             "ace_context_manager_initialized",

@@ -22,6 +22,7 @@ from .connectors.s3_connector import S3Connector
 from .connectors.slack_export_connector import SlackExportConnector
 from .connectors.web_connector import WebConnector
 from .constants import MAX_CONNECTOR_FEEDS
+from .safe_identifier import reserved_prefix_error
 
 
 def _utc_now() -> str:
@@ -93,6 +94,9 @@ class ConnectorRegistry:
         config: dict[str, Any],
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        # The identifiers of the documents start with the name of the feed.
+        if error := reserved_prefix_error(name, "name"):
+            raise ValueError(error)
         with self._lock:
             if name in self._feeds:
                 raise ValueError(f"Connector feed '{name}' already exists")

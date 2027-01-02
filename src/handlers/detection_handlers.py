@@ -16,6 +16,7 @@ from ..identity_scope import (
 from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
+from .compression_handlers_common import analysis_tool
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -105,7 +106,7 @@ async def handle_check_blind_spots(context: HandlerContext, args: dict[str, Any]
     ai_response = args["ai_response"]
     scoped_file_id = _scoped_file_id(args)
     retrieved_nodes = args["retrieved_nodes"]
-    blind_spot_detector = context["blind_spot_detector"]
+    blind_spot_detector = analysis_tool(context, "blind_spot_detector")
     compressor = context["compressor"]
 
     _validate_file_id(scoped_file_id, compressor, args=args)
@@ -140,7 +141,7 @@ async def handle_detect_hallucination(context: HandlerContext, args: dict[str, A
 
     ai_response = args["ai_response"]
     scoped_file_id = _scoped_file_id(args)
-    halo_detector = context["halo_detector"]
+    halo_detector = analysis_tool(context, "halo_detector")
     compressor = context["compressor"]
 
     _validate_file_id(scoped_file_id, compressor, args=args)

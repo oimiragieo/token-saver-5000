@@ -26,6 +26,7 @@ from .compression_handlers_common import (
     _scoped_file_id,
 )
 from ..path_patterns import DEFAULT_EXCLUDES, find_files
+from ..safe_identifier import reserved_prefix_error
 from .ingest_state import (
     ingest_batch,
     replacement_capacity,
@@ -250,6 +251,8 @@ def _read_matching_files(
                 file_id = file_path.relative_to(directory).as_posix()
             except ValueError:
                 file_id = file_path.name
+            if error := reserved_prefix_error(file_id, "The file name"):
+                raise ValueError(error)
             documents.append(
                 BatchDocument(
                     file_id=_scoped_file_id(file_id, args),

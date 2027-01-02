@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .account_registry import account_directory
+from .account_registry import group_scope, scope_directory
 from .cli_benchmark.pricing import PRO_PLAN_PRICE, get_model_rates
 
 logger = logging.getLogger("semantic-modulator")
@@ -104,7 +104,7 @@ class SavingsTracker:
 
             base_dir = Path(self._storage_dir) if self._storage_dir else default_journal_dir()
             self._journal = SessionJournal(
-                self._session_id, storage_dir=account_directory(base_dir)
+                self._session_id, storage_dir=scope_directory(base_dir, group_scope())
             )
         except Exception as exc:
             logger.warning(

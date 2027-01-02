@@ -5,6 +5,9 @@ import pytest
 
 from src.bounded_registry import BoundedDict
 from src.handlers import docs_handlers as dh
+from src.handlers.mcp_core import route_tool_call
+
+SEEN_URLS = dh._SESSION_SEEN_URLS
 
 FIXTURE_LLMS = """
 # GotContext Docs
@@ -327,3 +330,17 @@ async def test_the_number_of_remembered_sessions_is_limited():
         await dh.handle_gc_search_docs({}, args)
 
     assert len(dh._SESSION_SEEN_URLS) == dh._MAX_SEEN_SESSIONS
+
+
+@pytest.mark.asyncio
+async def test_the_pages_a_session_has_seen_are_separate_for_each_scope(monkeypatch):
+    monkeypatch.setattr(dh, "_SESSION_SEEN_URLS", SEEN_URLS)
+
+    async def search(**scope):
+        args = {"query": "mcp server", "session_id": "seen-pages", **scope}
+        return json.loads(await route_tool_call("gc_search_docs", args, {}))["results"]
+
+    first = await search(workspace_id="first")
+    assert first
+    assert await search(workspace_id="second") == first
+    assert await search(workspace_id="first") != first

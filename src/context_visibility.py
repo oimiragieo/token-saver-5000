@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Callable
 
-from .account_registry import AccountMapping, AccountObjects
+from .account_registry import AccountMapping, AccountObjects, owner_scope
 from .bounded_registry import BoundedDict
 from .constants import MAX_SAVINGS_TRACKERS
 from .savings_tracker import SavingsTracker
@@ -60,7 +60,7 @@ def format_hidden_handle(handle: ContextHandle) -> str:
 
 
 class ContextVisibilityManager:
-    """Register tool outputs, and hide or restore them per account, workspace and session."""
+    """Register tool outputs, and hide or restore them per account and scope."""
 
     def __init__(
         self,
@@ -74,11 +74,11 @@ class ContextVisibilityManager:
         self._estimator = token_estimator or TokenEstimator()
         self._tracker_factory = savings_tracker_factory
         self._trackers: AccountMapping[_Scope, SavingsTracker] = AccountMapping(
-            lambda: BoundedDict(MAX_SAVINGS_TRACKERS)
+            lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=owner_scope
         )
-        self._handles: AccountMapping[_ScopedKey, ContextHandle] = AccountMapping()
-        self._originals: AccountMapping[_ScopedKey, str] = AccountMapping()
-        self._tee_ids: AccountMapping[_ScopedKey, str] = AccountMapping()
+        self._handles: AccountMapping[_ScopedKey, ContextHandle] = AccountMapping(scope=owner_scope)
+        self._originals: AccountMapping[_ScopedKey, str] = AccountMapping(scope=owner_scope)
+        self._tee_ids: AccountMapping[_ScopedKey, str] = AccountMapping(scope=owner_scope)
 
     @property
     def _tee_store(self) -> TeeStore:

@@ -63,7 +63,8 @@ class SavingsDashboard:
         """Return the journal databases in the storage directory."""
         if not self._storage_dir.exists():
             return []
-        return sorted(self._storage_dir.glob("*.db"))
+        # Sessions with a workspace, user or agent are in a directory for each scope.
+        return sorted([*self._storage_dir.glob("*.db"), *self._storage_dir.glob("scopes/*/*.db")])
 
     @staticmethod
     def _add_event(

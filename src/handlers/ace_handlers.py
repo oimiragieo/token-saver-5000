@@ -11,7 +11,13 @@ import logging
 from collections.abc import MutableMapping
 from typing import Any
 
-from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
+from ..account_registry import (
+    AccountMapping,
+    account_digest,
+    account_scope,
+    full_scope,
+    registry_account,
+)
 from ..semantic_modulator.app.ace_context_manager import ACEContextManager
 from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
@@ -29,14 +35,13 @@ logger = logging.getLogger(__name__)
 def _storage_key(ace_contexts: Any, context_id: str) -> str:
     """Return the key of a playbook in ``ace_contexts``.
 
-    A plain dictionary does not separate accounts, so its keys contain a digest of the account.
+    A plain dictionary does not separate accounts and scopes, so its keys contain their digest.
     """
     if isinstance(ace_contexts, (ACEContextManager, AccountMapping)):
         return context_id
-    owner = registry_account.get()
-    if owner is None:
-        return context_id
-    return f"__acct_{account_digest(owner)}__{context_id}"
+    owner, scope = registry_account.get(), full_scope()
+    account = "" if owner is None else f"__acct_{account_digest(owner)}__"
+    return account + ("" if scope is None else f"__scope_{account_digest(scope)}__") + context_id
 
 
 def _get_or_create_context(

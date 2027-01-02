@@ -368,6 +368,18 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                     "maxLength": 256,
                     "description": "Optional workspace scope for multi-tenant isolation",
                 },
+                "user_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Optional user scope for multi-tenant isolation",
+                },
+                "agent_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Optional agent scope for multi-tenant isolation",
+                },
                 "session_id": {
                     "type": "string",
                     "minLength": 1,

@@ -104,6 +104,7 @@ Helpers, response templates and argument checks shared by the compression tool h
 | `def` | `_is_structured_markdown` |
 | `def` | `_resolve_chunking_strategy` |
 | `def` | `_scope_kwargs` |
+| `def` | `analysis_tool` |
 | `def` | `_scoped_file_id` |
 | `def` | `_scope_filtered_results` |
 | `def` | `_scope_filtered_file_ids` |

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..token_estimation import TokenEstimator
-from ..account_registry import AccountMapping, account_directory, account_scope
+from ..account_registry import AccountMapping, account_scope, group_scope, scope_directory
 from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
@@ -20,6 +20,7 @@ from ..compression_profiles import (
     list_profiles,
 )
 from ..constants import MAX_SAVINGS_TRACKERS
+from ..identity_scope import SCOPE_FIELDS
 from ..meta_tokens import MetaTokenCompressor
 from ..quality_predictor import QualityPredictor
 from ..savings_tracker import SavingsTracker
@@ -30,10 +31,14 @@ _session_config_store = SessionConfigStore()
 _profile_manager = ProfileManager()
 _token_estimator = TokenEstimator()
 
-# The following registries are separate for each account and use the session ID as key.
-_session_journals: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+# The following registries are separate for each account and scope, and use the session ID as key.
+_session_journals: AccountMapping = AccountMapping(
+    lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+)
 
-_savings_trackers: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+_savings_trackers: AccountMapping = AccountMapping(
+    lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+)
 
 
 def _get_journal(session_id: str) -> Any:
@@ -42,7 +47,7 @@ def _get_journal(session_id: str) -> Any:
 
     if session_id not in _session_journals:
         _session_journals[session_id] = SessionJournal(
-            session_id, storage_dir=account_directory(default_journal_dir())
+            session_id, storage_dir=scope_directory(default_journal_dir(), group_scope())
         )
     return _session_journals[session_id]
 
@@ -853,7 +858,7 @@ def _validate_scope_id(value: Any, field_name: str) -> str:
     return value
 
 
-_ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", "workspace_id", "session_id"})
+_ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", *SCOPE_FIELDS})
 
 
 async def handle_manage_context(context: dict[str, Any], args: dict[str, Any]) -> str:
@@ -873,6 +878,8 @@ async def handle_manage_context(context: dict[str, Any], args: dict[str, Any]) -
             raise ValueError(f"Keys cannot appear in both enable and disable: {overlap}")
         workspace_id = _validate_scope_id(args.get("workspace_id"), "workspace_id")
         session_id = _validate_scope_id(args.get("session_id"), "session_id")
+        for field in ("user_id", "agent_id"):
+            _validate_scope_id(args.get(field), field)
     except ValueError as exc:
         return json.dumps({"status": "error", "error": str(exc)})
 

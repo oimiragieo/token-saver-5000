@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from src.account_registry import AccountMapping
+from src.account_registry import AccountMapping, group_scope, without_scope
 from src.bounded_registry import BoundedDict
 from src.constants import (
     KNOWN_MODEL_COMPRESSION_TRIGGERS,
@@ -150,10 +150,16 @@ class ClientConfig:
 
 
 class SessionConfigStore:
-    """Settings of each session, separate for each account. The number of sessions is limited."""
+    """Settings of each session, separate for each account and scope.
+
+    Settings that a session has without a scope also apply to its calls with a scope, unless the
+    scope has its own. The number of sessions is limited.
+    """
 
     def __init__(self) -> None:
-        self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+        self._store: AccountMapping = AccountMapping(
+            lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+        )
 
     def set_config(self, session_id: str, config: ClientConfig) -> None:
         """Store the settings of a session."""
@@ -161,6 +167,8 @@ class SessionConfigStore:
 
     def get_config(self, session_id: str) -> ClientConfig:
         """Return the settings of a session, or default settings for an unknown session."""
-        if session_id in self._store:
-            return self._store[session_id]
-        return ClientConfig.from_model("default")
+        config = self._store.get(session_id)
+        if config is None:
+            with without_scope():
+                config = self._store.get(session_id)
+        return config or ClientConfig.from_model("default")

@@ -1,10 +1,11 @@
 """Helpers, response templates and argument checks shared by the compression tool handlers."""
 
+from copy import copy
 import math
 import asyncio
 import json
 import logging
-from typing import Any
+from typing import Any, cast
 from collections.abc import Callable
 import hashlib
 import inspect
@@ -117,6 +118,22 @@ def _scope_kwargs(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def analysis_tool(context: HandlerContext, name: str) -> Any:
+    """Return an object of the context that analyzes the documents of ``context["compressor"]``.
+
+    A program can give each account its own compressor and share the other objects. A shared object
+    still refers to the compressor it was created with, so the result is a copy for the compressor
+    of the context.
+    """
+    tool = cast(dict[str, Any], context)[name]
+    compressor = context["compressor"]
+    if vars(tool).get("compressor", compressor) is compressor:
+        return tool
+    tool = copy(tool)
+    tool.compressor = compressor
+    return tool
+
+
 def _scoped_file_id(file_id: str, args: dict[str, Any]) -> str:
     return compose_scoped_file_id(file_id, **_scope_kwargs(args))
 
@@ -221,11 +238,14 @@ def _scoped_global_stats(context: HandlerContext, args: dict[str, Any]) -> dict[
     if not scoped_file_ids:
         return {"total_files": 0, "total_documents": 0, "total_nodes": 0, "files": []}
 
-    file_stats = [context["compressor"].get_stats(file_id) for file_id in scoped_file_ids]
     return {
         "total_files": len(scoped_file_ids),
         "total_documents": len(scoped_file_ids),
-        "total_nodes": sum(stats["total_nodes"] for stats in file_stats),
+        "total_nodes": sum(
+            extract_file_id_from_node(node_id) == file_id
+            for file_id in scoped_file_ids
+            for node_id in context["compressor"].graphs[file_id].nodes()
+        ),
         "files": [display_file_id(file_id) for file_id in scoped_file_ids],
     }
 

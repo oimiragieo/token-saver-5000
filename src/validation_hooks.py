@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from .safe_identifier import validate_safe_storage_id
+from .safe_identifier import reserved_prefix_error, validate_safe_storage_id
 
 _VALIDATORS: dict[str, Callable[[dict[str, Any]], list[str]]] = {}
 
@@ -64,6 +64,12 @@ def _validate_modulate(args: dict[str, Any]) -> list[str]:
     if not node_ids:
         errors.append("node_ids (or node_id) must not be empty")
     return errors
+
+
+@_register("ingest_multimodal")
+def _validate_multimodal(args: dict[str, Any]) -> list[str]:
+    error = reserved_prefix_error(str(args.get("doc_id", "")), "doc_id")
+    return [error] if error else []
 
 
 @_register("delete_document")
