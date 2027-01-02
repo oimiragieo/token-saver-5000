@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from ..identity_scope import compose_scoped_file_id
+from ..text_files import read_text_file
 from ..types import HandlerContext
 from .ingest_state import replacement_capacity, save_document, save_sync_metadata
 from .ingest_tracking import record_ingest_history
@@ -82,8 +83,7 @@ async def handle_check_file_sync(context: HandlerContext, args: dict[str, Any]) 
             path_validator = context.get("path_validator")
             if path_validator is not None:
                 read_path = path_validator.validate(read_path)
-            with open(read_path, encoding="utf-8", errors="replace", newline="") as f:
-                content = f.read()
+            content = read_text_file(read_path, newline="")
             response["reread"] = sync_manager.track_or_diff_reread(
                 session_id=scoped_file_id,  # Differs for each account and session.
                 file_path=file_path,
@@ -175,8 +175,7 @@ async def handle_refresh_document(context: HandlerContext, args: dict[str, Any])
             )
 
     try:
-        with open(read_path, encoding="utf-8") as f:
-            content = f.read()
+        content = read_text_file(read_path, errors="strict")
     except Exception as e:
         return (
             f"[ERROR] Error reading source file\n"

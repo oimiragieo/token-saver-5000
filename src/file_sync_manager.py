@@ -13,6 +13,7 @@ from typing import Any
 
 from .constants import MAX_FILE_SYNC_ENTRIES
 from .diff_reread import SessionDiffTracker
+from .text_files import read_text_file, without_byte_order_mark
 
 logger = logging.getLogger("file_sync")
 
@@ -317,14 +318,13 @@ class FileSyncManager:
         }
 
     def _calculate_checksum(self, content: str) -> str:
-        """Return the MD5 checksum of a text. The type of line endings has no effect."""
-        content = content.replace("\r\n", "\n").replace("\r", "\n")
+        """Return the MD5 checksum of a text without its byte order mark and type of line endings."""
+        content = without_byte_order_mark(content).replace("\r\n", "\n").replace("\r", "\n")
         return hashlib.md5(content.encode("utf-8"), usedforsecurity=False).hexdigest()
 
     def _file_checksum(self, file_path: str) -> str:
         """Return the checksum of a file, read in the same way as by ``ingest_directory``."""
-        with open(file_path, encoding="utf-8", errors="replace") as f:
-            return self._calculate_checksum(f.read())
+        return self._calculate_checksum(read_text_file(file_path))
 
     def compute_checksum(self, content: str) -> str:
         """Return the MD5 checksum of a text."""

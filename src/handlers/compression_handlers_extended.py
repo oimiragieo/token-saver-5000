@@ -28,6 +28,7 @@ from .compression_handlers_common import (
 )
 from ..path_patterns import DEFAULT_EXCLUDES, find_files
 from ..safe_identifier import file_id_for_path, reserved_prefix_error
+from ..text_files import read_text_file
 from .ingest_state import (
     ingest_batch,
     replacement_capacity,
@@ -247,8 +248,7 @@ def _read_matching_files(
             logger.warning(f"Skipping file outside the allowed directories: {path}")
             continue
         try:
-            with open(file_path, encoding="utf-8", errors="replace") as f:
-                text = f.read()
+            text = read_text_file(file_path)
             try:
                 file_id = file_path.relative_to(directory).as_posix()
             except ValueError:

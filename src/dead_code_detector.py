@@ -15,6 +15,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from .path_patterns import find_source_files
+from .text_files import read_text_file
 
 DEFAULT_ENTRY_PATTERNS = [
     "main.py",
@@ -219,7 +220,7 @@ def detect_dead_files(
 
     for fpath in files:
         try:
-            content = Path(fpath).read_text(encoding="utf-8", errors="replace")
+            content = read_text_file(fpath)
             file_contents[fpath] = content
         except OSError:
             continue

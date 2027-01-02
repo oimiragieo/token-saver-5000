@@ -12,6 +12,7 @@ from typing import Any
 from collections.abc import Callable
 
 from src.semantic_compressor import SemanticCompressor, SkeletonResponse
+from src.text_files import read_text_file
 
 logger = logging.getLogger(__name__)
 
@@ -369,8 +370,7 @@ async def batch_ingest_from_files(
             continue
 
         try:
-            with open(file_path, encoding="utf-8") as f:
-                content = f.read()
+            content = read_text_file(file_path, errors="strict")
 
             name = os.path.basename(file_path)
             file_id = name if names[name] == 1 else file_path

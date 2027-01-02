@@ -13,6 +13,7 @@ from .tensor_grep_integration import code_search
 from .tensor_grep_integration import is_available as tg_available
 from .cli_benchmark.compressor import compress_text
 from .path_patterns import find_source_files
+from .text_files import read_text_file
 
 
 @dataclass
@@ -75,7 +76,7 @@ def _glob_search(
     matched: list[str] = []
     for fpath in _source_files(directory, extensions):
         try:
-            content = Path(fpath).read_text(encoding="utf-8", errors="replace").lower()
+            content = read_text_file(fpath).lower()
             if any(term in content for term in query_terms):
                 matched.append(fpath)
         except OSError:
@@ -167,7 +168,7 @@ def search_then_compress(
     all_content = ""
     for fpath in all_files:
         try:
-            all_content += Path(fpath).read_text(encoding="utf-8", errors="replace") + "\n"
+            all_content += read_text_file(fpath) + "\n"
         except OSError:
             continue
     result.naive_all_tokens = _count_tokens(all_content)
@@ -184,7 +185,7 @@ def search_then_compress(
         matched_content = ""
         for fpath in result.matched_files:
             try:
-                matched_content += Path(fpath).read_text(encoding="utf-8", errors="replace") + "\n"
+                matched_content += read_text_file(fpath) + "\n"
             except OSError:
                 continue
 
@@ -196,7 +197,7 @@ def search_then_compress(
             summaries = []
             for fpath in result.matched_files:
                 try:
-                    content = Path(fpath).read_text(encoding="utf-8", errors="replace")
+                    content = read_text_file(fpath)
                     summary = generate_structural_summary(content, fpath)
                     summaries.append(summary.summary_text)
                 except OSError:

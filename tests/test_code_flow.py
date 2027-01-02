@@ -363,3 +363,57 @@ def test_code_that_is_nested_too_deeply_gives_no_server_error(monkeypatch, tmp_p
         extract_code_flow("x = 1")
     assert compress_code_with_knapsack("x = 1\n", budget_tokens=100).reconstructed_code
     assert detect_dead_files(str(tmp_path)).total_files == 2
+
+
+def test_cases_of_a_match_statement_are_branches():
+    before = """
+def reply(message):
+    match message:
+        case {"id": number} if number > 0:
+            return number
+        case str():
+            return 0
+        case _:
+            raise ValueError
+"""
+    summary = extract_code_flow(before)["reply"]
+    assert summary.branches == 3
+    assert summary.branch_conditions == [
+        "message matches {'id': number} if number > 0",
+        "message matches str()",
+        "message matches _",
+    ]
+    shorter = before.replace("        case str():\n            return 0\n", "")
+    report = verify_code_flow_delta(before, shorter)
+    assert report.changed_functions == ["reply"]
+    assert "missing_branch:reply" in report.missing_expected_changes
+
+
+@pytest.mark.parametrize(
+    ("last_case", "unreachable"), [("_", [5, 8]), ("other", [5, 8]), ("2", [5]), ("_ if x", [5])]
+)
+def test_unreachable_code_in_and_after_a_match_statement(last_case, unreachable):
+    code = f"""def reply(x):
+    match x:
+        case 1:
+            return 1
+            x = 2
+        case {last_case}:
+            return 2
+    x = 3
+"""
+    assert extract_code_flow(code)["reply"].unreachable_lines == unreachable
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f(x):\n    return " + " + ".join(["x"] * 3000),
+        "def f(x):\n    return x" + ".a()" * 3000,
+        "def f(x):\n    if x:\n        pass\n" + "    elif x:\n        pass\n" * 3000,
+    ],
+    ids=["sum", "calls", "elif"],
+)
+def test_code_with_very_long_expressions_gives_a_clear_error(code):
+    with pytest.raises(ValueError, match="too deeply, or an expression is too long"):
+        extract_code_flow(code)

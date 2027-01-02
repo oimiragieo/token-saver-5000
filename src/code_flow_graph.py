@@ -14,6 +14,7 @@ from typing import Any
 from collections.abc import Iterable, Iterator, Sequence
 
 from .code_budget_knapsack import estimate_code_tokens
+from .text_files import without_byte_order_mark
 
 _TRY_TYPES: tuple[type, ...] = tuple(
     t for t in (ast.Try, getattr(ast, "TryStar", None)) if t is not None
@@ -121,6 +122,11 @@ def _suppresses_exceptions(stmt: ast.With | ast.AsyncWith) -> bool:
     )
 
 
+def _matches_every_value(case: ast.match_case) -> bool:
+    """Return whether a case is ``case _:`` or ``case name:`` without a condition."""
+    return case.guard is None and isinstance(case.pattern, ast.MatchAs) and not case.pattern.pattern
+
+
 def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: dict[int, str]) -> bool:
     """Collect unreachable statements by line. Return whether the end of ``stmts`` is unreachable."""
     terminated = False
@@ -152,7 +158,21 @@ def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: dict[int, str]) -
             body_term = _find_unreachable_in_stmts(stmt.body, out)
             if body_term and not _suppresses_exceptions(stmt):
                 terminated = True
+        elif isinstance(stmt, ast.Match):
+            # A list, because every case must be searched.
+            cases_term = all([_find_unreachable_in_stmts(case.body, out) for case in stmt.cases])
+            if cases_term and _matches_every_value(stmt.cases[-1]):
+                terminated = True
     return terminated
+
+
+def _case_conditions(node: ast.Match) -> list[str]:
+    subject = ast.unparse(node.subject)
+    return [
+        f"{subject} matches {ast.unparse(case.pattern)}"
+        + (f" if {ast.unparse(case.guard)}" if case.guard else "")
+        for case in node.cases
+    ]
 
 
 def _summarize_function(
@@ -184,6 +204,9 @@ def _summarize_function(
         if isinstance(node, (ast.If, ast.IfExp)):
             branches += 1
             branch_conditions.append(ast.unparse(node.test))
+        elif isinstance(node, ast.Match):
+            branches += len(node.cases)
+            branch_conditions += _case_conditions(node)
         elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
             loops += 1
         elif isinstance(node, _TRY_TYPES):
@@ -294,17 +317,16 @@ def extract_code_flow(source_code: str) -> dict[str, FunctionFlowSummary]:
     Raises:
         ValueError: If the code cannot be parsed
     """
-    if not source_code or not source_code.strip():
+    source_code = without_byte_order_mark(source_code or "")
+    if not source_code.strip():
         return {}
+    summaries: dict[str, FunctionFlowSummary] = {}
     try:
-        tree = ast.parse(source_code)
+        _walk_functions(ast.parse(source_code).body, "", summaries)
     except SyntaxError as exc:
         raise ValueError(f"Invalid Python syntax: {exc}") from exc
     except (RecursionError, MemoryError) as exc:
-        raise ValueError("The code is nested too deeply") from exc
-
-    summaries: dict[str, FunctionFlowSummary] = {}
-    _walk_functions(tree.body, "", summaries)
+        raise ValueError("The code is nested too deeply, or an expression is too long") from exc
     return summaries
 
 

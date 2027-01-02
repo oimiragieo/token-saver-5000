@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .compression_advisor import estimate_skeleton
+from .text_files import read_text_file
 from .token_estimation import TokenEstimator
 
 # Texts with fewer tokens get the recommendation "skip".
@@ -191,7 +192,7 @@ class ContextAnalyzer:
             return None
 
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = read_text_file(path)
         except (OSError, PermissionError):
             return None
 

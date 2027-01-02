@@ -5,6 +5,7 @@ from pathlib import Path as _Path
 from typing import Any
 
 from ..path_patterns import find_source_files
+from ..text_files import read_text_file
 from ..word_split import split_words
 from .compression_handlers_common import HandlerContext, json, logger
 
@@ -20,9 +21,7 @@ def _count_query_words(
     """
     text = str(_Path(path).relative_to(directory))
     try:
-        text += "\n" + _Path(path_validator.validate(path)).read_text(
-            encoding="utf-8", errors="replace"
-        )
+        text += "\n" + read_text_file(path_validator.validate(path))
     except (ValueError, OSError):
         pass
     text = text.lower()
@@ -85,7 +84,7 @@ def _apply_codebase_budget(
         if not validated_file.is_file():
             continue
         try:
-            source_text = validated_file.read_text(encoding="utf-8", errors="replace")
+            source_text = read_text_file(validated_file)
         except OSError:
             continue
         try:

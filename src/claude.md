@@ -439,7 +439,9 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 | `def` | `_iter_enclosing_nodes` |
 | `def` | `_collect_expr_names` |
 | `def` | `_suppresses_exceptions` |
+| `def` | `_matches_every_value` |
 | `def` | `_find_unreachable_in_stmts` |
+| `def` | `_case_conditions` |
 | `def` | `_summarize_function` |
 | `def` | `_property_method` |
 | `def` | `_nested_statements` |
@@ -1749,6 +1751,15 @@ Split a text at its headings, paragraphs and sentences.
 | `def` | `split_after` |
 | `def` | `split_paragraphs` |
 | `def` | `split_at_headings` |
+
+#### `text_files.py`
+
+Read text files in the Unicode encodings that editors and shells write.
+
+| Kind | Name |
+|------|------|
+| `def` | `read_text_file` |
+| `def` | `without_byte_order_mark` |
 
 #### `token_estimation.py`
 

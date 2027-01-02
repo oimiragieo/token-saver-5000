@@ -1148,6 +1148,9 @@ Tests for the control-flow and data-flow summary of a function and the check of 
 | `def` | `test_code_after_a_block_that_suppresses_exceptions_can_run` |
 | `def` | `test_unreachable_code_is_found_in_every_exception_handler` |
 | `def` | `test_code_that_is_nested_too_deeply_gives_no_server_error` |
+| `def` | `test_cases_of_a_match_statement_are_branches` |
+| `def` | `test_unreachable_code_in_and_after_a_match_statement` |
+| `def` | `test_code_with_very_long_expressions_gives_a_clear_error` |
 
 #### `test_code_graph_memory_bound.py`
 
@@ -4973,6 +4976,21 @@ Calls of the command tg of tensor-grep and parsing of its output.
 | `class` | `TestASTSearch` |
 | `class` | `TestGetContextRender` |
 | `class` | `TestScanRuleset` |
+
+#### `test_text_files.py`
+
+Files with a byte order mark, as written by Windows editors and PowerShell.
+
+| Kind | Name |
+|------|------|
+| `class` | `_AnyPath` |
+| `def` | `test_the_byte_order_mark_selects_the_encoding` |
+| `def` | `test_big_endian_text_and_short_files` |
+| `def` | `test_invalid_bytes_are_replaced_or_reported` |
+| `def` | `test_an_imported_file_is_not_dead_if_the_importing_file_starts_with_a_mark` |
+| `def` | `test_code_with_a_mark_is_parsed` |
+| `def` | `test_filter_rules_with_a_mark_are_used` |
+| `def` | `test_a_mark_is_not_a_change_of_the_file` |
 
 #### `test_token_estimation.py`
 

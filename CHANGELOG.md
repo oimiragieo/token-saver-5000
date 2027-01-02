@@ -62,6 +62,11 @@ version.
 
 ### Fixed
 
+- Text files with a byte order mark are read correctly, also in UTF-16, which PowerShell writes.
+  `detect_dead_code` no longer reports a module as unused if the file that imports it starts with such a
+  mark. Filter rules in such a file are used.
+- `verify_code_flow_delta` includes the cases of `match` statements, and explains that an expression is
+  too long instead of failing with an internal error.
 - Deleted documents in ChromaDB leave no embeddings or parts of their text in index files. ChromaDB kept
   these files when a document was deleted or ingested again, so the data directory also grew with every
   change. The files of earlier versions are deleted when the server starts.

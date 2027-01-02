@@ -14,6 +14,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from .token_estimation import TokenEstimator
+from .text_files import without_byte_order_mark
 
 _TOKEN_ESTIMATOR: TokenEstimator | None = None
 _IDENT_RE = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
@@ -374,7 +375,8 @@ def partition_ast_blocks(source_code: str, query: str = "") -> list[CodeBlockIte
     get a higher score if they contain words of the query. Docstrings and comments between statements
     are left out. Code that cannot be parsed is split into blocks of 10 lines.
     """
-    if not source_code or not source_code.strip():
+    source_code = without_byte_order_mark(source_code or "")
+    if not source_code.strip():
         return []
 
     # Only these line breaks count in the syntax tree. str.splitlines() also splits at form feeds.

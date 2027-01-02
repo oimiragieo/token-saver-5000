@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .text_files import without_byte_order_mark
+
 # Words that can come before a declaration in languages such as Java, C#, TypeScript, Rust or Kotlin.
 _MODIFIERS = (
     r"(?:(?:export|default|declare|public|private|protected|internal|fileprivate|static|final|"
@@ -62,6 +64,7 @@ def generate_structural_summary(code: str, file_path: str = "") -> StructuralSum
         code: Content of the file
         file_path: Path of the file. Its extension selects the language.
     """
+    code = without_byte_order_mark(code)
     language = _detect_language(file_path)
     line_count = _count_lines(code)
     original_tokens = len(code) // 4
