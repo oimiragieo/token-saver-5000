@@ -68,11 +68,6 @@ def _strip_admonition_markers(text: str) -> str:
     )
 
 
-# Sentence boundaries. An ASCII mark counts only when a space follows, so that "Fly.io" stays
-# whole. The full-width marks of Chinese and Japanese need no space.
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])")
-
-
 class FidelityLevel(Enum):
     """Levels of detail at which a node can be returned."""
 

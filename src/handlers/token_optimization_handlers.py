@@ -673,7 +673,7 @@ async def handle_discover_savings(context: dict[str, Any], args: dict[str, Any])
 
 
 # Share of tokens that the ROI estimate assumes compression removes, unless the caller supplies it.
-_DEFAULT_COMPRESSION_RATIO = 0.85
+_DEFAULT_COMPRESSION_RATIO = 0.7
 
 
 def _number(args: dict[str, Any], name: str, default: float, low: float, high: float) -> Any:

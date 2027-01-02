@@ -76,9 +76,11 @@ version.
   updated. A failed update no longer changes the stored document, and `get_stats` reports the same
   numbers before and after a restart.
 - **Estimated savings.** The estimate of `ingest_context`, `discover_savings` and `should_compress`
-  depends on the number of nodes of a text. Before, they used fixed ratios between 2 and 15 or between
-  80% and 92%. In documents of this repository, the estimate of `ingest_context` is now within 10% of
-  the actual size. `calculate_roi` assumes 70% instead of 85%.
+  depends on the number of nodes of a text, and a text whose skeleton would be longer is recommended
+  for direct reading. Before, `discover_savings` assumed savings of 80% to 92%, `should_compress`
+  assumed ratios of up to 15, and `ingest_context` expected about 1.2 for most documents. With eleven
+  files of this repository, the new estimate was within 10% of the actual size. `calculate_roi`
+  assumes savings of 70% instead of 85%.
 - **`filter_cli_output` and the output proxy** keep every line that reports a problem, also if it
   comes from a second command. Before, a build error after successful tests, a missed coverage limit,
   a dependency conflict, a merge conflict or an error between progress lines could be removed.

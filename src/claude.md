@@ -453,10 +453,12 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 
 #### `compression_advisor.py`
 
-Estimate the compressed size of a document before it is compressed.
+Estimate the size of a skeleton before a document is ingested.
 
 | Kind | Name |
 |------|------|
+| `def` | `estimate_skeleton_tokens` |
+| `def` | `estimate_skeleton` |
 | `class` | `CompressionEstimate` |
 | `class` | `CompressionAdvisor` |
 | `def` | `estimate_compression_size` |
@@ -1446,6 +1448,7 @@ Checks of identifiers that callers supply.
 |------|------|
 | `def` | `validate_scope_value` |
 | `def` | `reserved_prefix_error` |
+| `def` | `new_document_id_error` |
 | `def` | `validate_safe_storage_id` |
 | `def` | `file_id_for_path` |
 
@@ -1536,6 +1539,7 @@ Semantic compressor for text: setup, chunking, summaries and the PageRank cache.
 
 | Kind | Name |
 |------|------|
+| `def` | `_without_outer_space` |
 | `class` | `SemanticCompressor` |
 
 #### `semantic_compressor_ingest.py`
@@ -1654,7 +1658,9 @@ Detects JSON, JSON Lines and CSV and splits them into records.
 | `def` | `split_json_records` |
 | `def` | `split_jsonl_records` |
 | `def` | `split_csv_records` |
-| `def` | `group_records_by_size` |
+| `def` | `last_line_break` |
+| `def` | `cut_before_records` |
+| `def` | `group_parts_by_size` |
 
 #### `structured_logging.py`
 
@@ -1729,6 +1735,16 @@ Optional use of the tensor-grep command line tool (``tg``) for code search.
 | `def` | `ast_search` |
 | `def` | `get_context_render` |
 | `def` | `scan_ruleset` |
+
+#### `text_chunking.py`
+
+Split a text at its headings, paragraphs and sentences.
+
+| Kind | Name |
+|------|------|
+| `def` | `split_after` |
+| `def` | `split_paragraphs` |
+| `def` | `split_at_headings` |
 
 #### `token_estimation.py`
 

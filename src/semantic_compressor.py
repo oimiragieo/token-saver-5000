@@ -27,6 +27,12 @@ from .structured_content import (
     split_json_records,
     split_jsonl_records,
 )
+from .text_chunking import (
+    PARAGRAPH_BREAK_RE,
+    SENTENCE_END_RE,
+    split_after,
+    split_at_headings,
+)
 from .token_estimation import encode_document_text
 from .reranker_gate import RerankConfig, rerank_candidates
 from .semantic_compressor_types import (
@@ -41,31 +47,12 @@ from .semantic_compressor_types import (
     _node_belongs_to_file,
     _MAX_GRAPH_CHUNKS,
     _SIMILARITY_BLOCK_SIZE,
-    _SENTENCE_SPLIT_RE,
     _strip_admonition_markers,
 )
 from .semantic_compressor_ingest import SemanticCompressorIngestMixin
 from .semantic_compressor_retrieval import SemanticCompressorRetrievalMixin
 
 logger = logging.getLogger(__name__)
-
-# One or more empty lines, which can contain spaces. A line ends with "\n", "\r\n" or "\r".
-_PARAGRAPH_BREAK_RE = re.compile(r"(?:\r\n|\r(?!\n)|\n)(?:[^\S\r\n]*(?:\r\n|\r(?!\n)|\n))+")
-_HEADING_RE = re.compile(r"(?<![^\r\n])#{1,3} ")
-_SECTION_START_RE = re.compile(r"(?<![^\r\n])(?=#{2,3} )")
-
-
-def _split_after(separator: re.Pattern[str], text: str) -> list[str]:
-    """Cut a text after each match of a separator and leave out empty parts at both ends.
-
-    Every part is a slice of the text. Spaces after a line break belong to the next part, because
-    they are the indentation of its first line.
-    """
-    cuts = [0]
-    for match in separator.finditer(text):
-        cuts.append(last_line_break(text, *match.span()) + 1 or match.end())
-    cuts.append(len(text))
-    return [text[start:end] for start, end in pairwise(cuts) if text[start:end].strip()]
 
 
 def _without_outer_space(chunk: str) -> str:
@@ -220,17 +207,6 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
         return pagerank
 
-    def _split_paragraphs(self, text: str, max_chunk_size: int) -> list[str]:
-        """Split a text between paragraphs. A paragraph above the limit is split at sentences."""
-        parts: list[str] = []
-        for paragraph in _split_after(_PARAGRAPH_BREAK_RE, text):
-            if self._count_tokens(paragraph) > max_chunk_size:
-                # This pattern also splits at the full-width marks of Chinese and Japanese.
-                parts.extend(_split_after(_SENTENCE_SPLIT_RE, paragraph))
-            else:
-                parts.append(paragraph)
-        return group_parts_by_size(parts, max_chunk_size, self._count_tokens)
-
     def _extract_heading_metadata(self, text: str) -> dict:
         """Return the level and text of the Markdown heading at the start of a chunk.
 
@@ -293,12 +269,12 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
                 headings at its headings, and other text at paragraphs and sentences.
                 "auto" selects "semantic" for texts of at least 400 tokens and 3 paragraphs.
         """
-        paragraphs = _split_after(_PARAGRAPH_BREAK_RE, text)
+        paragraphs = split_after(PARAGRAPH_BREAK_RE, text)
         if strategy == "auto":
             long_text = len(paragraphs) >= 3 and self._count_tokens(text) >= 400
             strategy = "semantic" if long_text else "fixed"
 
-        chunks = self._split_at_headings(text, max_chunk_size)
+        chunks = split_at_headings(text, max_chunk_size, self._count_tokens)
         if strategy == "semantic":
             try:
                 semantic_chunks = self._split_at_topics(text, paragraphs, max_chunk_size)
@@ -315,7 +291,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         from .constants import get_semantic_chunk_boundary_threshold
         from .semantic_chunking import chunk_by_semantics
 
-        units = paragraphs if len(paragraphs) >= 3 else _split_after(_SENTENCE_SPLIT_RE, text)
+        units = paragraphs if len(paragraphs) >= 3 else split_after(SENTENCE_END_RE, text)
         groups = chunk_by_semantics(
             units,
             encode_fn=lambda texts: self.model.encode([unit.strip() for unit in texts]),
@@ -325,24 +301,6 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
             token_count_fn=self._count_tokens,
         )
         return ["".join(group) for group in groups]
-
-    def _split_at_headings(self, text: str, max_chunk_size: int) -> list[str]:
-        """Split Markdown with several headings at its H2 and H3 headings, and other text by size.
-
-        A chunk that spans two sections has an embedding that matches neither heading well.
-        """
-        headings = _HEADING_RE.findall(text)
-        has_sections = len(headings) >= 3 or len([h for h in headings if h != "# "]) >= 2
-        sections = _split_after(_SECTION_START_RE, text) if has_sections else []
-        if len(sections) < 2:
-            return self._split_paragraphs(text, max_chunk_size)
-        chunks: list[str] = []
-        for section in sections:
-            if self._count_tokens(section) > max_chunk_size * 1.5:
-                chunks.extend(self._split_paragraphs(section, max_chunk_size))
-            else:
-                chunks.append(section)
-        return chunks
 
     def _extract_key_entities(self, text: str, max_entities: int = 5) -> list[str]:
         """Return capitalized words as an approximation of the named entities in a text.
@@ -525,7 +483,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         cleaned = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", cleaned)
         # Remove the blockquote markers of every line. A ">" within a line stays.
         cleaned = re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", cleaned)
-        sentences = _SENTENCE_SPLIT_RE.split(cleaned)
+        sentences = SENTENCE_END_RE.split(cleaned)
         summary = ""
         for candidate in sentences:
             candidate = re.sub(r"^\s*#{1,6}\s+", "", candidate)
@@ -560,7 +518,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         cleaned = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", cleaned)
         kept: list[str] = []
         used = 0
-        for candidate in _SENTENCE_SPLIT_RE.split(cleaned):
+        for candidate in SENTENCE_END_RE.split(cleaned):
             candidate = re.sub(r"^\s*#{1,6}\s+", "", candidate)
             candidate = re.sub(r"^\s*[-*+]\s+", "", candidate)
             candidate = re.sub(r"^\s*\d+\.\s+", "", candidate)

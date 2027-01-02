@@ -1,10 +1,14 @@
-"""The estimated ratio follows the number of nodes that the engine keeps.
+"""The estimated size of a skeleton is close to the size of the skeleton that the engine creates."""
 
-compute_adaptive_ratio keeps 80% of the nodes below 8k tokens, 50% below 32k, 20% below 100k
-and 10% above. The estimate must not exceed what these values allow.
-"""
+from zlib import crc32
 
-from src.compression_advisor import CompressionAdvisor
+import numpy as np
+import pytest
+
+from src.compression_advisor import CompressionAdvisor, estimate_skeleton_tokens
+from src.embeddings import EmbeddingManager
+from src.savings_discover import ContextAnalyzer
+from src.semantic_compressor import SemanticCompressor
 
 
 def _prose(sentences: int) -> str:
@@ -15,32 +19,100 @@ def _prose(sentences: int) -> str:
     )
 
 
-class TestEstimateMirrorsAdaptiveCurve:
-    def setup_method(self):
-        self.advisor = CompressionAdvisor()
+def _markdown(sections: int, sentences: int) -> str:
+    return "# Guide\n\n" + "\n\n".join(
+        f"## Step {i}\n\n{_prose(sentences)}" for i in range(sections)
+    )
 
-    def test_tiny_doc_estimates_no_compression(self):
-        """Below 200 tokens a skeleton saves nothing, so the advice is to send the text as it is."""
-        est = self.advisor.estimate_compression(_prose(8))  # About 90 tokens
-        assert est.compression_ratio <= 1.5
-        assert "as-is" in est.reasoning
 
-    def test_sub_8k_doc_estimate_is_conservative_not_7x(self):
-        """Most nodes of a document below 8k tokens are kept, so the estimate is low."""
-        est = self.advisor.estimate_compression(_prose(50))  # About 600 tokens
-        assert (
-            est.compression_ratio < 2.5
-        ), f"the estimate for a document below 8k tokens is too high: {est.compression_ratio:.2f}x"
-        assert est.confidence == "low"
-        assert "80%" in est.reasoning
+def _code(functions: int) -> str:
+    return "\n\n\n".join(
+        f"def handler_{i}(request, context):\n"
+        f'    """Return the response for request type {i}."""\n'
+        f"    limits = context.limits_for({i})\n"
+        "    if request.size > limits.max_size:\n"
+        f'        raise ValueError("request {i} is too large")\n'
+        "    return context.render(request, limits)"
+        for i in range(functions)
+    )
 
-    def test_band_estimates_are_monotonic_nondecreasing(self):
-        """The estimate does not decrease for longer documents."""
-        sizes = [50, 800, 3_200, 9_500]  # About 600, 9,600, 38,000 and 114,000 tokens
-        ratios = [self.advisor.estimate_compression(_prose(n)).compression_ratio for n in sizes]
-        assert ratios == sorted(ratios), f"non-monotonic estimate curve: {ratios}"
 
-    def test_largest_band_stays_below_measured_ceiling_plus_margin(self):
-        """Above 100,000 tokens the estimate is between 5x and 12x."""
-        est = self.advisor.estimate_compression(_prose(9_500))  # About 114,000 tokens
-        assert 5.0 <= est.compression_ratio <= 12.0
+class _UnrelatedTexts:
+    """Gives two different texts a similarity of 0.2, so that each paragraph is a topic of its own.
+
+    The engine then splits a text at its headings and by size, because this gives fewer nodes.
+    """
+
+    def encode(self, texts, **_kwargs):
+        vectors = np.zeros((len(texts), 1025))
+        vectors[:, 0] = 1.0
+        for row, text in zip(vectors, texts, strict=True):
+            row[1 + crc32(text.encode()) % 1024] = 2.0
+        return vectors / np.sqrt(5)
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    monkeypatch.setattr(EmbeddingManager, "get_text_embedder", lambda *_a, **_k: _UnrelatedTexts())
+    return SemanticCompressor(skeleton_ratio="auto")
+
+
+DOCUMENTS = {
+    "short prose": _prose(50),
+    "long prose": _prose(600),
+    "many short sections": _markdown(20, 4),
+    "few long sections": _markdown(6, 40),
+    "source code": _code(40),
+    "Chinese": "\n\n".join(
+        f"第{i}节说明了部署流程。{'每个服务都有自己的配置文件。' * 9}" for i in range(40)
+    ),
+}
+
+
+@pytest.mark.parametrize("text", DOCUMENTS.values(), ids=DOCUMENTS.keys())
+def test_the_estimate_is_close_to_the_skeleton_of_the_engine(engine, text):
+    skeleton = engine.ingest_file(text, "doc")
+    estimate = CompressionAdvisor().estimate_compression(text)
+
+    assert estimate.estimated_compressed == pytest.approx(skeleton.skeleton_tokens, rel=0.3)
+    assert estimate.best_case["ratio"] > estimate.compression_ratio > estimate.worst_case["ratio"]
+
+
+def test_all_tools_use_the_same_estimate():
+    text = DOCUMENTS["few long sections"]
+    found = ContextAnalyzer().analyze_text(text, file_ext=".md")
+    assert found.recommendation == "compress"
+    assert found.estimated_compressed == (
+        CompressionAdvisor().estimate_compression(text).estimated_compressed
+    )
+
+
+def test_a_text_with_many_short_sections_is_better_read_directly():
+    """The skeleton has a line for each section, so it can be longer than the text."""
+    text = _markdown(60, 1)
+    estimate = CompressionAdvisor().estimate_compression(text)
+
+    assert estimate.original_tokens > 500
+    assert estimate.token_savings_pct <= 0
+    assert "as-is" in estimate.reasoning
+    assert ContextAnalyzer().analyze_text(text).recommendation == "direct_read"
+
+
+def test_a_tiny_text_is_better_sent_unchanged():
+    estimate = CompressionAdvisor().estimate_compression(_prose(8))  # About 90 tokens
+    assert estimate.compression_ratio <= 1.5
+    assert "as-is" in estimate.reasoning
+
+
+def test_longer_documents_have_a_higher_estimate():
+    """A longer document has a lower share of anchors."""
+    sizes = [50, 800, 3_200, 9_500]  # About 600, 9,600, 38,000 and 114,000 tokens
+    advisor = CompressionAdvisor()
+    ratios = [advisor.estimate_compression(_prose(n)).compression_ratio for n in sizes]
+    assert ratios == sorted(ratios)
+
+
+@pytest.mark.parametrize("ratio", [0.01, 0.2, 0.8, 1.0])
+def test_a_skeleton_has_at_least_one_anchor_and_at_most_all_nodes(ratio):
+    assert estimate_skeleton_tokens(1, ratio) == estimate_skeleton_tokens(1, 1.0)
+    assert estimate_skeleton_tokens(10, ratio) <= estimate_skeleton_tokens(10, 1.0)

@@ -152,70 +152,29 @@ class TestCompressionAdvisor:
         assert estimate.confidence == "high"
         assert "as-is" in estimate.reasoning
 
-    def test_medium_document_estimate(self):
-        """The expected compression of a document with about 450 tokens is low."""
+    def test_document_with_one_node(self):
+        """The skeleton of a document with about 450 tokens has a header and one summary."""
         advisor = CompressionAdvisor()
         text = "Quantum computing uses qubits for parallel computation. " * 50
 
         estimate = advisor.estimate_compression(text)
 
         assert 400 < estimate.original_tokens < 600
-        # The skeleton of a document below 8,000 tokens keeps about 80% of the nodes.
-        assert estimate.confidence == "low"
-        assert 1.0 <= estimate.compression_ratio < 2.5
+        assert estimate.confidence == "medium"
+        assert 3.0 < estimate.compression_ratio < 5.0
 
-    def test_large_document_estimate(self):
-        """The expected compression of a document with about 1,600 tokens is also low."""
+    def test_sections_lower_the_estimate(self):
+        """A document with many sections has more nodes and a longer skeleton."""
         advisor = CompressionAdvisor()
-        text = "Quantum error correction codes protect quantum information. " * 200
+        sentence = "Quantum error correction codes protect quantum information. "
 
-        estimate = advisor.estimate_compression(text)
+        one_section = advisor.estimate_compression(sentence * 200)
+        many_sections = advisor.estimate_compression(
+            "\n\n".join(f"## Code {i}\n\n{sentence * 10}" for i in range(20))
+        )
 
-        assert estimate.original_tokens > 1000
-        # The skeleton keeps about 80% of the nodes.
-        assert 1.0 <= estimate.compression_ratio < 2.5
-
-    def test_redundancy_detection(self):
-        """The expected compression is higher for repeated text."""
-        advisor = CompressionAdvisor()
-
-        unique_text = "\n".join([f"Sentence number {i} is unique." for i in range(100)])
-
-        repetitive_text = "The same sentence repeated. " * 100
-
-        est_unique = advisor.estimate_compression(unique_text)
-        est_repetitive = advisor.estimate_compression(repetitive_text)
-
-        assert est_repetitive.compression_ratio > est_unique.compression_ratio
-
-    def test_structure_detection(self):
-        """Headings and lists increase the score."""
-        advisor = CompressionAdvisor()
-
-        structured = """
-# Introduction
-
-Quantum computing is revolutionary.
-
-## Background
-
-Quantum bits enable parallel computation.
-
-- Superposition
-- Entanglement
-- Decoherence
-
-## Applications
-
-Many potential uses exist.
-"""
-
-        unstructured = "Word " * 200
-
-        structure_score_structured = advisor._estimate_structure(structured)
-        structure_score_unstructured = advisor._estimate_structure(unstructured)
-
-        assert structure_score_structured > structure_score_unstructured
+        assert many_sections.original_tokens > one_section.original_tokens > 1000
+        assert one_section.compression_ratio > 2 * many_sections.compression_ratio
 
     def test_best_worst_case_scenarios(self):
         advisor = CompressionAdvisor()

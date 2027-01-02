@@ -245,6 +245,12 @@ Documents and versions survive a restart, and the handlers report a failed save.
 | `async def` | `test_truthful_handler_persistence_reporting_on_failure` |
 | `def` | `test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors` |
 | `async def` | `test_delete_storage_error_allows_immediate_retry` |
+| `def` | `_restart` |
+| `async def` | `_skeleton` |
+| `async def` | `_update` |
+| `async def` | `test_strategy_and_ratio_survive_restarts_and_updates` |
+| `async def` | `test_a_failed_ingestion_does_not_change_the_document` |
+| `async def` | `test_statistics_are_the_same_after_a_restart` |
 
 #### `test_adaptive_compression.py`
 
@@ -1176,12 +1182,21 @@ Tests for the gc_compress_manifest handler.
 
 #### `test_compression_advisor_honesty.py`
 
-The estimated ratio follows the number of nodes that the engine keeps.
+The estimated size of a skeleton is close to the size of the skeleton that the engine creates.
 
 | Kind | Name |
 |------|------|
 | `def` | `_prose` |
-| `class` | `TestEstimateMirrorsAdaptiveCurve` |
+| `def` | `_markdown` |
+| `def` | `_code` |
+| `class` | `_UnrelatedTexts` |
+| `def` | `engine` |
+| `def` | `test_the_estimate_is_close_to_the_skeleton_of_the_engine` |
+| `def` | `test_all_tools_use_the_same_estimate` |
+| `def` | `test_a_text_with_many_short_sections_is_better_read_directly` |
+| `def` | `test_a_tiny_text_is_better_sent_unchanged` |
+| `def` | `test_longer_documents_have_a_higher_estimate` |
+| `def` | `test_a_skeleton_has_at_least_one_anchor_and_at_most_all_nodes` |
 
 #### `test_compression_correctness.py`
 
@@ -1946,7 +1961,7 @@ The estimated compression ratio is positive for every skeleton ratio.
 | Kind | Name |
 |------|------|
 | `def` | `test_estimate_ratio_stays_positive_for_high_skeleton_ratio` |
-| `def` | `test_estimate_designed_band_boost_preserved` |
+| `def` | `test_a_lower_skeleton_ratio_gives_a_higher_estimate` |
 | `def` | `test_medium_doc_never_predicts_expansion` |
 
 #### `test_evidence_bundle.py`
@@ -2392,7 +2407,7 @@ Markdown documents with headings are split into one chunk per section.
 | `def` | `compressor` |
 | `def` | `test_header_section_surfaces_at_top_with_matching_query` |
 | `def` | `test_structured_gate_triggers_on_headings_without_list_items` |
-| `def` | `test_oversized_section_retains_heading_prefix` |
+| `def` | `test_later_parts_of_a_long_section_are_found_by_its_heading` |
 | `def` | `test_list_structured_doc_still_splits` |
 | `def` | `test_heading_metadata_stored_on_nodes` |
 
@@ -2511,6 +2526,10 @@ Ingest keeps every word of a document and nothing of its previous version.
 | `def` | `test_near_duplicates_do_not_crowd_distinct_passages_out_of_the_skeleton` |
 | `def` | `test_pick_diverse_leaves_near_duplicates_until_last` |
 | `def` | `test_oversized_section_keeps_the_text_right_after_its_heading` |
+| `def` | `_assert_exact_slices` |
+| `async def` | `test_nodes_are_exact_slices_of_the_source` |
+| `def` | `test_records_are_exact_slices_of_the_source` |
+| `async def` | `test_every_type_of_line_ending_separates_paragraphs` |
 | `def` | `_reingest_sync` |
 | `def` | `_reingest_diff` |
 | `def` | `test_reingest_leaves_nothing_of_the_old_version` |
@@ -4745,6 +4764,7 @@ file_id and session_id cannot point outside their storage directory.
 | `class` | `TestBatchIngestDocumentsFileIdEscapeRejected` |
 | `class` | `TestPersistenceManagerRejectsEscapingFileId` |
 | `class` | `TestSessionJournalRejectsUnsafeSessionId` |
+| `class` | `TestIdsThatNameAnotherDocument` |
 
 #### `test_structural_summary.py`
 
@@ -4798,7 +4818,8 @@ Detection of structured content and splitting into records.
 |------|------|
 | `class` | `TestDetectStructuredContent` |
 | `class` | `TestSplitJsonRecords` |
-| `class` | `TestGroupRecordsBySize` |
+| `class` | `TestGroupPartsBySize` |
+| `class` | `TestCutBeforeRecords` |
 | `class` | `TestSplitJsonlRecords` |
 | `class` | `TestSplitCsvRecords` |
 
@@ -4980,6 +5001,7 @@ Token counts of skeletons, fidelity levels and searches on small synthetic docum
 
 | Kind | Name |
 |------|------|
+| `def` | `_node_tokens` |
 | `class` | `TestTokenSavings` |
 | `class` | `TestSCARTokenSavings` |
 | `class` | `TestEndToEndSavings` |

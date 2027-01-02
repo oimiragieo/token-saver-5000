@@ -15,7 +15,6 @@ from .compression_handlers_common import (
     chunks_for_file,
     classify_estimate_accuracy,
     collect_file_ids,
-    compute_adaptive_ratio,
     display_file_id,
     fetch_url,
     logger,
@@ -257,11 +256,7 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     # Estimate with the ratio that the engine will use.
     estimate = CompressionAdvisor().estimate_compression(
         text,
-        skeleton_ratio=(
-            compute_adaptive_ratio(len(text.split()))
-            if skeleton_ratio in (None, "auto")
-            else skeleton_ratio
-        ),
+        skeleton_ratio="auto" if skeleton_ratio is None else skeleton_ratio,
     )
 
     # Reserve capacity before the ingestion, so that parallel calls cannot exceed the limits.

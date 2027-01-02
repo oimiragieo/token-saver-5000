@@ -22,7 +22,7 @@ async def test_calculate_roi_defaults():
     assert result["model"] == "claude-sonnet-4-6"
     assert result["tokens_per_day"] == 500_000
     assert result["team_size"] == 1
-    assert result["compression_ratio"] == 0.85
+    assert result["compression_ratio"] == 0.7
     assert result["cost_without_monthly"] > 0
     assert result["cost_with_monthly"] < result["cost_without_monthly"]
     assert result["dollars_saved_monthly"] > 0

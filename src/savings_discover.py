@@ -1,7 +1,7 @@
 """Estimate how many tokens compression would save for files or texts.
 
-The estimate multiplies the token count of a text with a fixed ratio for its file type. No text is
-compressed, so the actual savings can differ.
+The estimate depends on the number of nodes that a text would have. No text is compressed, so the
+actual savings can differ.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
+from .compression_advisor import estimate_skeleton
 from .token_estimation import TokenEstimator
 
 # Texts with fewer tokens get the recommendation "skip".
@@ -18,35 +19,6 @@ MIN_COMPRESSIBLE_TOKENS = 100
 
 # Texts with at least this number of tokens get the recommendation "compress".
 RECOMMENDED_THRESHOLD = 500
-
-# Assumed share of the tokens that compression removes, by file extension.
-COMPRESSION_ESTIMATES: dict[str, float] = {
-    ".py": 0.85,
-    ".js": 0.83,
-    ".ts": 0.83,
-    ".tsx": 0.82,
-    ".jsx": 0.82,
-    ".java": 0.84,
-    ".go": 0.84,
-    ".rs": 0.83,
-    ".c": 0.82,
-    ".cpp": 0.82,
-    ".h": 0.80,
-    ".md": 0.88,
-    ".txt": 0.87,
-    ".json": 0.90,
-    ".yaml": 0.85,
-    ".yml": 0.85,
-    ".toml": 0.83,
-    ".xml": 0.88,
-    ".html": 0.86,
-    ".css": 0.80,
-    ".sql": 0.85,
-    ".sh": 0.82,
-    ".log": 0.92,
-}
-
-DEFAULT_COMPRESSION_RATIO = 0.85
 
 # Directories that scan_directory does not read.
 SKIP_DIRS = {
@@ -171,10 +143,10 @@ class ContextAnalyzer:
     ) -> SavingsOpportunity:
         """Estimate the savings for a text.
 
-        The estimate is 0 unless the recommendation is "compress".
+        The estimate is 0 unless the recommendation is "compress". ``file_ext`` has no effect,
+        because the savings depend on the number of nodes.
         """
         token_count = self._estimator.count_tokens(text)
-        ratio = COMPRESSION_ESTIMATES.get(file_ext, DEFAULT_COMPRESSION_RATIO)
 
         if token_count < MIN_COMPRESSIBLE_TOKENS:
             return SavingsOpportunity(
@@ -185,7 +157,11 @@ class ContextAnalyzer:
                 recommendation="skip",
             )
 
-        if token_count < RECOMMENDED_THRESHOLD:
+        estimated_compressed = token_count
+        if token_count >= RECOMMENDED_THRESHOLD:
+            _, estimated_compressed = estimate_skeleton(text, "auto", self._estimator.count_tokens)
+
+        if estimated_compressed >= token_count:
             return SavingsOpportunity(
                 path=label,
                 token_count=token_count,
@@ -194,7 +170,6 @@ class ContextAnalyzer:
                 recommendation="direct_read",
             )
 
-        estimated_compressed = max(1, int(token_count * (1 - ratio)))
         savings_pct = (1 - estimated_compressed / token_count) * 100
 
         return SavingsOpportunity(

@@ -833,7 +833,7 @@ Estimates monthly cost with and without compression for 22 working days, from th
 | `model` | string | No |  | Model identifier |
 | `tokens_per_day` | integer | No | `500000` | Input tokens per user and day |
 | `team_size` | integer | No | `1` | Number of users |
-| `compression_ratio` | number | No | `0.85` | Assumed share of tokens saved, 0 to 1 |
+| `compression_ratio` | number | No | `0.7` | Assumed share of tokens saved, 0 to 1 |
 
 ### `check_budget`
 
@@ -851,7 +851,7 @@ The projected usage assumes 8 working hours per day and 22 working days per mont
 
 ### `discover_savings`
 
-Estimates which files or texts would benefit most from compression. Supply either `directory` or `items`.
+Estimates which files or texts would benefit most from compression. Supply either `directory` or `items`. The estimate splits each text into nodes, because the size of a skeleton depends on their number. It does not depend on `file_ext`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

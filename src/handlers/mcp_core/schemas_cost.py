@@ -29,7 +29,10 @@ COST_TOOLS: list = [
                                 "properties": {
                                     "text": {"type": "string"},
                                     "label": {"type": "string"},
-                                    "file_ext": {"type": "string"},
+                                    "file_ext": {
+                                        "type": "string",
+                                        "description": "Has no effect on the estimate",
+                                    },
                                 },
                                 "required": ["text"],
                             },
@@ -70,7 +73,7 @@ COST_TOOLS: list = [
                 },
                 "compression_ratio": {
                     "type": "number",
-                    "description": "Assumed share of tokens that compression removes, 0 to 1 (default: 0.85)",
+                    "description": "Assumed share of tokens that compression removes, 0 to 1 (default: 0.7)",
                 },
                 **SCOPE_PROPERTIES,
             },
