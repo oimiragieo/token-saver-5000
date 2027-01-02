@@ -118,8 +118,8 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         if self.use_tiktoken and self.tokenizer:
             try:
                 return len(encode_document_text(self.tokenizer, text))
-            except Exception:
-                pass
+            except Exception as error:
+                logger.warning("Cannot count the tokens, so they are estimated: %s", error)
 
         # Estimate of 1.3 tokens per word.
         return int(len(text.split()) * 1.3)

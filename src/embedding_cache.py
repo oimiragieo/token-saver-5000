@@ -9,6 +9,7 @@ import hashlib
 import logging
 import time
 from collections import OrderedDict
+from contextlib import suppress
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -261,10 +262,9 @@ class LRUEmbeddingCache:
     def __del__(self):
         """Save the cache when the object is deleted, if it has a file."""
         if self.persist_path:
-            try:
+            # A destructor must not raise, also while the interpreter shuts down.
+            with suppress(Exception):
                 self._save_to_disk(silent=True)
-            except Exception:
-                pass
 
 
 _cache_instance: LRUEmbeddingCache | None = None

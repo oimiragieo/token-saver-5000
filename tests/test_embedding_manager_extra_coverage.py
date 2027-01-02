@@ -536,11 +536,12 @@ class TestONNXEmbeddings_boost4b:
                 raise ImportError("no onnxruntime")
             return original_import(name, *args, **kwargs)
 
-        with patch("builtins.__import__", side_effect=fake_import):
-            try:
-                mgr._initialize()
-            except (ImportError, Exception):
-                pass
+        with (
+            patch("builtins.__import__", side_effect=fake_import),
+            pytest.raises(ImportError, match="onnxruntime"),
+        ):
+            mgr._initialize()
+        assert mgr._initialized is False
 
     def test_double_checked_locking(self):
         from src.embeddings_onnx import ONNXEmbeddingManager

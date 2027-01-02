@@ -49,7 +49,7 @@ def probe_model_load() -> tuple[bool, str]:
     try:
         SemanticCompressor()
         return True, ""
-    except Exception as first_exc:  # noqa: BLE001 -- broad probe, not app logic
+    except Exception as first_exc:
         try:
             from huggingface_hub import snapshot_download
 
@@ -57,7 +57,7 @@ def probe_model_load() -> tuple[bool, str]:
             snapshot_download("sentence-transformers/all-MiniLM-L6-v2")
             SemanticCompressor()
             return True, ""
-        except Exception as second_exc:  # noqa: BLE001
+        except Exception as second_exc:
             return False, (
                 f"model load failed ({first_exc!r}); repair attempt also failed "
                 f"({second_exc!r})"

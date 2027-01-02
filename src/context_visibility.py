@@ -378,7 +378,7 @@ class ContextVisibilityManager:
                             session_id=request.session_id,
                         )
                     except Exception:
-                        pass
+                        logger.exception("The visibility of output %s was not restored", tee_id)
                 handle.visible = prev_visible
             raise
         return {

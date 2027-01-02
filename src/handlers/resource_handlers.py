@@ -457,8 +457,10 @@ async def handle_check_environment(context: HandlerContext, args: dict[str, Any]
                     cached_mtime = metadata.get("mtime", 0)
                     if current_mtime > cached_mtime:
                         stale_documents.append(display_file_id(doc_id))
-            except Exception:
-                pass  # An unreadable file must not prevent the report.
+            except (OSError, TypeError, ValueError) as error:
+                logger.warning(
+                    "Cannot check whether %s changed: %s", display_file_id(doc_id), error
+                )
 
     if stale_documents:
         status = "degraded"
@@ -477,8 +479,8 @@ async def handle_check_environment(context: HandlerContext, args: dict[str, Any]
             status = "degraded"
             warnings.append(f"Low disk space: {disk_space_mb}MB free")
             recommendations.append("Delete unused documents or other files to get more disk space")
-    except Exception:
-        pass
+    except OSError as error:
+        logger.warning("Cannot read the free disk space: %s", error)
 
     # Count only the documents that the caller may see.
     if hasattr(compressor, "graphs") and isinstance(compressor.graphs, Mapping):

@@ -15,21 +15,20 @@ from mcp.types import TextContent
 
 from . import __version__
 
-# build_server_class_overrides() reads the classes that are marked with noqa from this module. Tests
-# replace them here.
-from .ace_framework import ACEFramework  # noqa: F401
-from .adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder  # noqa: F401
+# build_server_class_overrides() reads classes from this module by name. Tests replace them here.
+from .ace_framework import ACEFramework
+from .adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder
 from .afm import AFMConfig, FocusManager  # noqa: F401
-from .blind_spot_detector import BlindSpotDetector, HaloEffectDetector  # noqa: F401
-from .code_compression_adapter import CodeCompressionAdapter  # noqa: F401
+from .blind_spot_detector import BlindSpotDetector, HaloEffectDetector
+from .code_compression_adapter import CodeCompressionAdapter
 from .constants import MAX_ACE_CONTEXTS
-from .file_sync_manager import FileSyncManager  # noqa: F401
+from .file_sync_manager import FileSyncManager
 from .mcp_http import McpHttpSettings, serve_mcp_http
 from .metrics import get_metrics
 from .path_validator import PathValidator
-from .persistence import PersistenceManager  # noqa: F401
+from .persistence import PersistenceManager
 from .resource_manager import ResourceLimits, ResourceManager  # noqa: F401
-from .semantic_modulator.app.ace_context_manager import ACEContextManager  # noqa: F401
+from .semantic_modulator.app.ace_context_manager import ACEContextManager
 from .semantic_modulator.app.bootstrap import async_main as bootstrap_async_main
 from .semantic_modulator.app.bootstrap import main as bootstrap_main
 from .semantic_modulator.app.lifecycle_service import ServerLifecycleService
@@ -39,10 +38,10 @@ from .semantic_modulator.app.server_aliases import build_server_class_overrides
 from .semantic_modulator.app.server_factory_service import ServerFactoryService
 from .semantic_modulator.app.server_service_adapter import ServerServiceAdapter
 from .semantic_modulator.app.tool_profile_service import ToolProfileBootstrapService
-from .semantic_modulator.app.tooling import MCPToolingGateway  # noqa: F401
+from .semantic_modulator.app.tooling import MCPToolingGateway
 from .structured_logging import configure_structlog, get_logger
 from .types import HandlerContext
-from .version_manager import VersionManager  # noqa: F401
+from .version_manager import VersionManager
 
 configure_structlog(log_level="INFO")
 logger = get_logger("semantic-modulator")

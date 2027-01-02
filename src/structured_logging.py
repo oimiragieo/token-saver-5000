@@ -194,11 +194,9 @@ class StructuredLogger:
                     "trace_id": format(span_context.trace_id, "032x"),
                     "span_id": format(span_context.span_id, "016x"),
                 }
-        except ImportError:
-            pass
         except Exception:
-            # A failure of the tracing library must not prevent the log entry.
-            pass
+            # Without the tracing library, or if it fails, the entry is logged without these IDs.
+            return {}
 
         return {}
 

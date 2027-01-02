@@ -248,8 +248,8 @@ class ONNXEmbeddingManager:
                 and hidden_size > 0
             ):
                 return hidden_size
-        except Exception:
-            pass
+        except (OSError, ValueError, AttributeError) as error:
+            logger.warning("Cannot read %s: %s", config_file, error)
         return None
 
     def _resolve_empty_embedding_dim(self) -> int:
@@ -282,8 +282,8 @@ class ONNXEmbeddingManager:
                             and shape[-1] > 0
                         ):
                             return shape[-1]
-                except Exception:
-                    pass
+                except Exception as error:
+                    logger.warning("Cannot read the output shape of the model: %s", error)
 
         inferred = getattr(self, "_inferred_embedding_dim", None)
         if isinstance(inferred, int) and not isinstance(inferred, bool) and inferred > 0:

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
+import logging
 import sys
 import threading
+from collections import OrderedDict
 from typing import Any
 from weakref import WeakKeyDictionary
+
+logger = logging.getLogger(__name__)
 
 _TOKEN_CACHE_MAX_CHARS = 65_536
 _TOKEN_CACHE_MAX_SIZE = 256
@@ -145,8 +148,8 @@ class TokenEstimator:
                         self._nonweakref_cache.clear()
                         self._nonweakref_encoder_ref = enc
                 return _count_tokens_with_encoder(enc, text, fallback_cache=self._nonweakref_cache)
-            except Exception:
-                pass
+            except Exception as error:
+                logger.warning("Cannot count the tokens, so they are estimated: %s", error)
         return len(text) // 4
 
     def estimate_fast(self, text: str) -> int:

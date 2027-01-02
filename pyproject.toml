@@ -120,10 +120,11 @@ target-version = "py310"
 
 [tool.ruff.lint]
 # Docstrings start with a one-line summary that is a sentence. Code is not commented out, and uses
-# the syntax of the oldest supported Python version. B, PLE and PLW1510 find likely mistakes.
+# the syntax of the oldest supported Python version. B, PLE, PLW1510,
+# S110 and S112 find likely mistakes.
 extend-select = [
     "D200", "D205", "D209", "D210", "D212", "D300", "D400", "D403", "D419", "ERA001",
-    "UP", "B", "PLE", "PLW1510",
+    "UP", "B", "PLE", "PLW1510", "RUF100", "S110", "S112",
 ]
 
 [tool.ruff.lint.per-file-ignores]
