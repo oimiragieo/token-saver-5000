@@ -8,6 +8,7 @@ import pytest
 
 from src.client_config import ClientConfig, SessionConfigStore
 from src.constants import KNOWN_MODEL_CONTEXT_WINDOWS
+from src.provider_profiles import get_provider_profile
 
 
 def test_configure_for_known_claude_model():
@@ -77,6 +78,11 @@ def test_invalid_context_window_zero_rejected():
 def test_invalid_context_window_negative_rejected():
     with pytest.raises(ValueError):
         ClientConfig.from_model("my-model", context_window_tokens=-1)
+
+
+def test_a_model_with_a_price_profile_uses_its_context_window():
+    cfg = ClientConfig.from_model("claude-opus-5")
+    assert cfg.context_window_tokens == get_provider_profile("claude-opus-5").context_window
 
 
 def test_model_database_has_defaults():

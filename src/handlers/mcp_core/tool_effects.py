@@ -5,6 +5,7 @@
 _DESTRUCTIVE_NAMES = frozenset(
     {
         "afm_clear_history",
+        "afm_import_history",  # Replaces the current dialogue.
         "delete_document",
         "delete_memory",
         "invalidate_fact",

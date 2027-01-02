@@ -161,6 +161,21 @@ def test_every_tool_states_whether_it_changes_data():
     assert unclear == []
 
 
+def test_clients_receive_the_effects_of_every_tool():
+    tools = {tool.name: tool.annotations for tool in mcp_core.setup_mcp_tools("full")}
+
+    assert {name for name, hints in tools.items() if hints.destructiveHint} == {
+        "afm_clear_history",
+        "afm_import_history",
+        "delete_document",
+        "delete_memory",
+        "invalidate_fact",
+    }
+    for entry in REGISTERED_TOOLS:
+        assert tools[entry.name].readOnlyHint is entry.read_only
+        assert tools[entry.name].openWorldHint is entry.open_world
+
+
 def test_effect_lists_contain_only_registered_tools():
     from src.handlers.mcp_core import tool_effects
 

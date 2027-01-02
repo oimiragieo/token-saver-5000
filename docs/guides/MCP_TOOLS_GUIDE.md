@@ -88,6 +88,7 @@ Pass the same scope fields to every tool that reads the document or one of its n
 - A result of more than 49,000 characters is replaced by a 2,000-character `_preview`, and `_truncated` is true. No tool accepts the continuation token. Request fewer results or fewer nodes instead.
 - An error has the MCP flag `isError` and contains the error type, a message and the tool name.
 - Arguments are checked against the tool schema before the tool runs.
+- Each tool definition contains [MCP annotations](https://modelcontextprotocol.io/specification/2025-06-18/schema#toolannotations) that state whether the tool only reads data, deletes data or contacts other servers.
 
 ### Limits
 
@@ -367,7 +368,7 @@ Explains the importance, rank and connections of one node, and whether the skele
 
 ### `advise_context`
 
-Reviews the stored documents and returns their token counts, suitable models and candidates for removal.
+Reviews the stored documents and returns their token counts, the five cheapest models that can hold them without compression, and candidates for removal.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

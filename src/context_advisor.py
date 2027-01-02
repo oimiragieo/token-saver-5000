@@ -1,21 +1,8 @@
 """Recommend models, documents to remove and a strategy from the token counts of all documents."""
 
-# Context window sizes in tokens by model.
-MODEL_CONTEXT_WINDOWS = {
-    "gpt-4o": 128_000,
-    "gpt-4o-mini": 128_000,
-    "gpt-4-turbo": 128_000,
-    "gpt-3.5-turbo": 16_385,
-    "claude-3.5-sonnet": 200_000,
-    "claude-3-opus": 200_000,
-    "claude-3-haiku": 200_000,
-    "gemini-1.5-pro": 2_000_000,
-    "gemini-1.5-flash": 1_000_000,
-    "llama-3.1-405b": 128_000,
-    "llama-3.1-70b": 128_000,
-    "mistral-large": 128_000,
-    "deepseek-v3": 128_000,
-}
+from .provider_profiles import list_provider_profiles
+
+_MAX_RECOMMENDED_MODELS = 5
 
 
 def advise_context(
@@ -29,20 +16,22 @@ def advise_context(
         safety_margin: Fraction of a context window that the documents may use
 
     Returns:
-        Dictionary with the total number of tokens, the models whose context window holds the
-        uncompressed documents (recommended_models), all documents by ascending importance
+        Dictionary with the total number of tokens, the cheapest models whose context window holds
+        the uncompressed documents (recommended_models, at most five), all documents by ascending importance
         (prune_first), the recommended strategy and the share of each document (token_breakdown)
     """
     total_tokens = sum(d["tokens"] for d in doc_stats)
 
-    recommended = []
-    for model, window in sorted(MODEL_CONTEXT_WINDOWS.items(), key=lambda x: x[1]):
-        usable = int(window * safety_margin)
-        if total_tokens <= usable:
+    recommended: list[dict] = []
+    for profile in sorted(
+        list_provider_profiles(), key=lambda item: (item["input_cost_per_million"], item["model"])
+    ):
+        usable = int(profile["context_window"] * safety_margin)
+        if total_tokens <= usable and len(recommended) < _MAX_RECOMMENDED_MODELS:
             recommended.append(
                 {
-                    "model": model,
-                    "context_window": window,
+                    "model": profile["model"],
+                    "context_window": profile["context_window"],
                     "usable_tokens": usable,
                     "utilization": round(total_tokens / usable * 100, 1),
                 }

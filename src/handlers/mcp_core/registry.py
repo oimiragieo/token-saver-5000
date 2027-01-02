@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-from mcp.types import Tool
+from mcp.types import Tool, ToolAnnotations
 
 from .. import ace_handlers as ace
 from .. import afm_handlers as afm
@@ -321,6 +321,21 @@ _SCHEMA_GROUPS = (
 _EXPERIMENTAL_NAMES = {tool.name for tool in EXPERIMENTAL_TOOLS}
 
 
+def _annotations(name: str) -> ToolAnnotations:
+    """Return the effects of a tool for the client.
+
+    Clients can run read-only tools in parallel and ask the user before a destructive call.
+    """
+    if name in _READ_ONLY_NAMES:
+        return ToolAnnotations(readOnlyHint=True, openWorldHint=name in _OPEN_WORLD_NAMES)
+    return ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=name in _DESTRUCTIVE_NAMES,
+        idempotentHint=name in _IDEMPOTENT_NAMES,
+        openWorldHint=name in _OPEN_WORLD_NAMES,
+    )
+
+
 def _build_registry() -> tuple[RegisteredTool, ...]:
     schemas = [tool for group in _SCHEMA_GROUPS for tool in group]
     schema_by_name = {tool.name: tool for tool in schemas}
@@ -365,7 +380,7 @@ def _build_registry() -> tuple[RegisteredTool, ...]:
         module, attribute = _HANDLER_SPECS[name]
         entries.append(
             RegisteredTool(
-                schema=schema,
+                schema=schema.model_copy(update={"annotations": _annotations(name)}),
                 handler=_live_handler(module, attribute),
                 profiles=(
                     frozenset({"full", "core_stable"})

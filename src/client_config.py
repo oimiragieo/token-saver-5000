@@ -12,6 +12,7 @@ from src.constants import (
     KNOWN_MODEL_CONTEXT_WINDOWS,
     MAX_SAVINGS_TRACKERS,
 )
+from src.provider_profiles import get_provider_profile
 
 
 def _detect_provider(model_id: str) -> str:
@@ -53,6 +54,16 @@ def get_recommended_ratio(context_window_tokens: int, compression_trigger: float
         ratio = ratio * (compression_trigger / 0.80)
 
     return round(max(0.01, min(0.90, ratio)), 4)
+
+
+def _context_window(model_id: str) -> int:
+    """Return the context window of a client's model, or the default for an unknown model."""
+    if model_id in KNOWN_MODEL_CONTEXT_WINDOWS:
+        return KNOWN_MODEL_CONTEXT_WINDOWS[model_id]
+    try:
+        return get_provider_profile(model_id).context_window
+    except ValueError:
+        return KNOWN_MODEL_CONTEXT_WINDOWS["default"]
 
 
 @dataclass
@@ -100,9 +111,7 @@ class ClientConfig:
                 raise ValueError(f"context_window_tokens must be > 0, got {context_window_tokens}")
             window = context_window_tokens
         else:
-            window = KNOWN_MODEL_CONTEXT_WINDOWS.get(
-                model_id, KNOWN_MODEL_CONTEXT_WINDOWS["default"]
-            )
+            window = _context_window(model_id)
 
         trigger = KNOWN_MODEL_COMPRESSION_TRIGGERS.get(
             model_id, KNOWN_MODEL_COMPRESSION_TRIGGERS["default"]
