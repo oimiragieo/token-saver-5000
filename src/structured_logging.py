@@ -11,6 +11,7 @@ Example:
 """
 
 import contextvars
+import importlib
 import json
 import logging
 import os
@@ -343,18 +344,34 @@ def configure_process_logs() -> None:
     """Write the warnings of all modules and libraries as JSON and without secrets.
 
     Otherwise, Python writes the records of other loggers than ``get_logger`` as plain text. The
-    server calls this function when it starts. It does nothing if the root logger has a handler.
+    server calls this function when it starts. If the root logger has a handler already, that handler
+    receives the records.
     """
     handler = logging.StreamHandler(sys.stderr)
     environment = os.getenv("ENVIRONMENT") or "development"
     handler.setFormatter(JSONFormatter("token-saver-5000", VERSION, environment))
     logging.basicConfig(handlers=[handler], level=logging.WARNING)
     logging.captureWarnings(True)
+
+    # The progress bars are not JSON. This setting has an effect on ``transformers`` only if it is
+    # made before the import.
     try:
         from huggingface_hub.utils import disable_progress_bars
     except ImportError:
-        return
-    disable_progress_bars()
+        pass
+    else:
+        disable_progress_bars()
+
+    # These libraries add a handler for plain text when they are imported, which would bypass the
+    # formatter above. They are imported here, because the embedding model needs them in any case.
+    for library in ("huggingface_hub", "transformers"):
+        try:
+            importlib.import_module(f"{library}.utils.logging")
+        except ImportError:
+            continue
+        library_logger = logging.getLogger(library)
+        library_logger.handlers.clear()
+        library_logger.propagate = True
 
 
 def configure_structlog(

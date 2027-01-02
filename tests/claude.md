@@ -4879,6 +4879,8 @@ Structured logging.
 | `class` | `TestRequestIDGeneration` |
 | `class` | `TestEdgeCases` |
 | `def` | `test_records_of_other_loggers_are_json_without_secrets` |
+| `def` | `test_libraries_with_their_own_handler_write_only_json` |
+| `def` | `test_progress_bars_of_libraries_are_switched_off` |
 
 #### `test_summary_admonition_strip.py`
 

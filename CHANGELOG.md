@@ -62,6 +62,7 @@ version.
 - Hidden files of the home directory stay refused if the server starts in a directory above it.
 - Warnings of all modules and libraries and the requests to the MCP endpoint are written to the log as
   JSON and without known credential formats, as the documentation says.
+  This includes the messages of `huggingface_hub` and `transformers`, which install their own log handler.
 - An empty `HTTP_HOST` means `127.0.0.1` and no longer all addresses.
 - The index files of a deleted document are removed from ChromaDB. They contained its embeddings and could
   contain parts of its text. ChromaDB also kept these files when a document was ingested again, so the

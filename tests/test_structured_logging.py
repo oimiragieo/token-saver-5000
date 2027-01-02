@@ -7,6 +7,7 @@ operations, sampling of debug messages and the shared logger.
 import asyncio
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -612,3 +613,39 @@ def test_records_of_other_loggers_are_json_without_secrets():
     assert [record["logger"] for record in records] == ["library", "py.warnings"]
     assert token not in run.stderr
     assert run.stdout == ""
+
+
+@pytest.mark.parametrize("library", ["huggingface_hub", "transformers"])
+@pytest.mark.parametrize("imported_first", [True, False])
+def test_libraries_with_their_own_handler_write_only_json(library, imported_first):
+    """These libraries add a handler for plain text to their logger when they are imported."""
+    pytest.importorskip(library)
+    token = "hf_" + "a1B2" * 9
+    lines = [f"import {library}.utils.logging", "configure_process_logs()"]
+    code = "\n".join(
+        [
+            "from src.structured_logging import configure_process_logs",
+            *(lines if imported_first else reversed(lines)),
+            f"logger = {library}.utils.logging.get_logger('{library}.module')",
+            f"logger.warning('Request with {token}')",
+        ]
+    )
+    env = {name: value for name, value in os.environ.items() if name != "CI"}
+    run = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, env=env
+    )
+    (record,) = [json.loads(line) for line in run.stderr.splitlines()]
+    assert record["logger"] == f"{library}.module"
+    assert token not in run.stderr
+
+
+def test_progress_bars_of_libraries_are_switched_off():
+    pytest.importorskip("transformers")
+    code = (
+        "from src.structured_logging import configure_process_logs\n"
+        "configure_process_logs()\n"
+        "from transformers.utils.logging import is_progress_bar_enabled\n"
+        "print(is_progress_bar_enabled())\n"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "False"
