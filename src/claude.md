@@ -404,6 +404,10 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 | `def` | `_validate_non_negative_int` |
 | `def` | `_validate_str_collection` |
 | `def` | `_validate_expected_changes` |
+| `def` | `_lost_elements` |
+| `def` | `_unmet_expectations` |
+| `def` | `_unmet_constraints` |
+| `def` | `_new_unreachable_lines` |
 | `def` | `verify_code_flow_delta` |
 
 #### `compression_advisor.py`

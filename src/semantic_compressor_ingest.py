@@ -25,6 +25,15 @@ from .semantic_compressor_types import (
     logger,
 )
 
+# Patterns of chunks that matter more than their connections to other chunks show
+_IMPORTANCE_BOOSTS = (
+    (re.compile(r"^# ", re.MULTILINE), 0.5),
+    (re.compile(r"^## ", re.MULTILINE), 0.3),
+    (re.compile(r"\b(CRITICAL|HIGH|P0|BLOCKER)\b", re.IGNORECASE), 0.4),
+    (re.compile(r"\b(verdict|conclusion|summary|finding|result|status)s?\b", re.IGNORECASE), 0.3),
+    (re.compile(r"^\d+\.", re.MULTILINE), 0.2),
+)
+
 
 class SemanticCompressorIngestMixin(CompressorState):
     """Ingestion and skeleton methods of ``SemanticCompressor``."""
@@ -230,38 +239,7 @@ class SemanticCompressorIngestMixin(CompressorState):
                     if node_id in staged:
                         staged[node_id].importance = score
 
-                # PageRank measures how well a chunk is connected. Headings, severity markers and
-                # conclusions are often poorly connected, so they get a higher score.
-                _boosted: dict[str, float] = {}
-                for node_id, node in staged.items():
-                    t = node.text
-                    boost = 0.0
-                    if re.search(r"^# ", t, re.MULTILINE):
-                        boost += 0.5
-                    if re.search(r"^## ", t, re.MULTILINE):
-                        boost += 0.3
-                    if re.search(r"\b(CRITICAL|HIGH|P0|BLOCKER)\b", t, re.IGNORECASE):
-                        boost += 0.4
-                    if re.search(
-                        r"\b(verdict|conclusion|summary|finding|result|status)s?\b",
-                        t,
-                        re.IGNORECASE,
-                    ):
-                        boost += 0.3
-                    if re.search(r"^\d+\.", t, re.MULTILINE):
-                        boost += 0.2
-                    if boost > 0:
-                        _boosted[node_id] = node.importance + boost
-
-                if _boosted:
-                    # Bring the scores of all nodes back to the range 0 to 1.
-                    all_scores = {
-                        nid: (_boosted.get(nid, n.importance)) for nid, n in staged.items()
-                    }
-                    normalised = self._normalize_scores(all_scores)
-                    for node_id, score in normalised.items():
-                        if node_id in staged:
-                            staged[node_id].importance = score
+                self._boost_importance(staged)
 
             # Build the complete replacement before publishing anything to readers.
             skeleton_response = self._generate_skeleton(file_id, staged_chunks=staged)
@@ -282,6 +260,24 @@ class SemanticCompressorIngestMixin(CompressorState):
             logger.info(f"  Ratio: {skeleton_response.compression_ratio:.1f}x")
 
             return skeleton_response, counts
+
+    def _boost_importance(self, nodes: dict[str, SemanticNode]) -> None:
+        """Increase the importance of headings, severity markers and conclusions.
+
+        PageRank measures how well a chunk is connected, and these chunks are often poorly
+        connected. Afterwards the scores of all nodes are in the range 0 to 1 again.
+        """
+        scores = {}
+        for node_id, node in nodes.items():
+            boost = 0.0
+            for pattern, value in _IMPORTANCE_BOOSTS:
+                if pattern.search(node.text):
+                    boost += value
+            scores[node_id] = node.importance + boost
+        if all(scores[node_id] == node.importance for node_id, node in nodes.items()):
+            return
+        for node_id, score in self._normalize_scores(scores).items():
+            nodes[node_id].importance = score
 
     def diff_reingest(self, file_id: str, new_text: str) -> "DiffReingestionResult":
         """Replace a document with a new version and keep the vectors of unchanged chunks.

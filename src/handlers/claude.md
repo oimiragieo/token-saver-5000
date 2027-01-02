@@ -464,6 +464,9 @@ Handlers for the tools check_resource_health, check_environment and should_compr
 | `def` | `is_binary_content` |
 | `async def` | `handle_check_resource_health` |
 | `def` | `create_progress_bar` |
+| `def` | `_model_states` |
+| `def` | `_stale_documents` |
+| `def` | `_visible_count` |
 | `async def` | `handle_check_environment` |
 | `def` | `_assessment_error` |
 | `def` | `_binary_file_assessment` |

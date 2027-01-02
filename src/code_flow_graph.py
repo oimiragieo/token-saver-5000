@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 import json
 from typing import Any
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 from .code_budget_knapsack import estimate_code_tokens
 
@@ -329,6 +329,73 @@ def _validate_expected_changes(
             raise ValueError(f"expected_changes entries must be non-empty strings, got {item!r}")
 
 
+def _lost_elements(
+    name: str,
+    before_flow: dict[str, FunctionFlowSummary],
+    after_flow: dict[str, FunctionFlowSummary],
+) -> Iterator[str]:
+    """Yield the branches, return statements and calls that the new version no longer has."""
+    before, after = before_flow[name], after_flow[name]
+    if after.branches < before.branches:
+        yield f"missing_branch:{name}"
+    if after.returns < before.returns:
+        yield f"removed_return:{name}"
+    for call in sorted(set(before.calls) - set(after.calls)):
+        yield f"dropped_call:{name}:{call}"
+
+
+def _unmet_expectations(
+    expected_changes: Sequence[str] | dict[str, Any] | None,
+    after_flow: dict[str, FunctionFlowSummary],
+    touched: set[str],
+) -> Iterator[str]:
+    """Yield the expected changes that the new version does not contain."""
+    if not isinstance(expected_changes, dict):
+        for name in expected_changes or ():
+            if name not in touched:
+                yield f"expected_change:{name}"
+        return
+    for name, spec in expected_changes.items():
+        if name not in after_flow:
+            yield f"expected_function:{name}"
+        elif isinstance(spec, dict):
+            yield from _unmet_constraints(name, spec, after_flow[name])
+        elif spec is False:
+            if name in touched:
+                yield f"unexpected_change:{name}"
+        elif name not in touched:
+            yield f"expected_change:{name}"
+
+
+def _unmet_constraints(
+    name: str, spec: dict[str, Any], summary: FunctionFlowSummary
+) -> Iterator[str]:
+    if "min_branches" in spec and summary.branches < spec["min_branches"]:
+        yield f"expected_branch:{name}"
+    if "min_returns" in spec and summary.returns < spec["min_returns"]:
+        yield f"expected_return:{name}"
+    for constraint, label, present in (
+        ("required_calls", "expected_call", summary.calls),
+        ("required_returns", "expected_return_expr", summary.return_expressions),
+        ("required_defs", "expected_def", summary.defs),
+    ):
+        for item in spec.get(constraint, ()):
+            if item not in present:
+                yield f"{label}:{name}:{item}"
+
+
+def _new_unreachable_lines(
+    before: FunctionFlowSummary | None, after: FunctionFlowSummary
+) -> Iterator[int]:
+    """Yield the unreachable lines whose statement was not already unreachable."""
+    known = Counter(before.unreachable_stmts if before is not None else ())
+    for line, statement in zip(after.unreachable_lines, after.unreachable_stmts, strict=True):
+        if known[statement] > 0:
+            known[statement] -= 1
+        else:
+            yield line
+
+
 def verify_code_flow_delta(
     before_code: str,
     after_code: str,
@@ -359,65 +426,17 @@ def verify_code_flow_delta(
     common = sorted(before_names & after_names)
     changed = [name for name in common if before_flow[name] != after_flow[name]]
 
-    missing_expected: list[str] = []
-    for name in common:
-        b = before_flow[name]
-        a = after_flow[name]
-        if a.branches < b.branches:
-            missing_expected.append(f"missing_branch:{name}")
-        if a.returns < b.returns:
-            missing_expected.append(f"removed_return:{name}")
-        dropped_calls = sorted(set(b.calls) - set(a.calls))
-        for call in dropped_calls:
-            missing_expected.append(f"dropped_call:{name}:{call}")
-
-    if isinstance(expected_changes, dict):
-        touched = set(added) | set(changed)
-        for fn_name, spec in expected_changes.items():
-            if fn_name not in after_flow:
-                missing_expected.append(f"expected_function:{fn_name}")
-                continue
-            summary = after_flow[fn_name]
-            if isinstance(spec, dict):
-                if "min_branches" in spec and summary.branches < spec["min_branches"]:
-                    missing_expected.append(f"expected_branch:{fn_name}")
-                if "min_returns" in spec and summary.returns < spec["min_returns"]:
-                    missing_expected.append(f"expected_return:{fn_name}")
-                for req_call in spec.get("required_calls", ()):
-                    if req_call not in summary.calls:
-                        missing_expected.append(f"expected_call:{fn_name}:{req_call}")
-                for req_ret in spec.get("required_returns", ()):
-                    if req_ret not in summary.return_expressions:
-                        missing_expected.append(f"expected_return_expr:{fn_name}:{req_ret}")
-                for req_def in spec.get("required_defs", ()):
-                    if req_def not in summary.defs:
-                        missing_expected.append(f"expected_def:{fn_name}:{req_def}")
-            elif spec is False:
-                if fn_name in touched:
-                    missing_expected.append(f"unexpected_change:{fn_name}")
-            elif fn_name not in touched:
-                missing_expected.append(f"expected_change:{fn_name}")
-    elif expected_changes is not None:
-        touched = set(added) | set(changed)
-        for item in expected_changes:
-            if item not in touched:
-                missing_expected.append(f"expected_change:{item}")
-
-    unreached_edits: list[str] = []
-    for name in sorted(after_flow):
-        after_unreach = after_flow[name].unreachable_lines
-        if not after_unreach:
-            continue
-        if name not in before_flow:
-            for line in after_unreach:
-                unreached_edits.append(f"{name}:L{line}")
-            continue
-        before_counts = Counter(before_flow[name].unreachable_stmts)
-        for line, stmt_text in zip(after_unreach, after_flow[name].unreachable_stmts, strict=True):
-            if before_counts[stmt_text] > 0:
-                before_counts[stmt_text] -= 1
-            else:
-                unreached_edits.append(f"{name}:L{line}")
+    missing_expected = [
+        finding for name in common for finding in _lost_elements(name, before_flow, after_flow)
+    ]
+    missing_expected += _unmet_expectations(
+        expected_changes, after_flow, touched={*added, *changed}
+    )
+    unreached_edits = [
+        f"{name}:L{line}"
+        for name in sorted(after_flow)
+        for line in _new_unreachable_lines(before_flow.get(name), after_flow[name])
+    ]
 
     compact_payload = json.dumps(
         {
