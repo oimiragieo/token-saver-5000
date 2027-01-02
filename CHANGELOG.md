@@ -57,6 +57,8 @@ version.
 - Multimodal documents are limited to `MAX_MULTIMODAL_DOCUMENTS` (200) for each account, and a new
   version of a document releases the memory of the previous one.
 - The shutdown of tracing waits for the remaining spans no longer than its `timeout`.
+- `check_budget` returns the recorded tokens of each tool in `tokens_by_tool`. The argument
+  `tool_name` had no effect.
 - An evidence store in the context is used also while it is empty.
 - The circuit breaker counts consecutive failures, and training checkpoints can be loaded again.
 - `compile_knowledge` writes one file for each category inside the output directory, whatever the

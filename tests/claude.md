@@ -588,6 +588,8 @@ Tests for the ROI calculator, the budget monitor and the team export.
 | `async def` | `test_export_team_data_empty` |
 | `def` | `test_daily_and_monthly_rollover_use_utc_on_reads_and_writes` |
 | `async def` | `test_budget_handler_defaults_reconfiguration_and_scopes` |
+| `async def` | `test_budget_reports_the_tokens_of_each_tool_in_the_session` |
+| `def` | `test_reset_clears_the_tokens_of_each_tool` |
 
 #### `test_bundle_golden_outputs.py`
 

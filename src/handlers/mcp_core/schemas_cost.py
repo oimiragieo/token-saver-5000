@@ -109,7 +109,10 @@ COST_TOOLS: list = [
                 },
                 "tool_name": {
                     "type": "string",
-                    "description": "Name of the tool that used the tokens",
+                    "description": (
+                        "Name of the tool that used the tokens. The result contains the total of "
+                        "each named tool in the session"
+                    ),
                 },
                 **SCOPE_PROPERTIES,
             },

@@ -206,7 +206,7 @@ class TestParseClaudeResult:
     def test_parse_claude_json(self):
         from src.cli_benchmark.providers import _parse_claude_result
 
-        result = _parse_claude_result(CLAUDE_FIXTURE, "")
+        result = _parse_claude_result(CLAUDE_FIXTURE)
         assert result.provider == "claude"
         # 12,500 uncached tokens + 7,500 written to the cache + 5,000 read from it = 25,000.
         assert result.input_tokens == 25000
@@ -221,7 +221,7 @@ class TestParseClaudeResult:
     def test_parse_claude_missing_fields(self):
         from src.cli_benchmark.providers import _parse_claude_result
 
-        result = _parse_claude_result({}, "")
+        result = _parse_claude_result({})
         assert result.input_tokens == 0
         assert result.output_tokens == 0
         assert result.total_cost_usd == 0.0
@@ -231,7 +231,7 @@ class TestParseGeminiResult:
     def test_parse_gemini_json(self):
         from src.cli_benchmark.providers import _parse_gemini_result
 
-        result = _parse_gemini_result(GEMINI_FIXTURE, "", "gemini-2.5-flash")
+        result = _parse_gemini_result(GEMINI_FIXTURE, "gemini-2.5-flash")
         assert result.provider == "gemini"
         assert result.input_tokens == 12800
         assert result.output_tokens == 400
@@ -244,7 +244,7 @@ class TestParseGeminiResult:
     def test_parse_gemini_missing_fields(self):
         from src.cli_benchmark.providers import _parse_gemini_result
 
-        result = _parse_gemini_result({}, "", "gemini-2.5-flash")
+        result = _parse_gemini_result({}, "gemini-2.5-flash")
         assert result.input_tokens == 0
         assert result.output_tokens == 0
 

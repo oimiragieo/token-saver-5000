@@ -160,9 +160,7 @@ class FidelityAdvisor:
             use_case, recommended_level, default_level, token_budget, num_nodes
         )
 
-        alternatives = self._generate_alternatives(
-            recommended_level, num_nodes, token_budget, use_case
-        )
+        alternatives = self._generate_alternatives(recommended_level, num_nodes, token_budget)
 
         reasoning = ". ".join(reasoning_parts) + "."
         token_estimate = self.TOKENS_PER_NODE[recommended_level] * num_nodes
@@ -225,7 +223,6 @@ class FidelityAdvisor:
         recommended: FidelityLevel,
         num_nodes: int,
         token_budget: int | None,
-        use_case: UseCase,
     ) -> list[dict[str, Any]]:
         """Return the next lower level, and the next higher level if it fits the budget."""
         alternatives = []
