@@ -188,6 +188,8 @@ version.
   name of the category is. The index no longer overwrites the article of a category `index`.
 - `lint_knowledge` does not report two memories that both forbid something as a contradiction.
 - User profiles list rejected things as "avoid ..." and not as preferences.
+- `ace_reflect` explains which step of the trajectory is incomplete. Before, the message was only the
+  name of the missing field.
 - `optimize_for_model` recommends the level `RAW` for exact quotes, code reviews and the verification of
   facts. Before, it used a budget that was not in the call and recommended an extract.
 - Recommendations of a fidelity level stay within the token budget. If no level fits, the lowest one

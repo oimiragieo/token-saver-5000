@@ -451,7 +451,18 @@ class ACEReflector:
             - confidence: Initial confidence from 0.0 to 1.0
             - source: "reflection_success" or "reflection_failure"
             - reasoning: Why the insight was created
+
+        Raises:
+            ValueError: If a step has no number as "confidence"
         """
+        for number, step in enumerate(trajectory, 1):
+            confidence = step.get("confidence") if isinstance(step, dict) else None
+            if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+                raise ValueError(
+                    f"Step {number} of the trajectory has no number as 'confidence'. "
+                    "Pass the steps that ace_generate returned."
+                )
+
         logger.info(f"Reflecting on trajectory (success={success})")
 
         insights = []

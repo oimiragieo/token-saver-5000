@@ -5,6 +5,7 @@ a complete cycle.
 """
 
 import pytest
+from unittest.mock import Mock
 
 from src.ace_framework import (
     BulletType,
@@ -323,6 +324,14 @@ def test_reflector_failure_insights(embedding_manager):
         assert "text" in insight
         assert insight["source"] == "reflection_failure"
         assert insight["confidence"] < 0.7
+
+
+@pytest.mark.parametrize("step", [{}, {"confidence": "high"}, {"confidence": None}, "step"])
+@pytest.mark.parametrize("success", [True, False])
+def test_reflector_names_the_step_that_has_no_confidence(step, success):
+    reflector = ACEReflector(embedding_manager=Mock())
+    with pytest.raises(ValueError, match="Step 2 of the trajectory .* ace_generate"):
+        reflector.reflect_on_trajectory([{"confidence": 0.9}, step], "Done", success)
 
 
 def test_curator_creation(embedding_manager):
