@@ -107,3 +107,13 @@ def test_trainer_alignment_train_eval(tmp_path: Path):
     history = trainer.train_alignment(train, eval_ds)
     assert history["train_losses"]
     assert history["eval_losses"]
+
+
+def test_a_training_with_fewer_than_three_steps_can_use_the_step_scheduler(tmp_path: Path):
+    config = _tiny_config(tmp_path)
+    config.num_epochs = 1
+    config.batch_size = 8
+    train, _ = create_synthetic_training_data(num_samples=8, embedding_dim=8)
+    trainer = SCARTrainer(_TinyCompressor(), config)
+    result = trainer.train_compressor(SemanticCompressionDataset(train))
+    assert len(result["train_losses"]) == 1
