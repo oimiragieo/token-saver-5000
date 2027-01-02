@@ -8,6 +8,8 @@ import sys
 from importlib.metadata import packages_distributions
 from pathlib import Path
 
+from packaging.requirements import Requirement
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:
@@ -30,6 +32,22 @@ def imported_packages(nodes) -> set[str]:
         elif isinstance(node, ast.ImportFrom) and not node.level:
             names.add(node.module.split(".")[0])
     return names - sys.stdlib_module_names - {"src"}
+
+
+def test_the_image_installs_exact_versions_of_its_requirements():
+    def lines(name):
+        text = (ROOT / name).read_text(encoding="utf-8").replace("\\\n", " ")
+        return [line for line in text.splitlines() if line and not line.startswith("#")]
+
+    pinned = {}
+    for line in lines("requirements-docker-runtime.txt"):
+        requirement, *hashes = line.split("--hash=sha256:")
+        assert hashes, line
+        name, version = requirement.strip().split("==")
+        pinned[canonical(name)] = version
+    for line in lines("requirements-docker-runtime.in"):
+        requirement = Requirement(line.split("#")[0])
+        assert requirement.specifier.contains(pinned[canonical(requirement.name)]), line
 
 
 def test_imports_and_declared_dependencies_agree():

@@ -17,6 +17,8 @@ version.
   embedding model.
 - Tool definitions contain the MCP annotations `readOnlyHint`, `destructiveHint`, `idempotentHint`
   and `openWorldHint`, so that a client can ask the user before a tool deletes data.
+- The container image installs exact package versions and checks their hashes. A weekly workflow
+  compares them with the list of known vulnerabilities.
 - CI checks documentation, docstrings, comments and messages against the
   [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard), and the types of the
   source code with mypy.

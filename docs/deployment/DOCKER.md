@@ -24,6 +24,8 @@ The image has these properties:
 - The root file system can be read-only when `/tmp` is writable.
 - The [license](../../LICENSE), [notices](../../NOTICE) and [production use guide](../../COMMERCIAL.md) are in `/app`.
 
+The Python packages are installed in the exact versions of [`requirements-docker-runtime.txt`](../../requirements-docker-runtime.txt), and `pip` compares the hash of each file. The [input file](../../requirements-docker-runtime.in) contains the command that updates the versions.
+
 The image does not contain the package manager `pip` or the optional extras. It therefore stores documents as JSON, cannot create HTML graphs and does not export traces.
 
 ## Use with an MCP client

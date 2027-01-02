@@ -1623,6 +1623,7 @@ The package must declare what it imports, and nothing that it does not use.
 |------|------|
 | `def` | `canonical` |
 | `def` | `imported_packages` |
+| `def` | `test_the_image_installs_exact_versions_of_its_requirements` |
 | `def` | `test_imports_and_declared_dependencies_agree` |
 
 #### `test_delete_document_cache_purge.py`
