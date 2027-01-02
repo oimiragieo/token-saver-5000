@@ -69,9 +69,9 @@ version.
 - A message that ends in half of an emoji, or a number with more than 64 bits, no longer makes a
   conversation, the knowledge index or a budget unusable. The text is repaired, and the number is refused.
 - Session IDs can be longer than a file name.
-- Text files with a byte order mark are read correctly, also in UTF-16, which PowerShell writes.
-  `detect_dead_code` no longer reports a module as unused if the file that imports it starts with such a
-  mark. Filter rules in such a file are used.
+- Texts and files with a byte order mark are read correctly, also files in UTF-16, which PowerShell
+  writes. `detect_dead_code` no longer reports a module as unused if the file that imports it starts with
+  such a mark. Filter rules in such a file are used.
 - `verify_code_flow_delta` includes the cases of `match` statements, and explains that an expression is
   too long instead of failing with an internal error.
 - Deleted documents in ChromaDB leave no embeddings or parts of their text in index files. ChromaDB kept

@@ -9,6 +9,7 @@ from .safe_identifier import (
     reserved_prefix_error,
     validate_safe_storage_id,
 )
+from .text_files import without_byte_order_mark
 
 _VALIDATORS: dict[str, Callable[[dict[str, Any]], list[str]]] = {}
 
@@ -27,7 +28,8 @@ def clean_arguments(args: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Return the arguments with valid text, and the errors in their numbers.
 
     JSON allows values that later steps cannot store or calculate with. Half of an emoji, which is
-    the result of cutting a text in JavaScript, becomes the replacement character U+FFFD.
+    the result of cutting a text in JavaScript, becomes the replacement character U+FFFD. A byte
+    order mark at the start is removed. Node.js leaves it in the text of a file.
     """
     cleaned: dict[str, Any] = {}
     errors = []
@@ -56,7 +58,8 @@ def _clean_value(value: Any) -> Any:
 
 
 def _valid_text(text: str) -> str:
-    """Replace surrogates that are not part of a pair."""
+    """Remove a byte order mark and replace surrogates that are not part of a pair."""
+    text = without_byte_order_mark(text)
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:

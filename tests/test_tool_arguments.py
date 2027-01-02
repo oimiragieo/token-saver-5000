@@ -19,6 +19,7 @@ def test_text_is_valid_after_cleaning():
         "items": [{HALF_EMOJI: [HALF_EMOJI]}, 1, None, True, 0.5],
         "pair": "\ud83d\ude42 end \udc00",
         "valid": "Größe 🙂",
+        "file": "\ufeff# Title \ufeff",
     }
     cleaned, errors = clean_arguments(arguments)
     assert errors == []
@@ -27,6 +28,7 @@ def test_text_is_valid_after_cleaning():
         "items": [{"Deploy it \ufffd": ["Deploy it \ufffd"]}, 1, None, True, 0.5],
         "pair": "🙂 end \ufffd",
         "valid": "Größe 🙂",
+        "file": "# Title \ufeff",
     }
 
 
