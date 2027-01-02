@@ -97,22 +97,18 @@ async def test_generate_rewrite_prompt_blocks_cross_tenant_doc_read(
 
     scoped_alice_id = compose_scoped_file_id("secret_doc", user_id="alice")
 
-    bob_attempt_raw = json.loads(
-        await handle_generate_rewrite_prompt(ctx, {"doc_id": "secret_doc", "user_id": "bob"})
-    )
-    bob_attempt_forged = json.loads(
-        await handle_generate_rewrite_prompt(ctx, {"doc_id": scoped_alice_id, "user_id": "bob"})
-    )
-    unscoped_attempt = json.loads(
-        await handle_generate_rewrite_prompt(ctx, {"doc_id": scoped_alice_id})
-    )
+    for attempt in (
+        {"doc_id": "secret_doc", "user_id": "bob"},
+        {"doc_id": scoped_alice_id, "user_id": "bob"},
+        {"doc_id": scoped_alice_id},
+    ):
+        with pytest.raises(ValueError, match="not found") as refused:
+            await handle_generate_rewrite_prompt(ctx, attempt)
+        assert "ALICE_TOP_SECRET_TOKEN_XYZ" not in str(refused.value)
     alice_ok = json.loads(
         await handle_generate_rewrite_prompt(ctx, {"doc_id": "secret_doc", "user_id": "alice"})
     )
 
-    assert "ALICE_TOP_SECRET_TOKEN_XYZ" not in bob_attempt_raw["user_prompt"]
-    assert "ALICE_TOP_SECRET_TOKEN_XYZ" not in bob_attempt_forged["user_prompt"]
-    assert "ALICE_TOP_SECRET_TOKEN_XYZ" not in unscoped_attempt["user_prompt"]
     assert "ALICE_TOP_SECRET_TOKEN_XYZ" in alice_ok["user_prompt"]
 
 

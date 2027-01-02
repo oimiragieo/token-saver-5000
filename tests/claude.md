@@ -4863,6 +4863,8 @@ Facts are recorded, become invalid and can be searched in the timeline.
 | `def` | `test_search_timeline_filters_by_query` |
 | `def` | `test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings` |
 | `def` | `test_an_invalid_time_is_named_in_the_error` |
+| `def` | `test_a_time_outside_the_supported_range_does_not_change_a_fact` |
+| `def` | `test_the_history_has_a_limit` |
 
 #### `test_temporal_handlers.py`
 
@@ -5280,6 +5282,7 @@ Output of graphs as text, JSON, GraphML and HTML, and explanations of compressio
 | `def` | `test_unknown_document_is_reported_with_a_suggestion` |
 | `def` | `test_invalid_graph_options_are_not_reported_as_a_missing_document` |
 | `def` | `test_omitted_edges_are_those_of_the_listed_nodes` |
+| `def` | `test_exports_of_a_document_with_control_characters_and_markup` |
 
 #### `test_web_connector.py`
 

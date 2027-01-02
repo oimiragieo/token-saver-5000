@@ -302,9 +302,11 @@ class TestFileIdPrefixIsolation:
         compressor = Mock()
         compressor.graphs = {"report": object(), "report_archive": object()}
         compressor.chunks = {
-            "report_n0": SimpleNamespace(text="auth tokens login refresh", importance=0.9),
+            "report_n0": SimpleNamespace(
+                text="auth tokens login refresh", importance=0.9, metadata={}
+            ),
             "report_archive_n0": SimpleNamespace(
-                text="ZZZSENTINEL billing cold storage aggregation", importance=0.9
+                text="ZZZSENTINEL billing cold storage aggregation", importance=0.9, metadata={}
             ),
         }
 

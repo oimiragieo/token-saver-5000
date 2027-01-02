@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import deque
 from dataclasses import dataclass, field
 import sys
 from datetime import datetime, timezone
@@ -15,6 +16,8 @@ else:
     UTC = timezone.utc
 from threading import RLock
 from typing import Any
+
+from .constants import MAX_FACT_VERSIONS, MAX_TIMELINE_EVENTS
 
 # Reason for the invalidation of a fact that a new version of its document no longer contains.
 _REMOVED_FROM_DOCUMENT = "removed_from_document_state"
@@ -28,12 +31,20 @@ def coerce_timestamp(value: float | int | str | None = None) -> float:
             zone is in UTC. None means the current time.
 
     Raises:
-        ValueError: If the text has another format
+        ValueError: If the text has another format, or the year is not between 1 and 9999
     """
     if value is None:
         return time.time()
-    if isinstance(value, (int, float)):
-        return float(value)
+    seconds = float(value) if isinstance(value, (int, float)) else _parse_time(value)
+    try:
+        format_timestamp(seconds)
+    except (ValueError, OverflowError, OSError):
+        raise ValueError(f"The time '{value}' is outside the supported range") from None
+    return seconds
+
+
+def _parse_time(value: str) -> float:
+    """Return a time in text form as Unix seconds."""
 
     normalized = value.strip()
     if normalized.endswith("Z"):
@@ -127,13 +138,14 @@ class TemporalGraph:
     """Store the versions of the facts and a timeline of events in memory.
 
     Times can have any format that ``coerce_timestamp`` accepts. Several threads can use a graph.
+    It keeps the last ``MAX_TIMELINE_EVENTS`` events and ``MAX_FACT_VERSIONS`` versions of a fact.
     """
 
     def __init__(self):
         self._lock = RLock()
         self._fact_history: dict[str, list[TemporalFactVersion]] = {}
         self._doc_fact_ids: dict[str, set[str]] = {}
-        self._timeline: list[TemporalEvent] = []
+        self._timeline: deque[TemporalEvent] = deque(maxlen=MAX_TIMELINE_EVENTS)
         self._next_event_id = 1
 
     def forget_document(self, doc_id: str) -> None:
@@ -143,7 +155,10 @@ class TemporalGraph:
             for fact_id, history in list(self._fact_history.items()):
                 if history and history[0].doc_id == doc_id:
                     del self._fact_history[fact_id]
-            self._timeline = [event for event in self._timeline if event.doc_id != doc_id]
+            self._timeline = deque(
+                (event for event in self._timeline if event.doc_id != doc_id),
+                maxlen=self._timeline.maxlen,
+            )
 
     def record_event(
         self,
@@ -238,10 +253,11 @@ class TemporalGraph:
                     doc_id=doc_id,
                     content=content,
                     observed_at=observed_at,
-                    version=len(history) + 1,
+                    version=history[-1].version + 1 if history else 1,
                     metadata=fact_metadata,
                 )
                 history.append(new_version)
+                del history[:-MAX_FACT_VERSIONS]
                 self._append_event(
                     "fact_observed" if new_version.version == 1 else "fact_updated",
                     doc_id=doc_id,

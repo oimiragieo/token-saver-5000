@@ -201,6 +201,10 @@ version.
 - Python code that is nested too deeply for the parser gives no server error.
 - `compress_codebase`, `detect_dead_code` and the code search of the benchmark work in directories with brackets in
   their name. They leave out installed packages such as `node_modules`.
+- The history of facts keeps the last 50,000 events and 20 versions of each passage
+  (`MAX_TIMELINE_EVENTS`, `MAX_FACT_VERSIONS`), so the memory use of a server has a limit. Times outside
+  the years 1 to 9999 are refused.
+- GraphML exports of documents with control characters, such as terminal colors, can be opened.
 - `check_file_sync` with `diff_on_reread` tracks what each account has read, and reports a deleted source
   file instead of failing.
 - `modulate_region` warns about a changed source file only if the file is on the computer of the server,

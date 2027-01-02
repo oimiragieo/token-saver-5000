@@ -1702,6 +1702,7 @@ History of the facts in documents, with the time at which each version became va
 | Kind | Name |
 |------|------|
 | `def` | `coerce_timestamp` |
+| `def` | `_parse_time` |
 | `def` | `format_timestamp` |
 | `class` | `TemporalFactVersion` |
 | `class` | `TemporalEvent` |

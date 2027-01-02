@@ -82,6 +82,8 @@ Documents are stored as JSON files. When the `chromadb` package is installed, th
 | Prompt templates | 500 | `MAX_PROMPT_TEMPLATES` |
 | Connector feeds | 200 | `MAX_CONNECTOR_FEEDS` |
 | Handoff bundles | 500 | `MAX_HANDOFF_BUNDLES` |
+| Timeline events | 50,000 | `MAX_TIMELINE_EVENTS` |
+| Versions of each passage in the history of a document | 20 | `MAX_FACT_VERSIONS` |
 | Multimodal documents | 200 | `MAX_MULTIMODAL_DOCUMENTS` |
 
 When saved originals, memories, prompt templates, connector feeds, handoff bundles or multimodal documents reach their limit, the server removes the oldest ones. For playbooks, it removes the one that was not used for the longest time.

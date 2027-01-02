@@ -1,5 +1,6 @@
 """Render the semantic graph of a document as text, JSON, HTML or GraphML."""
 
+import html
 import json
 import logging
 import re
@@ -13,6 +14,9 @@ logger = logging.getLogger(__name__)
 _REMOTE_RESOURCE_RE = re.compile(
     r"""<link\s[^>]*href="https://[^>]*>|<script\s[^>]*src="https://[^>]*>\s*</script>"""
 )
+
+# Characters that XML does not allow, such as the escape character of terminal colors.
+_NOT_IN_XML_RE = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 @dataclass
@@ -219,7 +223,8 @@ class GraphVisualizer:
                 chunk = chunks[node_id]
                 annotated_graph.add_node(
                     node_id,
-                    text=chunk.text[:200],  # Limits the size of the file
+                    # The limit keeps the file small.
+                    text=_NOT_IN_XML_RE.sub("\ufffd", chunk.text[:200]),
                     importance=float(chunk.importance),
                     tokens=chunk.metadata.get("tokens", 0),
                     position=chunk.metadata.get("position", 0),
@@ -266,7 +271,7 @@ class GraphVisualizer:
             height="750px",
             width="100%",
             notebook=False,
-            heading=f"Semantic Graph: {file_id}",
+            heading=html.escape(f"Semantic Graph: {file_id}"),
             cdn_resources="in_line",
         )
         net.barnes_hut()

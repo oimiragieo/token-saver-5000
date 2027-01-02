@@ -13,6 +13,7 @@ from src.handlers.compression_handlers import chunks_for_file
 class _Node:
     def __init__(self, text: str):
         self.text = text
+        self.metadata: dict = {}
 
 
 def _corpus() -> dict[str, _Node]:

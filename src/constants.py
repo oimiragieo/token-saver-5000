@@ -189,6 +189,16 @@ MAX_REPLAY_LOG_ENTRIES = env_int("MAX_REPLAY_LOG_ENTRIES", 1000)
 if MAX_REPLAY_LOG_ENTRIES < 1:
     raise ValueError("MAX_REPLAY_LOG_ENTRIES must be at least 1")
 
+# Limits for the history of the facts in documents. The oldest events and versions are removed
+# first. An event uses about 1 KB, and a version contains the text of a passage.
+MAX_TIMELINE_EVENTS = env_int("MAX_TIMELINE_EVENTS", 50_000)
+if MAX_TIMELINE_EVENTS < 1:
+    raise ValueError("MAX_TIMELINE_EVENTS must be at least 1")
+
+MAX_FACT_VERSIONS = env_int("MAX_FACT_VERSIONS", 20)
+if MAX_FACT_VERSIONS < 1:
+    raise ValueError("MAX_FACT_VERSIONS must be at least 1")
+
 VERSION = __version__
 """Installed version of the package."""
 

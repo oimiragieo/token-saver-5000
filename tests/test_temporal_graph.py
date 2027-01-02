@@ -134,3 +134,32 @@ def test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings():
 def test_an_invalid_time_is_named_in_the_error(value):
     with pytest.raises(ValueError, match=f"Invalid time '{value}'.*ISO 8601"):
         coerce_timestamp(value)
+
+
+@pytest.mark.parametrize("value", [1e20, "1e20", "nan", float("inf"), -1e18])
+def test_a_time_outside_the_supported_range_does_not_change_a_fact(value):
+    """A stored time that has no text form would break every later query."""
+    graph = TemporalGraph()
+    graph.record_document_state("doc", [{"fact_id": "doc_n0", "content": "A"}], timestamp=1000)
+    with pytest.raises(ValueError, match="outside the supported range"):
+        graph.invalidate_fact("doc_n0", reason="wrong", timestamp=value)
+
+    assert graph.is_fact_active("doc_n0")
+    assert len(graph.search_timeline()) == 2
+
+
+def test_the_history_has_a_limit(monkeypatch):
+    monkeypatch.setattr("src.temporal_graph.MAX_TIMELINE_EVENTS", 10)
+    monkeypatch.setattr("src.temporal_graph.MAX_FACT_VERSIONS", 3)
+    graph = TemporalGraph()
+    for i in range(1, 9):
+        graph.record_document_state(
+            "doc", [{"fact_id": "doc_n0", "content": f"text {i}"}], timestamp=i * 1000
+        )
+    graph.forget_document("other")
+    graph.record_access("doc", timestamp=9000)
+
+    assert [fact["version"] for fact in graph.list_fact_history(doc_id="doc")] == [8, 7, 6]
+    assert graph.get_active_facts("doc")[0]["content"] == "text 8"
+    events = graph.search_timeline(limit=None)
+    assert len(events) == 10 and events[0]["event_type"] == "access"

@@ -1144,6 +1144,13 @@ class TestObservability_boost4b:
 
         assert manager.get_observability.call_args.kwargs["sampling_rate"] == rate
 
+    def test_an_invalid_sampling_rate_is_named_in_the_error(self, monkeypatch):
+        from src.observability import configure_observability
+
+        monkeypatch.setenv("OTEL_SAMPLING_RATE", "high")
+        with pytest.raises(ValueError, match="OTEL_SAMPLING_RATE must be a number"):
+            configure_observability()
+
 
 class TestStructuredLogging:
     def test_redact_context_with_list(self):
