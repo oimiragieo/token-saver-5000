@@ -1,7 +1,7 @@
 name: Build
 
-# Branches and version tags publish the image. Pull requests that change how the image is built
-# only build and test it. A manual run publishes it if push_to_registry is set.
+# Pushes to the branches and version tags below publish the image. Pull requests that change how the
+# image is built only build and test it. A manual run publishes it if push_to_registry is set.
 on:
   push:
     branches:
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       push_to_registry:
-        description: 'Push image to registry'
+        description: 'Publish the image'
         required: false
         type: boolean
         default: false
@@ -31,7 +31,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# A new commit cancels the build of the previous one. Release builds always finish.
+# A new commit cancels the build of the previous one. Builds of version tags are not canceled.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
@@ -54,8 +54,8 @@ jobs:
 
     permissions:
       contents: read
-      packages: write  # push to GHCR
-      security-events: write  # upload Trivy results
+      packages: write  # To publish the image
+      security-events: write  # To upload the scan results
 
     env:
       PUBLISH_IMAGE: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push_to_registry) }}
@@ -81,7 +81,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
 
-    # main: latest, main, main-<short sha> and date. Version tags: latest, version and date.
+    # Tags of the image. For main: latest, main, main-<short commit ID> and the date. For a version
+    # tag: latest, the version and the date.
     - name: Extract metadata
       id: meta
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
@@ -98,8 +99,8 @@ jobs:
           type=sha,prefix={{branch}}-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
           type=raw,value={{date 'YYYY-MM-DD'}}
 
-    # The image installs its own dependency list, so passing CI does not prove that it works.
-    # Keep the image and its provenance together through testing and publication.
+    # The image has its own list of dependencies, so the results of CI do not apply to it. The image
+    # and its provenance stay together from the test to the publication.
     - name: Build image for testing
       id: docker_build
       uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25  # v5.4.0
@@ -117,7 +118,7 @@ jobs:
           BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
 
     - name: Load the runtime from the release image
-      # Use the runner's Docker client to negotiate the daemon API version.
+      # The Docker client of the runner matches the version of the Docker service.
       run: |
         skopeo copy "oci:$RUNNER_TEMP/image" "docker-archive:$RUNNER_TEMP/runtime.tar:token-saver-5000:test"
         docker load --input "$RUNNER_TEMP/runtime.tar"
@@ -135,13 +136,14 @@ jobs:
       run: |
         python3 -m venv "$RUNNER_TEMP/smoke"
         "$RUNNER_TEMP/smoke/bin/pip" install "mcp>=1.30.0,<2"
-        # As documented for production: data only in /data, read-only root, no internet access.
+        # The settings for production: data only in /data, a read-only root filesystem and no
+        # internet access.
         mkdir -m 777 "$RUNNER_TEMP/state"
         "$RUNNER_TEMP/smoke/bin/python" scripts/smoke_mcp_server.py --command \
           docker run --rm -i --read-only --tmpfs /tmp --network none \
           -v "$RUNNER_TEMP/state:/data" token-saver-5000:test
 
-    # As in Kubernetes: no stdin, clients connect over HTTP, and SIGTERM ends it cleanly.
+    # The conditions in Kubernetes: no stdin, clients that connect over HTTP, and a stop with SIGTERM.
     - name: Image serves MCP over HTTP
       run: |
         mkdir -m 777 "$RUNNER_TEMP/state-http"
@@ -153,7 +155,7 @@ jobs:
           -e MCP_TRANSPORT=http -e MCP_HTTP_TOKEN \
           -v "$RUNNER_TEMP/state-http:/data" token-saver-5000:test
 
-    # Publish the tested image without rebuilding or dropping attestations.
+    # Publishes the tested image with its attestations, without a second build.
     - name: Push the verified image
       id: publish_image
       if: env.PUBLISH_IMAGE == 'true'
@@ -166,7 +168,7 @@ jobs:
           skopeo copy --all --preserve-digests "oci:$RUNNER_TEMP/image" "docker://$tag"
         done <<< "$TAGS"
 
-    # The scan reports to the Security tab and never fails the build.
+    # The results appear in the Security tab of the repository. They do not fail the build.
     - name: Scan image for vulnerabilities
       if: env.PUBLISH_IMAGE == 'true'
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
@@ -216,17 +218,17 @@ jobs:
         path: sbom.spdx.json
         retention-days: 30
 
-    - name: Build success notification
+    - name: Report the published image
       if: success() && env.PUBLISH_IMAGE == 'true'
       run: |
-        echo "The Docker image was built and published."
+        echo "The image is published."
         echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
         echo "Tags: ${{ steps.meta.outputs.tags }}"
 
-    - name: Build failure notification
+    - name: Report the failure
       if: failure()
       run: |
-        echo "The Docker image was not built."
+        echo "::error::The image is not published. See the failed step above."
         exit 1
 
   deploy:

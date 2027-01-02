@@ -18,10 +18,10 @@ jobs:
     steps:
       - name: Explain deprecation
         run: |
-          echo "This deprecated compatibility workflow has been replaced by ci.yml."
+          echo "This deprecated compatibility workflow is replaced by ci.yml."
           echo "Use ci.yml for the quality gate, package validation and the full test suite."
-          echo "lint.yml runs only when started manually, to avoid duplicate CI runs."
+          echo "lint.yml only starts manually."
           echo "## Deprecated workflow" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`lint.yml\` is deprecated and runs only when started manually." >> "$GITHUB_STEP_SUMMARY"
-          echo "- Use \`ci.yml\` for required repository validation." >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`lint.yml\` is deprecated and only starts manually." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Use \`ci.yml\` to check the repository." >> "$GITHUB_STEP_SUMMARY"

@@ -117,15 +117,10 @@ class ConfinedFiles:
             np.savez(stream, **arrays)
 
     def _save_graph_data_safe(self, file_id: str, graph_data: Dict[str, Any]) -> bool:
-        """
-        Save the graph structure as JSON and the vectors as a NumPy file.
-
-        Args:
-            file_id: Document identifier
-            graph_data: NetworkX graph data (nodes, edges, metadata)
+        """Save the structure of a graph as JSON and its vectors as a NumPy file.
 
         Returns:
-            True if saved successfully
+            False if the graph could not be saved. The log contains the reason
         """
         storage_key = storage_key_for_canonical_id(file_id)
 
@@ -182,17 +177,15 @@ class ConfinedFiles:
             return False
 
     def _load_graph_data_safe(self, file_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Load a graph that was saved by ``_save_graph_data_safe``.
-
-        Args:
-            file_id: Document identifier
+        """Return a graph that was saved by ``_save_graph_data_safe``.
 
         Returns:
-            Graph data dictionary or None if not found
+            Dictionary with the graph and its vectors, or None if it does not exist or cannot be
+            read
 
         Raises:
-            ValueError: If only a pickle file exists for the document
+            ValueError: If only a pickle file exists for the document, or if a file has invalid
+                content
         """
         storage_key = storage_key_for_canonical_id(file_id)
         try:

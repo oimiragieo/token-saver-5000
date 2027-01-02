@@ -1,10 +1,9 @@
-"""Behavior when disks, models or the network fail or data is corrupt.
-
-Each test checks that the failure is detected and that the component recovers.
-"""
+"""Behavior when disks, models or the network fail or data is corrupt."""
 
 import asyncio
+import errno
 import json
+import os
 import pytest
 from unittest.mock import patch
 import numpy as np
@@ -15,179 +14,75 @@ from src.error_types import (
 from src.reliability import CircuitBreaker, RetryPolicy
 from src.handlers import compression_handlers
 
-# ===========================
-# Test Category 1: Disk Failures
-# ===========================
+
+def _failing_disk(code):
+    """Make the creation of every file for a save fail with an operating system error."""
+    return patch("src.atomic_io.tempfile.mkstemp", side_effect=OSError(code, os.strerror(code)))
 
 
 class TestDiskFailures:
-    """Test system resilience to disk failures."""
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "code", [errno.ENOSPC, errno.EACCES], ids=["disk-full", "no-permission"]
+    )
+    async def test_failed_save_is_reported_and_the_document_stays_readable(
+        self, handler_context, sample_text_short, code
+    ):
+        args = {"text": sample_text_short, "file_id": "unsaved"}
+        with _failing_disk(code) as create_file:
+            result = json.loads(await compression_handlers.handle_ingest(handler_context, args))
+            create_file.assert_called()
+
+        assert result["persisted"] is False
+        assert "lost on restart" in result["persistence_warning"]
+        assert handler_context["persistence"].load_document("unsaved") is None
+        skeleton = await compression_handlers.handle_read_skeleton(
+            handler_context, {"file_id": "unsaved"}
+        )
+        assert "neural networks" in skeleton
 
     @pytest.mark.asyncio
-    async def test_disk_full_during_persistence(self, handler_context, sample_text_short):
-        """Test graceful degradation when disk is full (ENOSPC).
+    async def test_corrupt_document_does_not_affect_other_documents(
+        self, handler_context, sample_text_short
+    ):
+        persistence = handler_context["persistence"]
+        for file_id in ("damaged", "intact"):
+            args = {"text": sample_text_short, "file_id": file_id}
+            result = json.loads(await compression_handlers.handle_ingest(handler_context, args))
+            assert result["persisted"] is True
 
-        Expected behavior:
-        - Persistence fails with OSError ENOSPC
-        - System falls back to memory-only storage
-        - Returns warning to user about degraded mode
-        - Core functionality continues to work
-        """
-        # Mock disk full error for write operations
-        original_open = open
+        persistence._json_document_path("damaged").write_text("{invalid json", encoding="utf-8")
 
-        def failing_open(*args, **kwargs):
-            mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
-            if "w" in mode:
-                raise OSError(28, "No space left on device")  # ENOSPC
-            return original_open(*args, **kwargs)
-
-        with patch("builtins.open", side_effect=failing_open):
-            # Attempt to ingest document
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_disk_full",
-                "fidelity": "BALANCED",
-            }
-
-            # Should succeed (compression works, persistence degraded)
-            result = await compression_handlers.handle_ingest(handler_context, ingest_args)
-
-            # Verify document is ingested (in memory)
-            assert isinstance(result, str)
-            result_dict = json.loads(result)
-            assert result_dict["file_id"] == "test_disk_full"
-
-            # Verify document is accessible (from memory)
-            read_args = {"file_id": "test_disk_full"}
-            skeleton = await compression_handlers.handle_read_skeleton(handler_context, read_args)
-            assert "test_disk_full" in skeleton
-
-    @pytest.mark.asyncio
-    async def test_disk_permission_denied(self, handler_context, sample_text_short):
-        """Test fallback when disk permissions are denied (EACCES).
-
-        Expected behavior:
-        - Persistence fails with OSError EACCES
-        - System falls back to in-memory storage
-        - Core functionality continues
-        """
-
-        def failing_open(*args, **kwargs):
-            mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
-            if "w" in mode:
-                raise OSError(13, "Permission denied")  # EACCES
-            return open(*args, **kwargs)
-
-        with patch("builtins.open", side_effect=failing_open):
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_permission_denied",
-                "fidelity": "BALANCED",
-            }
-
-            result = await compression_handlers.handle_ingest(handler_context, ingest_args)
-            assert isinstance(result, str)
-            result_dict = json.loads(result)
-            assert result_dict["file_id"] == "test_permission_denied"
-
-    @pytest.mark.asyncio
-    async def test_corrupted_persistence_file(self, handler_context, temp_dir):
-        """Test recovery from corrupted persistence files.
-
-        Expected behavior:
-        - Loading corrupted JSON fails gracefully
-        - System skips corrupted file and continues
-        - New documents can still be ingested
-        """
-        # Create corrupted persistence file
-        corrupt_file = temp_dir / ".semantic_modulator_data" / "skeletons" / "corrupted.json"
-        corrupt_file.parent.mkdir(parents=True, exist_ok=True)
-        corrupt_file.write_text("{invalid json content!!!")
-
-        # Attempt to load persistence (should handle corruption)
-        from src.persistence import PersistenceManager
-
-        persistence = PersistenceManager()
-
-        # Should not crash, just skip corrupted file
-        # (PersistenceManager handles this internally)
-        stats = persistence.get_storage_stats()
-        assert isinstance(stats, dict)
+        assert persistence.load_document("damaged") is None
+        assert persistence.load_document("intact")["chunks"]
 
     @pytest.mark.asyncio
     async def test_disk_slow_io(self, handler_context, sample_text_short):
-        """Test timeout protection for slow disk I/O.
-
-        Expected behavior:
-        - Slow write operations hit timeout
-        - TimeoutManager raises OperationTimeoutError
-        - System can continue with in-memory operation
-        """
+        """The result of a slow save is awaited and reported."""
 
         async def slow_save(*args, **kwargs):
-            """Simulate slow disk I/O (exceeds timeout)."""
-            await asyncio.sleep(15.0)  # Exceeds 10s persistence timeout
+            await asyncio.sleep(0.2)
             return True
 
         with patch.object(handler_context["persistence"], "save_document", side_effect=slow_save):
-            # Wrap in timeout manager
-            ingest_args = {
-                "text": sample_text_short,
-                "file_id": "test_slow_io",
-            }
+            args = {"text": sample_text_short, "file_id": "test_slow_io"}
+            result = json.loads(await compression_handlers.handle_ingest(handler_context, args))
 
-            # This should timeout during persistence phase
-            # But ingestion should still complete (memory-only)
-            result = await compression_handlers.handle_ingest(handler_context, ingest_args)
-
-            # Verify document is accessible (from memory)
-            assert isinstance(result, str)
-            result_dict = json.loads(result)
-            assert result_dict["file_id"] == "test_slow_io"
+        assert result["persisted"] is True
 
     @pytest.mark.asyncio
     async def test_disk_recovery_after_failure(self, handler_context, sample_text_short):
-        """Test normal operation resumes after disk space is freed.
+        """A second ingest stores a document whose first save failed."""
+        args = {"text": sample_text_short, "file_id": "recovered"}
+        with _failing_disk(errno.ENOSPC):
+            failed = json.loads(await compression_handlers.handle_ingest(handler_context, args))
+        stored = json.loads(await compression_handlers.handle_ingest(handler_context, args))
 
-        Expected behavior:
-        - First write fails (disk full)
-        - Disk space freed
-        - Second write succeeds
-        """
-        call_count = 0
-
-        def intermittent_open(*args, **kwargs):
-            """First call fails, subsequent calls succeed."""
-            nonlocal call_count
-            call_count += 1
-            mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
-            if "w" in mode and call_count == 1:
-                raise OSError(28, "No space left on device")
-            return open(*args, **kwargs)
-
-        with patch("builtins.open", side_effect=intermittent_open):
-            # First ingest (fails to persist)
-            ingest_args1 = {"text": sample_text_short, "file_id": "test_recovery_1"}
-            result1 = await compression_handlers.handle_ingest(handler_context, ingest_args1)
-            assert isinstance(result1, str)
-
-            # Second ingest (should succeed after "disk freed")
-            ingest_args2 = {"text": sample_text_short, "file_id": "test_recovery_2"}
-            result2 = await compression_handlers.handle_ingest(handler_context, ingest_args2)
-            assert isinstance(result2, str)
-            result2_dict = json.loads(result2)
-            assert result2_dict["file_id"] == "test_recovery_2"
-
-
-# ===========================
-# Test Category 2: Model Crashes
-# ===========================
+        assert (failed["persisted"], stored["persisted"]) == (False, True)
+        assert handler_context["persistence"].load_document("recovered")["chunks"]
 
 
 class TestModelCrashes:
-    """Test system resilience to embedding model failures."""
-
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "failure",
@@ -199,7 +94,7 @@ class TestModelCrashes:
         ids=["cuda-oom", "corrupted-weights", "tiers-unavailable"],
     )
     async def test_embedding_failure_and_retry(self, handler_context, sample_text_short, failure):
-        """The handler must retain the encoder error and allow a clean retry."""
+        """The error of the encoder is the cause of the raised error, and a second call succeeds."""
         compressor = handler_context["compressor"]
         args = {"text": sample_text_short, "file_id": "retry_doc"}
         with patch.object(compressor.model, "encode", side_effect=failure) as encode:
@@ -215,7 +110,7 @@ class TestModelCrashes:
 
     @pytest.mark.asyncio
     async def test_embedding_model_timeout(self, compressor):
-        """A caller timing out during encoding must be able to retry the same ID."""
+        """After a timeout during encoding the same file ID can be ingested."""
         started = asyncio.Event()
 
         async def slow_encode(texts):
@@ -235,28 +130,18 @@ class TestModelCrashes:
 
     @pytest.mark.asyncio
     async def test_embedding_model_retry_on_transient_error(self, handler_context):
-        """Test retry logic for transient embedding errors.
-
-        Expected behavior:
-        - First attempt fails with OSError (transient)
-        - RetryPolicy retries with exponential backoff
-        - Second attempt succeeds
-        """
+        """``RetryPolicy`` repeats an encoder call that fails once with OSError."""
         call_count = 0
 
         async def flaky_encode(*args, **kwargs):
-            """Fail first time, succeed second time."""
             nonlocal call_count
             call_count += 1
             if call_count == 1:
                 raise OSError("Temporary failure")
-            # Success on retry
             return np.random.randn(len(args[0]), 384)
 
-        # Create retry policy
         retry_policy = RetryPolicy(max_retries=3, base_delay=0.1)
 
-        # Simulate flaky encoding with retry
         async def encode_with_retry(texts):
             return await retry_policy.execute(flaky_encode, texts)
 
@@ -270,57 +155,33 @@ class TestModelCrashes:
 
             result = await compression_handlers.handle_ingest(handler_context, ingest_args)
             assert isinstance(result, str)
-            assert call_count == 2  # Failed once, succeeded on retry
-
-
-# ===========================
-# Test Category 3: Network Issues
-# ===========================
+            assert call_count == 2
 
 
 class TestNetworkIssues:
-    """Test system resilience to network failures."""
-
     @pytest.mark.asyncio
     async def test_network_timeout_external_api(self):
-        """Test circuit breaker for external API timeouts.
-
-        Expected behavior:
-        - API call times out repeatedly
-        - Circuit breaker opens after threshold
-        - Subsequent calls fail fast (CircuitBreakerOpenError)
-        """
+        """The circuit breaker opens after three timeouts and rejects the next call."""
         circuit_breaker = CircuitBreaker(failure_threshold=3, timeout=1.0)
 
         async def failing_api_call():
-            """Simulate external API timeout."""
             raise asyncio.TimeoutError("API request timed out")
 
-        # Fail threshold times to open circuit
         for _ in range(3):
             with pytest.raises(asyncio.TimeoutError):
                 await circuit_breaker.call(failing_api_call)
 
-        # Circuit should now be OPEN
         assert circuit_breaker.state == "OPEN"
 
-        # Next call should fail fast
         with pytest.raises(CircuitBreakerOpenError):
             await circuit_breaker.call(failing_api_call)
 
     @pytest.mark.asyncio
     async def test_network_connection_refused(self):
-        """Test retry with exponential backoff for connection errors.
-
-        Expected behavior:
-        - Connection refused (transient error)
-        - RetryPolicy retries with exponential backoff
-        - Eventually succeeds or exhausts retries
-        """
+        """``RetryPolicy`` repeats a refused connection until the third attempt succeeds."""
         call_count = 0
 
         async def flaky_connection():
-            """Fail twice, succeed third time."""
             nonlocal call_count
             call_count += 1
             if call_count <= 2:
@@ -331,24 +192,17 @@ class TestNetworkIssues:
         result = await retry_policy.execute(flaky_connection)
 
         assert result == "success"
-        assert call_count == 3  # Failed twice, succeeded on third
+        assert call_count == 3
 
     @pytest.mark.asyncio
     async def test_network_intermittent_failures(self):
-        """Test resilience to intermittent network failures.
-
-        Expected behavior:
-        - Random failures occur
-        - RetryPolicy handles intermittent errors
-        - Operation eventually succeeds
-        """
+        """Every odd call fails, so the second attempt succeeds."""
         call_count = 0
 
         async def intermittent_operation():
-            """Randomly fail or succeed."""
             nonlocal call_count
             call_count += 1
-            if call_count % 2 == 1:  # Fail on odd attempts
+            if call_count % 2 == 1:
                 raise ConnectionError("Network glitch")
             return "success"
 
@@ -356,64 +210,40 @@ class TestNetworkIssues:
         result = await retry_policy.execute(intermittent_operation)
 
         assert result == "success"
-        assert call_count >= 2  # At least one retry
+        assert call_count >= 2
 
     @pytest.mark.asyncio
     async def test_network_circuit_breaker_half_open_recovery(self):
-        """Test circuit breaker recovery through HALF_OPEN state.
-
-        Expected behavior:
-        - Circuit opens after failures
-        - After timeout, transitions to HALF_OPEN
-        - Successful call transitions to CLOSED
-        """
+        """A successful call after the waiting time closes the circuit breaker again."""
         circuit_breaker = CircuitBreaker(failure_threshold=2, timeout=0.5, half_open_max_calls=1)
 
         async def api_call(should_fail=True):
-            """Configurable API call for testing."""
             if should_fail:
                 raise ConnectionError("API unavailable")
             return "success"
 
-        # Fail to open circuit
         for _ in range(2):
             with pytest.raises(ConnectionError):
                 await circuit_breaker.call(api_call, should_fail=True)
 
         assert circuit_breaker.state == "OPEN"
 
-        # Wait for timeout
         await asyncio.sleep(0.6)
 
-        # Next call should transition to HALF_OPEN (and succeed)
         result = await circuit_breaker.call(api_call, should_fail=False)
 
         assert result == "success"
         assert circuit_breaker.state == "CLOSED"
 
 
-# ===========================
-# Test Category 4: Data Corruption
-# ===========================
-
-
 class TestDataCorruption:
-    """Test detection and rejection of corrupted data."""
-
     @pytest.mark.asyncio
     async def test_corrupted_embeddings_nan_values(self, handler_context, sample_text_short):
-        """Test detection of NaN values in embeddings.
-
-        Expected behavior:
-        - Embedding contains NaN values
-        - Validation detects corruption
-        - Rejects corrupted embeddings
-        """
+        """An embedding with NaN is rejected."""
 
         async def corrupt_encode(*args, **kwargs):
-            """Return embeddings with NaN values."""
             embeddings = np.random.randn(len(args[0]), 384)
-            embeddings[0, 0] = np.nan  # Inject NaN
+            embeddings[0, 0] = np.nan
             return embeddings
 
         with patch.object(
@@ -424,24 +254,16 @@ class TestDataCorruption:
                 "file_id": "test_nan_embeddings",
             }
 
-            # Should detect NaN and reject/retry
-            with pytest.raises((ValueError, Exception)):
+            with pytest.raises(RuntimeError, match="non-finite embedding"):
                 await compression_handlers.handle_ingest(handler_context, ingest_args)
 
     @pytest.mark.asyncio
     async def test_corrupted_embeddings_inf_values(self, handler_context, sample_text_short):
-        """Test detection of Inf values in embeddings.
-
-        Expected behavior:
-        - Embedding contains Inf values
-        - Validation detects corruption
-        - Rejects corrupted embeddings
-        """
+        """An embedding with an infinite value is rejected."""
 
         async def corrupt_encode(*args, **kwargs):
-            """Return embeddings with Inf values."""
             embeddings = np.random.randn(len(args[0]), 384)
-            embeddings[0, 0] = np.inf  # Inject Inf
+            embeddings[0, 0] = np.inf
             return embeddings
 
         with patch.object(
@@ -452,73 +274,37 @@ class TestDataCorruption:
                 "file_id": "test_inf_embeddings",
             }
 
-            # Should detect Inf and reject/retry
-            with pytest.raises((ValueError, Exception)):
+            with pytest.raises(RuntimeError, match="non-finite embedding"):
                 await compression_handlers.handle_ingest(handler_context, ingest_args)
 
     @pytest.mark.asyncio
-    async def test_corrupted_skeleton_json(self, handler_context):
-        """Test handling of malformed skeleton JSON.
-
-        Expected behavior:
-        - JSON parsing fails with validation error
-        - Clear error message provided
-        - System remains stable
-        """
-        # Attempt to parse invalid skeleton JSON
-        invalid_skeleton = '{"file_id": "test", "nodes": [invalid json}}'
-
-        with pytest.raises(json.JSONDecodeError):
-            json.loads(invalid_skeleton)
-
-    @pytest.mark.asyncio
     async def test_corrupted_version_history(self, handler_context, sample_text_short):
-        """Test handling of corrupted version diffs.
-
-        Expected behavior:
-        - Even with corrupted content, version is stored
-        - New versions can still be added
-        - System remains stable
-        """
+        """The version manager stores content with an invalid checksum."""
         import uuid
 
-        # Use unique doc_id to avoid conflicts
         unique_doc_id = f"test_corrupted_version_{uuid.uuid4().hex[:8]}"
 
-        # Create a version with corrupted content (simulates corrupted diff data)
         corrupted_content = "<<<CORRUPTED DIFF DATA>>>"
         checksum = "invalid_checksum_12345"
 
-        # Version manager should handle corrupted content gracefully
         version = handler_context["version_manager"].add_version(
             unique_doc_id, corrupted_content, checksum
         )
 
-        # Should still be able to add new versions
         assert version is not None
         assert version.version_id is not None
 
     @pytest.mark.asyncio
     async def test_corrupted_cache_file(self, temp_dir):
-        """Test recovery from corrupted embedding cache.
-
-        Expected behavior:
-        - Cache file is corrupted (msgpack decode error)
-        - System clears cache and rebuilds
-        - Operations continue normally
-        """
-        # Create corrupted cache file
+        """An unreadable cache file leads to an empty cache."""
         cache_file = temp_dir / "embedding_cache.msgpack"
         cache_file.write_bytes(b"corrupted binary data!!!")
 
-        # Try to load cache (should handle corruption)
         try:
             from src.embedding_cache import LRUEmbeddingCache
 
             cache = LRUEmbeddingCache(max_entries=100, persist_path=str(cache_file))
-            # Should start with empty cache after detecting corruption
             stats = cache.get_stats()
             assert stats["entries"] == 0
         except ImportError:
-            # LRUEmbeddingCache is optional
             pytest.skip("embedding_cache not available")

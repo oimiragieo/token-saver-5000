@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Alignment-guided search and embedding projection.
+"""Alignment-guided search and embedding projection.
 
 ``SCAREnhancedCompressor`` adapts two ideas from "Semantic Context Matters: Improving
 Conditioning for Autoregressive Models" (arXiv:2511.14063) to text retrieval. The example shows:

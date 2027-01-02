@@ -8,7 +8,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.semantic_compressor import SemanticCompressor, FidelityLevel
 from src.scar_compressor import SCAREnhancedCompressor
 
-# Sample test documents of varying sizes
 SMALL_DOCUMENT = """
 Quantum computing leverages quantum mechanics for computation.
 Unlike classical bits, qubits can exist in superposition states.
@@ -164,35 +163,30 @@ across cryptography, optimization, materials science, and fundamental physics.
 
 
 class TestTokenSavings:
-    """Token savings for documents of different sizes."""
-
     def setup_method(self):
-        """Initialize compressor for each test"""
         self.compressor = SemanticCompressor(similarity_threshold=0.75, skeleton_ratio=0.2)
 
     def test_small_document_savings(self):
-        """Test token savings on small document (~100 tokens)"""
+        """The document has about 30 tokens."""
         result = self.compressor.ingest_file(SMALL_DOCUMENT, "small_doc")
 
-        # Note: Small documents may have skeleton overhead > content, resulting in expansion
-        # This is expected behavior - the skeleton format has fixed metadata costs
+        # The format of the skeleton has a fixed size, so the skeleton of a short document can be
+        # longer than the document.
         assert result.compression_ratio > 0.5, "Should not expand more than 2x"
 
-        # For small docs, verify the system works but don't expect savings
         print("\nSmall Document Results:")
         print(f"   Original tokens: {result.total_tokens}")
         print(f"   Skeleton tokens: {result.skeleton_tokens}")
         print(f"   Compression: {result.compression_ratio:.1f}x")
 
-        # Verify result structure is valid
         assert result.total_nodes > 0, "Should create at least one node"
         assert result.skeleton_text, "Should generate skeleton text"
 
     def test_medium_document_savings(self):
-        """Test token savings on medium document (~500 tokens)"""
+        """The document has about 130 tokens."""
         result = self.compressor.ingest_file(MEDIUM_DOCUMENT, "medium_doc")
 
-        # Medium docs should achieve 2-4x compression (skeleton overhead is significant)
+        # The fixed size of the skeleton format is a large share of the result.
         assert result.compression_ratio >= 2.0, "Should achieve at least 2x compression"
         savings_percent = (1 - 1 / result.compression_ratio) * 100
 
@@ -205,11 +199,10 @@ class TestTokenSavings:
         assert savings_percent >= 50, "Should save at least 50% tokens"
 
     def test_large_document_savings(self):
-        """Test token savings on large document (~2000 tokens)"""
+        """The document has about 1,060 tokens."""
         result = self.compressor.ingest_file(LARGE_DOCUMENT, "large_doc")
 
-        # Large docs should achieve strong compression, but graph/skeleton
-        # formatting overhead can push real-world runs just under 10x.
+        # With bge-small-en-v1.5 the ratio is about 11.
         assert result.compression_ratio >= 9.5, "Should achieve at least 9.5x compression"
         savings_percent = (1 - 1 / result.compression_ratio) * 100
 
@@ -222,13 +215,11 @@ class TestTokenSavings:
         assert savings_percent >= 90, "Should save at least 90% tokens on large docs"
 
     def test_modulation_fidelity_token_usage(self):
-        """Test token usage at different fidelity levels"""
+        """A higher fidelity level returns more tokens."""
         self.compressor.ingest_file(MEDIUM_DOCUMENT, "test_fidelity")
 
-        # Get some nodes
         nodes = list(self.compressor.chunks.keys())[:3]
 
-        # Test each fidelity level
         fidelity_results = {}
 
         for fidelity in FidelityLevel:
@@ -240,26 +231,22 @@ class TestTokenSavings:
         for fidelity_name, tokens in fidelity_results.items():
             print(f"   {fidelity_name}: {tokens} tokens")
 
-        # Verify hierarchy: ABSTRACT < OUTLINE < STRUCTURE < DETAILED < RAW
         assert fidelity_results["ABSTRACT"] < fidelity_results["OUTLINE"]
         assert fidelity_results["OUTLINE"] < fidelity_results["STRUCTURE"]
         assert fidelity_results["STRUCTURE"] < fidelity_results["DETAILED"]
         assert fidelity_results["DETAILED"] < fidelity_results["RAW"]
 
     def test_progressive_retrieval_savings(self):
-        """Test token savings with progressive retrieval strategy"""
         self.compressor.ingest_file(LARGE_DOCUMENT, "progressive_doc")
 
-        # Strategy 1: Retrieve everything at once (baseline)
         all_nodes = list(self.compressor.chunks.keys())
         full_retrieval = self.compressor.modulate_region(all_nodes, FidelityLevel.RAW)
         full_tokens = self.compressor._count_tokens(full_retrieval)
 
-        # Strategy 2: Progressive retrieval (skeleton + selective RAW)
+        # The skeleton is read first. Then one fifth of the nodes is read in full.
         skeleton = self.compressor.read_skeleton("progressive_doc")
         skeleton_tokens = self.compressor._count_tokens(skeleton)
 
-        # Retrieve only top 20% at RAW fidelity
         top_nodes = all_nodes[: max(1, len(all_nodes) // 5)]
         selective_content = self.compressor.modulate_region(top_nodes, FidelityLevel.RAW)
         selective_tokens = self.compressor._count_tokens(selective_content)
@@ -274,48 +261,25 @@ class TestTokenSavings:
         print(f"   Progressive total: {progressive_total} tokens")
         print(f"   Progressive savings: {progressive_savings:.1f}%")
 
-        # Progressive retrieval should provide meaningful savings (adjusted for real performance)
+        # The introduction is about half of the document and is read in full.
         assert progressive_savings >= 35, "Progressive retrieval should save at least 35%"
 
-    def test_semantic_search_efficiency(self):
-        """Test that semantic search reduces retrieval token usage"""
+    def test_search_result_is_smaller_than_the_document(self):
         self.compressor.ingest_file(LARGE_DOCUMENT, "search_doc")
-
-        # Baseline: retrieve all nodes
-        all_nodes = list(self.compressor.chunks.keys())
-        baseline_tokens = self.compressor._count_tokens(
-            self.compressor.modulate_region(all_nodes, FidelityLevel.STRUCTURE)
+        nodes = self.compressor.search_semantic(
+            "error threshold and syndrome extraction", "search_doc", top_k=1
         )
+        assert len(nodes) == 1
 
-        # Semantic search: retrieve only relevant nodes
-        query = "error threshold and syndrome extraction"
-        relevant_nodes = self.compressor.search_semantic(query, "search_doc", top_k=3)
+        def tokens(node_ids):
+            text = self.compressor.modulate_region(list(node_ids), FidelityLevel.STRUCTURE)
+            return self.compressor._count_tokens(text)
 
-        # Verify search returns results
-        assert len(relevant_nodes) > 0, "Search should return at least one relevant node"
-        assert len(relevant_nodes) <= 3, "Search should respect top_k limit"
-
-        search_tokens = self.compressor._count_tokens(
-            self.compressor.modulate_region(relevant_nodes, FidelityLevel.STRUCTURE)
-        )
-
-        # Calculate savings if search returned fewer tokens
-        search_savings = (1 - search_tokens / baseline_tokens) * 100 if baseline_tokens > 0 else 0
-
-        print("\nSemantic Search Efficiency:")
-        print(f"   Baseline (all nodes): {baseline_tokens} tokens")
-        print(f"   Search (top {len(relevant_nodes)}): {search_tokens} tokens")
-        print(f"   Search savings: {search_savings:.1f}%")
-
-        # Verify search reduces token count (unless all nodes were needed)
-        assert search_tokens <= baseline_tokens, "Search should not use more tokens than baseline"
+        assert tokens(nodes) < 0.7 * tokens(self.compressor.chunks)
 
 
 class TestSCARTokenSavings:
-    """Test suite for SCAR-enhanced compression token savings"""
-
     def setup_method(self):
-        """Initialize SCAR-enhanced compressor"""
         base = SemanticCompressor()
         self.scar = SCAREnhancedCompressor(
             base_compressor=base,
@@ -326,8 +290,7 @@ class TestSCARTokenSavings:
         self.base = base
 
     def test_embedding_compression_savings(self):
-        """Test that SCAR embedding compression achieves 4× reduction"""
-        # Create sample embeddings
+        """The embeddings have a quarter of the original dimensions."""
         sample_texts = [
             "Surface codes have high error thresholds",
             "Syndrome extraction identifies error locations",
@@ -352,49 +315,29 @@ class TestSCARTokenSavings:
         print(f"   Compression ratio: {compression_ratio:.1f}x")
         print(f"   Memory savings: {memory_savings:.1f}%")
 
-        # SCAR paper achieves 4× compression (1024 -> 256 tokens)
-        # We should achieve similar (384D -> 96D)
+        # 384 dimensions are reduced to 96.
         assert compression_ratio >= 3.5, "Should achieve at least 3.5× compression"
         assert memory_savings >= 70, "Should save at least 70% memory"
 
-    def test_scar_alignment_improves_relevance(self):
-        """Test that SCAR alignment improves search relevance"""
+    def test_alignment_weight_zero_keeps_the_order_of_the_similarity_search(self):
         self.base.ingest_file(LARGE_DOCUMENT, "alignment_test")
-
         query = "What are the implementation challenges?"
 
-        # Baseline search
-        baseline_results = self.base.search_semantic(query, "alignment_test", top_k=5)
-
-        # SCAR alignment-guided search
-        scar_results = self.scar.search_with_alignment(
-            query=query, file_id="alignment_test", top_k=5, alignment_weight=0.5
+        expected = self.base.search_semantic(query, "alignment_test", top_k=5)
+        results = self.scar.search_with_alignment(
+            query=query, file_id="alignment_test", top_k=5, alignment_weight=0.0
         )
 
-        print("\nSCAR Alignment Search Comparison:")
-        print(f"   Query: '{query}'")
-        print(f"\n   Baseline top result: {baseline_results[0]}")
-        print(f"   SCAR top result: {scar_results[0][0]} (score: {scar_results[0][1]:.3f})")
-
-        # Verify we got results (may be fewer than requested if document is small)
-        assert len(baseline_results) > 0, "Baseline should return at least one result"
-        assert len(scar_results) > 0, "SCAR should return at least one result"
-        assert len(baseline_results) <= 5, "Should not exceed top_k"
-        assert len(scar_results) <= 5, "Should not exceed top_k"
-
-        # Check that SCAR provides scores
-        for node_id, score in scar_results:
-            assert 0 <= score <= 1, "Alignment scores should be between 0 and 1"
+        assert expected
+        assert [node_id for node_id, _ in results] == list(expected)
+        scores = [score for _, score in results]
+        assert scores == sorted(scores, reverse=True)
 
 
 class TestEndToEndSavings:
-    """End-to-end tests demonstrating real-world token savings"""
-
     def test_multi_document_analysis_savings(self):
-        """Test token savings when analyzing multiple documents"""
         compressor = SemanticCompressor()
 
-        # Ingest multiple documents
         docs = {"doc1": SMALL_DOCUMENT, "doc2": MEDIUM_DOCUMENT, "doc3": LARGE_DOCUMENT}
 
         total_original_tokens = 0
@@ -415,36 +358,32 @@ class TestEndToEndSavings:
         print(f"   Overall compression: {overall_compression:.1f}x")
         print(f"   Overall savings: {overall_savings:.1f}%")
 
-        # Adjusted for realistic performance (skeleton overhead affects small docs
-        # and can leave aggregate compression just under 6x in full-suite runs).
+        # The skeletons of the short documents reduce the overall compression.
         assert overall_compression >= 5.9, "Multi-doc compression should be at least 5.9x"
         assert overall_savings >= 80, "Should save at least 80% across multiple docs"
 
     def test_realistic_qa_workflow_savings(self):
-        """Simulate realistic Q&A workflow and measure token usage"""
         compressor = SemanticCompressor()
         result = compressor.ingest_file(LARGE_DOCUMENT, "qa_doc")
 
-        # Simulate Q&A workflow
         total_tokens_used = 0
 
-        # Step 1: User uploads document, sees skeleton
+        # The user reads the skeleton.
         skeleton = compressor.read_skeleton("qa_doc")
         total_tokens_used += compressor._count_tokens(skeleton)
 
-        # Step 2: User asks question, system searches
+        # The user asks a question.
         query = "What is the error threshold for surface codes?"
         relevant_nodes = compressor.search_semantic(query, "qa_doc", top_k=3)
 
-        # Step 3: System retrieves relevant sections at STRUCTURE level first
+        # The results are first read at the level STRUCTURE.
         structure_content = compressor.modulate_region(relevant_nodes, FidelityLevel.STRUCTURE)
         total_tokens_used += compressor._count_tokens(structure_content)
 
-        # Step 4: User asks for more detail on one section
+        # The best result is then read in full.
         detailed_content = compressor.modulate_region([relevant_nodes[0]], FidelityLevel.RAW)
         total_tokens_used += compressor._count_tokens(detailed_content)
 
-        # Calculate savings vs reading full document
         full_doc_tokens = result.total_tokens
         workflow_savings = (1 - total_tokens_used / full_doc_tokens) * 100
 
@@ -457,9 +396,9 @@ class TestEndToEndSavings:
         print(f"   Total workflow: {total_tokens_used} tokens")
         print(f"   Workflow savings: {workflow_savings:.1f}%")
 
-        # With three nodes the result depends mostly on the length of the first search
-        # result. bge-small-en-v1.5 ranks the 513-token introduction just above the 66-token
-        # answer, which leaves savings of about 18%.
+        # With three nodes, the result depends mostly on the length of the first search result.
+        # bge-small-en-v1.5 ranks the introduction (513 tokens) above the answer (66 tokens), which
+        # leaves savings of about 18%.
         assert workflow_savings >= 15, (
             "The workflow should use fewer tokens than the full document "
             f"(saved {workflow_savings:.1f}%)"

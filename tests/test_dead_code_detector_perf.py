@@ -16,7 +16,7 @@ from src.dead_code_detector import detect_dead_files
 
 
 def _write_pkg(root: pathlib.Path, n_files: int, imports_each: int) -> None:
-    """A package in which every module imports several others."""
+    """Write a package in which every module imports several others."""
     for i in range(n_files):
         lines = [f"import mod{(i + k) % n_files}" for k in range(1, imports_each + 1)]
         lines.append(f"VALUE_{i} = {i}")
@@ -24,7 +24,6 @@ def _write_pkg(root: pathlib.Path, n_files: int, imports_each: int) -> None:
 
 
 def test_resolve_calls_do_not_grow_quadratically(tmp_path: pathlib.Path) -> None:
-    """Doubling the file count must not ~quadruple the resolve() calls."""
     small = tmp_path / "small"
     big = tmp_path / "big"
     small.mkdir()

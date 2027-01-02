@@ -73,7 +73,7 @@ Compare the token use of command-line assistants with and without compression.
 
 #### `check_claude_folder_guides_sync.py`
 
-Regenerate per-folder claude.md guides and fail if git working tree differs.
+Check that the ``claude.md`` index of each code directory is up to date.
 
 | Kind | Name |
 |------|------|
@@ -82,12 +82,26 @@ Regenerate per-folder claude.md guides and fail if git working tree differs.
 
 #### `check_distribution.py`
 
-Verify version, license and legal files in the exact pair of archives sent to PyPI.
+Check the version, the license and the legal files in the archives for PyPI.
 
 | Kind | Name |
 |------|------|
 | `def` | `_check_metadata` |
 | `def` | `check_distribution` |
+
+#### `check_language.py`
+
+Report wording that does not follow the writing standard of this repository.
+
+| Kind | Name |
+|------|------|
+| `class` | `Finding` |
+| `def` | `_is_message` |
+| `def` | `python_prose` |
+| `def` | `text_prose` |
+| `def` | `check_file` |
+| `def` | `tracked_files` |
+| `def` | `main` |
 
 #### `check_setup.py`
 
@@ -105,7 +119,7 @@ Verify a source installation.
 
 #### `count_mcp_tools.py`
 
-Print the tool counts from the live MCP registry for each supported profile.
+Print the number of tools in each profile.
 
 _No top-level classes or functions._
 
@@ -160,7 +174,7 @@ Set up a source checkout for development.
 
 #### `render_release.py`
 
-Fill the single deployment image slot after kubectl kustomize renders it.
+Insert the image into the manifests that ``kubectl kustomize`` has rendered.
 
 | Kind | Name |
 |------|------|
@@ -178,7 +192,7 @@ Measure how much shorter the default outline is than its source.
 
 #### `smoke_mcp_server.py`
 
-Drive a real MCP server through its core document lifecycle, over stdio or HTTP.
+Test the life cycle of a document on a running MCP server, over standard input or HTTP.
 
 | Kind | Name |
 |------|------|

@@ -24,21 +24,14 @@ from src.cli_benchmark.runner import run_benchmark, run_search_compress_benchmar
 
 
 def _print_search_compress_table(results: list) -> str:
-    """Render search-then-compress results as an ASCII table.
-
-    Args:
-        results: List of SearchCompressResult instances.
-
-    Returns:
-        Formatted table string.
-    """
+    """Return the results of ``run_search_compress_benchmark`` as a text table."""
     if not results:
-        return "No search-compress results to display."
+        return "There are no results."
 
     header = (
         f"{'Query':<35} {'Scanned':>8} {'Matched':>8} {'Method':<14} "
-        f"{'Naive':>10} {'Cmp-All':>10} {'Srch+Cmp':>10} "
-        f"{'vs Naive':>10} {'vs CmpAll':>10}"
+        f"{'A: all':>10} {'B: short':>10} {'C: search':>10} "
+        f"{'C vs. A':>10} {'C vs. B':>10}"
     )
     sep = "-" * len(header)
     rows = [sep, header, sep]
@@ -54,8 +47,8 @@ def _print_search_compress_table(results: list) -> str:
     rows.append(sep)
     rows.append("")
     rows.append(
-        "vs Naive: compared with sending all files uncompressed. "
-        "vs CmpAll: compared with compressing all files."
+        "Tokens for A: all files, B: all files compressed, C: only matching files compressed. "
+        "The last columns show the tokens that C saves."
     )
     return "\n".join(rows)
 
@@ -70,8 +63,8 @@ def main() -> int:
         choices=["skill", "mcp", "both", "search_compress"],
         default="skill",
         help=(
-            "Benchmark mode: skill (pre-compress), mcp (live MCP), both, "
-            "or search_compress (search-then-compress pipeline on code corpus)"
+            "skill: compress the context before the call. mcp: let the client call the MCP server. "
+            "both: run skill and mcp. search_compress: search and compress code without a client"
         ),
     )
     parser.add_argument(
@@ -79,28 +72,30 @@ def main() -> int:
         nargs="+",
         choices=["small", "medium", "large", "all"],
         default=["all"],
-        help="Corpus sizes to test (default: all)",
+        help="Sizes of the sample documents (default: all)",
     )
     parser.add_argument(
         "--providers",
         nargs="+",
         choices=["claude", "gemini", "codex", "opencode", "all"],
         default=["all"],
-        help="CLI providers to test (default: all available)",
+        help="Clients to call (default: all that are installed)",
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=None,
-        help="Output JSON results to file",
+        help="Write the results to this file as JSON",
     )
-    parser.add_argument("--dry-run", action="store_true", help="Skip actual CLI calls")
-    parser.add_argument("--repeats", type=int, default=1, help="Repeat each config N times")
-    parser.add_argument("--model-claude", type=str, default=None, help="Override Claude model")
-    parser.add_argument("--model-gemini", type=str, default=None, help="Override Gemini model")
-    parser.add_argument("--model-codex", type=str, default=None, help="Override Codex model")
-    parser.add_argument("--model-opencode", type=str, default=None, help="Override OpenCode model")
-    parser.add_argument("--verbose", action="store_true", help="Print progress")
+    parser.add_argument("--dry-run", action="store_true", help="Do not call the clients")
+    parser.add_argument(
+        "--repeats", type=int, default=1, help="Number of calls for each combination"
+    )
+    parser.add_argument("--model-claude", type=str, default=None, help="Model for Claude Code")
+    parser.add_argument("--model-gemini", type=str, default=None, help="Model for Gemini CLI")
+    parser.add_argument("--model-codex", type=str, default=None, help="Model for Codex CLI")
+    parser.add_argument("--model-opencode", type=str, default=None, help="Model for OpenCode")
+    parser.add_argument("--verbose", action="store_true", help="Print the progress")
 
     args = parser.parse_args()
 
@@ -146,7 +141,7 @@ def main() -> int:
     if args.output:
         report.to_json(args.output)
         if args.verbose:
-            print(f"\nResults saved to: {args.output}")
+            print(f"\nResults written to: {args.output}")
 
     return 0
 

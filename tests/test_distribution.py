@@ -38,7 +38,7 @@ def test_check_accepts_both_tags_and_rejects_surplus_files(tmp_path):
     with pytest.raises(ValueError, match="tag"):
         check_distribution(tmp_path, "v0.11.0")
     (tmp_path / "stale.whl").touch()
-    with pytest.raises(ValueError, match="files"):
+    with pytest.raises(ValueError, match="no other file"):
         check_distribution(tmp_path, "")
 
 

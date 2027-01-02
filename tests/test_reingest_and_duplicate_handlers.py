@@ -1,11 +1,10 @@
-"""Tests for re-ingestion, duplicate detection and related handlers.
+"""Re-ingestion of changed documents, search for duplicates, and the handlers that use them.
 
-Covers:
-- input validation of compute_adaptive_ratio() and negative results of compute_cost_savings()
+- Input validation of compute_adaptive_ratio() and negative results of compute_cost_savings()
 - find_duplicates() and diff_reingest() with missing embeddings, a time limit and tenant scopes
 - handle_ingest with empty documents and a failing cost calculation
-- atomic writes
-- registration, validation and metrics of the handlers
+- Atomic writes
+- Registration, validation and metrics of the handlers
 """
 
 import json
@@ -17,10 +16,6 @@ from unittest.mock import MagicMock, AsyncMock, patch
 from src.semantic_compressor import compute_adaptive_ratio, SemanticCompressor
 from src.semantic_compressor_types import CompressorState
 from src.metrics import compute_cost_savings
-
-# =========================================================================
-# compute_adaptive_ratio validation
-# =========================================================================
 
 
 class TestComputeAdaptiveRatioValidation:
@@ -44,11 +39,6 @@ class TestComputeAdaptiveRatioValidation:
         assert compute_adaptive_ratio(200000) == 0.1
 
 
-# =========================================================================
-# compute_cost_savings negative savings (expansion case)
-# =========================================================================
-
-
 class TestComputeCostSavingsNegative:
     def test_expansion_shows_negative_savings(self):
         result = compute_cost_savings(100, 150)
@@ -66,11 +56,6 @@ class TestComputeCostSavingsNegative:
         assert result.saved_tokens == 800
         assert result.savings_percent == 80.0
         assert result.cost_savings_usd > 0
-
-
-# =========================================================================
-# find_duplicates null embedding guard
-# =========================================================================
 
 
 class TestFindDuplicatesNullGuard:
@@ -101,17 +86,12 @@ class TestFindDuplicatesNullGuard:
         compressor = SemanticCompressor.__new__(SemanticCompressor)
         CompressorState.__init__(compressor)
         node_a = MagicMock()
-        node_a.embedding = np.array([1.0, 0.0, 0.0])  # 3-dim
+        node_a.embedding = np.array([1.0, 0.0, 0.0])
         node_b = MagicMock()
-        node_b.embedding = np.array([1.0, 0.0, 0.0, 0.0, 0.0])  # 5-dim
+        node_b.embedding = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
         compressor.chunks = {"fileA_0": node_a, "fileB_0": node_b}
         result = compressor.find_duplicates(threshold=0.5)
         assert result == []
-
-
-# =========================================================================
-# diff_reingest null embedding guard
-# =========================================================================
 
 
 class TestDiffReingestNullGuard:
@@ -136,14 +116,9 @@ class TestDiffReingestNullGuard:
         compressor._chunk_text = MagicMock(return_value=["kept text", "another text", "new text"])
 
         stats = compressor._compute_diff_stats("test", "kept text\nanother text\nnew text")
-        # Only the node with non-None embedding should be preserved
+        # Only a node with an embedding can be reused.
         assert "kept text" in stats["preserved"]
         assert "another text" not in stats["preserved"]
-
-
-# =========================================================================
-# handle_ingest div-by-zero and cost_savings protection
-# =========================================================================
 
 
 class TestHandleIngestProtection:
@@ -293,11 +268,6 @@ class TestHandleIngestProtection:
         assert runtime_warnings == []
 
 
-# =========================================================================
-# Atomic persistence writes
-# =========================================================================
-
-
 class TestAtomicPersistence:
     def test_atomic_write_json(self, tmp_path):
         from src.persistence import PersistenceManager
@@ -308,7 +278,6 @@ class TestAtomicPersistence:
         with open(target) as f:
             data = json.load(f)
         assert data["key"] == "value"
-        # No temp files left
         assert not list(tmp_path.glob("*.tmp"))
 
     def test_atomic_write_json_cleanup_on_error(self, tmp_path):
@@ -328,11 +297,6 @@ class TestAtomicPersistence:
         pm._atomic_write_npz(target, embeddings=np.array([1.0, 2.0]))
         loaded = np.load(target)
         np.testing.assert_array_equal(loaded["embeddings"], [1.0, 2.0])
-
-
-# =========================================================================
-# New MCP tool handlers
-# =========================================================================
 
 
 class TestNewMCPHandlers:
@@ -383,7 +347,6 @@ class TestNewMCPHandlers:
 
     @pytest.mark.asyncio
     async def test_handle_diff_reingest_persists_to_disk(self):
-        """Verify diff_reingest calls persistence.save_document."""
         from src.handlers.compression_handlers import handle_diff_reingest
         from src.semantic_compressor import DiffReingestionResult
 
@@ -405,14 +368,12 @@ class TestNewMCPHandlers:
         result = await handle_diff_reingest(context, {"file_id": "doc1", "text": "updated"})
         parsed = json.loads(result)
         assert parsed["status"] == "success"
-        # Verify persistence was called
         mock_persistence.save_document.assert_called_once()
         call_kwargs = mock_persistence.save_document.call_args
         assert call_kwargs[1]["file_id"] == "doc1" or call_kwargs.kwargs["file_id"] == "doc1"
 
     @pytest.mark.asyncio
     async def test_handle_diff_reingest_saves_version(self):
-        """Verify diff_reingest calls version_manager.add_version_async."""
         from src.handlers.compression_handlers import handle_diff_reingest
         from src.semantic_compressor import DiffReingestionResult
 
@@ -434,7 +395,6 @@ class TestNewMCPHandlers:
         result = await handle_diff_reingest(context, {"file_id": "doc1", "text": "updated text"})
         parsed = json.loads(result)
         assert parsed["status"] == "success"
-        # Verify version manager was called
         mock_version_mgr.add_version_async.assert_called_once()
         call_kwargs = mock_version_mgr.add_version_async.call_args
         assert call_kwargs.kwargs["doc_id"] == "doc1"
@@ -442,7 +402,7 @@ class TestNewMCPHandlers:
 
     @pytest.mark.asyncio
     async def test_handle_diff_reingest_scoped_file_id(self):
-        """Verify diff_reingest uses tenant-scoped internal IDs."""
+        """The document has a scoped id, and the response contains the plain ``file_id``."""
         from src.handlers.compression_handlers import handle_diff_reingest
         from src.identity_scope import compose_scoped_file_id
         from src.semantic_compressor import DiffReingestionResult
@@ -513,11 +473,6 @@ class TestNewMCPHandlers:
         assert "aggressive" in names
 
 
-# =========================================================================
-# MCP tool registration
-# =========================================================================
-
-
 class TestToolRegistration:
     def test_new_tools_in_schema(self):
         from src.handlers.mcp_core import setup_mcp_tools
@@ -549,17 +504,11 @@ class TestToolRegistration:
         assert len(parsed["presets"]) >= 5
 
 
-# =========================================================================
-# find_duplicates timeout
-# =========================================================================
-
-
 class TestFindDuplicatesTimeout:
     def test_timeout_returns_partial_results(self):
-        """find_duplicates should abort and return partial results on timeout."""
+        """Pairs found before the time limit are returned, followed by a ``__timeout__`` entry."""
         compressor = SemanticCompressor.__new__(SemanticCompressor)
         CompressorState.__init__(compressor)
-        # Create many chunks across two files to trigger timeout
         compressor.chunks = {}
         for i in range(200):
             node = MagicMock()
@@ -572,7 +521,6 @@ class TestFindDuplicatesTimeout:
         assert isinstance(result, list)
 
     def test_no_timeout_with_small_dataset(self):
-        """Small datasets should complete without timeout."""
         compressor = SemanticCompressor.__new__(SemanticCompressor)
         CompressorState.__init__(compressor)
         node_a = MagicMock()
@@ -583,11 +531,6 @@ class TestFindDuplicatesTimeout:
         result = compressor.find_duplicates(threshold=0.9, timeout_seconds=30.0)
         assert len(result) == 1
         assert "warning" not in result[0]
-
-
-# =========================================================================
-# find_duplicates multi-tenant scope isolation
-# =========================================================================
 
 
 class TestFindDuplicatesTenantScoping:
@@ -604,7 +547,7 @@ class TestFindDuplicatesTenantScoping:
         compressor = SemanticCompressor.__new__(SemanticCompressor)
         CompressorState.__init__(compressor)
 
-        # Two documents for each tenant, all with the same embedding
+        # Two documents for each tenant, all with the same embedding.
         file_a1 = compose_scoped_file_id("doc1", user_id="userA")
         file_a2 = compose_scoped_file_id("doc2", user_id="userA")
         file_b1 = compose_scoped_file_id("doc1", user_id="userB")
@@ -629,7 +572,7 @@ class TestFindDuplicatesTenantScoping:
         parsed = json.loads(result)
 
         assert parsed["status"] == "success"
-        # Only the tenant-A cross-file pair should survive scope filtering.
+        # Only the pair of the two documents of user A remains.
         assert parsed["duplicate_count"] == 1
         pair = parsed["duplicates"][0]
         assert "userB" not in pair["node_a"]
@@ -655,13 +598,8 @@ class TestFindDuplicatesTenantScoping:
         assert parsed["duplicate_count"] == 1
 
 
-# =========================================================================
-# handle_batch_ingest multi-tenant scope isolation
-# =========================================================================
-
-
 def _batch_context(compressor):
-    """The managers every ingest records its state in; the server always supplies them."""
+    """Return the managers in which an ingest records its state. The server always provides them."""
     return {
         "compressor": compressor,
         "persistence": MagicMock(),
@@ -764,11 +702,6 @@ class TestHandleBatchIngestTenantScoping:
         assert parsed["results"][0]["file_id"] == "unscoped_doc"
 
 
-# =========================================================================
-# Validation hooks for destructive operations
-# =========================================================================
-
-
 class TestValidationHooksDestructive:
     def test_delete_document_requires_file_id(self):
         from src.validation_hooks import validate_tool_input
@@ -818,15 +751,9 @@ class TestValidationHooksDestructive:
         assert errors == []
 
 
-# =========================================================================
-# MetricsCollector wired into handlers
-# =========================================================================
-
-
 class TestMetricsWiring:
     @pytest.mark.asyncio
     async def test_ingest_records_metrics(self):
-        """handle_ingest should call MetricsCollector recording methods."""
         from src.handlers.compression_handlers import handle_ingest
 
         mock_skeleton = MagicMock()
@@ -870,7 +797,6 @@ class TestMetricsWiring:
             parsed = json.loads(result)
             assert parsed["status"] == "success"
 
-            # Verify metrics were recorded
             mock_metrics.record_compression_ratio.assert_called_once()
             mock_metrics.increment_documents_processed.assert_called_once_with(
                 "ingest", "BALANCED", "success"

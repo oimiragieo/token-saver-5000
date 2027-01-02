@@ -25,7 +25,7 @@ _TOPICS = (
 
 
 def _multi_section_doc(n_sections: int = 10) -> str:
-    """A document whose sections use different words.
+    """Return a document whose sections use different words.
 
     Similar sections would be combined into one node.
     """
@@ -65,7 +65,6 @@ class TestSkeletonRatioValidation:
             "text": _multi_section_doc(3),
             "skeleton_ratio": "auto",
         }
-        # Must not raise.
         await handle_ingest(handler_context, args)
 
     @pytest.mark.asyncio
@@ -126,7 +125,7 @@ class TestSkeletonRatioTakesEffect:
             f"skeleton_ratio=0.1 gives {low_anchors} anchors, "
             f"skeleton_ratio=0.9 gives {high_anchors}"
         )
-        # Same source document -> same total node count either way.
+        # The number of nodes depends only on the document.
         assert low_skeleton.total_nodes == high_skeleton.total_nodes
 
     @pytest.mark.asyncio

@@ -2,32 +2,32 @@
 
 [Token Saver 5000](../README.md) · [Documentation](../docs/README.md) · [Run history](https://github.com/oimiragieo/token-saver-5000/actions)
 
-Use the workflow definitions below to check the current triggers, job dependencies and release conditions.
+This page describes the purpose of each workflow. The workflow files define the triggers, the order of the jobs and the conditions for a release.
 
 ## Validation
 
 | Workflow | What it checks |
 | --- | --- |
-| [CI](workflows/ci.yml) | Product formatting, linting, tests and coverage. Build and publish also call this workflow. |
-| [MCP Profile Guard](workflows/mcp-profile-guard.yml) | Tool registration and routing contracts for the MCP profiles. |
-| [Benchmark Guard](workflows/benchmark-guard.yml) | Benchmark harness tests and regression limits. |
-| [Skill CI](workflows/skill-ci.yml) | Formatting, linting and tests for the context compression skill. |
+| [CI](workflows/ci.yml) | Formatting, linting, the [writing standard](../docs/getting-started/CONTRIBUTING.md#writing-standard), tests and coverage. Build and Publish also call this workflow |
+| [MCP Profile Guard](workflows/mcp-profile-guard.yml) | The tools of each MCP profile and their routing |
+| [Benchmark Guard](workflows/benchmark-guard.yml) | The benchmark and its minimum values |
+| [Skill CI](workflows/skill-ci.yml) | Formatting, linting and tests of the context compression skill |
 
-The three focused checks use path filters. The legacy [lint](workflows/lint.yml) and [test](workflows/test.yml) workflows are manual compatibility entry points. Use CI for product validation.
+The last three workflows run only when related files change. The workflows [lint](workflows/lint.yml) and [test](workflows/test.yml) run only when they are started manually. CI contains all their checks.
 
 ## Build and release
 
-| Workflow | When to use it |
+| Workflow | What it does |
 | --- | --- |
-| [Build](workflows/build.yml) | Build once and check the image's licenses, stdio and HTTP before pushing the tested image and its provenance. Pushes to `main`, `develop` and matching version tags publish automatically. Manual runs require `push_to_registry` to publish. Pull requests only test. |
-| [Deploy](workflows/deploy.yml) | Deploy to Kubernetes from a version tag or a manual dispatch. |
-| [Publish](workflows/publish.yml) | Publish the exact wheel and source archive validated by CI through the PyPI environment. |
+| [Build](workflows/build.yml) | Builds the container image, tests it over stdio and HTTP, checks its license files and publishes it with a provenance statement. A push to `main` or `develop` and a version tag publish the image. A manual run publishes it only with `push_to_registry`. A pull request does not publish it |
+| [Deploy](workflows/deploy.yml) | Deploys to Kubernetes after a version tag or a manual start |
+| [Publish](workflows/publish.yml) | Publishes the wheel and the source archive that CI has tested to PyPI |
 
-A `v*` tag can start all three workflows. Check the target revision and environment approvals before tagging a release.
+A `v*` tag starts all three workflows. Check the commit and the approvals of the environments before you create the tag.
 
-For a Python-only release, create a `pypi-X.Y.Z` tag on the approved commit and select that existing tag in the Publish workflow's input. Run the workflow from `main`. This tag does not trigger Build or Deploy. CI resolves the tag once, checks the package version and compares the license documents in both archives with the tagged files. It installs the wheel in a clean environment before the publish job can upload either file.
+To release only the Python package, create the tag `pypi-X.Y.Z` on the approved commit, start the Publish workflow from `main` and enter this tag. The tag does not start Build or Deploy. CI compares the version and the license files in both archives with the tagged commit and installs the wheel in a clean environment. The files are uploaded only after these checks pass.
 
-Use a new version for each publication. Preserve existing tags, copyright notices and prior grants. For release review, compare the package and source-only versions, the production grant, the version's change date and the public [licensing examples](../COMMERCIAL.md).
+Use a new version for each release. Do not change existing tags, copyright notices or earlier license grants. Before a release, check the version, the production grant and the change date in the [license](../LICENSE), and the [licensing examples](../COMMERCIAL.md).
 
 ## Maintainer guides
 

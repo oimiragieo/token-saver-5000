@@ -164,19 +164,19 @@ def evaluate_compressor(
 
 
 def identity_compressor(text: str) -> str:
-    """Return the text unchanged. Passes every fixture."""
+    """Return the text unchanged. This compressor passes every fixture."""
     return text
 
 
 def empty_compressor(text: str) -> str:
-    """Return an empty text. Fails every fixture."""
+    """Return an empty text. This compressor fails every fixture."""
     return ""
 
 
 def first_paragraph_compressor(text: str) -> str:
     """Return the first paragraph.
 
-    Each fixture has three paragraphs with about a third of the expected text in each, so this gets
-    a score between 0 and 1.
+    Each fixture has three paragraphs with about a third of the expected text in each, so this
+    compressor gets a score between 0 and 1.
     """
     return text.split("\n\n", 1)[0]

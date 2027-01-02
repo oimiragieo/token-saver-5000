@@ -1,4 +1,4 @@
-"""Schema compression levels and routing policy contracts for the MCP proxy."""
+"""Schema compression levels and the tool rules of the MCP proxy."""
 
 from __future__ import annotations
 
@@ -38,7 +38,11 @@ DEFAULT_BYTE_EXACT_READ_TOOLS: frozenset[str] = frozenset(
 
 
 class SchemaCompressionLevel(str, Enum):
-    """Supported MCP tool schema compression modes."""
+    """Ways to shorten the tool list of an upstream server.
+
+    ``schema_compressor`` describes the levels ``L0_LOSSLESS`` to ``L3_ADAPTIVE_PINNED``, and
+    ``cache_router`` describes ``DUAL_PATH_ROUTER``.
+    """
 
     L0_LOSSLESS = "L0_LOSSLESS"
     L1_SUMMARY = "L1_SUMMARY"
@@ -67,7 +71,7 @@ _LEVEL_ALIASES: dict[str, SchemaCompressionLevel] = {
 
 
 def parse_schema_level(value: str | SchemaCompressionLevel) -> SchemaCompressionLevel:
-    """Parse a string or enum into :class:`SchemaCompressionLevel`."""
+    """Return the level for its name or for an alias such as "l2" or "lazy"."""
     if isinstance(value, SchemaCompressionLevel):
         return value
     key = str(value).strip().lower().replace("-", "_")
@@ -78,7 +82,7 @@ def parse_schema_level(value: str | SchemaCompressionLevel) -> SchemaCompression
 
 
 def normalize_tool_name(tool_name: str) -> str:
-    """Normalize a potentially namespaced tool name for policy matching."""
+    """Return a tool name in lower case, without a prefix that ends with ``:``, ``.`` or ``/``."""
     stripped = tool_name.strip().lower()
     for sep in (":", ".", "/"):
         if sep in stripped:
@@ -88,16 +92,17 @@ def normalize_tool_name(tool_name: str) -> str:
 
 @dataclass
 class RouterPolicy:
-    """Routing and stubbing policy for schema compression and CacheRouter.
+    """Rules that decide which tools may be called and which schemas stay complete.
 
-    The blacklist and a non-empty whitelist decide which tools may be called, and they
-    apply to every tool. Pinning only keeps the full schema of a tool in the prompt: it
-    applies to the core execution tools (``shell``, ``bash``, ``read_file``, ``edit``,
-    ``apply_patch``, etc.) and to ``core_pinned_tools``, and never grants access.
+    The blocklist and a non-empty allowlist apply to every tool. The core tools, such as ``bash``
+    and ``read_file``, and the tools in ``core_pinned_tools`` always keep their complete schema in
+    the tool list, unless the blocklist or the allowlist refuses them.
+
+    Names are compared without case, and both with and without a prefix such as ``local:``.
     """
 
-    blacklist: frozenset[str] | Iterable[str] = field(default_factory=frozenset)
-    whitelist: frozenset[str] | Iterable[str] = field(default_factory=frozenset)
+    blocklist: frozenset[str] | Iterable[str] = field(default_factory=frozenset)
+    allowlist: frozenset[str] | Iterable[str] = field(default_factory=frozenset)
     core_pinned_tools: frozenset[str] | Iterable[str] = field(
         default_factory=lambda: DEFAULT_CORE_PINNED_TOOLS
     )
@@ -111,53 +116,53 @@ class RouterPolicy:
             raise ValueError(f"max_schema_tokens must be positive, got {self.max_schema_tokens}")
 
         pinned = frozenset(str(t).strip() for t in self.core_pinned_tools if str(t).strip())
-        # The schemas of core execution tools are never stubbed.
+        # The core tools are always pinned.
         self.core_pinned_tools = pinned | DEFAULT_CORE_PINNED_TOOLS
         self._pinned_keys: frozenset[str] = frozenset(
             k for t in self.core_pinned_tools for k in (t.lower(), normalize_tool_name(t)) if k
         )
 
-        self.blacklist = frozenset(str(t).strip() for t in self.blacklist if str(t).strip())
-        self._blacklist_keys: frozenset[str] = frozenset(
-            k for t in self.blacklist for k in (t.lower(), normalize_tool_name(t)) if k
+        self.blocklist = frozenset(str(t).strip() for t in self.blocklist if str(t).strip())
+        self._blocklist_keys: frozenset[str] = frozenset(
+            k for t in self.blocklist for k in (t.lower(), normalize_tool_name(t)) if k
         )
 
-        self.whitelist = frozenset(str(t).strip() for t in self.whitelist if str(t).strip())
-        self._whitelist_keys: frozenset[str] = frozenset(
-            k for t in self.whitelist for k in (t.lower(), normalize_tool_name(t)) if k
+        self.allowlist = frozenset(str(t).strip() for t in self.allowlist if str(t).strip())
+        self._allowlist_keys: frozenset[str] = frozenset(
+            k for t in self.allowlist for k in (t.lower(), normalize_tool_name(t)) if k
         )
         self.byte_exact_read_tools = frozenset(
             str(t).strip().lower() for t in self.byte_exact_read_tools if str(t).strip()
         )
 
     def is_core_tool(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is a built-in resident core execution tool."""
+        """Tell whether a tool is one of ``DEFAULT_CORE_PINNED_TOOLS``."""
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
         return lower in DEFAULT_CORE_PINNED_TOOLS or norm in DEFAULT_CORE_PINNED_TOOLS
 
     def is_core_pinned(self, tool_name: str) -> bool:
-        """Return ``True`` if the full schema of *tool_name* stays in the prompt."""
+        """Tell whether the complete schema of a tool stays in the tool list."""
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
         return lower in self._pinned_keys or norm in self._pinned_keys
 
-    def is_blacklisted(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is blacklisted."""
+    def is_blocked(self, tool_name: str) -> bool:
+        """Tell whether a tool is on the blocklist."""
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
-        return lower in self._blacklist_keys or norm in self._blacklist_keys
+        return lower in self._blocklist_keys or norm in self._blocklist_keys
 
-    def is_whitelisted(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is allowed by the whitelist (or whitelist is empty)."""
-        if not self.whitelist:
+    def is_allowed(self, tool_name: str) -> bool:
+        """Tell whether the allowlist allows a tool. An empty allowlist allows every tool."""
+        if not self.allowlist:
             return True
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
-        return lower in self._whitelist_keys or norm in self._whitelist_keys
+        return lower in self._allowlist_keys or norm in self._allowlist_keys
 
     def is_byte_exact_read(self, tool_name: str) -> bool:
-        """Return ``True`` if *tool_name* is a byte-exact file-read tool."""
+        """Tell whether the results of a tool must stay unchanged."""
         lower = tool_name.strip().lower()
         norm = normalize_tool_name(tool_name)
         return lower in self.byte_exact_read_tools or norm in self.byte_exact_read_tools

@@ -26,7 +26,7 @@ def _scoped_file_id(file_id: str, args: dict[str, Any]) -> str:
 def _temporal_graph(context: dict[str, Any]) -> TemporalGraph:
     graph = getattr(context["compressor"], "_temporal_graph", None)
     if graph is None:
-        raise ValueError("Temporal graph is not enabled on this compressor instance")
+        raise ValueError("The server has no temporal graph. This tool needs one.")
     return graph
 
 

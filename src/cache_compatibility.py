@@ -19,30 +19,32 @@ _HARNESS_SOURCES = {
     "anthropic_api": ["provider response"],
     "claude_code": ["provider response", "usage logs"],
     "openai_api": ["provider response"],
-    "codex_cli": ["provider response", "verbose cache stats"],
+    "codex_cli": ["provider response", "verbose cache statistics"],
     "gemini_api": ["provider response"],
     "gemini_cli": ["provider response", "/stats"],
 }
 
 _HARNESS_RISKS = {
     "anthropic_api": [
-        "Framework wrappers can still mutate tool ordering or system prefixes before the provider call."
+        "A framework can change the order of the tools or the system prompt before it sends the request."
     ],
     "claude_code": [
-        "Conversation growth and project-level preambles can change the stable prefix.",
-        "Provider usage may be hidden unless logs or raw responses are captured.",
+        "A longer conversation and changed project instructions can change the stable prefix.",
+        "The usage data of the provider can be read only from logs or provider responses.",
     ],
-    "openai_api": ["System/tool reordering or hidden metadata can break exact-prefix reuse."],
+    "openai_api": [
+        "A different order of system prompt and tools, or added metadata, prevents reuse of the prefix."
+    ],
     "codex_cli": [
-        "Thread resume, compaction, and model switching can rewrite the stable prefix.",
-        "Cache visibility may require raw usage payloads or verbose CLI stats.",
+        "Resuming or compacting a conversation and changing the model can change the stable prefix.",
+        "Cache hits are visible only in the raw usage data or in verbose statistics of the client.",
     ],
     "gemini_api": [
-        "Authentication mode and prompt assembly can change what cache telemetry is visible."
+        "The authentication mode and the way the prompt is built can change which cache data is visible."
     ],
     "gemini_cli": [
-        "CLI prompt assembly can put changing metadata in front of the stable prefix.",
-        "Some auth modes may not expose the same cache counters as raw API usage.",
+        "The client can put changing metadata in front of the stable prefix.",
+        "Some authentication modes do not report the same cache data as the API.",
     ],
 }
 
@@ -50,7 +52,10 @@ _HARNESS_RISKS = {
 def _normalize_harness(harness: str) -> str:
     normalized = harness.strip().lower()
     if normalized not in _HARNESS_LABELS:
-        raise ValueError(f"Unknown harness '{harness}'")
+        raise ValueError(
+            f"Unknown harness '{harness}'. Use anthropic_api, claude_code, openai_api, codex_cli, "
+            "gemini_api or gemini_cli."
+        )
     return normalized
 
 
@@ -87,7 +92,7 @@ def assess_cache_compatibility(
 
     support_level = "supported" if visibility_available else "conditional"
     recommendations = [
-        "Keep tool definitions, system instructions, and large retrieved context fixed at the front of the prompt.",
+        "Keep tool definitions, system instructions and large retrieved context unchanged at the start of the prompt.",
         "Check cache hits with capture_cache_telemetry. Do not infer them from costs.",
     ]
     if normalized_harness in {"codex_cli", "openai_api"} and profile.supports_prompt_cache_key:
@@ -96,11 +101,11 @@ def assess_cache_compatibility(
         )
     if normalized_harness == "gemini_cli":
         recommendations.append(
-            "Capture Gemini CLI /stats output when raw provider usage is unavailable so that cached token counts stay visible."
+            "Read the number of cached tokens in the output of /stats if the usage data of the provider is not available."
         )
     if normalized_harness == "claude_code":
         recommendations.append(
-            "Confirm cache_read_input_tokens and cache_creation_input_tokens are visible in logs or provider responses before you rely on cached prompts."
+            "Check that logs or provider responses show cache_read_input_tokens and cache_creation_input_tokens before you rely on prompt caching."
         )
 
     return {

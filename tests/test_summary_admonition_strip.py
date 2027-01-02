@@ -19,7 +19,7 @@ class TestSummaryAdmonitionStrip:
         c = _bare()
         s = c._generate_summary("!!! note\n    You can set a custom timeout with httpx.Timeout.")
         assert s.strip() != "!!!"
-        assert re.search(r"[A-Za-z0-9]", s)  # substantive, not punctuation-only
+        assert re.search(r"[A-Za-z0-9]", s)  # The summary contains words, not only punctuation.
         assert "timeout" in s.lower()
 
     def test_admonition_with_type_and_title_stripped(self):

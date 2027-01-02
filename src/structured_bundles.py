@@ -1,4 +1,8 @@
-"""Scoped registry of handoff bundles."""
+"""In-memory registry of handoff bundles.
+
+A handoff bundle contains what another agent needs to continue the work with a document. Each
+bundle belongs to the workspace, user, agent and session of its document.
+"""
 
 from __future__ import annotations
 
@@ -28,7 +32,7 @@ def _utc_now() -> str:
 
 @dataclass
 class HandoffBundleRecord:
-    """Handoff artifact with scoped ownership and audit reference."""
+    """Content of a handoff bundle, its document and the audit summary of its evidence."""
 
     bundle_id: str
     scoped_doc_id: str
@@ -41,6 +45,7 @@ class HandoffBundleRecord:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self, include_artifact: bool = True) -> dict[str, Any]:
+        """Return the record as a dictionary, with or without the content of the bundle."""
         payload = {
             "bundle_id": self.bundle_id,
             "doc_id": display_file_id(self.scoped_doc_id),
@@ -58,7 +63,11 @@ class HandoffBundleRecord:
 
 
 class HandoffBundleRegistry:
-    """In-memory scoped bundle registry."""
+    """Registry of handoff bundles.
+
+    Above ``max_bundles``, a new bundle replaces the oldest one. The bundles are lost when the
+    server stops.
+    """
 
     _instance: Optional["HandoffBundleRegistry"] = None
 
@@ -69,12 +78,14 @@ class HandoffBundleRegistry:
 
     @classmethod
     def get_registry(cls) -> "HandoffBundleRegistry":
+        """Return the registry of the process, and create it on the first call."""
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
 
     @classmethod
     def reset_singleton(cls) -> None:
+        """Discard the registry of the process. The next ``get_registry`` call creates a new one."""
         cls._instance = None
 
     def create_bundle(
@@ -88,11 +99,18 @@ class HandoffBundleRegistry:
         bundle_id: Optional[str] = None,
         created_at: Optional[str] = None,
     ) -> dict[str, Any]:
+        """Store a bundle and return it. The same ``bundle_id`` replaces a bundle of the document.
+
+        Raises:
+            ValueError: If ``bundle_id`` belongs to another document
+        """
         with self._lock:
             resolved_bundle_id = bundle_id or str(uuid4())
             existing = self._bundles.get(resolved_bundle_id)
             if existing is not None and existing.scoped_doc_id != scoped_doc_id:
-                raise ValueError(f"Bundle id '{resolved_bundle_id}' is already in use")
+                raise ValueError(
+                    f"bundle_id '{resolved_bundle_id}' is already in use. Choose another one."
+                )
             timestamp = created_at or _utc_now()
             artifact_payload = deepcopy(artifact)
             artifact_payload["bundle_id"] = resolved_bundle_id
@@ -136,6 +154,7 @@ class HandoffBundleRegistry:
         session_id: str | None = None,
         file_id: str | None = None,
     ) -> list[dict[str, Any]]:
+        """Return the bundles in the scope of the caller without their content, newest first."""
         with self._lock:
             results: list[dict[str, Any]] = []
             for record in sorted(
@@ -163,6 +182,11 @@ class HandoffBundleRegistry:
         agent_id: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
+        """Return a bundle with its content.
+
+        Raises:
+            ValueError: If the bundle does not exist in the scope of the caller
+        """
         with self._lock:
             record = self._bundles.get(bundle_id)
             if record is None or not scope_matches(
@@ -184,6 +208,11 @@ class HandoffBundleRegistry:
         agent_id: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
+        """Return the content of a bundle without its metadata and timestamps.
+
+        Raises:
+            ValueError: If the bundle does not exist in the scope of the caller
+        """
         record = self.get_bundle(
             bundle_id,
             workspace_id=workspace_id,

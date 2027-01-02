@@ -1,5 +1,3 @@
-"""Tests for multi-agent MCP configuration (install/uninstall/inspect)."""
-
 from __future__ import annotations
 
 import json
@@ -112,11 +110,10 @@ class TestUninstallAgentConfig:
         changed = uninstall_agent_config("cursor", root=tmp_path)
         assert changed is True
         path = detect_agent_config_path("cursor", tmp_path)
-        # File may be deleted when no servers remain, or have empty mcpServers
+        # The file is deleted if it contains no other server.
         if path.exists():
             data = json.loads(path.read_text())
             assert SERVER_KEY not in data.get("mcpServers", {})
-        # If file is gone, the uninstall fully cleaned up — also acceptable
 
     def test_uninstall_codex(self, tmp_path: Path):
         install_agent_config("codex", root=tmp_path)

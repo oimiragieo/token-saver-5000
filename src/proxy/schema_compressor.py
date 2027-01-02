@@ -6,7 +6,7 @@ Levels:
 - ``L1_SUMMARY``: also shortens the description of a tool to its first sentence and at most two
   sentences that contain a constraint.
 - ``L2_LAZY``: replaces the tools with ``search_tools``, ``get_tool_schema`` and ``invoke_tool``.
-- ``L3_ADAPTIVE_PINNED``: returns a fixed list of core and frequently used tools, followed by the
+- ``L3_ADAPTIVE_PINNED``: returns a fixed list of core and other selected tools, followed by the
   three tools of ``L2_LAZY``. Tools that are unlocked later are added at the end, so that the
   start of the list stays the same and providers can cache it.
 """
@@ -497,12 +497,12 @@ class SchemaCompressor:
         self._tail_names: set[str] = set()
 
     def _is_tool_allowed(self, tool_name: str) -> bool:
-        """Return whether the blacklist and the whitelist allow *tool_name*."""
+        """Return whether the blocklist and the allowlist allow *tool_name*."""
         if not tool_name:
             return False
-        if self._policy.is_blacklisted(tool_name):
+        if self._policy.is_blocked(tool_name):
             return False
-        if self._policy.whitelist and not self._policy.is_whitelisted(tool_name):
+        if self._policy.allowlist and not self._policy.is_allowed(tool_name):
             return False
         return True
 
@@ -595,28 +595,29 @@ class SchemaCompressor:
     def _build_l3_prefix(self) -> list[dict[str, Any]]:
         """Build the fixed part of the L3_ADAPTIVE_PINNED list.
 
-        It contains the core and whitelisted tools, the most frequently called tools and the three
-        tools of L2_LAZY.
+        It contains the core tools, the tools on the allowlist, further tools within the token
+        budget and the three tools of L2_LAZY. The tools that were called most often come first. If
+        no tool was called before, the order of the upstream server applies.
         """
         pinned: list[dict[str, Any]] = []
         pinned_names: set[str] = set()
         tokens_used = 0
         budget = self._policy.max_schema_tokens
 
-        # Core and whitelisted tools are always included, even above the token budget.
+        # Core tools and tools on the allowlist are always included, even above the token budget.
         for tool in self._raw_tools:
             name = tool.get("name", "")
             if not self._is_tool_allowed(name):
                 continue
             if self._policy.is_core_pinned(name) or (
-                bool(self._policy.whitelist) and self._policy.is_whitelisted(name)
+                bool(self._policy.allowlist) and self._policy.is_allowed(name)
             ):
                 compacted = compact_schema_l0(tool)
                 pinned.append(compacted)
                 pinned_names.add(name)
                 tokens_used += _estimate_tool_tokens(compacted)
 
-        # The most frequently called tools follow if they fit the token budget.
+        # Further tools follow if they fit the token budget.
         hot_candidates = sorted(
             (t for t in self._raw_tools if t.get("name", "") not in pinned_names),
             key=lambda t: self._call_counts.get(t.get("name", ""), 0),
@@ -717,8 +718,8 @@ class SchemaCompressor:
                         {
                             "status": "error",
                             "reason": "invalid_top_k",
-                            "message": f"Invalid top_k value: {raw_top_k!r}",
-                            "error_message": f"Invalid top_k value: {raw_top_k!r}",
+                            "message": f"top_k must be an integer, got {raw_top_k!r}",
+                            "error_message": f"top_k must be an integer, got {raw_top_k!r}",
                         }
                     )
             else:
@@ -762,9 +763,7 @@ class SchemaCompressor:
                 )
             tool_name = raw_tool_name
             if tool_name in self._raw_by_name and not self._is_tool_allowed(tool_name):
-                reason = (
-                    "blacklisted" if self._policy.is_blacklisted(tool_name) else "not_whitelisted"
-                )
+                reason = "blocked" if self._policy.is_blocked(tool_name) else "not_allowed"
                 msg = f"Tool '{tool_name}' is {reason.replace('_', ' ')}"
                 return json.dumps(
                     {
@@ -801,9 +800,7 @@ class SchemaCompressor:
                 )
             tool_name = raw_tool_name
             if not self._is_tool_allowed(tool_name):
-                reason = (
-                    "blacklisted" if self._policy.is_blacklisted(tool_name) else "not_whitelisted"
-                )
+                reason = "blocked" if self._policy.is_blocked(tool_name) else "not_allowed"
                 msg = f"Tool '{tool_name}' is {reason.replace('_', ' ')}"
                 return json.dumps(
                     {
@@ -833,7 +830,7 @@ class SchemaCompressor:
                 }
             )
 
-        return json.dumps({"status": "error", "message": f"Unknown meta-tool: {name}"})
+        return json.dumps({"status": "error", "message": f"Unknown tool '{name}'"})
 
     @property
     def original_tool_count(self) -> int:

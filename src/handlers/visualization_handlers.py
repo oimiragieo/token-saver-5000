@@ -86,7 +86,8 @@ async def handle_visualize_graph_html(context: Dict[str, Any], args: Dict[str, A
         raise
     except ImportError:
         raise ValueError(
-            "pyvis is required for HTML visualization. " "Install with: pip install pyvis"
+            "The HTML page needs pyvis, which is not installed. "
+            "Install it with: pip install pyvis"
         )
     except Exception as e:
         logger.error(f"visualize_graph_html error: {e}")
@@ -143,7 +144,7 @@ async def handle_explain_compression_decision(context: Dict[str, Any], args: Dic
         if "not found in chunks" in str(e):
             raise ValueError(
                 f"Node '{node_id}' not found in document '{file_id}'. "
-                f"Check available nodes with export_graph_json."
+                f"Use export_graph_json to see the node IDs."
             )
         raise
     except Exception as e:

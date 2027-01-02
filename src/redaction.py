@@ -45,7 +45,7 @@ _TOKEN_WORDS = frozenset({"token", "tokens"})
 
 
 def redact_secrets(text: str) -> str:
-    """Replace credential-shaped parts of *text*."""
+    """Replace credentials in *text* with ``[REDACTED_SECRET]``."""
     if not text:
         return text
     for pattern in _SECRETS:
@@ -55,7 +55,7 @@ def redact_secrets(text: str) -> str:
 
 
 def is_private_field(name: str, value: Any) -> bool:
-    """Return whether a log field must not be written."""
+    """Return whether the name or the value of a field shows that it holds private data."""
     normalized = name.lower().replace("-", "_")
     words = set(normalized.split("_"))
     if words & _TOKEN_WORDS and not isinstance(value, (int, float)):
@@ -64,7 +64,7 @@ def is_private_field(name: str, value: Any) -> bool:
 
 
 def redact_fields(value: Any) -> Any:
-    """Return *value* without private fields and without credentials in its text."""
+    """Return a copy of *value* with private fields and credentials replaced. Tuples become lists."""
     if isinstance(value, dict):
         return {
             key: (

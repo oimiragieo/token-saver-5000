@@ -1,3 +1,1 @@
-"""Application layer package."""
-
-__all__ = ["create_server", "MCPToolingGateway"]
+"""Services that create, start and run the MCP server."""

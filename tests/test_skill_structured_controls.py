@@ -1,4 +1,4 @@
-"""Tests for structured segment controls in skill compression engine."""
+"""Tags in the text control which segments the skill keeps and how much it compresses them."""
 
 from __future__ import annotations
 

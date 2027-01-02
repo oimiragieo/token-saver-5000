@@ -1,7 +1,7 @@
-"""End-to-end tests against the real server process and its real handler context.
+"""The server process works from ingestion to deletion of a document over stdio and HTTP.
 
-Most handler tests hand-build a context dict, so they cannot notice a key that the server
-never supplies. These tests use the context the server actually builds.
+Most tests of the handlers use a context that the test creates, so they cannot detect a missing key.
+These tests use the context that the server creates.
 """
 
 import ast
@@ -52,7 +52,7 @@ def test_document_lifecycle_over_stdio(tmp_path):
 @pytest.mark.integration
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot ask a process to stop")
 def test_document_lifecycle_over_http(tmp_path):
-    """Without stdin, as in a container that nobody attached to."""
+    """The server has no stdin, like a container without an attached terminal."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]

@@ -1,8 +1,8 @@
-"""Crash-safe replacement of state files.
+"""Replace files without leaving partial content after a failure.
 
-The new content goes to a temporary file next to the target, which then takes the
-target's place in one step. A reader sees the old file or the new one, never half of
-one, and an interrupted or failed write leaves the old file as it was.
+The new content is written to a temporary file next to the target, which is then renamed to the
+target. A reader sees either the old or the new content. An interrupted or failed write leaves the
+old file unchanged.
 """
 
 import json
@@ -14,20 +14,23 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, BinaryIO, Iterator
 
-# Windows can deny a rename while a reader has the destination open.
+# Windows can refuse a rename while a reader has the target open.
 _replace_lock = threading.Lock()
 
 
 @contextmanager
 def replacing(target: Path) -> Iterator[BinaryIO]:
-    """Yield a binary file that replaces ``target`` if the block succeeds."""
+    """Yield a binary file that replaces ``target`` if the block succeeds.
+
+    Missing parent directories are created.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=target.stem, suffix=".tmp")
     try:
         with os.fdopen(handle, "wb") as stream:
             yield stream
-        # Windows readers can briefly deny a rename. Release the lock between
-        # attempts so an open destination never holds up unrelated writers.
+        # A reader on Windows can block the rename for a short time. The lock is released between
+        # the attempts, so that other files can be written during the wait.
         for attempt in range(7):
             try:
                 with _replace_lock:
@@ -43,7 +46,10 @@ def replacing(target: Path) -> Iterator[BinaryIO]:
 
 
 def read_json(target: Path) -> Any:
-    """Read one revision without holding the Windows rename lock during parsing."""
+    """Return the parsed content of a JSON file.
+
+    On Windows, the rename lock is held only while the file is open, not during parsing.
+    """
     with _replace_lock if os.name == "nt" else nullcontext():
         with open(target, encoding="utf-8") as stream:
             raw = stream.read()

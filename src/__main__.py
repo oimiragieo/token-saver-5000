@@ -1,4 +1,4 @@
-"""Allow running as `python -m src`."""
+"""Run the MCP server with ``python -m src``."""
 
 from src.server import main
 

@@ -9,25 +9,15 @@ from __future__ import annotations
 
 import json
 
-# ---------------------------------------------------------------------------
-# Helper
-# ---------------------------------------------------------------------------
-
 
 def _call(manifest: dict) -> dict:
-    """Import and call handle_compress_manifest, isolating from gateway."""
     from src.handlers.compress_manifest import handle_compress_manifest
 
     return handle_compress_manifest({"manifest": manifest})
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 class TestCompressManifestHandlerRoundTrip:
-    """inputSchema must survive compression unchanged (JSON-equivalent)."""
+    """Only descriptions are compressed. Names and input schemas stay the same."""
 
     def test_input_schema_round_trips_byte_for_byte(self):
         schema = {
@@ -54,7 +44,6 @@ class TestCompressManifestHandlerRoundTrip:
         result = _call(manifest)
         out_tools = result["manifest"]["tools"]
         assert len(out_tools) == 1
-        # inputSchema must be JSON-equivalent (same structure, no mutations)
         assert json.loads(json.dumps(out_tools[0]["inputSchema"])) == json.loads(
             json.dumps(schema)
         ), "inputSchema was mutated during description compression"
@@ -92,8 +81,6 @@ class TestCompressManifestHandlerRoundTrip:
 
 
 class TestCompressManifestHandlerSavings:
-    """Non-zero savings must be reported on verbose manifests."""
-
     def test_stats_present_in_output(self):
         manifest = {
             "tools": [
@@ -117,36 +104,6 @@ class TestCompressManifestHandlerSavings:
         assert "output_tokens" in stats
         assert "savings_pct" in stats
 
-    def test_non_zero_savings_on_verbose_manifest(self):
-        """A manifest with long descriptions must yield measurable savings."""
-        verbose_desc = (
-            "This tool performs semantic compression on a large document by first "
-            "chunking the text into semantically coherent segments, then embedding "
-            "each segment using a pre-trained language model, constructing a similarity "
-            "graph between segments, applying PageRank to score importance, and finally "
-            "selecting the top-ranked segments to form a compressed skeleton. "
-            "The output preserves the most important information while reducing token "
-            "count by 60-90% depending on the fidelity parameter."
-        )
-        manifest = {
-            "tools": [
-                {
-                    "name": f"tool_{i}",
-                    "description": verbose_desc,
-                    "inputSchema": {"type": "object", "properties": {}},
-                }
-                for i in range(5)
-            ]
-        }
-        result = _call(manifest)
-        stats = result["stats"]
-        assert stats["input_tokens"] > 0, "input_tokens must be > 0 for a verbose manifest"
-        assert stats["savings_pct"] >= 0.0, "savings_pct must be non-negative"
-        # For a sufficiently verbose manifest the output should be shorter
-        assert (
-            stats["output_tokens"] <= stats["input_tokens"]
-        ), "Output must not be longer than input for a verbose manifest"
-
     def test_savings_pct_is_float_in_valid_range(self):
         manifest = {
             "tools": [
@@ -164,10 +121,22 @@ class TestCompressManifestHandlerSavings:
 
 
 class TestCompressManifestHandlerEdgeCases:
-    """Edge cases: empty descriptions, empty manifest, single tool."""
+    def test_verbose_descriptions_become_shorter(self):
+        description = (
+            "This tool compresses a large document. It splits the text into segments and creates "
+            "an embedding for each segment. It connects similar segments in a graph. PageRank "
+            "scores the importance of each segment. The segments with the best scores form the "
+            "skeleton. The output keeps the most important information with fewer tokens."
+        )
+        manifest = {"tools": [{"name": "tool", "description": description, "inputSchema": {}}]}
+
+        result = _call(manifest)
+
+        assert 0 < len(result["manifest"]["tools"][0]["description"]) < len(description)
+        assert result["stats"]["output_tokens"] < result["stats"]["input_tokens"]
+        assert result["stats"]["savings_pct"] > 0
 
     def test_empty_description_left_alone(self):
-        """Tools with empty description must not be broken."""
         manifest = {
             "tools": [
                 {
@@ -182,11 +151,8 @@ class TestCompressManifestHandlerEdgeCases:
         }
         result = _call(manifest)
         out = result["manifest"]["tools"][0]
-        assert out["name"] == "schema_only_tool"
-        assert out["inputSchema"] == {
-            "type": "object",
-            "properties": {"x": {"type": "number"}},
-        }
+        assert out == manifest["tools"][0]
+        assert out["description"] == ""
 
     def test_empty_tools_list_returns_valid_shape(self):
         result = _call({"tools": []})
@@ -196,7 +162,7 @@ class TestCompressManifestHandlerEdgeCases:
         assert result["stats"]["savings_pct"] == 0.0
 
     def test_missing_description_field_handled_gracefully(self):
-        """Some MCP servers omit 'description' — handler must not crash."""
+        """Some MCP servers send tools without a description."""
         manifest = {
             "tools": [
                 {
@@ -209,7 +175,6 @@ class TestCompressManifestHandlerEdgeCases:
         assert result["manifest"]["tools"][0]["name"] == "tool_without_desc"
 
     def test_output_manifest_shape_preserved(self):
-        """Output manifest must have the same top-level shape as input."""
         manifest = {"tools": [{"name": "t", "description": "desc", "inputSchema": {}}]}
         result = _call(manifest)
         assert "manifest" in result

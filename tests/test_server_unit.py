@@ -1,8 +1,4 @@
-"""Unit tests for SemanticModulatorServer.
-
-They cover the initialization, loading of documents, validation helpers and the eviction of ACE
-contexts.
-"""
+"""Initialization, loading of documents and validation helpers of the server, and ACE contexts."""
 
 import pytest
 from unittest.mock import Mock, patch
@@ -18,28 +14,22 @@ import numpy as np
 
 
 class TestACEContextManager:
-    """Tests for ACEContextManager LRU eviction"""
-
     def test_initialization_with_default_limit(self):
-        """Test ACEContextManager initializes with default max_contexts"""
         manager = ACEContextManager()
-        assert manager.max_contexts == 100  # MAX_ACE_CONTEXTS default
+        assert manager.max_contexts == 100
         assert len(manager) == 0
 
     def test_initialization_with_custom_limit(self):
-        """Test ACEContextManager initializes with custom max_contexts"""
         manager = ACEContextManager(max_contexts=50)
         assert manager.max_contexts == 50
         assert len(manager) == 0
 
     def test_initialization_with_unlimited(self):
-        """Test ACEContextManager with unlimited contexts (max_contexts=0)"""
         manager = ACEContextManager(max_contexts=0)
         assert manager.max_contexts == 0
         assert len(manager) == 0
 
     def test_add_context_below_limit(self):
-        """Test adding contexts below the limit (no eviction)"""
         manager = ACEContextManager(max_contexts=3)
 
         manager["ctx1"] = {"bullets": ["bullet1"]}
@@ -50,80 +40,70 @@ class TestACEContextManager:
         assert "ctx2" in manager
 
     def test_lru_eviction_when_limit_exceeded(self):
-        """Test that oldest context is evicted when limit exceeded"""
         manager = ACEContextManager(max_contexts=3)
 
-        # Add 3 contexts (at limit)
         manager["ctx1"] = {"bullets": ["bullet1"]}
         manager["ctx2"] = {"bullets": ["bullet2"]}
         manager["ctx3"] = {"bullets": ["bullet3"]}
 
         assert len(manager) == 3
 
-        # Add 4th context - should evict ctx1 (oldest)
+        # ctx1 is the oldest context and is removed.
         manager["ctx4"] = {"bullets": ["bullet4"]}
 
         assert len(manager) == 3
-        assert "ctx1" not in manager  # Evicted
+        assert "ctx1" not in manager
         assert "ctx2" in manager
         assert "ctx3" in manager
         assert "ctx4" in manager
 
     def test_update_existing_context_moves_to_end(self):
-        """Test that updating existing context moves it to end (most recently used)"""
         manager = ACEContextManager(max_contexts=3)
 
         manager["ctx1"] = {"bullets": ["bullet1"]}
         manager["ctx2"] = {"bullets": ["bullet2"]}
         manager["ctx3"] = {"bullets": ["bullet3"]}
 
-        # Update ctx1 (should move to end)
         manager["ctx1"] = {"bullets": ["updated_bullet1"]}
 
-        # Add ctx4 - should evict ctx2 (now oldest), not ctx1
+        # ctx2 is the oldest context after the update of ctx1.
         manager["ctx4"] = {"bullets": ["bullet4"]}
 
         assert len(manager) == 3
-        assert "ctx1" in manager  # Should still exist (was moved to end)
-        assert "ctx2" not in manager  # Evicted (now oldest)
+        assert "ctx1" in manager
+        assert "ctx2" not in manager
         assert "ctx3" in manager
         assert "ctx4" in manager
 
     def test_get_context_moves_to_end(self):
-        """Test that accessing context via __getitem__ moves it to end (LRU)"""
         manager = ACEContextManager(max_contexts=3)
 
         manager["ctx1"] = {"bullets": ["bullet1"]}
         manager["ctx2"] = {"bullets": ["bullet2"]}
         manager["ctx3"] = {"bullets": ["bullet3"]}
 
-        # Access ctx1 (should move to end)
         _ = manager["ctx1"]
 
-        # Add ctx4 - should evict ctx2 (now oldest), not ctx1
+        # ctx2 is the oldest context after the access to ctx1.
         manager["ctx4"] = {"bullets": ["bullet4"]}
 
         assert len(manager) == 3
-        assert "ctx1" in manager  # Should still exist (was accessed)
-        assert "ctx2" not in manager  # Evicted (now oldest)
+        assert "ctx1" in manager
+        assert "ctx2" not in manager
         assert "ctx3" in manager
         assert "ctx4" in manager
 
     def test_unlimited_contexts_no_eviction(self):
-        """Test that max_contexts=0 disables eviction (unlimited)"""
         manager = ACEContextManager(max_contexts=0)
 
-        # Add many contexts - none should be evicted
         for i in range(10):
             manager[f"ctx{i}"] = {"bullets": [f"bullet{i}"]}
 
         assert len(manager) == 10
-        # All contexts should still exist
         for i in range(10):
             assert f"ctx{i}" in manager
 
     def test_get_stats_with_contexts(self):
-        """Test get_stats returns correct statistics"""
         manager = ACEContextManager(max_contexts=5)
 
         manager["ctx1"] = {"bullets": ["bullet1"]}
@@ -135,21 +115,19 @@ class TestACEContextManager:
         assert stats["max_contexts_limit"] == 5
         assert "ctx1" in stats["context_ids"]
         assert "ctx2" in stats["context_ids"]
-        assert stats["approaching_limit"] is False  # 2/5 = 40%, not > 90%
+        assert stats["approaching_limit"] is False  # 40%, the warning starts above 90%
 
     def test_get_stats_approaching_limit_warning(self):
-        """Test get_stats warns when approaching limit (>90%)"""
         manager = ACEContextManager(max_contexts=10)
 
-        # Add 9 contexts (90% of limit)
+        # Nine contexts are exactly 90% of the limit.
         for i in range(9):
             manager[f"ctx{i}"] = {"bullets": [f"bullet{i}"]}
 
         stats = manager.get_stats()
 
-        assert stats["approaching_limit"] is False  # 9/10 = 90%, not > 90%
+        assert stats["approaching_limit"] is False
 
-        # Add 1 more to exceed 90%
         manager["ctx9"] = {"bullets": ["bullet9"]}
         stats = manager.get_stats()
 
@@ -158,10 +136,9 @@ class TestACEContextManager:
             manager[f"ctx{i}"] = {"bullets": [f"bullet{i}"]}
 
         stats = manager.get_stats()
-        assert stats["approaching_limit"] is True  # 91/100 = 91% > 90%
+        assert stats["approaching_limit"] is True  # 91 of 100 contexts
 
     def test_get_stats_unlimited_no_warning(self):
-        """Test get_stats doesn't warn for unlimited contexts"""
         manager = ACEContextManager(max_contexts=0)
 
         for i in range(100):
@@ -170,12 +147,10 @@ class TestACEContextManager:
         stats = manager.get_stats()
 
         assert stats["max_contexts_limit"] == "unlimited"
-        assert stats["approaching_limit"] is False  # Can't approach unlimited
+        assert stats["approaching_limit"] is False
 
 
 class TestSemanticModulatorServerInitialization:
-    """Tests for SemanticModulatorServer.__init__"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.BlindSpotDetector")
     @patch("src.server.HaloEffectDetector")
@@ -195,7 +170,6 @@ class TestSemanticModulatorServerInitialization:
         mock_blind_spot,
         mock_compressor,
     ):
-        """Test successful server initialization with all components"""
         with patch.object(SemanticModulatorServer, "_load_persisted_documents") as mock_load_docs:
             with patch.object(
                 SemanticModulatorServer, "_load_file_sync_metadata"
@@ -203,7 +177,6 @@ class TestSemanticModulatorServerInitialization:
                 with patch.object(SemanticModulatorServer, "_setup_handlers") as mock_setup:
                     server = SemanticModulatorServer()
 
-                    # Verify all components initialized
                     assert server.compressor is not None
                     assert server.blind_spot_detector is not None
                     assert server.halo_detector is not None
@@ -213,7 +186,6 @@ class TestSemanticModulatorServerInitialization:
                     assert server.version_manager is not None
                     assert server.ace_framework is not None
 
-                    # Verify ACEContextManager initialized
                     assert isinstance(server.ace_contexts, ACEContextManager)
                     assert server.ace_contexts.max_contexts == 100
 
@@ -241,7 +213,6 @@ class TestSemanticModulatorServerInitialization:
         mock_blind_spot,
         mock_compressor,
     ):
-        """Test that AFM config is properly set"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -250,7 +221,6 @@ class TestSemanticModulatorServerInitialization:
             with patch("src.server.FocusManager") as mock_focus:
                 SemanticModulatorServer()
 
-                # Verify AFM config parameters
                 mock_focus.assert_called_once()
                 call_args = mock_focus.call_args
                 afm_config = call_args[0][0]
@@ -280,7 +250,6 @@ class TestSemanticModulatorServerInitialization:
         mock_blind_spot,
         mock_compressor,
     ):
-        """Test that resource limits are properly configured"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -288,7 +257,6 @@ class TestSemanticModulatorServerInitialization:
         ):
             SemanticModulatorServer()
 
-            # Verify ResourceManager called with correct limits
             mock_resource.assert_called_once()
             call_args = mock_resource.call_args[0][0]
 
@@ -448,13 +416,10 @@ class TestSemanticModulatorServerInitialization:
 
 
 class TestLoadPersistedDocuments:
-    """Tests for _load_persisted_documents method"""
-
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     async def test_load_documents_empty(self, mock_persistence_cls, mock_compressor_cls):
-        """Test loading when no persisted documents exist"""
         mock_persistence = Mock()
         mock_persistence.list_documents.return_value = []
         mock_persistence_cls.return_value = mock_persistence
@@ -462,11 +427,8 @@ class TestLoadPersistedDocuments:
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):
             server = SemanticModulatorServer()
 
-            # Trigger __aenter__ to call _load_persisted_documents
             await server.__aenter__()
 
-            # Should log "No persisted documents found"
-            # Verify list_documents was called
             assert mock_persistence.list_documents.called
             assert mock_persistence.load_document.call_count == 0
 
@@ -477,12 +439,9 @@ class TestLoadPersistedDocuments:
     async def test_load_documents_success(
         self, mock_resource_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test successful loading of persisted documents"""
-        # Setup mocks
         mock_persistence = Mock()
         mock_persistence.list_documents.return_value = ["doc1", "doc2"]
 
-        # Mock document data
         doc1_data = {
             "chunks": {
                 "doc1_n0": SemanticNode(
@@ -513,24 +472,20 @@ class TestLoadPersistedDocuments:
         mock_persistence.load_document.side_effect = [doc1_data, doc2_data]
         mock_persistence_cls.return_value = mock_persistence
 
-        # Setup compressor mock
         mock_compressor = Mock()
         mock_compressor.chunks = {}
         mock_compressor.graphs = {}
         mock_compressor.file_metadata = {}
         mock_compressor_cls.return_value = mock_compressor
 
-        # Setup resource manager mock
         mock_resource = Mock()
         mock_resource_cls.return_value = mock_resource
 
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):
             server = SemanticModulatorServer()
 
-            # Trigger __aenter__ to call _load_persisted_documents
             await server.__aenter__()
 
-            # Verify documents loaded into compressor
             assert "doc1_n0" in server.compressor.chunks
             assert "doc2_n0" in server.compressor.chunks
             assert "doc1" in server.compressor.graphs
@@ -538,18 +493,15 @@ class TestLoadPersistedDocuments:
             assert "doc1" in server.compressor.file_metadata
             assert "doc2" in server.compressor.file_metadata
 
-            # Verify resource manager registration
             assert mock_resource.register_document.call_count == 2
 
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     async def test_load_documents_partial_failure(self, mock_persistence_cls, mock_compressor_cls):
-        """Test loading when some documents fail to load"""
         mock_persistence = Mock()
         mock_persistence.list_documents.return_value = ["doc1", "doc2", "doc3"]
 
-        # doc1 succeeds, doc2 fails, doc3 succeeds
         doc1_data = {
             "chunks": {
                 "doc1_n0": SemanticNode(
@@ -584,7 +536,6 @@ class TestLoadPersistedDocuments:
         ]
         mock_persistence_cls.return_value = mock_persistence
 
-        # Setup compressor mock
         mock_compressor = Mock()
         mock_compressor.chunks = {}
         mock_compressor.graphs = {}
@@ -594,13 +545,10 @@ class TestLoadPersistedDocuments:
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):
             server = SemanticModulatorServer()
 
-            # Trigger __aenter__ to call _load_persisted_documents
             await server.__aenter__()
 
-            # Verify only successful documents loaded
             assert "doc1_n0" in server.compressor.chunks
             assert "doc3_n0" in server.compressor.chunks
-            # doc2 should not be loaded
             assert "doc2_n0" not in server.compressor.chunks
 
     @pytest.mark.asyncio
@@ -609,50 +557,38 @@ class TestLoadPersistedDocuments:
     async def test_load_documents_exception_handling(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that exceptions during loading are caught and logged"""
         mock_persistence = Mock()
         mock_persistence.list_documents.side_effect = Exception("Database error")
         mock_persistence_cls.return_value = mock_persistence
 
-        # Should not raise - exception should be caught
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):
             server = SemanticModulatorServer()
 
-            # Trigger __aenter__ - should not raise despite exception
             await server.__aenter__()
 
-            # Server should still be initialized
             assert server.persistence is not None
 
 
 class TestLoadFileSyncMetadata:
-    """Tests for _load_file_sync_metadata method"""
-
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stored", [{}, OSError("IO error")], ids=["empty", "unreadable"])
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     @patch("src.server.FileSyncManager")
-    def test_load_sync_metadata_empty(
-        self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
+    async def test_server_starts_without_sync_metadata(
+        self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls, stored
     ):
-        """Test loading when no file sync metadata exists"""
-        mock_persistence = Mock()
-        mock_persistence.load_file_sync_metadata.return_value = {}
-        mock_persistence_cls.return_value = mock_persistence
-
-        mock_sync = Mock()
-        mock_sync_cls.return_value = mock_sync
+        mock_persistence_cls.return_value.load_file_sync_metadata.side_effect = [stored]
 
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_setup_handlers"),
         ):
-            SemanticModulatorServer()
+            server = SemanticModulatorServer()
+            await server.__aenter__()
 
-            # import_metadata should not be called for empty metadata
-            assert (
-                not mock_sync.import_metadata.called
-                or mock_sync.import_metadata.call_args[0][0] == {}
-            )
+        mock_persistence_cls.return_value.load_file_sync_metadata.assert_called_once()
+        mock_sync_cls.return_value.import_metadata.assert_not_called()
 
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
@@ -661,7 +597,6 @@ class TestLoadFileSyncMetadata:
     async def test_load_sync_metadata_success(
         self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test successful loading of file sync metadata"""
         metadata = {
             "doc1": {
                 "file_path": "/path/to/doc1.txt",
@@ -685,44 +620,18 @@ class TestLoadFileSyncMetadata:
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):
             server = SemanticModulatorServer()
 
-            # Trigger __aenter__ to call _load_file_sync_metadata
             await server.__aenter__()
 
-            # Verify import_metadata called with correct data
             mock_sync.import_metadata.assert_called_once_with(metadata)
-
-    @patch("src.server.CodeCompressionAdapter")
-    @patch("src.server.PersistenceManager")
-    @patch("src.server.FileSyncManager")
-    def test_load_sync_metadata_exception_handling(
-        self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
-    ):
-        """Test exception handling during sync metadata loading"""
-        mock_persistence = Mock()
-        mock_persistence.load_file_sync_metadata.side_effect = Exception("IO error")
-        mock_persistence_cls.return_value = mock_persistence
-
-        # Should not raise - exception should be caught
-        with (
-            patch.object(SemanticModulatorServer, "_load_persisted_documents"),
-            patch.object(SemanticModulatorServer, "_setup_handlers"),
-        ):
-            server = SemanticModulatorServer()
-
-            # Server should still be initialized
-            assert server.sync_manager is not None
 
 
 class TestSaveFileSyncMetadata:
-    """Tests for _save_file_sync_metadata method"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     @patch("src.server.FileSyncManager")
     def test_save_sync_metadata_success(
         self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test successful saving of file sync metadata"""
         metadata = {
             "doc1": {
                 "file_path": "/path/to/doc1.txt",
@@ -746,7 +655,6 @@ class TestSaveFileSyncMetadata:
             server = SemanticModulatorServer()
             server._save_file_sync_metadata()
 
-            # Verify export and save called
             mock_sync.export_metadata.assert_called_once()
             mock_persistence.save_file_sync_metadata.assert_called_once_with(metadata)
 
@@ -756,7 +664,6 @@ class TestSaveFileSyncMetadata:
     def test_save_sync_metadata_failure(
         self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test handling of save failure"""
         mock_sync = Mock()
         mock_sync.export_metadata.return_value = {}
         mock_sync_cls.return_value = mock_sync
@@ -773,7 +680,6 @@ class TestSaveFileSyncMetadata:
             server = SemanticModulatorServer()
             server._save_file_sync_metadata()
 
-            # Should log warning but not raise
             mock_persistence.save_file_sync_metadata.assert_called_once()
 
     @patch("src.server.CodeCompressionAdapter")
@@ -782,7 +688,6 @@ class TestSaveFileSyncMetadata:
     def test_save_sync_metadata_exception_handling(
         self, mock_sync_cls, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test exception handling during save"""
         mock_sync = Mock()
         mock_sync.export_metadata.side_effect = Exception("Export error")
         mock_sync_cls.return_value = mock_sync
@@ -794,17 +699,13 @@ class TestSaveFileSyncMetadata:
         ):
             server = SemanticModulatorServer()
 
-            # Should not raise - exception should be caught
             server._save_file_sync_metadata()
 
 
 class TestBuildContext:
-    """Tests for _build_context method"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_build_context_includes_all_components(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that _build_context includes all required components"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -813,7 +714,6 @@ class TestBuildContext:
             server = SemanticModulatorServer()
             context = server._build_context()
 
-            # Verify all required keys present
             required_keys = [
                 "compressor",
                 "blind_spot_detector",
@@ -840,7 +740,6 @@ class TestBuildContext:
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_build_context_validators_are_callable(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that validation helpers in context are callable"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -849,7 +748,6 @@ class TestBuildContext:
             server = SemanticModulatorServer()
             context = server._build_context()
 
-            # Verify validators are callable
             assert callable(context["validate_file_id"])
             assert callable(context["validate_node_ids"])
             assert callable(context["validate_token_count"])
@@ -871,7 +769,7 @@ class TestBuildContext:
                 Mock(name="ingest_context"),
                 Mock(name="read_skeleton"),
             ]
-            # Mock objects need explicit name field (unittest mock arg is internal id)
+            # The name argument of Mock sets the name of the mock and not the attribute.
             mock_tools[0].name = "ingest_context"
             mock_tools[1].name = "read_skeleton"
             mock_resolve_tools.return_value = ("core_stable", mock_tools, False)
@@ -884,12 +782,9 @@ class TestBuildContext:
 
 
 class TestValidateFileId:
-    """Tests for _validate_file_id validation helper"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_file_id_empty_string_raises(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that empty file_id raises ValueError"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -905,7 +800,6 @@ class TestValidateFileId:
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_file_id_exists_no_error(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that must_exist=False allows any file_id"""
         mock_compressor = Mock()
         mock_compressor.chunks = {}
         mock_compressor_cls.return_value = mock_compressor
@@ -917,13 +811,11 @@ class TestValidateFileId:
         ):
             server = SemanticModulatorServer()
 
-            # Should not raise when must_exist=False
             server._validate_file_id("any_doc", must_exist=False)
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_file_id_not_exists_raises(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that non-existent file_id raises helpful error"""
         mock_compressor = Mock()
         mock_compressor.chunks = {"other_doc_n0": Mock()}
         mock_compressor_cls.return_value = mock_compressor
@@ -941,14 +833,13 @@ class TestValidateFileId:
             error_msg = str(exc_info.value)
             assert "not found" in error_msg
             assert "Available documents" in error_msg
-            assert "ingest_context()" in error_msg  # Helpful tip
+            assert "ingest_context()" in error_msg
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_file_id_must_exist_false_allows_new(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that must_exist=False allows new file_id"""
         mock_compressor = Mock()
         mock_compressor.chunks = {}
         mock_compressor_cls.return_value = mock_compressor
@@ -960,17 +851,13 @@ class TestValidateFileId:
         ):
             server = SemanticModulatorServer()
 
-            # Should not raise for new file_id when must_exist=False
             server._validate_file_id("new_doc", must_exist=False)
 
 
 class TestValidateNodeIds:
-    """Tests for _validate_node_ids validation helper"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_node_ids_empty_list_raises(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that empty node_ids list raises ValueError"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -986,7 +873,6 @@ class TestValidateNodeIds:
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_node_ids_all_valid_no_error(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that all valid node IDs do not raise"""
         mock_compressor = Mock()
         mock_compressor.chunks = {
             "doc1_n0": Mock(),
@@ -1002,7 +888,6 @@ class TestValidateNodeIds:
         ):
             server = SemanticModulatorServer()
 
-            # Should not raise
             server._validate_node_ids(["doc1_n0", "doc1_n1"])
 
     @patch("src.server.CodeCompressionAdapter")
@@ -1010,7 +895,6 @@ class TestValidateNodeIds:
     def test_validate_node_ids_invalid_raises_helpful_error(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that invalid node IDs raise helpful error with suggestions"""
         mock_compressor = Mock()
         mock_compressor.chunks = {
             "doc1_n0": Mock(),
@@ -1031,7 +915,7 @@ class TestValidateNodeIds:
 
             error_msg = str(exc_info.value)
             assert "Invalid node IDs" in error_msg
-            assert "read_skeleton" in error_msg  # Helpful tip
+            assert "read_skeleton" in error_msg
             assert "Valid nodes for 'doc1'" in error_msg
 
     @patch("src.server.CodeCompressionAdapter")
@@ -1039,7 +923,6 @@ class TestValidateNodeIds:
     def test_validate_node_ids_mixed_valid_invalid_raises(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that mix of valid and invalid node IDs raises error"""
         mock_compressor = Mock()
         mock_compressor.chunks = {"doc1_n0": Mock(), "doc1_n1": Mock()}
         mock_compressor_cls.return_value = mock_compressor
@@ -1052,7 +935,7 @@ class TestValidateNodeIds:
             server = SemanticModulatorServer()
 
             with pytest.raises(ValueError) as exc_info:
-                server._validate_node_ids(["doc1_n0", "doc1_n99"])  # One valid, one invalid
+                server._validate_node_ids(["doc1_n0", "doc1_n99"])
 
             error_msg = str(exc_info.value)
             assert "Invalid node IDs" in error_msg
@@ -1060,12 +943,9 @@ class TestValidateNodeIds:
 
 
 class TestValidateTokenCount:
-    """Tests for _validate_token_count validation helper"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_token_count_negative_raises(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that negative token count raises ValueError"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1081,7 +961,6 @@ class TestValidateTokenCount:
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_token_count_zero_raises(self, mock_persistence_cls, mock_compressor_cls):
-        """Test that zero token count raises helpful error"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1094,14 +973,13 @@ class TestValidateTokenCount:
 
             error_msg = str(exc_info.value)
             assert "no space for content" in error_msg
-            assert "Provide a positive number" in error_msg  # Helpful tip
+            assert "Provide a positive number" in error_msg
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_token_count_positive_no_error(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that positive token count does not raise"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1109,7 +987,6 @@ class TestValidateTokenCount:
         ):
             server = SemanticModulatorServer()
 
-            # Should not raise
             server._validate_token_count(1000)
             server._validate_token_count(100000)
 
@@ -1118,7 +995,6 @@ class TestValidateTokenCount:
     def test_validate_token_count_exceeds_max_raises(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that available_tokens > max_tokens raises error"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1131,14 +1007,13 @@ class TestValidateTokenCount:
 
             error_msg = str(exc_info.value)
             assert "exceeds max_tokens" in error_msg
-            assert "should be ≤ max_tokens" in error_msg  # Helpful tip
+            assert "should be ≤ max_tokens" in error_msg
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_validate_token_count_within_max_no_error(
         self, mock_persistence_cls, mock_compressor_cls
     ):
-        """Test that available_tokens <= max_tokens does not raise"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1146,18 +1021,14 @@ class TestValidateTokenCount:
         ):
             server = SemanticModulatorServer()
 
-            # Should not raise
             server._validate_token_count(5000, max_tokens=10000)
-            server._validate_token_count(5000, max_tokens=5000)  # Equal is OK
+            server._validate_token_count(5000, max_tokens=5000)
 
 
 class TestCreateProgressBar:
-    """Tests for _create_progress_bar helper"""
-
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_progress_bar_empty(self, mock_persistence_cls, mock_compressor_cls):
-        """Test progress bar for 0% usage"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1166,13 +1037,12 @@ class TestCreateProgressBar:
             server = SemanticModulatorServer()
             bar = server._create_progress_bar(0.0)
 
-            assert "░" in bar  # Empty bar
-            assert "[OK]" in bar  # Green status
+            assert "░" in bar
+            assert "[OK]" in bar
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_progress_bar_half(self, mock_persistence_cls, mock_compressor_cls):
-        """Test progress bar for 50% usage"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1181,15 +1051,14 @@ class TestCreateProgressBar:
             server = SemanticModulatorServer()
             bar = server._create_progress_bar(50.0)
 
-            assert "█" in bar  # Filled portion
-            assert "░" in bar  # Empty portion
-            assert "[OK]" in bar  # Green status
+            assert "█" in bar
+            assert "░" in bar
+            assert "[OK]" in bar
             assert "50%" in bar
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_progress_bar_warning_threshold(self, mock_persistence_cls, mock_compressor_cls):
-        """Test progress bar for 80%+ usage (warning)"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1199,13 +1068,12 @@ class TestCreateProgressBar:
             bar = server._create_progress_bar(85.0)
 
             assert "█" in bar
-            assert "[WARN]" in bar  # Warning emoji
+            assert "[WARN]" in bar
             assert "85%" in bar
 
     @patch("src.server.CodeCompressionAdapter")
     @patch("src.server.PersistenceManager")
     def test_progress_bar_full(self, mock_persistence_cls, mock_compressor_cls):
-        """Test progress bar for 100% usage (full)"""
         with (
             patch.object(SemanticModulatorServer, "_load_persisted_documents"),
             patch.object(SemanticModulatorServer, "_load_file_sync_metadata"),
@@ -1215,9 +1083,8 @@ class TestCreateProgressBar:
             bar = server._create_progress_bar(100.0)
 
             assert "█" in bar
-            assert "[CRIT] FULL" in bar  # Full indicator
+            assert "[CRIT] FULL" in bar
 
 
-# Run tests if called directly
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

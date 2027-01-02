@@ -1,4 +1,4 @@
-"""Tests for the tee/recovery system."""
+"""Storage of original outputs: modes, limits, persistence, statistics and identifiers."""
 
 from __future__ import annotations
 
@@ -16,10 +16,6 @@ from src.tee_recovery import (
     TeeStore,
     create_tee_store,
 )
-
-# ---------------------------------------------------------------------------
-# TeeEntry basics
-# ---------------------------------------------------------------------------
 
 
 class TestTeeEntry:
@@ -64,11 +60,6 @@ class TestTeeEntry:
         assert "compressed_text" not in d
 
 
-# ---------------------------------------------------------------------------
-# TeeStore - mode logic
-# ---------------------------------------------------------------------------
-
-
 class TestTeeStoreModes:
     def test_never_mode_rejects_all(self):
         store = TeeStore(mode=TEE_MODE_NEVER)
@@ -93,11 +84,6 @@ class TestTeeStoreModes:
     def test_default_threshold(self):
         store = TeeStore()
         assert store.compression_threshold == DEFAULT_COMPRESSION_THRESHOLD
-
-
-# ---------------------------------------------------------------------------
-# TeeStore - store and retrieve
-# ---------------------------------------------------------------------------
 
 
 class TestTeeStoreOperations:
@@ -171,11 +157,6 @@ class TestTeeStoreOperations:
         assert entry.command_hint == "git diff"
 
 
-# ---------------------------------------------------------------------------
-# TeeStore - list and delete
-# ---------------------------------------------------------------------------
-
-
 class TestTeeStoreListDelete:
     def test_list_entries_newest_first(self):
         store = TeeStore(mode=TEE_MODE_ALWAYS)
@@ -184,7 +165,7 @@ class TestTeeStoreListDelete:
         store.store("third", "t", 90.0, "test")
         entries = store.list_entries()
         assert len(entries) == 3
-        # newest first
+        # The newest entry comes first.
         assert entries[0]["original_length"] == len("third")
         assert entries[2]["original_length"] == len("first")
 
@@ -226,11 +207,6 @@ class TestTeeStoreListDelete:
         assert store.entry_count == 0
 
 
-# ---------------------------------------------------------------------------
-# TeeStore - LRU eviction
-# ---------------------------------------------------------------------------
-
-
 class TestTeeStoreEviction:
     def test_evicts_oldest_when_max_entries_exceeded(self):
         store = TeeStore(mode=TEE_MODE_ALWAYS, max_entries=3)
@@ -240,28 +216,21 @@ class TestTeeStoreEviction:
             ids.append(eid)
 
         assert store.entry_count == 3
-        # First 2 should be evicted
         assert store.get(ids[0]) is None
         assert store.get(ids[1]) is None
-        # Last 3 should remain
         assert store.get(ids[2]) is not None
         assert store.get(ids[3]) is not None
         assert store.get(ids[4]) is not None
 
     def test_evicts_by_size_limit(self):
-        # 1KB limit
+        # About 1 KB
         store = TeeStore(mode=TEE_MODE_ALWAYS, max_entries=100, max_size_mb=0.001)
         big_text = "x" * 600
         store.store(big_text + "_1", "t", 90.0, "test")
         store.store(big_text + "_2", "t", 90.0, "test")
         store.store(big_text + "_3", "t", 90.0, "test")
-        # Only 1-2 should fit in ~1KB
+        # Each text has about 600 bytes.
         assert store.entry_count <= 2
-
-
-# ---------------------------------------------------------------------------
-# TeeStore - persistence
-# ---------------------------------------------------------------------------
 
 
 class TestTeeStorePersistence:
@@ -270,11 +239,9 @@ class TestTeeStorePersistence:
             store = TeeStore(mode=TEE_MODE_ALWAYS, persist_dir=tmpdir)
             eid = store.store("persistent text", "pt", 90.0, "test", command_hint="echo")
 
-            # Verify file was created
             path = os.path.join(tmpdir, f"{eid}.json")
             assert os.path.exists(path)
 
-            # Verify JSON content
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             assert data["original_text"] == "persistent text"
@@ -286,9 +253,7 @@ class TestTeeStorePersistence:
             store1 = TeeStore(mode=TEE_MODE_ALWAYS, persist_dir=tmpdir)
             eid = store1.store("recoverable", "r", 90.0, "test")
 
-            # Create a new store pointing at the same dir
             store2 = TeeStore(mode=TEE_MODE_ALWAYS, persist_dir=tmpdir)
-            # Entry is not in memory yet but should load from disk
             entry = store2.get(eid)
             assert entry is not None
             assert entry.original_text == "recoverable"
@@ -321,14 +286,8 @@ class TestTeeStorePersistence:
             store.store("text_1_u", "t", 90.0, "test")
             store.store("text_2_u", "t", 90.0, "test")
             store.store("text_3_u", "t", 90.0, "test")
-            # Only 2 files should remain
             json_files = list(os.listdir(tmpdir))
             assert len(json_files) == 2
-
-
-# ---------------------------------------------------------------------------
-# TeeStore - stats
-# ---------------------------------------------------------------------------
 
 
 class TestTeeStoreStats:
@@ -348,11 +307,6 @@ class TestTeeStoreStats:
         assert s["total_size_bytes"] == 5
         assert s["oldest_entry"] is not None
         assert s["newest_entry"] is not None
-
-
-# ---------------------------------------------------------------------------
-# Factory
-# ---------------------------------------------------------------------------
 
 
 class TestCreateTeeStore:
@@ -383,11 +337,6 @@ class TestCreateTeeStore:
     def test_factory_no_persist(self):
         store = create_tee_store(persist=False)
         assert store.persist_dir is None
-
-
-# ---------------------------------------------------------------------------
-# generate_id
-# ---------------------------------------------------------------------------
 
 
 class TestGenerateId:

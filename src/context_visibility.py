@@ -89,11 +89,12 @@ class ContextVisibilityManager:
         scoped_key = (workspace_id, session_id, tool_key)
         if scoped_key in self._handles:
             return self._handles[scoped_key]
+        # Both errors have the same text, so that the caller cannot find out which keys exist in
+        # other scopes.
+        message = f"Unknown context key '{tool_key}'"
         if any(k[2] == tool_key for k in self._handles):
-            raise PermissionError(
-                f"Access denied for key '{tool_key}' from scope ({workspace_id}, {session_id})"
-            )
-        raise KeyError(f"Unknown context key '{tool_key}'")
+            raise PermissionError(message)
+        raise KeyError(message)
 
     def register(
         self,
@@ -106,7 +107,7 @@ class ContextVisibilityManager:
     ) -> ContextHandle:
         """Store an output under ``tool_key``. An output with the same key is replaced."""
         if not tool_key or not tool_key.strip():
-            raise ValueError("tool_key must be non-empty")
+            raise ValueError("tool_key must not be empty")
 
         scoped_key = (workspace_id, session_id, tool_key)
         digest = hashlib.sha256(original_text.encode("utf-8")).hexdigest()
@@ -178,7 +179,8 @@ class ContextVisibilityManager:
             actual_sha = hashlib.sha256(original.encode("utf-8")).hexdigest()
             if actual_sha != handle.sha256:
                 raise ValueError(
-                    f"Integrity check failed for '{key}': expected {handle.sha256}, got {actual_sha}"
+                    f"The saved output of '{key}' has changed: expected {handle.sha256}, "
+                    f"got {actual_sha}"
                 )
             validated.append((key, scoped_key, handle, original))
         return validated
@@ -315,7 +317,10 @@ class ContextVisibilityManager:
         return self._get_scoped_handle(tool_key, workspace_id, session_id)
 
     def manage(self, request: ManageContextRequest) -> Dict[str, Any]:
-        """Hide and restore outputs as one operation. An error leaves the visibility unchanged."""
+        """Hide and restore outputs in one operation.
+
+        If an error occurs, the visibility of all outputs stays as it was.
+        """
         dedup_disable = self._dedup_keys(request.disable)
         dedup_enable = self._dedup_keys(request.enable)
         overlap = sorted(set(dedup_disable) & set(dedup_enable))

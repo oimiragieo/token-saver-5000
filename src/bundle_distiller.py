@@ -1,4 +1,4 @@
-"""Creation of handoff bundles, which pass the compressed state of a document to another agent."""
+"""Create handoff bundles, which pass the compressed state of a document to another agent."""
 
 from __future__ import annotations
 
@@ -114,7 +114,15 @@ def distill_handoff_bundle(
     bundle_id: str | None = None,
     created_at: str | None = None,
 ) -> dict[str, Any]:
-    # Exact match only. Falling back to a similar id would hand one tenant's document to another.
+    """Return the artifact, the replay text and the evidence record for a handoff bundle.
+
+    With a query, the skeleton depends on the query, and the artifact contains the ``top_k`` best
+    search results.
+
+    Raises:
+        ValueError: If the document does not exist
+    """
+    # Only an exact match is valid. A similar ID can belong to the document of another tenant.
     if scoped_file_id not in compressor.graphs:
         raise ValueError(f"Document '{visible_file_id}' not found")
 

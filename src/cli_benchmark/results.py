@@ -1,4 +1,4 @@
-"""Benchmark result dataclasses and output formatters."""
+"""Results of the CLI benchmark and their output as JSON or as a table."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 @dataclass
 class CLIResult:
-    """Unified result from a CLI invocation."""
+    """Token usage and response of one run of a CLI program."""
 
     provider: str = ""
     model: str = ""
@@ -31,7 +31,7 @@ class CLIResult:
 
 @dataclass
 class ComparisonResult:
-    """A single baseline vs compressed comparison."""
+    """Comparison of a run without compression and a run with compression."""
 
     corpus_name: str
     provider: str
@@ -41,7 +41,7 @@ class ComparisonResult:
     compression_ratio: float = 0.0
     input_token_savings_pct: float = 0.0
     cost_savings_pct: float = 0.0
-    # Document-level compression stats (from compressor output, not CLI token counts)
+    # Counts of the document alone, as reported by the compressor.
     document_original_tokens: int = 0
     document_compressed_tokens: int = 0
     document_savings_pct: float = 0.0
@@ -59,60 +59,43 @@ class ComparisonResult:
 
 
 def _aggregate_repeats(results: list[ComparisonResult]) -> dict:
-    """Group results by (corpus, provider, mode) and compute stats.
-
-    Returns a dict keyed by (corpus_name, provider, mode) where each value
-    contains median, min, max, n, and median token counts for display.
-    """
+    """Return the median, minimum and maximum of repeated runs by (corpus_name, provider, mode)."""
     groups: dict = defaultdict(list)
     for r in results:
         key = (r.corpus_name, r.provider, r.mode)
         groups[key].append(r)
 
+    def median(values) -> float:
+        measured = list(values)
+        return statistics.median(measured) if measured else 0
+
     aggregated = {}
     for key, runs in groups.items():
-        savings = [r.input_token_savings_pct for r in runs if r.baseline.input_tokens > 0]
+        # A run without input tokens failed, so its zeros are not measurements.
+        measured = [r for r in runs if r.baseline.input_tokens > 0]
+        savings = [r.input_token_savings_pct for r in measured]
         doc_savings = [r.document_savings_pct for r in runs if r.document_original_tokens > 0]
-        if not savings:
-            aggregated[key] = {
-                "median": 0,
-                "min": 0,
-                "max": 0,
-                "n": len(runs),
-                "baseline_median": 0,
-                "compressed_median": 0,
-                "doc_savings_median": 0,
-                "doc_savings_min": 0,
-                "doc_savings_max": 0,
-                "cost_base_median": 0.0,
-                "cost_comp_median": 0.0,
-                "time_base_median": 0.0,
-                "time_comp_median": 0.0,
-            }
-            continue
         aggregated[key] = {
-            "median": round(statistics.median(savings), 1),
-            "min": round(min(savings), 1),
-            "max": round(max(savings), 1),
-            "n": len(savings),
-            "baseline_median": round(statistics.median([r.baseline.input_tokens for r in runs]), 0),
-            "compressed_median": round(
-                statistics.median([r.compressed.input_tokens for r in runs]), 0
-            ),
-            "doc_savings_median": round(statistics.median(doc_savings), 1) if doc_savings else 0,
-            "doc_savings_min": round(min(doc_savings), 1) if doc_savings else 0,
-            "doc_savings_max": round(max(doc_savings), 1) if doc_savings else 0,
-            "cost_base_median": statistics.median([r.baseline.total_cost_usd for r in runs]),
-            "cost_comp_median": statistics.median([r.compressed.total_cost_usd for r in runs]),
-            "time_base_median": statistics.median([r.baseline.wall_time_ms for r in runs]),
-            "time_comp_median": statistics.median([r.compressed.wall_time_ms for r in runs]),
+            "median": round(median(savings), 1),
+            "min": round(min(savings, default=0), 1),
+            "max": round(max(savings, default=0), 1),
+            "n": len(measured) or len(runs),
+            "baseline_median": round(median(r.baseline.input_tokens for r in measured), 0),
+            "compressed_median": round(median(r.compressed.input_tokens for r in measured), 0),
+            "doc_savings_median": round(median(doc_savings), 1),
+            "doc_savings_min": round(min(doc_savings, default=0), 1),
+            "doc_savings_max": round(max(doc_savings, default=0), 1),
+            "cost_base_median": median(r.baseline.total_cost_usd for r in measured),
+            "cost_comp_median": median(r.compressed.total_cost_usd for r in measured),
+            "time_base_median": median(r.baseline.wall_time_ms for r in measured),
+            "time_comp_median": median(r.compressed.wall_time_ms for r in measured),
         }
     return aggregated
 
 
 @dataclass
 class BenchmarkReport:
-    """Full benchmark run report."""
+    """Results of all comparisons of a benchmark run."""
 
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     results: list[ComparisonResult] = field(default_factory=list)
@@ -122,26 +105,22 @@ class BenchmarkReport:
         self.results.append(result)
 
     def to_json(self, path: Path) -> None:
-        """Write report as JSON file."""
+        """Write the report to a JSON file."""
         data = asdict(self)
         with open(path, "w") as f:
             json.dump(data, f, indent=2, default=str)
 
     def to_table(self) -> str:
-        """Render results as an ASCII table.
+        """Return the results as a text table with one row per document, provider and mode.
 
-        When multiple runs exist for the same (corpus, provider, mode) key,
-        displays median savings with min-max range instead of raw single values.
-        Single-run entries are marked as "(1 run)" for clarity.
+        Rows with several runs show the median and the range of the savings.
         """
         if not self.results:
             return "No results to display."
 
         aggregated = _aggregate_repeats(self.results)
-        # Determine if any key has more than one run
         multi_run = any(v["n"] > 1 for v in aggregated.values())
 
-        # Deduplicate to one row per (corpus, provider, mode) key
         seen: set = set()
         display_rows = []
         for r in self.results:
@@ -166,7 +145,6 @@ class BenchmarkReport:
             run_label = f"({n} runs)" if n > 1 else "(1 run)"
 
             if n > 1:
-                # Median with range for multi-run keys
                 savings_str = (
                     f"{agg['median']:>5.1f}% {run_label}" f" [{agg['min']:.1f}-{agg['max']:.1f}]"
                 )
@@ -214,27 +192,27 @@ class BenchmarkReport:
 
         if multi_run:
             rows.append(
-                "* Multi-run results show median savings with [min-max] range across all repeats."
+                "* Rows with several runs show the median savings and the [minimum-maximum] range."
             )
 
         rows.append("")
         rows.append(
-            "Methodology: 'Total API Savings' = reduction in total input tokens sent to the provider"
-            " (system prompt + document)."
+            "Total API Savings: reduction of all input tokens sent to the provider, including the "
+            "system prompt."
         )
         rows.append(
-            "             'Doc Compression'   = reduction of the document itself"
-            " (original vs compressed tokens, from semantic compressor)."
+            "Doc Compression:   reduction of the document alone, calculated from the token counts of "
+            "the compressor."
         )
 
-        # Cache breakdown (helps diagnose cost anomalies)
+        # Cached tokens have other prices, so they can explain an unexpected cost.
         has_cache = any(
             r.baseline.cache_creation_tokens > 0 or r.compressed.cache_creation_tokens > 0
             for r in self.results
         )
         if has_cache:
             rows.append("")
-            rows.append("Cache breakdown (tokens):")
+            rows.append("Cached tokens by run:")
             for r in self.results:
                 b = r.baseline
                 c = r.compressed
@@ -247,10 +225,5 @@ class BenchmarkReport:
         return "\n".join(rows)
 
     def to_summary_table(self) -> str:
-        """Render results with median + range when repeats > 1.
-
-        This is an alias for to_table() — the main table already uses median
-        and range for multi-run entries. Provided as a named entry point for
-        explicit summary requests.
-        """
+        """Return the same table as :meth:`to_table`."""
         return self.to_table()

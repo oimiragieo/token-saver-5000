@@ -1,9 +1,7 @@
-"""
-Response formatter for MCP tool results.
+"""Limits the size of tool results and adds token estimates to them.
 
-Enforces TOOL_RESULT_SOFT_LIMIT_CHARS / TOOL_RESULT_HARD_LIMIT_CHARS to keep
-responses within Claude Code's tool-result size caps. Adds token estimates and
-pagination metadata to every response.
+``TOOL_RESULT_SOFT_LIMIT_CHARS`` and ``TOOL_RESULT_HARD_LIMIT_CHARS`` in ``constants.py`` are the
+limits. Clients such as Claude Code accept results only up to a maximum size.
 """
 
 from __future__ import annotations
@@ -18,13 +16,14 @@ from src.constants import (
 )
 from src.token_estimation import TokenEstimator
 
-# Keys stripped when a response exceeds the soft limit.
+# Keys that are removed when a response exceeds the soft limit.
 METADATA_KEYS_TO_STRIP = ["processing_time_ms", "cache_stats", "debug_info", "timing", "_internal"]
 
-# Keys that are stable across repeated calls (good for KV cache prefix matching).
+# Keys with the same value in repeated calls. They come first, so that a prompt cache can reuse them.
 STABLE_KEYS = {"status", "file_id", "tool_name", "schema_version", "_header", "error"}
 
-# Keys that change on every call and should appear last to avoid cache invalidation.
+# Keys with a different value in every call. They come last, because a prompt cache only reuses the
+# text before the first difference.
 VOLATILE_KEYS = {
     "processing_time_ms",
     "timestamp",
@@ -39,27 +38,18 @@ VOLATILE_KEYS = {
 
 
 def cache_stable_format(data: dict, provider: str) -> dict:
-    """Re-order *data* keys to maximise KV-cache prefix stability.
+    """Order the keys of a response so that a prompt cache can reuse its start.
 
-    For ``anthropic`` and ``google`` providers the ordering is:
-      stable keys -> content keys -> volatile keys
-
-    For ``openai`` providers the same ordering is applied, and then a
-    ``_stable_summary`` key is appended at the tail so that middle-truncation
-    still exposes both ``status`` and ``file_id`` at the end of the response.
-
-    For unknown or ``None`` providers the original dict is returned unchanged
-    (backward compatibility guarantee).
+    The keys in ``STABLE_KEYS`` come first and the keys in ``VOLATILE_KEYS`` last. For "openai", the
+    result also ends with ``_stable_summary``, which repeats ``status`` and ``file_id``. Both values
+    then remain visible when a client cuts text from the middle of the response.
 
     Args:
-        data: The response dict to re-order.
-        provider: One of ``"anthropic"``, ``"google"``, ``"openai"``, or any
-            other value to opt out of ordering.
+        data: The response.
+        provider: "anthropic", "google" or "openai".
 
     Returns:
-        A new dict with keys in the provider-appropriate order.
-        If *provider* is unknown/None, the same *data* object is returned
-        without copying.
+        A new dictionary, or *data* itself for any other provider.
     """
     if provider not in ("anthropic", "google", "openai"):
         return data
@@ -82,7 +72,6 @@ def cache_stable_format(data: dict, provider: str) -> dict:
     ordered.update(volatile)
 
     if provider == "openai":
-        # Mirror stable keys at the tail so middle-truncation preserves both ends.
         summary: dict = {}
         if "status" in stable:
             summary["status"] = stable["status"]
@@ -113,41 +102,36 @@ def __getattr__(name: str) -> object:
 
 
 def _serialized_size(data: dict) -> int:
-    """Return the character length of the JSON serialization of *data*."""
+    """Return the number of characters of *data* as JSON without spaces."""
     return len(json.dumps(data, separators=(",", ":")))
 
 
 def _make_continuation_token(data: dict) -> str:
-    """Create a deterministic continuation token based on content hash.
-
-    Args:
-        data: The original (pre-pagination) response dict.
-
-    Returns:
-        Hex digest string that uniquely identifies this content.
-    """
+    """Return an identifier of 16 hexadecimal digits that depends only on the content of *data*."""
     raw = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 class ResponseFormatter:
-    """Formats MCP tool responses to stay within size limits.
+    """Limit the size of tool responses and add metadata to them.
 
-    Behaviour:
-    - Responses <= soft_limit: pass through with metadata appended.
-    - Responses > soft_limit and <= hard_limit: strip internal/debug keys, re-check.
-    - Responses > hard_limit after stripping: apply truncation_strategy.
+    The size is the number of characters of the response as JSON. Above ``soft_limit``, the keys in
+    ``METADATA_KEYS_TO_STRIP`` are removed. If the rest is still above ``hard_limit``, the response
+    is replaced with a text in ``_preview``, which depends on ``truncation_strategy``:
 
-    Truncation strategies:
-    - "paginate" (default): preview + continuation token (existing behaviour).
-    - "proportional": 20% head + ellipsis + 80% tail with [Truncated by Token Saver] prefix.
-    - "head": keep first hard_limit chars of serialized JSON.
+    - "paginate" (default): the first ``preview_chars`` characters. ``_continuation_token``
+      identifies the complete response.
+    - "head": the first ``hard_limit`` characters.
+    - "proportional": ``hard_limit`` characters, which are a line that starts with
+      ``[Truncated by Token Saver``, the start of the response and its end. The end gets 80% of
+      the space.
 
     Args:
-        soft_limit: Character threshold at which metadata stripping is attempted.
-        hard_limit: Character threshold at which truncation is applied.
-        preview_chars: Max characters included in a paginated preview.
-        truncation_strategy: One of "paginate", "proportional", or "head".
+        soft_limit: Size above which metadata is removed.
+        hard_limit: Size above which the response is replaced.
+        preview_chars: Number of characters in the preview of the strategy "paginate".
+        truncation_strategy: "paginate", "proportional" or "head". Any other value has the effect
+            of "paginate".
     """
 
     def __init__(
@@ -168,48 +152,36 @@ class ResponseFormatter:
         tool_name: str | None = None,
         provider: str | None = None,
     ) -> dict:
-        """Format *data* for safe delivery as an MCP tool result.
+        """Return a copy of a tool result with metadata, shortened if it exceeds the limits.
 
-        Always adds _token_estimates, _truncated, and _continuation_token.
-        Never mutates the original *data* dict.
+        The keys ``_token_estimates``, ``_truncated`` and ``_continuation_token`` are always added.
 
         Args:
-            data: The raw tool result dict to format.
-            tool_name: Optional tool name. When provided, a _header key is inserted
-                as the first key in the returned dict.
-            provider: Optional provider hint (``"anthropic"``, ``"google"``, ``"openai"``).
-                When set, ``cache_stable_format`` is applied to the data BEFORE
-                truncation so that KV-cache prefix matching is maximised.
-                Defaults to ``None`` (no reordering — backward compatible).
-
-        Returns:
-            A new dict with formatting metadata attached.
+            data: The tool result. It is not changed.
+            tool_name: Name of the tool. With a name, the first key of the result is ``_header``.
+            provider: Provider for which ``cache_stable_format`` orders the keys, or None to keep
+                the order of *data*.
         """
-        # Apply cache-stable ordering before any size measurement so the
-        # ordering is preserved even if the response fits within limits.
+        # A preview contains the start of the response, so the keys are ordered first.
         if provider is not None:
             data = cache_stable_format(data, provider)
 
-        # Work on a shallow copy so we never mutate the caller's dict.
         working = dict(data)
 
         serialized = json.dumps(working, separators=(",", ":"))
         size = len(serialized)
 
-        # --- soft-limit: strip heavyweight metadata keys ---
         if size > self.soft_limit:
             for key in METADATA_KEYS_TO_STRIP:
                 working.pop(key, None)
             serialized = json.dumps(working, separators=(",", ":"))
             size = len(serialized)
 
-        # --- hard-limit: apply truncation strategy ---
         if size > self.hard_limit:
             result: dict = self._apply_truncation(data, serialized)
             result["_token_estimates"] = _get_estimator().estimate_all(serialized)
             return self._prepend_header(result, tool_name, serialized)
 
-        # --- under hard limit: attach metadata and return ---
         result = working
         result["_truncated"] = False
         result["_continuation_token"] = None
@@ -217,24 +189,20 @@ class ResponseFormatter:
         return self._prepend_header(result, tool_name, serialized)
 
     def _apply_truncation(self, original_data: dict, serialized: str) -> dict:
-        """Apply the configured truncation strategy.
+        """Return the replacement of a response that exceeds the hard limit.
 
         Args:
-            original_data: The original (pre-stripping) response dict.
-            serialized: The current JSON serialization of the working dict.
-
-        Returns:
-            A new dict with truncation metadata set.
+            original_data: The complete response, including the metadata that was removed.
+            serialized: The response without this metadata, as JSON.
         """
         if self.truncation_strategy == "proportional":
             return self._truncate_proportional(serialized)
         if self.truncation_strategy == "head":
             return self._truncate_head(serialized)
-        # Default: "paginate"
         return self._truncate_paginate(original_data, serialized)
 
     def _truncate_paginate(self, original_data: dict, serialized: str) -> dict:
-        """Paginate: preview + deterministic continuation token."""
+        """Return the start of the response and a token that identifies the complete response."""
         token = _make_continuation_token(original_data)
         preview_str = serialized[: self.preview_chars]
         return {
@@ -244,24 +212,21 @@ class ResponseFormatter:
         }
 
     def _truncate_proportional(self, serialized: str) -> dict:
-        """Proportional: 20% head + ellipsis + 80% tail with [Truncated] prefix."""
-        original_len = len(serialized)
-        head_end = max(1, original_len // 5)  # 20%
-        tail_start = original_len - max(1, int(original_len * 0.80))  # 80% tail
-        head = serialized[:head_end]
-        tail = serialized[tail_start:]
+        """Return the start and the end of the response in at most ``hard_limit`` characters."""
         original_tokens = _get_estimator().estimate_fast(serialized)
-        truncated_chars = head_end + len(tail)
-        prefix = f"[Truncated by Token Saver: {original_tokens} tokens -> {truncated_chars} chars]"
-        content = f"{prefix}\n{head}\n...\n{tail}"
+        prefix = f"[Truncated by Token Saver: {original_tokens} tokens]\n"
+        separator = "\n...\n"
+        available = max(0, self.hard_limit - len(prefix) - len(separator))
+        head = serialized[: available // 5]
+        tail = serialized[len(serialized) - (available - len(head)) :]
         return {
-            "_preview": content,
+            "_preview": f"{prefix}{head}{separator}{tail}"[: self.hard_limit],
             "_truncated": True,
             "_continuation_token": None,
         }
 
     def _truncate_head(self, serialized: str) -> dict:
-        """Head: keep first hard_limit chars of serialized JSON."""
+        """Return the first ``hard_limit`` characters of the response."""
         head = serialized[: self.hard_limit]
         return {
             "_preview": head,
@@ -270,15 +235,9 @@ class ResponseFormatter:
         }
 
     def _prepend_header(self, result: dict, tool_name: str | None, serialized: str) -> dict:
-        """Optionally prepend a _header key as the first entry in the result dict.
+        """Add ``_header`` with the tool name, the number of keys and the token estimate.
 
-        Args:
-            result: The formatted response dict.
-            tool_name: Optional tool name string.
-            serialized: The JSON serialization used for key stats.
-
-        Returns:
-            The result dict, possibly with _header prepended.
+        The result is returned unchanged when ``tool_name`` is None.
         """
         if tool_name is None:
             return result
@@ -286,9 +245,8 @@ class ResponseFormatter:
         token_count = _get_estimator().estimate_fast(serialized)
         key_stats = f"{len(result)} keys, ~{token_count} tokens"
         raw_header = f"Token Saver | {tool_name} | {key_stats}"
-        header = raw_header[:199]  # Enforce < 200 chars
+        header = raw_header[:199]
 
-        # Build a new ordered dict with _header first
         ordered: dict = {"_header": header}
         ordered.update(result)
         return ordered

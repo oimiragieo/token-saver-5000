@@ -1,5 +1,3 @@
-"""Parity and characterization tests for the typed MCP engine registry."""
-
 from importlib import import_module
 from unittest.mock import AsyncMock, patch
 
@@ -9,13 +7,13 @@ from src.handlers import mcp_core
 from src.handlers.mcp_core.registry import (
     _HANDLER_SPECS,
     REGISTERED_TOOLS,
+    get_registered_tool,
     RegisteredTool,
     _build_registry,
 )
 
 
 def test_registry_is_the_schema_and_handler_join():
-    """Every exposed schema has exactly one typed handler metadata record."""
     entries = mcp_core.registered_tools("full")
     assert entries
     assert len(entries) == len({entry.name for entry in entries})
@@ -90,7 +88,7 @@ def test_registry_build_rejects_an_unresolved_handler(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_registry_handler_proxy_observes_runtime_handler_patches():
-    """A patched handler is used by the dispatcher."""
+    """The registry looks up handlers at each call, so a patched handler is used."""
     with patch(
         "src.handlers.compression_handlers.handle_ingest",
         new_callable=AsyncMock,
@@ -119,7 +117,6 @@ async def test_get_multi_level_skeleton_routes_to_the_live_handler():
 
 
 def test_registry_build_rejects_non_coroutine_handler(monkeypatch):
-    """Negative control: a synchronous handler must fail registry construction."""
     module, _ = _HANDLER_SPECS["ingest_context"]
     monkeypatch.setattr(
         module, "_dummy_sync_handler_for_test", lambda ctx, args: "sync", raising=False
@@ -138,7 +135,6 @@ def test_registry_build_rejects_non_coroutine_handler(monkeypatch):
 
 
 def test_registered_tool_rejects_non_callable_handler():
-    """Negative control: non-callable handler raises TypeError."""
     first_tool = REGISTERED_TOOLS[0]
     with pytest.raises(TypeError, match="RegisteredTool.handler must be callable"):
         RegisteredTool(
@@ -150,7 +146,6 @@ def test_registered_tool_rejects_non_callable_handler():
 
 
 def test_registered_tool_rejects_non_coroutine_handler():
-    """Negative control: sync function handler raises TypeError."""
     first_tool = REGISTERED_TOOLS[0]
     with pytest.raises(TypeError, match="RegisteredTool.handler must be a coroutine function"):
         RegisteredTool(
@@ -159,3 +154,20 @@ def test_registered_tool_rejects_non_coroutine_handler():
             fixture_id="test_fix",
             test_policy="test_pol",
         )
+
+
+def test_every_tool_states_whether_it_changes_data():
+    unclear = [tool.name for tool in REGISTERED_TOOLS if tool.read_only == tool.mutates_state]
+    assert unclear == []
+
+
+def test_effect_lists_contain_only_registered_tools():
+    from src.handlers.mcp_core import tool_effects
+
+    names = {tool.name for tool in REGISTERED_TOOLS}
+    for effect in ("_DESTRUCTIVE", "_MUTATING", "_READ_ONLY", "_IDEMPOTENT", "_OPEN_WORLD"):
+        assert getattr(tool_effects, f"{effect}_NAMES") - names == set()
+
+
+def test_clearing_the_history_is_marked_as_destructive():
+    assert get_registered_tool("afm_clear_history").destructive

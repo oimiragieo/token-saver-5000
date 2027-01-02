@@ -1,11 +1,4 @@
-"""
-Correctness of ingestion, retrieval, statistics and the embedding fallback.
-
-The tests cover sufficiency under each ranker, side effects of re-ranking and get_stats() on
-node importance, the isolation of documents whose ids share a prefix, the failure of all
-embedding tiers, the tier of the shared EmbeddingManager, the score type in search results and
-the prefix matching of BM25.
-"""
+"""Correctness of ingestion, retrieval, statistics and the embedding fallback."""
 
 from __future__ import annotations
 
@@ -17,13 +10,9 @@ import pytest
 
 from tests.search_ranking_helpers import restore_search_ranking, set_search_ranking
 
-# ---------------------------------------------------------------------------
-# Deterministic fake embedder (mirrors test_hybrid_retrieval._FakeEmbedder)
-# ---------------------------------------------------------------------------
-
 
 class _FakeEmbedder:
-    """Hash-based deterministic embeddings — reproducible without models."""
+    """Deterministic embeddings whose seed is the sum of the character codes."""
 
     def encode(self, texts: list[str]) -> np.ndarray:
         vecs = []
@@ -45,7 +34,7 @@ def _make_compressor_with_chunks(
     chunks: Dict[str, Dict[str, Any]],
     embedder: _FakeEmbedder,
 ) -> Any:
-    """Minimal SemanticCompressor backed by the fake embedder (no live models)."""
+    """Return a SemanticCompressor with the given chunks and without a real model."""
     from src.semantic_compressor import SemanticCompressor, SemanticNode
     from src.semantic_compressor_types import CompressorState
 
@@ -79,7 +68,7 @@ class TestRrfSufficiencyReachable:
 
     def test_rrf_sufficient_reachable(self, fake_embedder):
         chunks = {
-            # Strong lexical + dense match for the query -> top RRF rank.
+            # This text equals the query, so it has the best rank in both rankings.
             "doc_a_n0": {"text": "python fastapi async endpoint routing", "importance": 0.5},
             "doc_a_n1": {"text": "database migration alembic postgresql", "importance": 0.5},
             "doc_a_n2": {"text": "redis cache invalidation strategy ttl", "importance": 0.5},
@@ -93,7 +82,7 @@ class TestRrfSufficiencyReachable:
                 file_id="doc_a",
                 top_k=3,
             )
-            # The cited bug: RRF top score (~0.03) < 0.35 cosine -> always False.
+            # The fused score of about 0.03 must not be compared with the cosine threshold of 0.35.
             assert evidence.sufficient is True, (
                 "With the hybrid ranking, a high-relevance query must be able to report "
                 f"sufficient=True; got best_score={evidence.best_score!r} "
@@ -136,7 +125,7 @@ class TestRrfSufficiencyReachable:
             restore_search_ranking(orig)
 
     def test_cosine_threshold_unchanged_under_path_a(self, fake_embedder):
-        """The vector ranking must keep the cosine min_similarity semantics (no regression)."""
+        """The vector ranking compares the cosine similarity with min_similarity."""
         chunks = {
             "doc_a_n0": {"text": "alpha beta gamma", "importance": 0.5},
             "doc_a_n1": {"text": "delta epsilon zeta", "importance": 0.5},
@@ -149,9 +138,8 @@ class TestRrfSufficiencyReachable:
                 query="completely unrelated xylophone quasar",
                 file_id="doc_a",
                 top_k=2,
-                min_similarity=0.99,  # near-impossible cosine bar
+                min_similarity=0.99,  # Higher than the similarity of the query to both texts
             )
-            # Cosine path: a near-impossible threshold still gates correctly.
             assert evidence.sufficient is False
             assert evidence.threshold == 0.99
         finally:
@@ -165,7 +153,7 @@ class TestRrfSufficiencyReachable:
 
 class TestMigDoesNotMutateImportance:
     def test_fresh_importance_per_query(self):
-        """PageRank importance must be identical before and after a MIG query."""
+        """The importance from PageRank is the same before and after a query with MIG re-ranking."""
         from src.semantic_compressor import SemanticCompressor
 
         compressor = SemanticCompressor()
@@ -184,7 +172,6 @@ class TestMigDoesNotMutateImportance:
 
         before = {nid: n.importance for nid, n in compressor.chunks.items()}
 
-        # A query with the strategy "mig" must not change node.importance.
         compressor.read_skeleton(file_id, query="authentication token", selection_strategy="mig")
 
         after = {nid: n.importance for nid, n in compressor.chunks.items()}
@@ -195,7 +182,7 @@ class TestMigDoesNotMutateImportance:
         )
 
     def test_second_query_not_poisoned_by_first(self):
-        """A second MIG query must compute from PageRank, not first query's MIG scores."""
+        """Two queries in a row leave the importance of the nodes unchanged."""
         from src.semantic_compressor import SemanticCompressor
 
         compressor = SemanticCompressor()
@@ -220,13 +207,13 @@ class TestMigDoesNotMutateImportance:
 
 
 # ---------------------------------------------------------------------------
-# Isolation of file ids that share a prefix
+# Isolation of file IDs that share a prefix
 # ---------------------------------------------------------------------------
 
 
 class TestFileIdPrefixIsolation:
     def test_file_id_prefix_isolation(self):
-        """Doc 'foo' must never surface 'foobar' nodes in skeleton/search/stats."""
+        """Nodes of the document 'foobar' never appear in results for 'foo'."""
         from src.semantic_compressor import SemanticCompressor
 
         compressor = SemanticCompressor()
@@ -241,27 +228,24 @@ class TestFileIdPrefixIsolation:
         compressor.ingest_file(foo_text, "foo")
         compressor.ingest_file(foobar_text, "foobar")
 
-        # 1. Skeleton for 'foo' must contain zero 'foobar' nodes.
         skeleton = compressor.read_skeleton("foo")
         assert "foobar_n" not in skeleton, "foo skeleton leaked foobar_* nodes"
 
-        # 2. Semantic search scoped to 'foo' must not return any 'foobar' node.
         results = compressor.search_semantic_with_scores(
             "billing analytics dashboard", file_id="foo", top_k=10
         )
         leaked = [nid for nid, _ in results if nid.startswith("foobar")]
         assert leaked == [], f"foo-scoped search leaked foobar nodes: {leaked}"
 
-        # 3. get_stats('foo') node count must not include foobar nodes.
         stats = compressor.get_stats("foo")
         foobar_node_count = sum(1 for nid in compressor.chunks if nid.startswith("foobar"))
-        assert foobar_node_count > 0  # sanity: foobar really has nodes
+        assert foobar_node_count > 0
         assert stats["total_nodes"] == sum(
             1 for nid in compressor.chunks if nid.startswith("foo_n")
         ), "get_stats('foo') counted foobar_* nodes due to prefix collision"
 
     def test_diff_reingest_does_not_touch_sibling_prefix(self):
-        """diff_reingest of 'foo' must not preserve/restore 'foobar' chunks."""
+        """The comparison with a new version of 'foo' ignores the chunks of 'foobar'."""
         from src.semantic_compressor import SemanticCompressor
 
         compressor = SemanticCompressor()
@@ -269,9 +253,7 @@ class TestFileIdPrefixIsolation:
         compressor.ingest_file("foobar beta content six seven eight nine ten", "foobar")
 
         foobar_nodes_before = {nid for nid in compressor.chunks if nid.startswith("foobar_n")}
-        # _compute_diff_stats must scope strictly to 'foo'.
         diff_stats = compressor._compute_diff_stats("foo", "foo alpha content one two three")
-        # None of the keys may be a chunk text of foobar.
         foobar_texts = {compressor.chunks[nid].text for nid in foobar_nodes_before}
         assert not (
             set(diff_stats["preserved"].keys()) & foobar_texts
@@ -279,7 +261,7 @@ class TestFileIdPrefixIsolation:
 
     @pytest.mark.asyncio
     async def test_prune_by_relevance_handler_excludes_prefix_sibling(self):
-        """handle_prune_by_relevance selects nodes by file id, not by a shared prefix."""
+        """handle_prune_by_relevance selects nodes by file ID, not by a shared prefix."""
         from types import SimpleNamespace
         from unittest.mock import Mock
 
@@ -311,8 +293,7 @@ class TestFileIdPrefixIsolation:
 
     @pytest.mark.asyncio
     async def test_multi_level_skeleton_handler_excludes_prefix_sibling(self):
-        """handle_multi_level_skeleton must scope nodes by boundary-safe file_id match.
-        Model-free: fake chunks, no embedder involved."""
+        """handle_multi_level_skeleton selects nodes by file ID, not by a shared prefix."""
         from types import SimpleNamespace
         from unittest.mock import Mock
 
@@ -330,7 +311,7 @@ class TestFileIdPrefixIsolation:
         result = json.loads(
             await ch.handle_multi_level_skeleton({"compressor": compressor}, {"doc_id": "report"})
         )
-        # The sibling's unique sentinel text must never appear in 'report's skeleton.
+        # This word occurs only in the other document.
         assert "ZZZSENTINEL" not in json.dumps(
             result["levels"]
         ), "multi_level_skeleton contains nodes of report_archive"
@@ -350,7 +331,6 @@ class TestTfidfSilentFallbackRaises:
         EmbeddingManager.reset_for_testing()
         mgr = EmbeddingManager(tier=EmbeddingTier.STANDARD, enable_cache=False)
 
-        # Force SBERT (STANDARD) and ONNX to both fail.
         boom = RuntimeError("model load failed")
 
         def _fail_standard(texts, normalize):
@@ -370,7 +350,7 @@ class TestTfidfSilentFallbackRaises:
         EmbeddingManager.reset_for_testing()
 
     def test_explicit_tfidf_tier_still_allowed(self, monkeypatch):
-        """A caller who explicitly requests TFIDF tier still gets TF-IDF vectors."""
+        """TF-IDF vectors are returned if the caller requests them."""
         from src.embeddings import EmbeddingManager, EmbeddingTier
 
         EmbeddingManager.reset_for_testing()
@@ -380,11 +360,6 @@ class TestTfidfSilentFallbackRaises:
             assert vecs.shape[0] == 2
         finally:
             EmbeddingManager.reset_for_testing()
-
-
-# ---------------------------------------------------------------------------
-# Tier of the shared EmbeddingManager
-# ---------------------------------------------------------------------------
 
 
 class TestEmbeddingManagerSingletonTier:
@@ -452,7 +427,7 @@ class TestScoreTypeOfTheHybridRanking:
                 "query": "bm25 ranking",
                 "file_id": "doc_a",
                 "top_k": 2,
-                "evidence_aware": True,  # the cited mislabel trigger
+                "evidence_aware": True,  # This option must not change the score type.
             }
             response = json.loads(await handle_search_semantic(context, args))
             assert (
@@ -493,7 +468,6 @@ class TestGetStatsNoSkeletonSideEffect:
             "get_stats() must serve from ingested/cached data — it invoked "
             f"_generate_skeleton {calls['n']} time(s)."
         )
-        # Contract preservation: stats still carry the documented fields.
         for key in (
             "file_id",
             "total_nodes",
@@ -562,16 +536,10 @@ class TestGetStatsNoSkeletonSideEffect:
         )
 
 
-# ---------------------------------------------------------------------------
-# Prefix matching in BM25
-# ---------------------------------------------------------------------------
-
-
 class TestBm25PrefixMatch:
     def test_bm25_python_does_not_match_pythonic(self):
         from src.bm25_utils import bm25_term_freq_with_stemming
 
-        # 'python' must not match 'pythonic'.
         freq = bm25_term_freq_with_stemming("python", ["pythonic", "guidelines", "apply"])
         assert freq == 0, "'python' falsely matched 'pythonic' (prefix collision)"
 

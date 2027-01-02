@@ -1,4 +1,4 @@
-"""Unit tests for shared node identity parsing helpers."""
+"""Tests for the functions that parse node identifiers."""
 
 from src.node_identity import collect_file_ids, extract_file_id_from_node
 

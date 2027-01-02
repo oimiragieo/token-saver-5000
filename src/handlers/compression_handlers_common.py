@@ -98,8 +98,8 @@ def _is_structured_markdown(text: str) -> bool:
 def _resolve_chunking_strategy(args: Dict[str, Any], text: str) -> tuple[str, str]:
     """Return the chunking strategy to use and a label for the response.
 
-    "auto" becomes "fixed" for structured Markdown, so that chunks follow its headings and lists.
-    Other values are returned unchanged.
+    "auto" becomes "fixed" for structured Markdown, so that the text is split at its headings.
+    Otherwise, the strategy stays unchanged.
     """
     raw = args.get("chunking_strategy", "auto")
     if raw == "auto" and _is_structured_markdown(text):
@@ -254,8 +254,7 @@ async def _resolve_awaitable(result: Any) -> Any:
 async def _call_explicit_optional_method(
     obj: Any, attr_name: str, method_name: str, *args: Any, **kwargs: Any
 ) -> Any:
-    """
-    Call a method if the object defines it, and await the result if necessary.
+    """Call a method if the object defines it, and await the result if necessary.
 
     inspect.getattr_static() is used because mock objects create missing attributes on access.
     """
@@ -352,7 +351,7 @@ SEARCH_SEMANTIC_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_search_semantic_output_fields() -> List[str]:
-    """Return the field paths of the search_semantic response for help and documentation."""
+    """Return the field paths of the search_semantic response for the help tool."""
     return _flatten_output_fields(SEARCH_SEMANTIC_RESPONSE_TEMPLATE)
 
 
@@ -408,7 +407,7 @@ READ_SKELETON_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_read_skeleton_output_fields() -> List[str]:
-    """Return the field paths of the read_skeleton response for help and documentation."""
+    """Return the field paths of the read_skeleton response for the help tool."""
     return _flatten_output_fields(READ_SKELETON_RESPONSE_TEMPLATE)
 
 
@@ -444,7 +443,7 @@ INGEST_CONTEXT_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_ingest_context_output_fields() -> List[str]:
-    """Return the field paths of the ingest_context response for help and documentation."""
+    """Return the field paths of the ingest_context response for the help tool."""
     return _flatten_output_fields(INGEST_CONTEXT_RESPONSE_TEMPLATE)
 
 
@@ -459,11 +458,8 @@ RECOMMEND_FIDELITY_RESPONSE_TEMPLATE: Dict[str, Any] = {
 
 
 def get_recommend_fidelity_output_fields() -> List[str]:
-    """Return the field paths of the recommend_fidelity response for help and documentation."""
+    """Return the field paths of the recommend_fidelity response for the help tool."""
     return _flatten_output_fields(RECOMMEND_FIDELITY_RESPONSE_TEMPLATE)
-
-
-# --- Argument checks ---
 
 
 def validate_file_id(
@@ -475,10 +471,10 @@ def validate_file_id(
     """Check that file_id is set and names a document in the scope of the caller.
 
     Args:
-        file_id: The file identifier to validate
+        file_id: Internal document identifier, including its scope
         context: Server context with the compressor
-        must_exist: If True, check that the document exists
-        args: Optional tool arguments with the scope fields
+        must_exist: Whether the document must exist
+        args: Tool arguments with the scope fields. Without them, the scope in ``file_id`` is used.
 
     Raises:
         ValueError: If the check fails. The message suggests similar identifiers.
@@ -521,9 +517,9 @@ def validate_node_ids(
     """Check that all node IDs exist in the scope of the caller.
 
     Args:
-        node_ids: List of node IDs to validate
+        node_ids: Node IDs to check
         context: Server context with the compressor
-        args: Optional tool arguments with the scope fields
+        args: Tool arguments with the scope fields. Without them, only the existence is checked.
 
     Raises:
         ValueError: If the check fails. The message suggests similar node IDs.
@@ -560,15 +556,7 @@ def validate_node_ids(
 
 
 def validate_token_count(available_tokens: int, max_tokens: int = None) -> None:
-    """Check the number of available tokens.
-
-    Args:
-        available_tokens: Number of available tokens
-        max_tokens: Optional maximum token limit
-
-    Raises:
-        ValueError: If the number is zero, negative or above the limit
-    """
+    """Raise ValueError if ``available_tokens`` is not positive or exceeds ``max_tokens``."""
     if available_tokens < 0:
         raise ValueError(f"available_tokens must be non-negative, got {available_tokens}")
 
@@ -581,5 +569,5 @@ def validate_token_count(available_tokens: int, max_tokens: int = None) -> None:
     if max_tokens is not None and available_tokens > max_tokens:
         raise ValueError(
             f"available_tokens ({available_tokens}) exceeds max_tokens ({max_tokens})\n"
-            "available_tokens should be ≤ max_tokens."
+            "Lower available_tokens or raise max_tokens."
         )

@@ -1,7 +1,7 @@
-"""Confined destinations for files that MCP tools write on a caller's behalf.
+"""Destinations for the files that MCP tools write on behalf of a caller.
 
 A tool argument can be chosen by injected text, so exports may only create new files with the
-expected extension inside one directory. They can never replace or append to anything.
+expected extension inside one directory. They cannot replace or extend an existing file.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from .data_dir import data_path
 
 
 def export_dir() -> Path:
-    """Return the only directory exports may be written to (``GOTCONTEXT_EXPORT_DIR``)."""
+    """Return the only directory for exports, set with ``GOTCONTEXT_EXPORT_DIR``."""
     return Path(os.getenv("GOTCONTEXT_EXPORT_DIR") or data_path("exports")).resolve()
 
 
@@ -23,24 +23,25 @@ def export_dir() -> Path:
 def reserved_export_path(requested: str, suffix: str) -> Iterator[str]:
     """Create ``requested`` inside the export directory and yield its absolute path.
 
-    The file is created exclusively before the caller writes to it, so an existing file or
-    symlink is never followed. If the caller fails, the empty reservation is removed.
+    The file is created exclusively before the caller writes to it, so an existing file or symbolic
+    link is never followed. If the caller fails, the file is removed.
 
     Raises:
-        ValueError: If the path has another extension, leaves the export directory, or exists.
+        ValueError: If the path has another extension, leaves the export directory or exists.
     """
     base = export_dir()
-    # Compare the raw string: Path("a.graphml/") would quietly drop the trailing slash.
+    # Compare the string itself, because Path("a.graphml/") drops the trailing slash.
     if not requested.lower().endswith(suffix) or Path(requested).suffix.lower() != suffix:
         raise ValueError(f"output_path must end with '{suffix}'")
 
-    target = base / requested  # an absolute ``requested`` replaces base and fails the check below
+    # An absolute ``requested`` replaces ``base`` and fails the check below.
+    target = base / requested
     parent = target.parent.resolve()
     if parent != base and base not in parent.parents:
         raise ValueError(
             "output_path must stay inside the export directory\n"
             f"Tip: Use a relative name such as 'graph{suffix}'. "
-            "Set GOTCONTEXT_EXPORT_DIR on the server to export somewhere else."
+            "To use a different directory, set GOTCONTEXT_EXPORT_DIR on the server."
         )
 
     parent.mkdir(parents=True, exist_ok=True)
@@ -51,7 +52,7 @@ def reserved_export_path(requested: str, suffix: str) -> Iterator[str]:
             raise FileExistsError(path)
         path.open("x").close()
     except FileExistsError:
-        raise ValueError(f"output_path '{requested}' already exists; choose another name") from None
+        raise ValueError(f"output_path '{requested}' already exists. Choose another name") from None
 
     try:
         yield str(path)

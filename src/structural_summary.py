@@ -1,8 +1,4 @@
-"""Structural summary generator inspired by repowise.
-
-Generates compact code outlines: imports + class hierarchy + function
-signatures. Preserves API surface in ~10% of original tokens.
-"""
+"""Outline of a source file with its imports, classes and function signatures."""
 
 from __future__ import annotations
 
@@ -14,6 +10,8 @@ from pathlib import Path
 
 @dataclass
 class StructuralSummary:
+    """Outline of a source file. The token counts are estimates of one token per four characters."""
+
     file_path: str
     language: str
     line_count: int
@@ -25,13 +23,16 @@ class StructuralSummary:
 
 
 def generate_structural_summary(code: str, file_path: str = "") -> StructuralSummary:
-    """Generate a compact structural outline of a code file.
+    """Return the outline of a source file.
 
-    For Python: uses AST to extract imports, class definitions (with
-    field annotations), and function/method signatures with type hints.
-    Bodies replaced with `...`.
+    Python files are parsed. Their outline contains the imports, the classes with annotated fields
+    and method signatures, the functions and the constants of the module. ``...`` replaces the
+    bodies and values. For other languages, and for Python files with syntax errors, regular
+    expressions find the names of the classes and functions.
 
-    For other languages: regex-based extraction of function/class patterns.
+    Args:
+        code: Content of the file
+        file_path: Path of the file. Its extension selects the language.
     """
     language = _detect_language(file_path)
     line_count = len(code.splitlines())
@@ -74,7 +75,7 @@ def _detect_language(file_path: str) -> str:
 
 
 def _summarize_python(code: str, file_path: str) -> str:
-    """AST-based Python structural summary."""
+    """Return the outline of Python code."""
     try:
         tree = ast.parse(code)
     except SyntaxError:
@@ -84,18 +85,16 @@ def _summarize_python(code: str, file_path: str) -> str:
     name = Path(file_path).name if file_path else "module"
     line_count = len(code.splitlines())
 
-    # Header
     lines.append(f"# {name} ({line_count} lines)")
     lines.append("")
 
-    # Imports (deduplicated, compact)
     imports = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imports.append(alias.name)
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
+            module = "." * node.level + (node.module or "")
             names = [a.name for a in node.names]
             if len(names) <= 3:
                 imports.append(f"from {module} import {', '.join(names)}")
@@ -103,7 +102,7 @@ def _summarize_python(code: str, file_path: str) -> str:
                 imports.append(f"from {module} import ({len(names)} names)")
 
     if imports:
-        # Group simple imports together
+        imports = list(dict.fromkeys(imports))
         simple = [i for i in imports if not i.startswith("from ")]
         from_imports = [i for i in imports if i.startswith("from ")]
         if simple:
@@ -111,7 +110,6 @@ def _summarize_python(code: str, file_path: str) -> str:
         lines.extend(from_imports)
         lines.append("")
 
-    # Top-level definitions
     for node in ast.iter_child_nodes(tree):
         if isinstance(node, ast.ClassDef):
             lines.extend(_summarize_class(node))
@@ -120,7 +118,7 @@ def _summarize_python(code: str, file_path: str) -> str:
             sig = _function_signature(node)
             lines.append(f"{sig}: ...")
         elif isinstance(node, ast.Assign):
-            # Module-level constants
+            # Names in uppercase are constants.
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id.isupper():
                     lines.append(f"{target.id} = ...")
@@ -129,15 +127,13 @@ def _summarize_python(code: str, file_path: str) -> str:
 
 
 def _summarize_class(node: ast.ClassDef) -> list[str]:
-    """Summarize a class: name, bases, annotations, method signatures."""
+    """Return the lines for a class with its bases, annotated fields and method signatures."""
     lines = []
 
-    # Class header with bases
     bases = [_name_str(b) for b in node.bases]
     base_str = f"({', '.join(bases)})" if bases else ""
     lines.append(f"class {node.name}{base_str}:")
 
-    # Field annotations (dataclass-style)
     for item in node.body:
         if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
             ann = _annotation_str(item.annotation)
@@ -146,13 +142,11 @@ def _summarize_class(node: ast.ClassDef) -> list[str]:
             else:
                 lines.append(f"    {item.target.id}: {ann}")
 
-    # Method signatures
     for item in node.body:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             sig = _function_signature(item, indent=4)
             lines.append(f"{sig}: ...")
 
-    # If empty class
     if len(lines) == 1:
         lines.append("    ...")
 
@@ -160,39 +154,28 @@ def _summarize_class(node: ast.ClassDef) -> list[str]:
 
 
 def _function_signature(node: ast.FunctionDef | ast.AsyncFunctionDef, indent: int = 0) -> str:
-    """Extract function signature with type hints."""
+    """Return the signature of a function with its type annotations. Default values become ...."""
     prefix = " " * indent
     async_prefix = "async " if isinstance(node, ast.AsyncFunctionDef) else ""
 
-    # Parameters
-    params = []
     args = node.args
+    positional = [*args.posonlyargs, *args.args]
+    # The default values belong to the last positional parameters.
+    first_default = len(positional) - len(args.defaults)
+    params = [_parameter_str(arg, i >= first_default) for i, arg in enumerate(positional)]
+    if args.posonlyargs:
+        params.insert(len(args.posonlyargs), "/")
 
-    # Regular args
-    defaults_offset = len(args.args) - len(args.defaults)
-    for i, arg in enumerate(args.args):
-        p = arg.arg
-        if arg.annotation:
-            p += f": {_annotation_str(arg.annotation)}"
-        if i >= defaults_offset:
-            p += " = ..."
-        params.append(p)
-
-    # *args
     if args.vararg:
-        p = f"*{args.vararg.arg}"
-        if args.vararg.annotation:
-            p += f": {_annotation_str(args.vararg.annotation)}"
-        params.append(p)
+        params.append("*" + _parameter_str(args.vararg))
+    elif args.kwonlyargs:
+        params.append("*")
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        params.append(_parameter_str(arg, default is not None))
 
-    # **kwargs
     if args.kwarg:
-        p = f"**{args.kwarg.arg}"
-        if args.kwarg.annotation:
-            p += f": {_annotation_str(args.kwarg.annotation)}"
-        params.append(p)
+        params.append("**" + _parameter_str(args.kwarg))
 
-    # Return type
     ret = ""
     if node.returns:
         ret = f" -> {_annotation_str(node.returns)}"
@@ -200,8 +183,14 @@ def _function_signature(node: ast.FunctionDef | ast.AsyncFunctionDef, indent: in
     return f"{prefix}{async_prefix}def {node.name}({', '.join(params)}){ret}"
 
 
+def _parameter_str(arg: ast.arg, has_default: bool = False) -> str:
+    """Return a parameter with its annotation, followed by "= ..." if it has a default value."""
+    annotation = f": {_annotation_str(arg.annotation)}" if arg.annotation else ""
+    return f"{arg.arg}{annotation}{' = ...' if has_default else ''}"
+
+
 def _annotation_str(node: ast.expr) -> str:
-    """Convert AST annotation node to string."""
+    """Return the source text of an annotation, or "Any" if it cannot be created."""
     try:
         return ast.unparse(node)
     except Exception:
@@ -209,7 +198,7 @@ def _annotation_str(node: ast.expr) -> str:
 
 
 def _name_str(node: ast.expr) -> str:
-    """Convert AST name node to string."""
+    """Return the source text of a base class, or "?" if it cannot be created."""
     try:
         return ast.unparse(node)
     except Exception:
@@ -219,24 +208,24 @@ def _name_str(node: ast.expr) -> str:
 
 
 def _summarize_generic(code: str, file_path: str) -> str:
-    """Regex-based summary for non-Python files."""
+    """Return the names of the classes and functions in code of any language.
+
+    The outline contains at most ten import lines.
+    """
     lines = []
     name = Path(file_path).name if file_path else "file"
     line_count = len(code.splitlines())
     lines.append(f"# {name} ({line_count} lines)")
     lines.append("")
 
-    # Find function/method definitions
     func_pattern = re.compile(
         r"^[ \t]*(?:export\s+)?(?:async\s+)?(?:def|function|func|fn|pub fn|pub async fn)\s+(\w+)",
         re.MULTILINE,
     )
-    # Find class/struct/interface definitions
     class_pattern = re.compile(
         r"^[ \t]*(?:export\s+)?(?:class|struct|interface|type|enum)\s+(\w+)",
         re.MULTILINE,
     )
-    # Find import/use statements
     import_pattern = re.compile(
         r"^(?:import|from|use|require|include)\s+.+$",
         re.MULTILINE,
@@ -244,7 +233,7 @@ def _summarize_generic(code: str, file_path: str) -> str:
 
     imports = import_pattern.findall(code)
     if imports:
-        for imp in imports[:10]:  # cap at 10
+        for imp in imports[:10]:
             lines.append(imp.strip())
         if len(imports) > 10:
             lines.append(f"# ... and {len(imports) - 10} more imports")

@@ -1,8 +1,8 @@
-"""Tests for the schema compactor (levels L0 to L3) and the validator of tool arguments."""
+"""Compaction of tool schemas at the levels L0 to L3, and validation of tool arguments."""
 
 from __future__ import annotations
 
-import time
+import timeit
 
 from src.proxy.schema_compressor import (
     SchemaCompressor,
@@ -109,10 +109,10 @@ class TestL3AdaptivePinned:
         assert "bash" in names_turn0
         assert "search_tools" in names_turn0
 
-        # Unlock two tail tools across subsequent turns
+        # Unlocked tools are added at the end, so the prefix keeps its hash.
         assert comp.unlock_tool("extra_tool_10") is True
         assert comp.unlock_tool("extra_tool_12") is True
-        assert comp.unlock_tool("extra_tool_10") is False  # idempotent
+        assert comp.unlock_tool("extra_tool_10") is False  # Unlocking a tool twice has no effect.
 
         turn2 = comp.get_tools()
         assert comp.prefix_sha256 == sha_turn0
@@ -177,14 +177,20 @@ class TestPreBindingValidator:
             "required": ["text"],
         }
         evil_input = {"text": "a" * 5000 + "!"}
-        t0 = time.perf_counter()
         res = validate_tool_arguments("evil", evil_input, evil_schema)
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        # The shortest time counts, because other processes can delay a single run.
+        seconds = min(
+            timeit.repeat(
+                lambda: validate_tool_arguments("evil", evil_input, evil_schema),
+                number=1,
+                repeat=10,
+            )
+        )
         assert res["valid"] is True
-        assert elapsed_ms < 0.5
+        assert seconds * 1000 < 0.5
 
     def test_depth_gt_16_fails_closed(self) -> None:
-        # Build nested object schema and payload of depth 18 (> 16)
+        # Schema and arguments have a depth of 18. The limit is 16.
         schema: dict = {"type": "object", "properties": {"v": {"type": "integer"}}}
         payload: dict = {"v": 1}
         for _ in range(17):
@@ -202,12 +208,16 @@ class TestPreBindingValidator:
             "required": ["items"],
         }
         payload = {"items": list(range(300_000))}
-        t0 = time.perf_counter()
         res = validate_tool_arguments("huge_arr", payload, schema)
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        # The shortest time counts, because other processes can delay a single run.
+        seconds = min(
+            timeit.repeat(
+                lambda: validate_tool_arguments("huge_arr", payload, schema), number=1, repeat=10
+            )
+        )
         assert res["valid"] is False
         assert any("maxItems" in e for e in res["errors"])
-        assert elapsed_ms < 5.0
+        assert seconds * 1000 < 5.0
 
     def test_node_budget_exceeded_fails_closed(self) -> None:
         schema = {

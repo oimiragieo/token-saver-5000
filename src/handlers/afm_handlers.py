@@ -12,7 +12,7 @@ from weakref import WeakKeyDictionary
 
 from ..account_registry import registry_account
 from ..afm import FocusManager
-from ..types import HandlerContext  # TypedDict for handler context
+from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
 
@@ -79,28 +79,25 @@ def _afm_persistence_scope(context: HandlerContext, args: Dict[str, Any]):
 
 
 async def handle_afm_add_message(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_add_message tool call.
-
-    Adds a message to the dialogue history and classifies its importance as CRITICAL,
-    RELEVANT or TRIVIAL.
+    """Add a message to the dialogue history and classify its importance.
 
     Args:
-        context: Server context containing focus_manager
-        args: Tool arguments with 'role' and 'content'
+        context: Server context with the focus_manager
+        args: Tool arguments ``role`` and ``content``, and optionally ``tool_key``,
+            ``workspace_id`` and ``session_id``
 
     Returns:
-        Formatted confirmation message with dialogue stats
+        Text with the importance (CRITICAL, RELEVANT or TRIVIAL) and the size of the history
 
     Raises:
-        ValueError: If role is invalid
+        ValueError: If the role is invalid, the content is empty or the rate limit is exceeded
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
+            "Rate limit exceeded for AFM operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     role = args["role"]
@@ -143,28 +140,28 @@ Call afm_build_context(current_query, budget_tokens) to build a context from the
 
 
 async def handle_afm_build_context(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_build_context tool call.
+    """Build a context for a query within a token budget.
 
-    Builds a context for the query within the token budget. The similarity to the query, the age
-    and the importance of a message decide how much of it is included.
+    The uniqueness, the similarity to the query, the age and the importance of a message decide how
+    much of it is included.
 
     Args:
-        context: Server context containing focus_manager
-        args: Tool arguments with 'current_query', 'budget_tokens', and optional 'system_preamble'
+        context: Server context with the focus_manager
+        args: Tool arguments ``current_query``, ``budget_tokens`` and optionally
+            ``system_preamble``
 
     Returns:
-        Formatted context with packing statistics
+        Text with the packing statistics and the first 150 characters of each message
 
     Raises:
-        ValueError: If budget_tokens is invalid
+        ValueError: If ``budget_tokens`` is not positive or the rate limit is exceeded
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
+            "Rate limit exceeded for AFM operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     current_query = args["current_query"]
@@ -219,22 +216,13 @@ Paper: Adaptive Focus Memory (arXiv:2511.12712v1)
 
 
 async def handle_afm_get_stats(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_get_stats tool call.
-
-    Args:
-        context: Server context containing focus_manager
-        args: Tool arguments (unused)
-
-    Returns:
-        Report with the number of messages, the current turn and the counts per importance
-    """
+    """Report the number of messages, the current turn and the messages per importance level."""
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
+            "Rate limit exceeded for AFM operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     focus_manager = _get_focus_manager(context, args)
@@ -251,30 +239,19 @@ Importance Breakdown:
   RELEVANT:  {stats['importance_breakdown']['relevant']} messages
   TRIVIAL:   {stats['importance_breakdown']['trivial']} messages
 
-CRITICAL messages, such as allergies, are always preserved before RELEVANT and TRIVIAL ones.
-Only the latest message has a higher priority.
+CRITICAL messages, such as allergies, are always packed before RELEVANT and TRIVIAL messages.
+Only the latest message has a higher priority. Messages that do not fit the budget are dropped.
 """
 
 
 async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_clear_history tool call.
-
-    Deletes all messages and resets the turn counter.
-
-    Args:
-        context: Server context containing focus_manager
-        args: Tool arguments (unused)
-
-    Returns:
-        Confirmation message with previous state
-    """
+    """Delete all messages of the dialogue and reset the turn counter."""
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
+            "Rate limit exceeded for AFM operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     focus_manager = _get_focus_manager(context, args)
@@ -283,7 +260,7 @@ async def handle_afm_clear_history(context: HandlerContext, args: Dict[str, Any]
 
     focus_manager.clear_history()
 
-    logger.info(f"AFM: Cleared dialogue history ({prev_count} messages)")
+    logger.info(f"AFM: Deleted the dialogue history ({prev_count} messages)")
 
     return f"""
 AFM Dialogue History Cleared
@@ -301,25 +278,21 @@ Ready for new conversation
 
 
 async def handle_afm_export_history(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_export_history tool call.
-
-    Saves the messages and the turn counter under a session ID, so that the dialogue can be
-    restored later.
+    """Save the messages and the turn counter under a session ID.
 
     Args:
-        context: Server context containing focus_manager and persistence
-        args: Tool arguments with optional 'session_id'
+        context: Server context with the focus_manager and the persistence
+        args: Tool argument ``session_id`` (default: "default")
 
     Returns:
-        Export confirmation or error message
+        Confirmation with the saved sessions, or an error message
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
+            "Rate limit exceeded for AFM operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     session_id = args.get("session_id", "default")
@@ -371,29 +344,27 @@ Available sessions: {', '.join(available_sessions)}
 
 Could not save dialogue history to persistent storage.
 
-Check logs for details.
+Check the server log for the reason.
 """
 
 
 async def handle_afm_import_history(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle afm_import_history tool call.
-
-    Loads a saved dialogue. It replaces the current dialogue history.
+    """Load a saved dialogue and replace the current one with it.
 
     Args:
-        context: Server context containing focus_manager and persistence
-        args: Tool arguments with optional 'session_id'
+        context: Server context with the focus_manager and the persistence
+        args: Tool argument ``session_id`` (default: "default")
 
     Returns:
-        Import confirmation or error message
+        Confirmation, or an error message that lists the saved sessions. The current dialogue stays
+        unchanged when the import fails.
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
         raise ValueError(
-            "Rate limit exceeded for AFM operations. Please retry in a moment.\n"
-            "The RATE_LIMIT_COMPRESSION setting sets the number of operations per second."
+            "Rate limit exceeded for AFM operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
         )
 
     session_id = args.get("session_id", "default")
@@ -414,7 +385,7 @@ Session '{session_id}' not found.
 
 Available sessions: {', '.join(available_sessions) if available_sessions else '(none)'}
 
-Use afm_export_history() to save conversations first.
+Save a dialogue with afm_export_history() first.
 """
 
     try:
@@ -444,12 +415,12 @@ Use afm_export_history() to save conversations first.
 
 Session '{session_id}' contains invalid data: {str(e)}
 
-This may be due to:
-  - Corrupted export file
-  - Incompatible version
-  - Manual editing of export file
+Possible causes:
+  - The export file is damaged
+  - Another version of the server wrote the export file
+  - The export file was edited
 
-Try re-exporting from the source session.
+Export the dialogue again from the original session.
 """
 
     focus_manager.messages = data["messages"]

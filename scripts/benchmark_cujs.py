@@ -31,10 +31,6 @@ from scripts.benchmark_cuj_fixtures import (  # noqa: E402
     PYTEST_FIXTURE,
 )
 
-# ---------------------------------------------------------------------------
-# Data structures
-# ---------------------------------------------------------------------------
-
 CORPUS_CODE_DIR = str(Path(__file__).resolve().parent.parent / "benchmarks" / "corpus" / "code")
 CORPUS_LARGE_TXT = Path(__file__).resolve().parent.parent / "benchmarks" / "corpus" / "large.txt"
 
@@ -71,11 +67,6 @@ class CUJBaseline:
     summary: dict = field(default_factory=dict)
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _now_ms() -> float:
     return time.perf_counter() * 1000
 
@@ -91,17 +82,12 @@ def _savings_pct(original: int, compressed: int) -> float:
 
 
 def _count_tokens(text: str) -> int:
-    """Estimate token count: one token per four characters."""
+    """Estimate the number of tokens: one for each four characters."""
     return max(1, len(text) // 4)
 
 
-# ---------------------------------------------------------------------------
-# CUJ implementations
-# ---------------------------------------------------------------------------
-
-
 def run_cuj_1_solo_dev_codebase(verbose: bool = False) -> CUJResult:
-    """CUJ 1: Search and compress a codebase"""
+    """CUJ 1: Search and compress a codebase."""
     result = CUJResult(
         journey_id=1,
         name="Codebase search and compression",
@@ -172,7 +158,7 @@ def run_cuj_1_solo_dev_codebase(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_2_long_document(verbose: bool = False) -> CUJResult:
-    """CUJ 2: Compress a long document"""
+    """CUJ 2: Compress a long document."""
     result = CUJResult(
         journey_id=2,
         name="Long document compression",
@@ -236,7 +222,7 @@ def run_cuj_2_long_document(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
-    """CUJ 3: Filter command output"""
+    """CUJ 3: Filter command output."""
     result = CUJResult(
         journey_id=3,
         name="Command output filtering",
@@ -305,7 +291,7 @@ def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
-    """CUJ 4: Compare context strategies for a question about code"""
+    """CUJ 4: Compare context strategies for a question about code."""
     result = CUJResult(
         journey_id=4,
         name="Question about a codebase",
@@ -387,7 +373,7 @@ def run_cuj_4_query_focused_search(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
-    """CUJ 5: Recover a session after compaction"""
+    """CUJ 5: Recover a session after compaction."""
     result = CUJResult(
         journey_id=5,
         invented_input=True,
@@ -489,7 +475,7 @@ def run_cuj_5_session_recovery(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_6_savings_report(verbose: bool = False) -> CUJResult:
-    """CUJ 6: Report the savings of a session"""
+    """CUJ 6: Report the savings of a session."""
     result = CUJResult(
         journey_id=6,
         invented_input=True,
@@ -621,7 +607,7 @@ _SCHEMA_TOOLS_FIXTURE = [
 
 
 def run_cuj_7_schema_compression(verbose: bool = False) -> CUJResult:
-    """CUJ 7: Replace tool schemas with meta-tools"""
+    """CUJ 7: Replace tool schemas with meta-tools."""
     result = CUJResult(
         journey_id=7,
         name="Tool schema compression",
@@ -680,7 +666,7 @@ def run_cuj_7_schema_compression(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_8_code_compression(verbose: bool = False) -> CUJResult:
-    """CUJ 8: Compress Python source files"""
+    """CUJ 8: Compress Python source files."""
     result = CUJResult(
         journey_id=8,
         name="Source file compression",
@@ -742,7 +728,7 @@ def run_cuj_8_code_compression(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
-    """CUJ 9: Fit a dialogue into a token budget (AFM)"""
+    """CUJ 9: Fit a dialogue into a token budget (AFM)."""
     result = CUJResult(
         journey_id=9,
         name="Dialogue memory",
@@ -887,7 +873,7 @@ def run_cuj_9_dialogue_memory(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
-    """CUJ 10: Monitor token budgets"""
+    """CUJ 10: Monitor token budgets."""
     result = CUJResult(
         journey_id=10,
         invented_input=True,
@@ -970,7 +956,7 @@ def run_cuj_10_budget_governance(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_11_tee_recovery(verbose: bool = False) -> CUJResult:
-    """CUJ 11: Recover filtered command output"""
+    """CUJ 11: Recover filtered command output."""
     result = CUJResult(
         journey_id=11,
         name="Original output recovery",
@@ -1059,7 +1045,7 @@ def run_cuj_11_tee_recovery(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
-    """CUJ 12: Export team statistics"""
+    """CUJ 12: Export team statistics."""
     result = CUJResult(
         journey_id=12,
         invented_input=True,
@@ -1148,7 +1134,7 @@ def run_cuj_12_team_dashboard(verbose: bool = False) -> CUJResult:
 
 
 def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
-    """CUJ 13: Compile and search team knowledge"""
+    """CUJ 13: Compile and search team knowledge."""
     result = CUJResult(
         journey_id=13,
         name="Knowledge compilation",
@@ -1168,7 +1154,7 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
         MemoryAPI.reset_singleton()
         api = MemoryAPI()
 
-        # -- Step 1: Ingest transcripts ----------------------------------------
+        # Step 1: Ingest transcripts
         transcripts = [
             (
                 "We decided to use PostgreSQL over MongoDB for ACID compliance. "
@@ -1211,7 +1197,7 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
         )
         result.steps.append(step1)
 
-        # -- Step 2: Compile knowledge -----------------------------------------
+        # Step 2: Compile knowledge
         t0 = _now_ms()
         compiler = KnowledgeCompiler()
         compilation = compiler.compile_from_api(memory_api=api)
@@ -1236,7 +1222,7 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
         )
         result.steps.append(step2)
 
-        # -- Step 3: Lint knowledge --------------------------------------------
+        # Step 3: Lint knowledge
         t0 = _now_ms()
         linter = KnowledgeLinter(stale_days=30)
         lint_report = linter.lint_from_api(memory_api=api)
@@ -1257,7 +1243,7 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
         )
         result.steps.append(step3)
 
-        # -- Step 4: Index-first search ----------------------------------------
+        # Step 4: Index-first search
         t0 = _now_ms()
         search_result = compiler.compile_from_api(memory_api=api)
         query = "decided"
@@ -1282,7 +1268,7 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
         )
         result.steps.append(step4)
 
-        # -- Totals ------------------------------------------------------------
+        # Totals
         result.total_input_tokens = total_input
         result.total_output_tokens = index_tokens
         result.total_savings_pct = _savings_pct(total_input, index_tokens)
@@ -1309,10 +1295,6 @@ def run_cuj_13_knowledge_compilation(verbose: bool = False) -> CUJResult:
 
     return result
 
-
-# ---------------------------------------------------------------------------
-# Orchestration
-# ---------------------------------------------------------------------------
 
 ALL_CUJS = [
     run_cuj_1_solo_dev_codebase,
@@ -1344,7 +1326,6 @@ def run_all_cujs(verbose: bool = False, journey_filter: int | None = None) -> CU
         result = fn(verbose=verbose)
         baseline.journeys.append(result)
 
-    # Build summary
     measured = [j for j in baseline.journeys if not j.invented_input]
     total_in = sum(j.total_input_tokens for j in measured)
     total_out = sum(j.total_output_tokens for j in measured)
@@ -1360,10 +1341,6 @@ def run_all_cujs(verbose: bool = False, journey_filter: int | None = None) -> CU
 
     return baseline
 
-
-# ---------------------------------------------------------------------------
-# Display
-# ---------------------------------------------------------------------------
 
 _ROW_FMT = "{:<3}  {:<36}  {:>12}  {:>13}  {:>7}  {:>6}"
 _SEPARATOR = (
@@ -1405,22 +1382,17 @@ def _print_table(baseline: CUJBaseline) -> None:
     print(f"Total: {total_in:,} input tokens, {total_out:,} output tokens, {pct:.1f}% saved")
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Run the critical user journeys and report token counts"
     )
-    parser.add_argument("--verbose", action="store_true", help="Print step-level details")
+    parser.add_argument("--verbose", action="store_true", help="Print the details of each step")
     parser.add_argument(
         "--journey",
         type=int,
         choices=range(1, len(ALL_CUJS) + 1),
         metavar="N",
-        help=f"Run only journey N (1-{len(ALL_CUJS)})",
+        help=f"Run journey N only (1 to {len(ALL_CUJS)})",
     )
     parser.add_argument(
         "--output",

@@ -1,7 +1,6 @@
-"""Team dashboard data export.
+"""Export of the savings of several team members as JSON, CSV or Prometheus metrics.
 
-Aggregates savings data across sessions and exports in
-JSON, CSV, and Prometheus formats for team dashboards.
+The caller passes the numbers of each member. This module does not read them from the sessions.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from .data_dir import data_path
 
 @dataclass
 class TeamMemberStats:
-    """Aggregated stats for one team member or session."""
+    """Token counts of one team member."""
 
     user_id: str
     sessions: int = 0
@@ -50,7 +49,7 @@ class TeamMemberStats:
 
 @dataclass
 class TeamReport:
-    """Aggregated team savings report."""
+    """Token counts of each member and of the whole team."""
 
     members: List[TeamMemberStats] = field(default_factory=list)
     total_original_tokens: int = 0
@@ -81,7 +80,7 @@ class TeamReport:
 
 
 class TeamExporter:
-    """Aggregates and exports team savings data."""
+    """Add up the token counts of team members and export them."""
 
     def __init__(self, data_dir: Optional[str] = None):
         self._data_dir = Path(data_dir) if data_dir else data_path()
@@ -95,7 +94,7 @@ class TeamExporter:
         compressed_tokens: int = 0,
         operations: int = 0,
     ) -> None:
-        """Add or accumulate stats for a team member."""
+        """Add the numbers to those of the member, who is created on the first call."""
         if user_id not in self._members:
             self._members[user_id] = TeamMemberStats(user_id=user_id)
         member = self._members[user_id]
@@ -105,7 +104,7 @@ class TeamExporter:
         member.total_operations += operations
 
     def build_report(self) -> TeamReport:
-        """Build a team report from accumulated stats."""
+        """Return the totals and the members, largest savings first."""
         members = sorted(self._members.values(), key=lambda m: m.tokens_saved, reverse=True)
         report = TeamReport(
             members=members,
@@ -117,12 +116,12 @@ class TeamExporter:
         return report
 
     def export_json(self, report: Optional[TeamReport] = None) -> str:
-        """Export report as JSON."""
+        """Return the report, or a new one, as JSON."""
         report = report or self.build_report()
         return json.dumps(report.to_dict(), indent=2)
 
     def export_csv(self, report: Optional[TeamReport] = None) -> str:
-        """Export report as CSV."""
+        """Return the report, or a new one, as CSV. The last row contains the totals."""
         report = report or self.build_report()
         output = io.StringIO()
         writer = csv.writer(output)
@@ -149,7 +148,6 @@ class TeamExporter:
                     member.total_operations,
                 ]
             )
-        # Summary row
         writer.writerow(
             [
                 "TOTAL",
@@ -164,7 +162,7 @@ class TeamExporter:
         return output.getvalue()
 
     def export_prometheus(self, report: Optional[TeamReport] = None) -> str:
-        """Export report in Prometheus text exposition format."""
+        """Return the report, or a new one, in the text format of Prometheus."""
         report = report or self.build_report()
         lines = [
             "# HELP gotcontext_tokens_original_total Total original tokens before compression",

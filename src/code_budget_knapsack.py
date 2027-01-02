@@ -1,4 +1,8 @@
-"""LongCodeZip two-stage adaptive code compression via exact 0/1 knapsack."""
+"""Select the parts of a source file that are worth the most within a token budget.
+
+The code is split into blocks along its syntax tree, and an exact 0/1 knapsack solver selects the
+blocks. LongCodeZip describes the method.
+"""
 
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ def _get_estimator() -> TokenEstimator:
 
 
 def estimate_code_tokens(code: str) -> int:
-    """Estimate token cost for a code block (at least 1 token for non-empty code)."""
+    """Return the number of tokens of a code block, which is 0 only for blank code."""
     if not code or not code.strip():
         return 0
     return max(1, _get_estimator().count_tokens(code))
@@ -51,7 +55,7 @@ _DEFAULT_TOKEN_ESTIMATOR_COUNT_TOKENS = TokenEstimator.count_tokens
 
 @dataclass(frozen=True)
 class CodeBlockItem:
-    """A single AST-partitioned code block candidate for knapsack selection."""
+    """A block of code with its token count and its score."""
 
     block_id: str
     kind: str
@@ -65,7 +69,7 @@ class CodeBlockItem:
 
 @dataclass(frozen=True)
 class KnapsackResult:
-    """Result of exact 0/1 knapsack block selection."""
+    """Selected blocks in source order and the code that they form."""
 
     selected_blocks: List[CodeBlockItem]
     total_tokens: int
@@ -75,11 +79,13 @@ class KnapsackResult:
 
 
 def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> KnapsackResult:
-    """Solve exact 0/1 knapsack over code blocks for a given token budget.
+    """Return the blocks with the highest total score that fit into the token budget.
 
-    Guarantees ``total_tokens <= max(0, budget_tokens)`` and exact maximum
-    ``total_value`` among all feasible subsets. Zero-cost items with positive
-    ``importance_score`` are included whenever ``budget_tokens >= 0``.
+    Blocks without a positive score are never selected. A negative budget selects nothing.
+
+    Raises:
+        ValueError: If a token cost is negative, or if the number of blocks multiplied by the budget
+            exceeds ``_MAX_DP_CELLS``
     """
     if budget_tokens < 0 or not items:
         return KnapsackResult(
@@ -114,8 +120,8 @@ def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> 
             dp_cells = n_pos * (budget_tokens + 1)
             if dp_cells > _MAX_DP_CELLS:
                 raise ValueError(
-                    f"Knapsack DP grid ({n_pos} items x {budget_tokens + 1} budget) "
-                    f"exceeds safety cap of {_MAX_DP_CELLS} cells"
+                    f"{n_pos} blocks with a budget of {budget_tokens + 1} tokens exceed the limit "
+                    f"of {_MAX_DP_CELLS} table cells. Reduce budget_tokens."
                 )
             dp = np.zeros(budget_tokens + 1, dtype=np.float64)
             take = np.zeros((n_pos, budget_tokens + 1), dtype=np.bool_)
@@ -274,20 +280,46 @@ def _finalize_blocks(
     return blocks
 
 
+def _first_line(node: ast.stmt) -> int:
+    """Return the first line of a statement including its decorators."""
+    decorators = getattr(node, "decorator_list", [])
+    return min([node.lineno, *(decorator.lineno for decorator in decorators)])
+
+
+def _collect_signature(
+    pending: List[tuple[str, str, int, int, str, ast.AST | None]],
+    lines: List[str],
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    qualname: str,
+) -> bool:
+    """Add the decorators and the signature, and return whether the body starts on a later line.
+
+    If the body starts on the last line of the signature, the block contains the whole definition.
+    """
+    body_start = _first_line(node.body[0])
+    body_is_separate = body_start > node.lineno and not _shares_line_with_signature(lines, node)
+    end = body_start - 1 if body_is_separate else node.end_lineno or node.lineno
+    _collect_block(pending, lines, "signature", qualname, _first_line(node), end, None)
+    return body_is_separate
+
+
+def _shares_line_with_signature(
+    lines: List[str], node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+) -> bool:
+    """Return whether code of the signature stands before the first statement of the body."""
+    first = node.body[0]
+    line = lines[_first_line(first) - 1].encode("utf-8")
+    return _first_line(first) == first.lineno and bool(line[: first.col_offset].strip())
+
+
 def _partition_function(
     pending: List[tuple[str, str, int, int, str, ast.AST | None]],
     lines: List[str],
     fn_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
 ) -> None:
-    fn_start = fn_node.lineno
-    if fn_node.body:
-        first_body_line = fn_node.body[0].lineno
-        sig_end = max(fn_start, first_body_line - 1)
-    else:
-        sig_end = fn_node.end_lineno or fn_start
-
-    _collect_block(pending, lines, "signature", qualname, fn_start, sig_end, None)
+    if not _collect_signature(pending, lines, fn_node, qualname):
+        return
 
     for stmt in fn_node.body:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -300,7 +332,12 @@ def _partition_function(
 
 
 def partition_ast_blocks(source_code: str, query: str = "") -> List[CodeBlockItem]:
-    """Partition Python source code into scored AST blocks for knapsack selection."""
+    """Split Python code into blocks and score them.
+
+    A block is the first lines of a function or class up to its body, or one statement. Statements
+    get a higher score if they contain words of the query. Code that cannot be parsed is split into
+    blocks of 10 lines.
+    """
     if not source_code or not source_code.strip():
         return []
 
@@ -321,12 +358,8 @@ def partition_ast_blocks(source_code: str, query: str = "") -> List[CodeBlockIte
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             _partition_function(pending, lines, stmt, stmt.name)
         elif isinstance(stmt, ast.ClassDef):
-            cls_start = stmt.lineno
-            if stmt.body:
-                cls_sig_end = max(cls_start, stmt.body[0].lineno - 1)
-            else:
-                cls_sig_end = stmt.end_lineno or cls_start
-            _collect_block(pending, lines, "signature", stmt.name, cls_start, cls_sig_end, None)
+            if not _collect_signature(pending, lines, stmt, stmt.name):
+                continue
             for member in stmt.body:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     _partition_function(pending, lines, member, f"{stmt.name}.{member.name}")
@@ -349,7 +382,11 @@ def compress_code_with_knapsack(
     budget_tokens: int,
     query: str = "",
 ) -> KnapsackResult:
-    """Two-stage LongCodeZip compression: AST block partitioning + exact 0/1 knapsack."""
+    """Return the most valuable blocks of Python code within a token budget.
+
+    Line breaks between blocks can add tokens. Blocks with the lowest score are then removed until
+    the joined code fits.
+    """
     blocks = partition_ast_blocks(source_code, query=query)
     result = solve_knapsack_exact(blocks, budget_tokens)
     selected = list(result.selected_blocks)

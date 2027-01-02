@@ -20,8 +20,8 @@ def _bare() -> SemanticCompressor:
 def test_rerank_pool_reorders_by_injected_scorer():
     svc = _bare()
     svc.chunks = {"n1": _Chunk("doc about apples"), "n2": _Chunk("doc about oranges")}
-    ranked = [("n1", 0.8), ("n2", 0.5)]  # retrieval order: n1 above n2
-    # Mock cross-encoder scores n2 higher -> n2 must be promoted to the top.
+    ranked = [("n1", 0.8), ("n2", 0.5)]
+    # The scorer prefers n2, which retrieval ranked second.
     svc._rerank_scorer = lambda query, docs: [0.1, 0.9]
     out = svc._rerank_pool("q", ranked)
     assert [nid for nid, _ in out] == ["n2", "n1"]
@@ -36,7 +36,7 @@ def test_rerank_pool_is_fail_safe_on_scorer_error():
         raise RuntimeError("model unavailable")
 
     svc._rerank_scorer = _boom
-    # Must fall back to the input retrieval order, never raise.
+    # The order of the retrieval is kept when the scorer fails.
     assert svc._rerank_pool("q", ranked) == ranked
 
 
@@ -44,6 +44,6 @@ def test_rerank_pool_single_candidate_is_noop():
     svc = _bare()
     svc.chunks = {"n1": _Chunk("only")}
     ranked = [("n1", 0.9)]
-    # <2 candidates -> rerank_candidates short-circuits; scorer never called.
+    # A single candidate is not reranked, so the scorer is not called.
     svc._rerank_scorer = lambda q, d: [0.0]
     assert svc._rerank_pool("q", ranked) == ranked

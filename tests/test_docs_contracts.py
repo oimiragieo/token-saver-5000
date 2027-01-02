@@ -1,4 +1,4 @@
-"""Documentation and help-surface contract tests for launch readiness."""
+"""The documentation and the tool help must match the registered tools."""
 
 import json
 import runpy

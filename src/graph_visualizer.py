@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class VisualizationConfig:
-    """Options of the visualization."""
+    """Options of the visualization. ``max_nodes`` keeps the nodes with the highest importance."""
 
     max_nodes: int = 50
     min_importance: float = 0.0
@@ -20,13 +20,10 @@ class VisualizationConfig:
 
 
 class GraphVisualizer:
-    """
-    Render and export the graphs of a compressor.
-    """
+    """Render and export the graphs of a compressor."""
 
     def __init__(self, compressor):
-        """
-        Create a visualizer.
+        """Create a visualizer.
 
         Args:
             compressor: SemanticCompressor instance with graphs and chunks
@@ -35,24 +32,24 @@ class GraphVisualizer:
         self.config = VisualizationConfig()
 
     def render_ascii(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
-        """
-        Return the most important nodes and their edges as text.
+        """Return the most important nodes and their edges as text.
 
-        Args:
-            file_id: Document ID to visualize
-            config: Optional visualization configuration
+        At most 20 edges are listed. They belong to the ten most important nodes.
 
         Example:
             ```
             Semantic Graph: paper (10 nodes, 15 edges)
 
             Top Nodes by Importance:
-            * paper_n0 [0.18] "Quantum computing uses qubits..."
-            * paper_n3 [0.14] "Superposition enables parallel..."
+              paper_n0 [0.18] "Quantum computing uses qubits..."
+              paper_n3 [0.14] "Superposition enables parallel..."
 
             Edge Connections (top nodes):
               n0 --[0.82]--> n3
             ```
+
+        Raises:
+            ValueError: If the document has no graph
         """
         config = config or self.config
 
@@ -87,32 +84,25 @@ class GraphVisualizer:
         lines.append("\nEdge Connections (top nodes):")
         top_node_ids = {node_id for node_id, _ in top_nodes[:10]}
 
-        edge_count = 0
-        for u, v, data in graph.edges(data=True):
-            if u in top_node_ids or v in top_node_ids:
-                weight = data.get("weight", 0.0)
-                u_short = u.split("_")[-1]  # The "n0" of "paper_n0"
-                v_short = v.split("_")[-1]
+        top_edges = list(graph.edges(top_node_ids, data=True))
+        for u, v, data in top_edges[:20]:
+            weight = data.get("weight", 0.0)
+            u_short = u.split("_")[-1]  # The "n0" of "paper_n0"
+            v_short = v.split("_")[-1]
 
-                if config.show_edge_weights:
-                    lines.append(f"  {u_short} --[{weight:.2f}]--> {v_short}")
-                else:
-                    lines.append(f"  {u_short} --> {v_short}")
-
-                edge_count += 1
-                if edge_count >= 20:
-                    lines.append(f"  ... ({len(graph.edges) - 20} more edges)")
-                    break
+            if config.show_edge_weights:
+                lines.append(f"  {u_short} --[{weight:.2f}]--> {v_short}")
+            else:
+                lines.append(f"  {u_short} --> {v_short}")
+        if len(top_edges) > 20:
+            lines.append(f"  ... ({len(top_edges) - 20} more edges)")
 
         return "\n".join(lines)
 
     def export_json(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
-        """
-        Return the graph as JSON.
+        """Return the graph as JSON.
 
-        Args:
-            file_id: Document ID to export
-            config: Optional visualization configuration
+        The statistics describe the exported nodes and edges, not the whole graph.
 
         Example:
             ```json
@@ -206,12 +196,7 @@ class GraphVisualizer:
         return json.dumps(result, indent=2)
 
     def export_graphml(self, file_id: str, output_path: str) -> str:
-        """
-        Write the graph to a GraphML file, for example for Gephi or Cytoscape.
-
-        Args:
-            file_id: Document ID to export
-            output_path: Path of the file
+        """Write the graph to a GraphML file, for example for Gephi or Cytoscape.
 
         Returns:
             Message with the path and the size of the graph
@@ -245,16 +230,10 @@ class GraphVisualizer:
     def visualize_html(
         self, file_id: str, output_path: str, config: Optional[VisualizationConfig] = None
     ) -> str:
-        """
-        Write an interactive HTML page with the graph. This needs the pyvis package.
+        """Write an interactive HTML page with the graph. This needs the pyvis package.
 
         The color and size of a node show its importance, and the width of an edge shows the
         similarity.
-
-        Args:
-            file_id: Document ID to visualize
-            output_path: Path of the file
-            config: Optional visualization configuration
 
         Returns:
             Message with the path and the number of nodes
@@ -263,7 +242,7 @@ class GraphVisualizer:
             from pyvis.network import Network
         except ImportError:
             raise ImportError(
-                "pyvis is required for HTML visualization. Install with: pip install pyvis"
+                "pyvis is required for HTML visualization. Install it with: pip install pyvis"
             )
 
         config = config or self.config
@@ -317,12 +296,7 @@ class GraphVisualizer:
         return f"Generated interactive visualization: {output_path} ({len(node_ids)} nodes)"
 
     def explain_compression_decision(self, file_id: str, node_id: str) -> str:
-        """
-        Return whether a node is in the skeleton, with its importance and its neighbors.
-
-        Args:
-            file_id: Document ID
-            node_id: Node to explain
+        """Return whether a node is in the skeleton, with its importance and its neighbors.
 
         Example:
             ```

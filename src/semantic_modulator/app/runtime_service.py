@@ -1,10 +1,11 @@
-"""App-layer runtime execution service for MCP stdio serving."""
+"""Execution of the MCP server over standard input and output."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any, TypedDict
 
+from src.constants import DEFAULT_TEXT_MODEL
 from src.semantic_modulator.app.contract_validation import (
     contract_key_mismatch_message as _contract_key_mismatch_message,
     validate_contract_keys as _validate_contract_keys,
@@ -12,7 +13,7 @@ from src.semantic_modulator.app.contract_validation import (
 
 
 class RunRequest(TypedDict):
-    """Runtime service request envelope for stdio execution."""
+    """Arguments of ``RuntimeService.run``."""
 
     server: Any
     logger: Any
@@ -20,7 +21,7 @@ class RunRequest(TypedDict):
 
 
 class RuntimeService:
-    """Executes MCP server runtime loop and startup diagnostics."""
+    """Run the MCP server over standard input and output."""
 
     RUN_REQUEST_KEYS: frozenset[str] = frozenset(RunRequest.__annotations__.keys())
 
@@ -64,6 +65,7 @@ class RuntimeService:
         logger: Any,
         stdio_server_fn: Callable[[], Any],
     ) -> None:
+        """Log the start and serve requests until the client closes the connection."""
         request = cls.validate_run_request_map(
             {
                 "server": server,
@@ -79,9 +81,8 @@ class RuntimeService:
             logger.info(
                 "mcp_server_starting",
                 server_name="Semantic Modulator",
-                features=["Semantic Communication", "Fidelity-Preserving Encoding"],
-                model="all-MiniLM-L6-v2",
-                mode="Adaptive Semantic Fidelity",
+                model=DEFAULT_TEXT_MODEL,
+                mode="Semantic document compression",
             )
 
         async with stdio_server_fn() as (read_stream, write_stream):

@@ -35,8 +35,8 @@ gotcontext-proxy --dry-run -- gotcontext-mcp
 | `--upstream-cwd <directory>` | Directory of the proxy | Working directory of the upstream server |
 | `--env <NAME>` or `--env <NAME>=<value>` |  | Environment variable for the upstream server. Can be repeated. With the name only, the proxy copies the value from its own environment, which keeps a secret out of the process list |
 | `--timeout <seconds>` | `300` | Maximum time to wait for an upstream response. `0` removes the limit |
-| `--blacklist <names>` |  | Comma-separated tools to refuse. Has precedence over all other options |
-| `--whitelist <names>` |  | Comma-separated tools to allow. Every other tool is refused |
+| `--blocklist <names>` |  | Comma-separated tools to refuse. Has precedence over all other options |
+| `--allowlist <names>` |  | Comma-separated tools to allow. Every other tool is refused |
 | `--refiner-ratio <number>` | `1.0` | Share of words to keep in prose, above 0 and at most 1. See [results](#results) |
 | `--no-meta-tokens` |  | Disables the phrase dictionary |
 | `--schema-level <level>` |  | See [tool list](#tool-list) |
@@ -85,9 +85,11 @@ Modes that select tools save the most tokens when a server has many tools. They 
 
 ## Restrict tools
 
-`--blacklist` and `--whitelist` apply to every tool, including pinned tools, and to calls through `invoke_tool` and `internal_router`. Names are compared without case. A prefix before `:`, `.` or `/` is ignored, so `bash` also matches `local:bash`.
+`--blocklist` and `--allowlist` apply to every tool, including pinned tools, and to calls through `invoke_tool` and `internal_router`. Names are compared without case. A prefix before `:`, `.` or `/` is ignored, so `bash` also matches `local:bash`.
 
 The proxy checks the arguments of a call against the schema of the tool before it forwards the call.
+
+The former names `--blacklist` and `--whitelist` still work.
 
 These lists reduce what a model can call. They do not replace the access control of the upstream server.
 

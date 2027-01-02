@@ -46,8 +46,8 @@ def bm25_term_freq_with_stemming(term: str, doc: list[str]) -> int:
 _GATE_DIGIT_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z_]*\d[A-Za-z0-9_]*")
 _GATE_CAMELCASE_RE = re.compile(r"[a-z][A-Z]")
 
-# A phrase in double quotes, straight or typographic. Single quotes do not count, because they
-# cannot be told apart from the apostrophe in words such as "don't".
+# A phrase in double quotes, straight or typographic. Single quotes do not count, because the same
+# character is also an apostrophe.
 _GATE_QUOTED_PHRASE_RES = (
     re.compile(r'"[^"]*\w[^"]*"'),
     re.compile("“[^”]*\\w[^”]*”"),

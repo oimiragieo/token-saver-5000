@@ -1,8 +1,6 @@
-"""Dispatch MCP calls through the typed engine tool registry.
+"""Call the handler of an MCP tool.
 
-The registry owns the schema/handler join.  Keeping this module limited to
-profile checks, validation, logging, and invocation prevents a second router
-table from drifting away from ``setup_mcp_tools``.
+The handlers come from ``registry``, which also provides the schemas for ``setup_mcp_tools``.
 """
 
 import difflib
@@ -18,9 +16,13 @@ logger = get_logger("semantic-modulator")
 async def route_tool_call(
     name: str, args: dict[str, Any], context: dict[str, Any], tool_profile: str = "full"
 ) -> str:
-    """Validate and invoke one registered MCP tool."""
-    # ``registered_tool_names`` normalizes the profile before any lookup, so
-    # invalid profiles retain the old fail-fast behavior.
+    """Check the profile and the arguments of a tool call, and return the result of the handler.
+
+    Invalid arguments give a JSON object with ``validation_errors``.
+
+    Raises:
+        ValueError: If the profile or the tool is unknown, or the profile does not include the tool
+    """
     enabled_tools = registered_tool_names(tool_profile)
 
     try:
@@ -38,7 +40,6 @@ async def route_tool_call(
             "Set MCP_TOOL_PROFILE=full on the server to enable all tools."
         )
 
-    # Pre-execute input validation
     from ...validation_hooks import validate_tool_input
 
     validation_errors = validate_tool_input(name, args)

@@ -39,7 +39,7 @@ def _json_manager(path) -> PersistenceManager:
 
 
 def _write_0_11_0_document(manager: PersistenceManager, canonical_id: str) -> list:
-    """Write the three files that 0.11.0 wrote, named after the unhashed identifier."""
+    """Write the three files of version 0.11.0, which are named after the unhashed identifier."""
     node_id = f"{canonical_id}_n0"
     base = manager.documents_dir
     base.mkdir(parents=True, exist_ok=True)

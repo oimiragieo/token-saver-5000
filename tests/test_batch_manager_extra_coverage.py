@@ -1,4 +1,4 @@
-"""Additional tests for the batch manager."""
+"""Progress callbacks and unreadable files in the batch manager."""
 
 from unittest.mock import MagicMock, patch
 import pytest
@@ -31,7 +31,6 @@ class TestBatchManager:
             total=2,
             on_progress=lambda _: (_ for _ in ()).throw(RuntimeError("boom")),
         )
-        # Should not raise
         tracker.update(True, "doc1")
 
     @pytest.mark.asyncio
@@ -42,7 +41,7 @@ class TestBatchManager:
         compressor.ingest_text = MagicMock(return_value=MagicMock())
 
         results = await batch_ingest_from_files(compressor, [str(tmp_path / "nonexistent.txt")])
-        assert results == []  # empty list since no valid docs
+        assert results == []  # No file could be read.
 
     @pytest.mark.asyncio
     async def test_batch_ingest_from_files_read_error(self, tmp_path):

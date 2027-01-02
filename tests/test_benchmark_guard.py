@@ -1,4 +1,4 @@
-"""Tests for benchmark guard threshold checks."""
+"""Tests for the comparison of benchmark results with the thresholds."""
 
 import json
 import subprocess
@@ -175,7 +175,7 @@ def test_check_benchmark_guard_strict_case_set(tmp_path: Path):
         }
     }
     _write_json(thresholds, thresholds_payload)
-    # Missing c2, and has unexpected c3.
+    # The report lacks c2 and contains the unexpected case c3.
     report = {
         "avg_compression_ratio": 8.5,
         "avg_token_savings_pct": 88.0,
@@ -199,7 +199,5 @@ def test_check_benchmark_guard_strict_case_set(tmp_path: Path):
     ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == 1
-    assert (
-        "missing expected cases" in result.stderr.lower()
-        or "unexpected cases" in result.stderr.lower()
-    )
+    assert "cases missing from the report: c2" in result.stderr
+    assert "cases without a limit: c3" in result.stderr

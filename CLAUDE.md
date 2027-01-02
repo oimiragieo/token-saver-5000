@@ -26,7 +26,10 @@ python -m pip install -r requirements.txt -e .
 python -m pytest -o addopts= -q tests/test_mcp_routing.py tests/test_docs_contracts.py
 python -m black --check src tests scripts
 python -m ruff check src tests scripts
+python scripts/check_language.py
 ```
+
+The last command checks documentation, docstrings, comments and messages against the [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard).
 
 After changing modules or public symbols, run `python scripts/generate_claude_folder_guides.py`. Stage the relevant generated changes before running `python scripts/check_claude_folder_guides_sync.py`. The sync check regenerates the indexes and compares them with Git’s index.
 

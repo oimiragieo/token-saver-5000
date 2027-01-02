@@ -26,13 +26,13 @@ def test_account_mapping_two_level_bounds_and_lru_over_idle_accounts():
     with account("alice"):
         mapping["a1"] = 1
         mapping["a2"] = 2
-        mapping["a3"] = 3  # Evicts alice's oldest ("a1") only
+        mapping["a3"] = 3  # Evicts a1, the oldest entry of Alice.
 
     with account("bob"):
         mapping["b1"] = 10
         mapping["b2"] = 20
 
-    # Bob was never evicted by Alice; reading Alice refreshes Alice's LRU recency.
+    # Entries of Alice do not evict entries of Bob. This read makes Alice the most recent account.
     with account("alice"):
         assert dict(mapping) == {"a2": 2, "a3": 3}
         assert "a2" in mapping
@@ -49,7 +49,7 @@ def test_account_mapping_two_level_bounds_and_lru_over_idle_accounts():
         assert len(mapping) == 0
         assert list(mapping) == []
 
-    # Writing to a 3rd account evicts the least-recently-used account ("bob").
+    # A third account evicts the least recently used account, which is Bob.
     with account("carol"):
         mapping["c1"] = 100
 
@@ -88,7 +88,7 @@ def test_feeds_enforce_per_account_capacity_isolation_and_separate_unowned_names
         assert "alice-0" not in alice_feeds
         assert f"alice-{MAX_CONNECTOR_FEEDS + 49}" in alice_feeds
 
-    # Unowned and Bob namespaces remain completely intact.
+    # The entries without an account and those of Bob are unchanged.
     assert registry.get_feed("same")["metadata"]["owner"] is None
     with account("bob"):
         assert registry.get_feed("same")["metadata"]["owner"] == "bob"
@@ -159,7 +159,7 @@ def test_prompt_validation_failures_consume_zero_capacity():
     default_name = registry.list_templates()[0]["name"]
 
     with account("alice"):
-        with pytest.raises(ValueError, match="At least one field must change"):
+        with pytest.raises(ValueError, match="Specify at least one of"):
             registry.update_template(default_name)
         assert len(registry._templates) == 0
 
@@ -167,8 +167,7 @@ def test_prompt_validation_failures_consume_zero_capacity():
             registry.deploy_version(default_name, 999, "production")
         assert len(registry._templates) == 0
 
-        # Stable prefix mismatch rejection on a default template with an existing label
-        # must also validate before copy-on-write if it fails.
+        # Version 2 changes the stable prefix, so it cannot take the label of version 1.
         registry.update_template(default_name, system_prompt="changed system prefix")
         assert len(registry._templates) == 1
         with pytest.raises(ValueError, match="stable prompt prefix"):
@@ -176,7 +175,7 @@ def test_prompt_validation_failures_consume_zero_capacity():
 
     with account("bob"):
         # A rejected update of a default template does not create a copy for the account.
-        with pytest.raises(ValueError, match="At least one field must change"):
+        with pytest.raises(ValueError, match="Specify at least one of"):
             registry.update_template(default_name)
         assert len(registry._templates) == 0
 

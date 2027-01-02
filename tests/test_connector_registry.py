@@ -1,4 +1,4 @@
-"""Tests for connector registry and managed feeds."""
+"""Tests for the connector registry and the state of its feeds."""
 
 from src.connector_registry import ConnectorRegistry
 

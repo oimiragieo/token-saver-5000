@@ -77,13 +77,13 @@ Shortens the tool descriptions in an MCP ``tools/list`` response.
 
 #### `compression_handlers.py`
 
-Compression MCP handlers (re-export facade).
+Handlers of the compression tools, imported from the modules that define them.
 
 _No top-level classes or functions._
 
 #### `compression_handlers_code_flow.py`
 
-Compression handlers for codebase search, budget knapsack, and code-flow delta verification.
+Handlers that select and compress the files of a code base and compare two code versions.
 
 | Kind | Name |
 |------|------|
@@ -154,7 +154,7 @@ Handlers for batches, directories and code search, and for optional analysis too
 
 #### `compression_handlers_fidelity.py`
 
-Handler for the recommend_fidelity tool.
+Handler of the recommend_fidelity tool.
 
 | Kind | Name |
 |------|------|
@@ -346,7 +346,7 @@ _No top-level classes or functions._
 
 #### `ingest_state.py`
 
-The state every ingest leaves behind, however the document arrived.
+Steps that every ingestion tool runs before and after the compression of a document.
 
 | Kind | Name |
 |------|------|
@@ -363,7 +363,7 @@ The state every ingest leaves behind, however the document arrived.
 
 #### `ingest_tracking.py`
 
-Records that an ingestion leaves behind: savings, metrics, access times and facts.
+Record the savings, metrics, access time and facts of an ingestion.
 
 | Kind | Name |
 |------|------|
@@ -398,7 +398,7 @@ Handlers for the tools that store, search, compile and check memories.
 
 #### `model_handlers.py`
 
-Handlers for model recommendations and cache telemetry.
+Handlers for provider profiles, cost estimates and prompt cache telemetry.
 
 | Kind | Name |
 |------|------|

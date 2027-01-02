@@ -1,4 +1,4 @@
-"""Additional tests for the adaptive rate allocator."""
+"""Selection of the ratio and the levels of the multi-level encoder."""
 
 from unittest.mock import MagicMock
 import numpy as np
@@ -30,10 +30,7 @@ class TestAdaptiveRateAllocator:
 
 
 class TestAdaptiveRateAllocator_boost4b:
-    """Cover adaptive rate allocator and multi-level encoder."""
-
     def test_context_window_adapter_no_graph(self):
-        """File not found."""
         from src.adaptive_rate_allocator import ContextWindowAdapter
 
         compressor = MagicMock()
@@ -43,7 +40,6 @@ class TestAdaptiveRateAllocator_boost4b:
             adapter.adapt_to_context_window("missing", 1000, 5000)
 
     def test_multilevel_encoder_include_auxiliary(self):
-        """Include auxiliary and detail nodes."""
         from src.adaptive_rate_allocator import MultiLevelSemanticEncoder
 
         compressor = MagicMock()
@@ -65,7 +61,6 @@ class TestAdaptiveRateAllocator_boost4b:
         assert "detail" in levels
 
     def test_generate_adaptive_skeleton_all_levels(self):
-        """All levels included."""
         from src.adaptive_rate_allocator import MultiLevelSemanticEncoder
 
         compressor = MagicMock()

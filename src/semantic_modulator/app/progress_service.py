@@ -1,4 +1,4 @@
-"""Renders progress bars as text."""
+"""Progress bars as text."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class ProgressRequest(TypedDict):
 
 
 class ProgressRenderService:
-    """Renders progress bars as text."""
+    """Create progress bars as text."""
 
     PROGRESS_REQUEST_KEYS: frozenset[str] = frozenset(ProgressRequest.__annotations__.keys())
 
@@ -56,6 +56,7 @@ class ProgressRenderService:
 
     @classmethod
     def create_progress_bar(cls, percentage: float, width: int = 40) -> str:
+        """Return a bar with a status label: OK below 80%, WARN from 80% and CRIT from 100%."""
         request = cls.validate_progress_request_map({"percentage": percentage, "width": width})
         percentage = request["percentage"]
         width = request["width"]

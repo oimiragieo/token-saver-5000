@@ -1,4 +1,4 @@
-"""Contracts for per-folder claude.md guides (determinism, line endings)."""
+"""The generated claude.md indexes use LF line endings."""
 
 from pathlib import Path
 
@@ -19,7 +19,7 @@ def _iter_claude_guides() -> list[Path]:
 
 
 def test_claude_folder_guides_have_no_crlf():
-    """Guides must be LF-only so Windows devs and Linux CI agree (see generate_claude_folder_guides)."""
+    """The line endings must not depend on the platform that generated the indexes."""
     for path in _iter_claude_guides():
         data = path.read_bytes()
         assert b"\r\n" not in data, (

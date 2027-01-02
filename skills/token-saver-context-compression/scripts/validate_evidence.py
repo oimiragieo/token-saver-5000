@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate evidence sufficiency for a query against compressed context."""
+"""Check whether a compressed text contains sufficient evidence for a question."""
 
 from __future__ import annotations
 
@@ -13,37 +13,52 @@ from _runtime import read_text_or_adapted_input
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Check evidence sufficiency for a query.")
-    parser.add_argument("--text", type=str, default="", help="Inline text input.")
-    parser.add_argument("--file", type=Path, help="Path to UTF-8 text file.")
-    parser.add_argument("--json", type=str, default="", help="Inline JSON input to adapt.")
-    parser.add_argument("--json-file", type=Path, help="Path to JSON input to adapt.")
+    parser = argparse.ArgumentParser(
+        description="Check whether a compressed text contains sufficient evidence for a question."
+    )
+    parser.add_argument("--text", type=str, default="", help="Text to process")
+    parser.add_argument("--file", type=Path, help="UTF-8 text file to process")
+    parser.add_argument("--json", type=str, default="", help="JSON payload to process")
+    parser.add_argument("--json-file", type=Path, help="File with a JSON payload to process")
     parser.add_argument(
         "--input-adapter",
         choices=["raw_json", "langchain_json", "llamaindex_json", "auto"],
         default="raw_json",
-        help="Adapter used when --json/--json-file is provided.",
+        help="Format of the JSON payload",
     )
     parser.add_argument(
-        "--file-id", type=str, default="skill_evidence_doc", help="Document identifier."
+        "--file-id",
+        type=str,
+        default="skill_evidence_doc",
+        help="Identifier of the document in the result",
     )
-    parser.add_argument("--query", type=str, required=True, help="Query to validate.")
-    parser.add_argument("--top-k", type=int, default=5, help="Evidence top-k segment count.")
-    parser.add_argument("--min-similarity", type=float, default=0.35, help="Sufficiency threshold.")
+    parser.add_argument("--query", type=str, required=True, help="Question to check")
     parser.add_argument(
-        "--skeleton-ratio", type=float, default=0.25, help="Compression keep ratio."
+        "--top-k", type=int, default=5, help="Number of segments to compare with the question"
+    )
+    parser.add_argument(
+        "--min-similarity",
+        type=float,
+        default=0.35,
+        help="Similarity from which the evidence is sufficient",
+    )
+    parser.add_argument(
+        "--skeleton-ratio",
+        type=float,
+        default=0.25,
+        help="Share of the segments to keep, from 0 to 1",
     )
     parser.add_argument(
         "--output-format",
         choices=["json", "toon", "auto"],
         default="json",
-        help="Output format for the emitted payload.",
+        help="Format of the result. auto selects the shorter one for lists",
     )
     parser.add_argument(
         "--auto-min-rows",
         type=int,
         default=8,
-        help="Minimum uniform rows before auto format selects TOON.",
+        help="Number of similar rows from which auto selects TOON",
     )
     return parser
 
@@ -53,7 +68,7 @@ def main() -> int:
     args = parser.parse_args()
     text, adapter_meta = read_text_or_adapted_input(args)
     if not text.strip():
-        print("No input text provided.", file=sys.stderr)
+        print("The input is empty. Pass --text, --file, --json or --json-file.", file=sys.stderr)
         return 2
 
     compressed = compress_text(

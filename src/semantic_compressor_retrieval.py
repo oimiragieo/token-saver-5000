@@ -33,6 +33,8 @@ def _search_ranking() -> str:
 
 
 class SemanticCompressorRetrievalMixin(CompressorState):
+    """Search, retrieval and statistics methods of ``SemanticCompressor``."""
+
     def read_skeleton(
         self,
         file_id: str,
@@ -43,10 +45,10 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         """Return the skeleton of a document.
 
         Args:
-            file_id: Document identifier previously ingested.
-            query: Optional retrieval query for query-guided skeleton.
-            selection_strategy: Node-selection algorithm: ``"auto"``, ``"mig"`` or
-                ``"pagerank"``.
+            file_id: Identifier of an ingested document.
+            query: Optional query that guides the selection of the nodes.
+            selection_strategy: ``"auto"``, ``"mig"`` or ``"pagerank"``, as described in
+                ``_generate_skeleton``.
             skeleton_ratio: Share of nodes shown as anchors in this call only. Defaults to the
                 ratio of the document.
         """
@@ -148,7 +150,11 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def _batched_dense_cosine(
         self, query_embedding: Any, nodes: Sequence[SemanticNode]
     ) -> List[float]:
-        """Score nodes against query_embedding in blocks of at most 256 rows."""
+        """Return the cosine similarity of each node with the query.
+
+        The nodes are compared in blocks of at most 256. The value is NaN for a vector with NaN or
+        infinite values.
+        """
         block_size = min(_MAX_DENSE_RETRIEVAL_BLOCK_SIZE, max(1, int(_SIMILARITY_BLOCK_SIZE)))
         q_raw = np.asarray(query_embedding)
         q_arr = q_raw.reshape(1, -1) if q_raw.ndim == 1 else q_raw
@@ -223,8 +229,8 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             file_filter: Optional test for the documents that may be ranked.
 
         Returns:
-            Max cosine similarity in [-1.0, 1.0], or 0.0 when there are no candidates or the
-            query embedding is not finite.
+            A value from -1.0 to 1.0. It is 0.0 without candidates or with a query embedding that
+            is not finite, and -1.0 when no candidate has a finite embedding.
         """
         candidate_nodes = [node for _, node in self._candidate_nodes(file_id, file_filter)]
         if not candidate_nodes:
@@ -246,7 +252,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         top_k: int = 5,
         min_similarity: Optional[float] = None,
     ) -> str:
-        """Generate a skeleton anchored by query evidence, with the evidence status on top."""
+        """Return a skeleton whose anchors include the evidence, below the status of the evidence."""
         evidence = self.retrieve_evidence(
             query=query,
             file_id=file_id,
@@ -358,7 +364,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         query: str,
         candidate_nodes: List[Tuple[str, "SemanticNode"]],
     ) -> List[Tuple[str, float]]:
-        """Compute BM25 scores for a set of candidate nodes.
+        """Return the BM25 scores of the candidate nodes, highest first.
 
         The candidates must be the same as for the dense ranking. Other documents would
         distort the inverse document frequencies. The scores use the original text, because
@@ -369,8 +375,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             candidate_nodes: List of (node_id, SemanticNode) to score.
 
         Returns:
-            List of (node_id, bm25_score) sorted descending.
-            Nodes with a score of 0 are excluded.
+            (node_id, score) pairs. Nodes with a score of 0 are left out.
         """
         if not candidate_nodes:
             return []
@@ -520,7 +525,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             )
             return reordered
         except Exception:  # pragma: no cover
-            logger.warning("rerank_pool failed; using retrieval order", exc_info=True)
+            logger.warning(
+                "Reranking failed. The results keep the order of the search.", exc_info=True
+            )
             return ranked
 
     def search_semantic_with_scores(
@@ -656,7 +663,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             }
 
     def get_statistics(self, file_id: Optional[str] = None) -> Dict:
-        """Alias of get_stats()."""
+        """Return the same result as ``get_stats``."""
         return self.get_stats(file_id)
 
     async def stream_skeleton(self, file_id: str, query: Optional[str] = None):
@@ -665,11 +672,8 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         This is not an MCP tool, because MCP tools return a single response.
 
         Args:
-            file_id: Document file ID
-            query: Optional query for guided selection
-
-        Yields:
-            Text chunks of the skeleton output
+            file_id: Document identifier
+            query: Optional query that guides the selection of the nodes
         """
         skeleton = self._generate_skeleton(file_id, query=query)
         lines = skeleton.skeleton_text.split("\n")
@@ -685,15 +689,16 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         timeout_seconds: float = 30.0,
         file_filter: Optional[Callable[[str], bool]] = None,
     ) -> List[Dict]:
-        """Find semantically duplicate chunks across all documents.
+        """Return the pairs of similar chunks that belong to different documents.
 
         Args:
-            threshold: Minimum cosine similarity to consider duplicate
-            timeout_seconds: Maximum time in seconds before aborting (default 30s)
+            threshold: Lowest cosine similarity of a pair
+            timeout_seconds: Time limit in seconds
             file_filter: Optional test for the documents to compare
 
         Returns:
-            List of dicts with node_a, node_b, similarity
+            Dictionaries with ``node_a``, ``node_b`` and ``similarity``. At the time limit, the
+            pairs found so far are returned, and the last entry has the key ``warning``.
         """
         import numpy as np
         import time
@@ -718,7 +723,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                             "node_a": "__timeout__",
                             "node_b": "__timeout__",
                             "similarity": 0.0,
-                            "warning": f"Search timed out after {timeout_seconds}s. Partial results returned.",
+                            "warning": f"The search stopped after {timeout_seconds}s. The result is incomplete.",
                         }
                     )
                     return duplicates

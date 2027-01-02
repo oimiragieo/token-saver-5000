@@ -1,4 +1,4 @@
-"""Tests for the SavingsDashboard cross-session aggregation."""
+"""The savings dashboard combines the savings of all session journals."""
 
 from __future__ import annotations
 
@@ -24,14 +24,14 @@ from src.savings_dashboard import (
 
 @pytest.fixture
 def tmp_storage(tmp_path: Path) -> Path:
-    """Create a temp storage dir with synthetic session journals."""
+    """Return an empty directory for session journals."""
     storage = tmp_path / "sessions"
     storage.mkdir()
     return storage
 
 
 def _create_session_db(storage: Path, session_id: str, events: list[dict]) -> Path:
-    """Write a synthetic session journal with savings events."""
+    """Write a session journal with the given events."""
     db_path = storage / f"{session_id}.db"
     conn = sqlite3.connect(str(db_path))
     conn.execute(

@@ -1,4 +1,6 @@
-"""Tests for prompt cache expectation tracking and validation."""
+"""Expected cache hits are recorded and compared with the usage that a provider reports."""
+
+from types import SimpleNamespace
 
 from src.prompt_cache_middleware import PromptCacheMiddleware
 
@@ -272,7 +274,7 @@ def test_validate_provider_response_reports_section_interleaving_drift():
     assert validation["section_interleaving"]["layout_changed"] is True
     assert validation["section_interleaving"]["unexpected_stable_sections"] == ["few_shot_examples"]
     assert validation["diagnostic"]["probable_cause"] == "section_interleaving"
-    assert "section layout drift" in validation["warning"].lower()
+    assert "sections of the stable prefix differ" in validation["warning"].lower()
 
 
 def test_validate_provider_response_reports_semantic_equivalence_drift():
@@ -314,7 +316,7 @@ def test_validate_provider_response_reports_semantic_equivalence_drift():
         "whitespace_only"
     )
     assert validation["diagnostic"]["probable_cause"] == "semantic_equivalence_drift"
-    assert "semantically equivalent" in validation["warning"].lower()
+    assert "same meaning as expected" in validation["warning"].lower()
 
 
 def test_validate_provider_response_reports_partial_cache_reuse_underperformance():
@@ -987,3 +989,14 @@ def test_record_session_telemetry_does_not_flag_cross_label_skew_for_different_p
 
     assert staging_health["coherence"]["skew_detected"] is False
     assert staging_health["coherence"]["peer_labels"] == []
+
+
+def test_first_difference_is_the_position_in_the_prefix():
+    expectation = SimpleNamespace(
+        cacheable_prefix="Be accurate. Use metric units.",
+        cacheable_prefix_hash="expected",
+    )
+    integrity = PromptCacheMiddleware.build_prefix_integrity(
+        expectation=expectation, actual_rendered_prefix="Be accurate. Use short words."
+    )
+    assert integrity["first_difference_index"] == len("Be accurate. Use ")

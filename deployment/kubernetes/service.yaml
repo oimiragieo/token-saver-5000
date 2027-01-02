@@ -8,41 +8,36 @@ metadata:
     component: mcp-server
   annotations:
     description: "Internal service for Token Saver 5000: MCP, health checks and metrics"
-    # Prometheus scraping via ServiceMonitor (not annotations)
-    # ServiceMonitor provides more control than annotation-based discovery
 spec:
-  # ClusterIP - internal only, not exposed outside cluster
-  # For external access, put an Ingress with TLS in front of the mcp port (see README.md)
+  # Reachable only inside the cluster. For other clients, put an Ingress with TLS in front of the
+  # port mcp (see README.md).
   type: ClusterIP
 
-  # Selector matches Deployment pod labels
   selector:
     app: token-saver-5000
     component: mcp-server
 
   ports:
-  # MCP endpoint at /mcp, needs the bearer token
+  # MCP at /mcp. Requires the bearer token.
   - name: mcp
     port: 8000
     targetPort: mcp
     protocol: TCP
 
-  # Health check port (liveness, readiness probes)
+  # Health checks
   - name: http-health
-    port: 8080           # Service port
-    targetPort: http-health  # Matches container port name
+    port: 8080
+    targetPort: http-health
     protocol: TCP
 
-  # Metrics port for Prometheus scraping
-  # Note: Same target port as health, different service port for clarity
+  # Metrics for Prometheus, at /metrics on the same container port
   - name: http-metrics
-    port: 9090           # Service port for Prometheus scraping
-    targetPort: http-health  # Same container port (8080), different path (/metrics)
+    port: 9090
+    targetPort: http-health
     protocol: TCP
 
 ---
-# Optional: Headless service for StatefulSet or direct pod access
-# Useful for debugging or specific pod targeting
+# Resolves to the address of the pod instead of a service address, for diagnosis inside the cluster
 apiVersion: v1
 kind: Service
 metadata:
@@ -52,10 +47,10 @@ metadata:
     app: token-saver-5000
     component: mcp-server
   annotations:
-    description: "Headless service for direct pod access (debugging, StatefulSet)"
+    description: "Direct access to the pod of Token Saver 5000, for diagnosis"
 spec:
   type: ClusterIP
-  clusterIP: None  # Headless service - returns pod IPs directly
+  clusterIP: None
 
   selector:
     app: token-saver-5000

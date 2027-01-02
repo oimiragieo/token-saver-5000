@@ -13,6 +13,8 @@ from .multimodal_compressor import MultiModalCompressor
 
 @dataclass
 class MultimodalProjectRecord:
+    """The content types, files and graph statistics of an ingested document."""
+
     doc_id: str
     content_types: list[str]
     asset_count: int
@@ -30,6 +32,12 @@ class MultimodalProjectRecord:
 
 
 class MultimodalIngestionService:
+    """Shared store of multimodal documents, which are kept only while the process runs.
+
+    The image model is not loaded, so images themselves cannot be found. Their captions and OCR
+    texts are stored as text.
+    """
+
     _instance: "MultimodalIngestionService | None" = None
 
     def __init__(self):
@@ -118,6 +126,11 @@ def build_multimodal_request(
     *,
     path_validator: Any | None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Convert the arguments of the ingest tool to content items and a manifest.
+
+    Raises:
+        ValueError: If there is no content, or if an item or path is not supported.
+    """
     content_items: list[dict[str, Any]] = []
     manifest: list[dict[str, Any]] = []
 
@@ -138,11 +151,13 @@ def build_multimodal_request(
     image_ocr_text = args.get("image_ocr_text") or {}
     for raw_path in args.get("image_paths", []) or []:
         if path_validator is None:
-            raise ValueError("PathValidator not configured - cannot safely handle image paths")
+            raise ValueError(
+                "Image paths cannot be read because the path validator is not configured"
+            )
         validated_path = path_validator.validate(raw_path)
         media_info = inspect_media_path(validated_path)
         if media_info["media_kind"] != "image":
-            raise ValueError(f"Unsupported image asset type for '{raw_path}'")
+            raise ValueError(f"'{raw_path}' is not a supported image file")
         image_bytes = Path(validated_path).read_bytes()
         metadata = {"source": "image", "file": Path(validated_path).name}
         content_items.append({"type": "image", "content": image_bytes, "metadata": metadata})
@@ -209,7 +224,8 @@ def build_multimodal_request(
 
     if not content_items:
         raise ValueError(
-            "At least one supported multimodal payload is required: text_content, code_content, image_paths, audio_items, or document_items"
+            "At least one supported multimodal payload is required: text_content, code_content, "
+            "image_paths, audio_items, or document_items"
         )
 
     return content_items, manifest

@@ -1,11 +1,12 @@
-# Multi-stage Dockerfile for Token Saver 5000 MCP Server
-# Builder: full deps + torch (CPU) to export + quantize ONNX
-# Runtime: ONNX-only venv (no torch / sentence-transformers / transformers)
-# Target image size: below 600 MB
+# Image of the Token Saver 5000 server
+#
+# Build:      docker build -t gotcontext:test .
+# Show size:  docker images gotcontext:test --format "{{.Size}}"  (limit: 600 MB)
+#
+# The image runs the embedding model with ONNX Runtime. PyTorch, sentence-transformers and
+# transformers are needed only to export the model and stay in the builder stage.
 
-# ==============================================================================
-# Builder Stage: export + quantize ONNX (needs torch + optimum)
-# ==============================================================================
+# Builder: export the embedding model to ONNX and quantize it
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder
 
 WORKDIR /app
@@ -31,7 +32,7 @@ COPY pyproject.toml /app/
 ENV HF_HOME=/root/.cache/huggingface \
     PYTHONPATH=/app
 
-# Export DEFAULT_TEXT_MODEL, then dynamic-quantize weights for a smaller runtime cache.
+# Export the default text model and quantize its weights to 8 bits, which reduces the image size.
 RUN python - <<'PY'
 from pathlib import Path
 from src.embeddings_onnx import ONNXEmbeddingManager
@@ -46,20 +47,17 @@ quantize_dynamic(str(onnx_path), str(quant_path), weight_type=QuantType.QInt8)
 onnx_path.unlink()
 quant_path.rename(onnx_path)
 print("quantized_bytes", onnx_path.stat().st_size)
-# Prove torch-free path still loads the quantized file.
+# Check that the server can load the quantized model.
 mgr2 = ONNXEmbeddingManager.__new__(ONNXEmbeddingManager)
 mgr2.__init__()
 print("requant_ok", mgr2.encode(["warmup"]).shape)
 PY
 
-# Stage only the exported model dir (not the HF hub blob mirror).
+# Copy only the exported model and not the files downloaded from Hugging Face.
 RUN mkdir -p /opt/onnx-export && \
     cp -a /root/.cache/token-saver-5000/BAAI_bge-small-en-v1.5 /opt/onnx-export/
 
-# ==============================================================================
-# Install wheels on the same Python and libc that will run the server.
-# Keep the model exporter and its Debian toolchain out of the shipped image.
-# ==============================================================================
+# Dependencies: install the packages with the same Python and C library that run the server
 FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS python-base
 RUN apk upgrade --no-cache && \
     apk add --no-cache python-3.12-base libstdc++ libgomp
@@ -74,10 +72,11 @@ RUN pip install --no-cache-dir --only-binary=:all: -r /tmp/requirements-docker-r
     find /opt/venv -type d -name '__pycache__' -exec rm -rf {} + && \
     find /opt/venv -type d -name 'tests' -path '*/site-packages/*' -exec rm -rf {} +
 
-# Cache the vocabulary for offline, read-only deployments.
+# Include the tokenizer vocabulary, so that the server starts without internet access.
 ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
 RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
 
+# Runtime: the image that is published
 FROM python-base AS runtime
 LABEL org.opencontainers.image.licenses="BUSL-1.1"
 RUN addgroup -g 1000 mcp && adduser -D -u 1000 -G mcp mcp && \
@@ -107,7 +106,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
 
 USER mcp
 
-# Check both interpreters. A clean venv alone can hide a system pip installation.
+# Check that neither Python installation contains pip or orjson.
 RUN for interpreter in /usr/bin/python3.12 /opt/venv/bin/python; do \
         "$interpreter" -c "from importlib.util import find_spec; assert not any(map(find_spec, ('pip', 'orjson')))" || exit 1; \
     done
@@ -119,6 +118,3 @@ EXPOSE 8000 8080
 VOLUME ["/data"]
 
 CMD ["python", "-m", "src.server"]
-
-# Build: docker build -t gotcontext:test .
-# Size:  docker images gotcontext:test --format "{{.Size}}"   # must be <600MB

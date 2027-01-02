@@ -1,4 +1,4 @@
-"""Adapter that centralizes helper delegation for SemanticModulatorServer."""
+"""Connection between SemanticModulatorServer and the application services."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 
 class ServerServiceAdapter:
-    """Thin adapter that routes helper calls to app-layer services."""
+    """Pass calls of the server to the persistence, context and progress services."""
 
     def __init__(
         self, *, persistence_service: Any, context_service: Any, progress_service: Any, logger

@@ -1,10 +1,10 @@
-"""Further tests for the protection of src/url_fetcher.py against SSRF.
+"""Protection of the URL fetcher against SSRF: special addresses, DNS changes and internal names.
 
-- IPv4 addresses mapped to IPv6 are normalized (::ffff:127.0.0.1)
-- a DNS answer that changes between check and connection is detected
-- metadata host names and names below .internal are blocked
+- IPv4 addresses mapped to IPv6, such as ::ffff:127.0.0.1, are treated as IPv4 addresses.
+- A DNS answer that changes between the check and the connection is detected.
+- Metadata host names and names below .internal are blocked.
 
-DNS answers are mocked, so no connection is made.
+DNS answers are replaced, so no connection is made.
 """
 
 import socket
@@ -21,10 +21,6 @@ from src.url_fetcher import (
     fetch_url,
 )
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _make_transport(
     *,
@@ -39,7 +35,7 @@ def _make_transport(
 
 
 def _fake_getaddrinfo_for(ip: str):
-    """Return a getaddrinfo-compatible callable that always resolves to *ip*."""
+    """Return a replacement for ``getaddrinfo`` that always returns the given address."""
 
     def _impl(host, port, *args, **kwargs):
         family = socket.AF_INET if ":" not in ip else socket.AF_INET6
@@ -48,42 +44,32 @@ def _fake_getaddrinfo_for(ip: str):
     return _impl
 
 
-# ---------------------------------------------------------------------------
-# Gap 1 — IPv4-mapped IPv6 normalisation
-# ---------------------------------------------------------------------------
-
-
 class TestIPv4MappedIPv6Normalisation:
-    """::ffff:<private> addresses must be detected as private."""
+    """Private IPv4 addresses mapped to IPv6 are detected."""
 
     def test_normalize_ipv4_mapped_loopback(self):
-        """::ffff:127.0.0.1 must collapse to 127.0.0.1 (loopback)."""
         ip = _normalize_ip_address("::ffff:127.0.0.1")
         assert str(ip) == "127.0.0.1"
         assert ip.is_loopback
 
     def test_normalize_ipv4_mapped_private_rfc1918(self):
-        """::ffff:192.168.1.1 must collapse to 192.168.1.1 (RFC 1918)."""
         ip = _normalize_ip_address("::ffff:192.168.1.1")
         assert str(ip) == "192.168.1.1"
         assert ip.is_private
 
     def test_is_private_ip_rejects_ipv4_mapped_loopback(self):
-        """_is_private_ip must return True for the ::ffff:127.0.0.1 string."""
         assert _is_private_ip("::ffff:127.0.0.1") is True
 
     def test_is_private_ip_rejects_ipv4_mapped_rfc1918(self):
-        """_is_private_ip must return True for the ::ffff:10.0.0.1 string."""
         assert _is_private_ip("::ffff:10.0.0.1") is True
 
     def test_normalize_pure_ipv6_unchanged(self):
-        """A real IPv6 address with no IPv4 mapping must not be collapsed."""
+        """Only mapped addresses are converted to IPv4."""
         ip = _normalize_ip_address("2001:db8::1")
         assert ip.version == 6
 
     @pytest.mark.asyncio
     async def test_fetch_url_rejects_when_dns_resolves_to_ipv4_mapped_loopback(self):
-        """fetch_url must raise private_ip when host resolves to ::ffff:127.0.0.1."""
         with patch("src.url_fetcher.socket.getaddrinfo") as mock_gai:
             mock_gai.return_value = [
                 (socket.AF_INET6, socket.SOCK_STREAM, 0, "", ("::ffff:127.0.0.1", 0))
@@ -93,27 +79,20 @@ class TestIPv4MappedIPv6Normalisation:
         assert exc_info.value.code == "private_ip"
 
 
-# ---------------------------------------------------------------------------
-# Gap 2 — DNS rebinding detection
-# ---------------------------------------------------------------------------
-
-
 class TestDNSRebindingDetection:
-    """IP set must not change between the pre-connect check and the connection."""
+    """The addresses of a host must be the same before the check and before the connection."""
 
     @pytest.mark.asyncio
     async def test_fetch_url_raises_on_dns_rebinding(self):
-        """If the second DNS resolution returns a different IP, raise dns_rebinding."""
+        """The second DNS answer contains a private address."""
         call_count = 0
 
         def _alternating_gai(host, port, *args, **kwargs):
             nonlocal call_count
             call_count += 1
             if call_count == 1:
-                # First call: resolves to a public IP
                 return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
             else:
-                # Second call: switches to a private IP (DNS rebinding attack)
                 return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))]
 
         with patch("src.url_fetcher.socket.getaddrinfo", side_effect=_alternating_gai):
@@ -124,7 +103,6 @@ class TestDNSRebindingDetection:
 
     @pytest.mark.asyncio
     async def test_fetch_url_raises_on_ip_set_change_even_if_both_public(self):
-        """IP set change (even public->public) must raise dns_rebinding."""
         call_count = 0
 
         def _changing_gai(host, port, *args, **kwargs):
@@ -141,7 +119,6 @@ class TestDNSRebindingDetection:
 
     @pytest.mark.asyncio
     async def test_fetch_url_succeeds_when_ip_set_stable(self):
-        """fetch_url must succeed when both DNS resolutions return the same IP."""
         stable_ip = "93.184.216.34"
 
         with patch(
@@ -154,13 +131,8 @@ class TestDNSRebindingDetection:
         assert result == "hello world"
 
 
-# ---------------------------------------------------------------------------
-# Gap 3 — Blocked-hostname pre-check
-# ---------------------------------------------------------------------------
-
-
 class TestBlockedHostnamePreCheck:
-    """Metadata endpoints and known internal hostnames must be blocked before DNS."""
+    """Names of metadata services are blocked before the name is resolved."""
 
     def test_is_blocked_hostname_aws_imds(self):
         assert _is_blocked_hostname("169.254.169.254") is True
@@ -185,7 +157,7 @@ class TestBlockedHostnamePreCheck:
 
     @pytest.mark.asyncio
     async def test_fetch_url_raises_before_dns_for_aws_imds(self):
-        """169.254.169.254 must be blocked at the hostname check, never reaching DNS."""
+        """The address is blocked as a host name, without a DNS request."""
         with patch("src.url_fetcher.socket.getaddrinfo") as mock_gai:
             with pytest.raises(URLFetchError) as exc_info:
                 await fetch_url("https://169.254.169.254/latest/meta-data/")
@@ -194,7 +166,7 @@ class TestBlockedHostnamePreCheck:
 
     @pytest.mark.asyncio
     async def test_fetch_url_raises_for_gcp_metadata_hostname(self):
-        """metadata.google.internal must be caught before DNS resolution."""
+        """The name is blocked without a DNS request."""
         with patch("src.url_fetcher.socket.getaddrinfo") as mock_gai:
             with pytest.raises(URLFetchError) as exc_info:
                 await fetch_url("https://metadata.google.internal/computeMetadata/v1/")
@@ -202,13 +174,8 @@ class TestBlockedHostnamePreCheck:
         assert exc_info.value.code == "blocked_hostname"
 
 
-# ---------------------------------------------------------------------------
-# Gap 4 — *.internal TLD block
-# ---------------------------------------------------------------------------
-
-
 class TestInternalTLDBlock:
-    """Any hostname under the .internal TLD must be blocked (Fly.io, GCP, private DNS)."""
+    """Names below .internal belong to private networks and are blocked."""
 
     def test_is_blocked_hostname_fly_internal(self):
         assert _is_blocked_hostname("my-app.internal") is True
@@ -221,7 +188,7 @@ class TestInternalTLDBlock:
 
     @pytest.mark.asyncio
     async def test_fetch_url_raises_for_fly_internal_hostname(self):
-        """my-app.internal must be blocked before DNS resolution."""
+        """The name is blocked without a DNS request."""
         with patch("src.url_fetcher.socket.getaddrinfo") as mock_gai:
             with pytest.raises(URLFetchError) as exc_info:
                 await fetch_url("https://my-app.internal/api/v1/data")

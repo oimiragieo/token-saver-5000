@@ -1,5 +1,4 @@
-"""Tests for tracked experiment runs."""
-
+from src import experiment_tracker
 from src.dataset_registry import DatasetRegistry
 from src.experiment_tracker import ExperimentTracker
 
@@ -46,3 +45,28 @@ def test_get_unknown_run_raises():
         assert "Unknown experiment run" in str(exc)
     else:
         raise AssertionError("Expected missing run to raise ValueError")
+
+
+def test_each_case_is_compressed_once(monkeypatch):
+    calls = []
+    original = experiment_tracker.run_benchmark_cases_detailed
+
+    def counted(*args, **kwargs):
+        calls.append(args)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(experiment_tracker, "run_benchmark_cases_detailed", counted)
+    monkeypatch.setattr("src.benchmark_harness.run_benchmark_cases_detailed", counted)
+    datasets = DatasetRegistry(seed_defaults=False)
+    case = {
+        "case_id": "a",
+        "name": "A",
+        "text": "Stable prefixes are cached. " * 20,
+        "min_compression_ratio": 1.0,
+        "min_token_savings_pct": 0.0,
+    }
+    datasets.create_dataset(name="one", description="One case", cases=[case])
+    run = ExperimentTracker(dataset_registry=datasets).run_experiment(dataset_name="one")
+    assert len(calls) == 1
+    assert run["summary"]["total_cases"] == len(run["case_reports"])
+    assert run["created_at"] < run["completed_at"]

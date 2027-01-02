@@ -56,7 +56,10 @@ EXPERIMENTAL_TOOLS: list = [
                 },
                 "target_dim": {
                     "type": "integer",
-                    "description": "Dimension of the result (default: 128)",
+                    "description": (
+                        "Dimension of the result, at most that of the embeddings (default: 128)"
+                    ),
+                    "minimum": 1,
                     "default": 128,
                 },
                 **SCOPE_PROPERTIES,

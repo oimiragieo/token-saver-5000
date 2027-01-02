@@ -17,7 +17,7 @@ from src.validation_hooks import validate_tool_input
 
 
 class TestValidateSafeStorageId:
-    """Unit tests for the shared allowlist validator."""
+    """The validator accepts only allowed characters and relative paths."""
 
     def test_legit_relative_file_id_with_subdirs_accepted(self):
         assert (
@@ -69,7 +69,7 @@ class TestValidateSafeStorageId:
 
 
 class TestIngestFileIdEscapeRejected:
-    """The MCP entry-point hook must reject escape shapes for ingest_context."""
+    """The validation hook rejects the identifier before the handler is called."""
 
     def test_absolute_posix_path_rejected(self):
         errors = validate_tool_input("ingest_context", {"text": "hi", "file_id": "/etc/passwd"})
@@ -90,7 +90,7 @@ class TestIngestFileIdEscapeRejected:
         assert errors
 
     def test_legit_relative_file_id_still_accepted(self):
-        """Normal file ids are accepted."""
+        """The validation hook accepts a relative identifier with subdirectories."""
         assert (
             validate_tool_input(
                 "ingest_context", {"text": "hi", "file_id": "docs/guides/foo/bar.md"}
@@ -135,7 +135,7 @@ class TestBatchIngestDocumentsFileIdEscapeRejected:
 
 
 class TestPersistenceManagerRejectsEscapingFileId:
-    """Real filesystem, real PersistenceManager -- no mocking the join."""
+    """The tests use real files and the real path check."""
 
     def _manager(self, tmp_path: Path):
         from src.persistence import PersistenceManager
@@ -147,7 +147,6 @@ class TestPersistenceManagerRejectsEscapingFileId:
         outside_target = tmp_path / "outside.json"
         assert not outside_target.exists()
 
-        # An absolute path outside the storage directory.
         malicious_file_id = str(tmp_path / "outside")
         result = pm.save_document(
             malicious_file_id,
@@ -158,7 +157,6 @@ class TestPersistenceManagerRejectsEscapingFileId:
 
         assert result is False
         assert not outside_target.exists()
-        # Nothing escaped into documents_dir either, under any name.
         assert list(pm.documents_dir.iterdir()) == []
 
     def test_load_document_with_absolute_file_id_returns_none(self, tmp_path):
@@ -196,7 +194,7 @@ class TestPersistenceManagerRejectsEscapingFileId:
 
 
 class TestSessionJournalRejectsUnsafeSessionId:
-    """Real SQLite construction, no mocking -- the chokepoint is __init__."""
+    """The constructor rejects the identifier before it opens the database."""
 
     def test_absolute_path_session_id_raises(self, tmp_path):
         malicious_session_id = str(tmp_path / "escape")
@@ -225,5 +223,5 @@ class TestSessionJournalRejectsUnsafeSessionId:
         storage_dir = tmp_path / "sessions"
         with pytest.raises(ValueError):
             SessionJournal(session_id="../escape", storage_dir=storage_dir)
-        # Nothing should have been created one level up from storage_dir.
+        # No database was created in the parent directory.
         assert not (tmp_path / "escape.db").exists()

@@ -9,17 +9,17 @@ You can run Token Saver 5000 for personal use or inside your company, including 
 | Evaluate, test, modify or fork the code | Permitted under BUSL. Keep the license and applicable notices with copies. |
 | Run a private MCP server for employees or contractors working on your behalf | Included in the production grant. |
 | Sell a support assistant that compresses tickets behind the scenes and returns answers | Included. Your customers use the assistant and receive its output. |
-| Write an independent editor integration that connects to a server the user supplies | The client can use the protocol without licensing our code. The server's terms still apply to its operator. |
+| Write an independent editor integration that connects to a server the user supplies | The client can use the protocol without a license for this code. The server's terms still apply to its operator. |
 | Operate a hosted compression API or managed MCP endpoint for outside users | Get a commercial agreement before production use, even for a free tier. |
-| Embed our engine in an IDE or SDK so customers can compress their own context as a feature | Get a commercial agreement for that production offering, even when bundled or rebranded. |
+| Embed the engine in an IDE or SDK so customers can compress their own context as a feature | Get a commercial agreement for that production offering, even when bundled or rebranded. |
 | Distribute copies or a modified fork under BUSL | Permitted. Display the full license with each copy. The production grant applies when someone runs it in production. |
-| Ship the code under different terms or with additional contractual guarantees | Contact us about a separate agreement. |
+| Ship the code under different terms or with additional contractual guarantees | Requires a separate agreement. See [Contact](#contact). |
 
 The distinction is what your customers can do. A paid application can use the engine internally. If you use this code or a modified version in production to give third parties access to **all or a substantial part** of its context compression or selective retrieval functionality as a feature, you need separate permission. The price and branding of the offering do not change that test.
 
 ## Copies and attribution
 
-Keep [LICENSE](LICENSE) conspicuous and retain the applicable [notices](NOTICE) in source and binary distributions. Modifying or renaming the software leaves these obligations in place. The license does not grant branding rights or imply endorsement. Independently written software that uses the same ideas or public protocols without using our code is outside this grant.
+Keep [LICENSE](LICENSE) conspicuous and retain the applicable [notices](NOTICE) in source and binary distributions. Modifying or renaming the software leaves these obligations in place. The license does not grant branding rights or imply endorsement. Independently written software that uses the same ideas or public protocols without using this code is outside this grant.
 
 ## Which version do I have?
 

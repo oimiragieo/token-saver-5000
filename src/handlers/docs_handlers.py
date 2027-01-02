@@ -292,7 +292,7 @@ def _excerpt_around_anchor(markdown: str, anchor_slug: str | None, max_tokens: i
 
 
 def _is_documentation_url(url: str) -> bool:
-    """Return whether *url* is a page of the product documentation."""
+    """Return whether *url* is an HTTPS URL of the host gotcontext.ai or www.gotcontext.ai."""
     try:
         parsed = urlparse(url)
         return (parsed.scheme, parsed.netloc.lower()) in {
@@ -436,7 +436,12 @@ async def handle_gc_search_docs(context: dict[str, Any], args: dict[str, Any]) -
         return json.dumps({"results": results})
     except Exception as exc:
         logger.warning("gc_search_docs failed: %s", exc)
-        return json.dumps({"error": "docs search failed", "results": []})
+        return json.dumps(
+            {
+                "error": "The documentation search failed. The server log contains the cause",
+                "results": [],
+            }
+        )
 
 
 async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> str:
@@ -453,7 +458,7 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
                 {
                     "error": "host_not_allowed",
                     "message": (
-                        f"This tool reads pages below {DOCS_BASE_URL}. "
+                        f"This tool reads only pages of the documentation website, such as {DOCS_BASE_URL}. "
                         "Use ingest_context with file_url for other pages."
                     ),
                     "source_url": url_or_slug,
@@ -513,4 +518,9 @@ async def handle_gc_read_doc(context: dict[str, Any], args: dict[str, Any]) -> s
         )
     except Exception as exc:
         logger.warning("gc_read_doc failed: %s", exc)
-        return json.dumps({"error": "docs read failed", "source_url": url_or_slug})
+        return json.dumps(
+            {
+                "error": "The documentation page could not be read. The server log contains the cause",
+                "source_url": url_or_slug,
+            }
+        )

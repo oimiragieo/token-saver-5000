@@ -4,11 +4,10 @@ import json
 from unittest.mock import MagicMock, Mock, patch
 import pytest
 from unittest.mock import AsyncMock
-from pathlib import PurePath
 
 
 def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
+    """Return a handler context whose services are mocks."""
     compressor = MagicMock()
     compressor.chunks = {}
     compressor.graphs = {}
@@ -34,8 +33,6 @@ def _make_mock_context(**overrides):
 
 
 class TestHandleExplainCompressionDecision:
-    """Tests for handle_explain_compression_decision."""
-
     @pytest.mark.asyncio
     async def test_success(self):
         from src.handlers.visualization_handlers import handle_explain_compression_decision
@@ -102,8 +99,6 @@ class TestHandleExplainCompressionDecision:
 
 
 class TestHandleVerifyCompression:
-    """Tests for handle_verify_compression."""
-
     @pytest.mark.asyncio
     async def test_missing_required_args(self):
         from src.handlers.experimental_handlers import handle_verify_compression
@@ -162,8 +157,6 @@ class TestHandleVerifyCompression:
 
 
 class TestHandleCalculateReward:
-    """Tests for handle_calculate_reward."""
-
     @pytest.mark.asyncio
     async def test_missing_args(self):
         from src.handlers.experimental_handlers import handle_calculate_reward
@@ -221,8 +214,6 @@ class TestHandleCalculateReward:
 
 
 class TestHandleGenerateSyntheticTests:
-    """Tests for handle_generate_synthetic_tests."""
-
     @pytest.mark.asyncio
     async def test_boundary_type(self):
         from src.handlers.experimental_handlers import handle_generate_synthetic_tests
@@ -324,8 +315,6 @@ class TestHandleGenerateSyntheticTests:
 
 
 class TestStressTestCompression:
-    """Tests for stress_test_compression."""
-
     def test_stress_test_all_succeed(self):
         from src.experience_synthesis import ExperienceSynthesizer
 
@@ -365,8 +354,6 @@ class TestStressTestCompression:
 
 
 class TestStressTestAFM:
-    """Tests for stress_test_afm (memory pressure)."""
-
     def test_stress_test_afm_success(self):
         from src.experience_synthesis import ExperienceSynthesizer
 
@@ -393,8 +380,6 @@ class TestStressTestAFM:
 
 
 class TestValidateBoundaryCases:
-    """Tests for run_boundary_tests."""
-
     def test_run_boundary_tests_success(self):
         from src.experience_synthesis import ExperienceSynthesizer
 
@@ -403,14 +388,14 @@ class TestValidateBoundaryCases:
         skeleton = Mock()
         skeleton.skeleton_tokens = 10
         comp.read_skeleton.return_value = skeleton
-        # Make empty doc raise as expected
+        # An empty document raises an error, as in the real compressor.
         comp.ingest_file.side_effect = lambda content, name: (
             (_ for _ in ()).throw(ValueError("empty")) if content == "" else None
         )
 
         results = synth.run_boundary_tests(comp)
         assert len(results) > 0
-        # Empty doc should pass (expected to fail)
+        # The case "empty_document" passes if an error is raised.
         empty_result = [r for r in results if r[0] == "empty_document"]
         assert len(empty_result) == 1
         assert empty_result[0][1] is True
@@ -426,8 +411,6 @@ class TestValidateBoundaryCases:
 
 
 class TestCompressionPresets:
-    """Tests for CompressionPreset.to_dict and helpers."""
-
     def test_to_dict(self):
         from src.compression_presets import CompressionPreset
 
@@ -464,8 +447,6 @@ class TestCompressionPresets:
 
 
 class TestValidationHooks:
-    """Tests for validation hooks including modulate_region."""
-
     def test_modulate_region_empty_node_ids(self):
         from src.validation_hooks import validate_tool_input
 
@@ -531,7 +512,7 @@ class TestRecommendFidelityValidation:
         from src.handlers.compression_handlers import handle_recommend_fidelity
 
         ctx = _make_mock_context()
-        with pytest.raises(ValueError, match="very high"):
+        with pytest.raises(ValueError, match="too high"):
             await handle_recommend_fidelity(
                 ctx,
                 {
@@ -560,10 +541,7 @@ class TestRecommendFidelityValidation:
 
 
 class TestCompressionHandlersValidation:
-    """Cover validation helper edge cases."""
-
     def test_validate_file_id_empty(self):
-        """Empty file_id."""
         from src.handlers.compression_handlers import validate_file_id
 
         ctx = _make_mock_context()
@@ -571,7 +549,6 @@ class TestCompressionHandlersValidation:
             validate_file_id("", ctx)
 
     def test_validate_file_id_not_found_no_docs(self):
-        """File not found, no docs ingested."""
         from src.handlers.compression_handlers import validate_file_id
 
         ctx = _make_mock_context()
@@ -607,24 +584,15 @@ class TestCompressionHandlersValidation:
             validate_token_count(10000, max_tokens=5000)
 
     @pytest.mark.asyncio
-    async def test_ingest_rate_limit(self):
-        """Rate limit and text size."""
+    async def test_ingest_refuses_text_over_100_mib(self):
         from src.handlers.compression_handlers import handle_ingest
 
-        ctx = _make_mock_context()
-        # Text too large
-        with pytest.raises(ValueError, match="too large|Rate limit"):
-            await handle_ingest(
-                ctx,
-                {
-                    "text": "x" * (100 * 1024 * 1024 + 1),  # Over limit
-                    "file_id": "test",
-                },
-            )
+        text = "x" * (100 * 1024 * 1024 + 1)
+        with pytest.raises(ValueError, match="too large"):
+            await handle_ingest(_make_mock_context(), {"text": text, "file_id": "test"})
 
     @pytest.mark.asyncio
     async def test_ingest_path_validation_error(self):
-        """Path validation error."""
         from src.handlers.compression_handlers import handle_ingest
 
         ctx = _make_mock_context()
@@ -641,7 +609,7 @@ class TestCompressionHandlersValidation:
 
     @pytest.mark.asyncio
     async def test_ingest_save_metadata_failure(self):
-        """Metadata save failure (non-fatal)."""
+        """Ingestion succeeds even if the metadata cannot be saved."""
         from src.handlers.compression_handlers import handle_ingest
 
         ctx = _make_mock_context()
@@ -668,17 +636,13 @@ class TestCompressionHandlersValidation:
                 "file_id": "test_doc",
             },
         )
-        # Should succeed despite metadata save failure
         parsed = json.loads(result)
         assert parsed["file_id"] == "test_doc"
 
 
 class TestCompressionHandlersBatch:
-    """Cover batch ingestion edge paths."""
-
     @pytest.mark.asyncio
     async def test_batch_ingest_non_string_file_id(self):
-        """Non-string file_id/text."""
         from src.handlers.compression_handlers import handle_batch_ingest
 
         ctx = _make_mock_context()
@@ -703,52 +667,10 @@ class TestCompressionHandlersBatch:
                 },
             )
 
-    @pytest.mark.asyncio
-    async def test_directory_ingest_excluded_patterns(self, tmp_path):
-        """Exclude patterns and path validation."""
-        from src.handlers.compression_handlers import handle_ingest_directory
-
-        ctx = _make_mock_context()
-        ctx["path_validator"].validate.side_effect = lambda p: str(p)
-
-        # Create test files
-        sub = tmp_path / "subdir"
-        sub.mkdir()
-        (sub / "good.py").write_text("print('hello world test')")
-        (sub / "bad.pyc").write_text("binary content")
-
-        ctx["compressor"].ingest_file_async = AsyncMock(
-            return_value=MagicMock(compression_ratio=2.0, total_nodes=3)
-        )
-
-        result = await handle_ingest_directory(
-            ctx,
-            {
-                "directory": str(sub),
-                "patterns": ["*.py"],
-                "exclude_patterns": ["*.pyc"],
-            },
-        )
-        parsed = json.loads(result)
-        assert parsed["status"] in ("complete", "no_files", "read_failed")
-
-    @pytest.mark.asyncio
-    async def test_directory_ingest_skipped_and_failed(self, tmp_path):
-        """Skipped files."""
-        # Test the is_excluded helper path directly
-        path_obj = PurePath("src/file.pyc")
-        assert path_obj.match("*.pyc")
-
-        path_obj2 = PurePath("src/good.py")
-        assert not path_obj2.match("*.pyc")
-
 
 class TestCompressionHandlersModulate:
-    """Cover modulate_region and search_semantic edge paths."""
-
     @pytest.mark.asyncio
     async def test_modulate_tracks_retrieval_history(self):
-        """Retrieval history tracking."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()
@@ -768,7 +690,6 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_staleness_warning(self):
-        """Staleness warning."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()
@@ -782,17 +703,14 @@ class TestCompressionHandlersModulate:
         ctx["retrieval_history"] = {}
 
         result = await handle_modulate_region(
-            ctx,
-            {
-                "node_ids": ["doc_n0"],
-                "fidelity_level": "RAW",
-            },
+            ctx, {"node_ids": ["doc_n0"], "fidelity_level": "RAW"}
         )
-        assert "WARNING" in result or "content" in result
+
+        assert "may be stale" in result
+        assert "content" in result
 
     @pytest.mark.asyncio
     async def test_read_skeleton_exception(self):
-        """Skeleton read failure."""
         from src.handlers.compression_handlers import handle_read_skeleton
 
         ctx = _make_mock_context()
@@ -804,7 +722,6 @@ class TestCompressionHandlersModulate:
 
     @pytest.mark.asyncio
     async def test_modulate_exception(self):
-        """Modulate failure."""
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()

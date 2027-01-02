@@ -4,10 +4,12 @@ The estimate simulates the selection of nodes and combines three values:
 
 * Entity retention: share of the named entities that remain.
 * Coverage: share of the sentences with at least one word in the compressed text.
-* Relevance: similarity of the sentences to the query, or the coverage without a query.
+* Relevance: share of the query words that occur in the compressed text, or the coverage without a
+  query.
 
-``auto_select_profile()`` in ``compression_profiles.py`` uses it to choose the lightest profile
-that reaches the quality a caller asks for.
+The estimate compares words only and uses no embedding model. ``auto_select_profile()`` in
+``compression_profiles.py`` uses it to choose the profile with the strongest compression that
+reaches the quality a caller asks for.
 """
 
 from __future__ import annotations
@@ -24,37 +26,21 @@ from src.constants import (
 
 
 class QualityPredictor:
-    """Lightweight, dependency-free quality predictor.
-
-    All methods are synchronous and require no embedding models.
-    """
-
-    # ------------------------------------------------------------------
-    # Entity helpers
-    # ------------------------------------------------------------------
+    """Predict how much information a compression profile keeps."""
 
     def extract_entities(self, text: str) -> list[str]:
-        """Find capitalised words that do not start a sentence.
+        """Return capitalized words as an approximation of the named entities in a text.
 
-        Heuristic: a word is an entity if it starts with an uppercase letter
-        AND it is not the first word of a sentence (i.e., it is not preceded
-        by a sentence-ending punctuation followed by whitespace).
-
-        Args:
-            text: Input text.
-
-        Returns:
-            Deduplicated list of entity strings, preserving first-seen order.
+        The first word of each sentence is left out, because it is always capitalized. Each entity
+        is returned once, in order of appearance.
         """
         if not text:
             return []
 
-        # Tokenise by whitespace
         words = text.split()
         entities: list[str] = []
         seen: set[str] = set()
 
-        # Positions that are sentence-starters: index 0, or index after sentence end
         sentence_starters: set[int] = {0}
         for i, word in enumerate(words[:-1]):
             stripped = word.rstrip()
@@ -64,7 +50,6 @@ class QualityPredictor:
         for i, word in enumerate(words):
             if i in sentence_starters:
                 continue
-            # Strip punctuation for matching
             clean = word.strip(".,;:!?()[]{}\"'")
             if clean and clean[0].isupper() and clean not in seen:
                 entities.append(clean)
@@ -72,15 +57,16 @@ class QualityPredictor:
 
         return entities
 
+    @staticmethod
+    def _words(text: str) -> list[str]:
+        """Return the words of a text in lowercase without the punctuation around them."""
+        words = (word.strip(".,;:!?()[]{}\"'") for word in text.lower().split())
+        return [word for word in words if word]
+
     def compute_entity_retention(self, entities: list[str], compressed: str) -> float:
-        """Fraction of *entities* found in *compressed*.
+        """Return the share (0.0 to 1.0) of the entities that the compressed text contains.
 
-        Args:
-            entities: Reference entity list (from :meth:`extract_entities`).
-            compressed: Compressed text to check.
-
-        Returns:
-            Float in ``[0.0, 1.0]``.
+        The result is 1.0 when ``entities`` is empty.
         """
         if not entities:
             return 1.0
@@ -88,52 +74,39 @@ class QualityPredictor:
         return found / len(entities)
 
     def compute_coverage(self, sentences: list[str], compressed: str) -> float:
-        """Fraction of *sentences* that have ≥1 word present in *compressed*.
+        """Return the share (0.0 to 1.0) of the sentences that the compressed text covers.
 
-        A sentence is "covered" if at least one of its non-trivial words
-        (length ≥ 3) appears in the compressed text.
-
-        Args:
-            sentences: Reference sentence list.
-            compressed: Compressed text.
-
-        Returns:
-            Float in ``[0.0, 1.0]``.
+        A sentence is covered when at least one of its words with three or more characters is a word
+        of the compressed text. A sentence without such words counts as covered.
         """
         if not sentences:
             return 1.0
         if not compressed:
             return 0.0
 
-        compressed_words = set(compressed.lower().split())
+        compressed_words = set(self._words(compressed))
         covered = 0
         for sentence in sentences:
-            words = [w.strip(".,;:!?()[]{}\"'") for w in sentence.lower().split()]
+            words = self._words(sentence)
             meaningful = [w for w in words if len(w) >= 3]
             if not meaningful:
-                covered += 1  # trivially covered
+                covered += 1
                 continue
             if any(w in compressed_words for w in meaningful):
                 covered += 1
 
         return covered / len(sentences)
 
-    # ------------------------------------------------------------------
-    # Simulation
-    # ------------------------------------------------------------------
-
     def simulate_compression(self, text: str, profile_name: str) -> str:
-        """Simulate compression by keeping top sentences by importance score.
+        """Return the sentences that a compression with the given profile would probably keep.
 
-        Uses a simple heuristic: sentences scored by word count + entity density.
-        The ``skeleton_ratio`` of the profile controls how many sentences to keep.
+        The score of a sentence increases with its number of words, up to 20, and with its share of
+        capitalized words. The ``skeleton_ratio`` of the profile sets the share of the sentences
+        that are kept, in their original order.
 
         Args:
             text: Original text.
-            profile_name: Profile name from ``COMPRESSION_PROFILES``.
-
-        Returns:
-            Simulated compressed text (subset of original sentences).
+            profile_name: Key of ``COMPRESSION_PROFILES``. An unknown name selects "balanced".
         """
         if not text or not text.strip():
             return ""
@@ -147,7 +120,6 @@ class QualityPredictor:
         if not sentences:
             return text
 
-        # Score by (length_score + entity_density)
         def _score(sentence: str) -> float:
             words = sentence.split()
             if not words:
@@ -162,31 +134,20 @@ class QualityPredictor:
         kept_indices = sorted(i for i, _ in scored[:keep_n])
         return " ".join(sentences[i] for i in kept_indices)
 
-    # ------------------------------------------------------------------
-    # Quality prediction
-    # ------------------------------------------------------------------
-
     def predict_quality(
         self,
         original: str,
         compressed: str,
         query: Optional[str] = None,
     ) -> float:
-        """Predict quality of *compressed* relative to *original*.
+        """Return the estimated quality (0.0 to 1.0) of a compressed text.
 
-        Weighted combination:
-        - entity retention (weight: ``QUALITY_ENTITY_WEIGHT``)
-        - coverage (weight: ``QUALITY_COVERAGE_WEIGHT``)
-        - relevance (weight: ``QUALITY_RELEVANCE_WEIGHT``) — falls back to
-          coverage when *query* is ``None``.
+        The score is the weighted sum of these values:
 
-        Args:
-            original: Full original text.
-            compressed: Compressed text to evaluate.
-            query: Optional query for relevance scoring.
-
-        Returns:
-            Quality score in ``[0.0, 1.0]``.
+        - Entity retention, with the weight ``QUALITY_ENTITY_WEIGHT``.
+        - Coverage, with the weight ``QUALITY_COVERAGE_WEIGHT``.
+        - Relevance, with the weight ``QUALITY_RELEVANCE_WEIGHT``. Without a query, the coverage is
+          used in its place.
         """
         if not original or not original.strip():
             return 1.0
@@ -197,10 +158,9 @@ class QualityPredictor:
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", original) if s.strip()]
         coverage_score = self.compute_coverage(sentences, compressed)
 
-        # Relevance: simple word-overlap between query and compressed
         if query and compressed:
-            query_words = set(query.lower().split())
-            comp_words = set(compressed.lower().split())
+            query_words = set(self._words(query))
+            comp_words = set(self._words(compressed))
             if query_words:
                 relevance_score = len(query_words & comp_words) / len(query_words)
             else:
@@ -216,15 +176,7 @@ class QualityPredictor:
         return max(0.0, min(1.0, score))
 
     def predict_all_profiles(self, text: str, query: Optional[str] = None) -> dict[str, float]:
-        """Predict quality for every profile in ``COMPRESSION_PROFILES``.
-
-        Args:
-            text: Original text.
-            query: Optional query string.
-
-        Returns:
-            Dict mapping profile name -> predicted quality score.
-        """
+        """Return the estimated quality (0.0 to 1.0) for each profile name."""
         results: dict[str, float] = {}
         for profile_name in COMPRESSION_PROFILES:
             simulated = self.simulate_compression(text, profile_name)

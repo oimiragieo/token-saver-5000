@@ -1,6 +1,7 @@
 """Measure the compression of fixed test documents and write a JSON report.
 
-``benchmark_guard`` compares the report with the stored limits."""
+``benchmark_guard`` compares the report with the stored limits.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from .semantic_compressor import SemanticCompressor
 
 @dataclass(frozen=True)
 class BenchmarkCase:
-    """One benchmark input with minimum expected compression targets."""
+    """A test document with the lowest accepted compression ratio and token savings."""
 
     case_id: str
     name: str
@@ -29,7 +30,11 @@ class BenchmarkCase:
 
 @dataclass(frozen=True)
 class BenchmarkResult:
-    """Measured output for a single benchmark case."""
+    """Measurements for one test case.
+
+    The metrics at k compare the anchors of the skeleton with the five best search results for the
+    query. They are 0.0 when ``quality_metrics_available`` is false.
+    """
 
     case_id: str
     name: str
@@ -52,7 +57,7 @@ class BenchmarkResult:
 
 @dataclass(frozen=True)
 class BenchmarkSummary:
-    """Aggregate benchmark output used for CI checks and trend tracking."""
+    """Averages and results of all test cases."""
 
     generated_at_utc: str
     total_cases: int
@@ -73,7 +78,7 @@ class BenchmarkSummary:
 
 @dataclass(frozen=True)
 class BenchmarkExecutionDetail:
-    """Detailed benchmark execution used by experiment tracking."""
+    """Result of a test case together with its skeleton."""
 
     case: BenchmarkCase
     result: BenchmarkResult
@@ -90,7 +95,11 @@ def default_corpus_path() -> Path:
 
 
 def load_benchmark_cases(corpus_path: Path | str) -> List[BenchmarkCase]:
-    """Load benchmark cases from JSON corpus fixture."""
+    """Return the test cases of a JSON file.
+
+    Raises:
+        ValueError: If the file contains no cases
+    """
     path = Path(corpus_path)
     payload = json.loads(path.read_text(encoding="utf-8"))
     raw_cases = payload.get("cases", [])
@@ -154,7 +163,16 @@ def run_benchmark_cases_detailed(
     similarity_threshold: float = 0.75,
     skeleton_ratio: float = 0.2,
 ) -> List[BenchmarkExecutionDetail]:
-    """Run benchmark cases and return detailed execution artifacts."""
+    """Compress the test cases and return the results with the skeletons.
+
+    Args:
+        cases: Test cases
+        mode: "baseline" selects nodes by importance, "query_guided" also uses the query, and
+            "evidence_aware" uses the search results for the query as anchors. A case without a
+            query always uses "baseline".
+        similarity_threshold: Passed to SemanticCompressor
+        skeleton_ratio: Passed to SemanticCompressor
+    """
     compressor = SemanticCompressor(
         similarity_threshold=similarity_threshold,
         skeleton_ratio=skeleton_ratio,
@@ -221,19 +239,30 @@ def run_benchmark_cases_detailed(
     return details
 
 
+def _mean(values: Iterable[float]) -> float:
+    """Return the mean, or 0.0 if there are no values."""
+    numbers = list(values)
+    return mean(numbers) if numbers else 0.0
+
+
 def run_benchmark_cases(
     cases: Iterable[BenchmarkCase],
     mode: str = "baseline",
     similarity_threshold: float = 0.75,
     skeleton_ratio: float = 0.2,
 ) -> BenchmarkSummary:
-    """Run all benchmark cases and return aggregate summary."""
+    """Compress the test cases and return the averages and the results."""
     details = run_benchmark_cases_detailed(
         cases,
         mode=mode,
         similarity_threshold=similarity_threshold,
         skeleton_ratio=skeleton_ratio,
     )
+    return summarize_details(details)
+
+
+def summarize_details(details: Iterable[BenchmarkExecutionDetail]) -> BenchmarkSummary:
+    """Return the averages and the results of test cases that were compressed."""
     results = [detail.result for detail in details]
     passed = sum(1 for item in results if item.passed)
     failed = len(results) - passed
@@ -242,11 +271,11 @@ def run_benchmark_cases(
         total_cases=len(results),
         passed_cases=passed,
         failed_cases=failed,
-        avg_compression_ratio=mean(item.compression_ratio for item in results),
-        avg_token_savings_pct=mean(item.token_savings_pct for item in results),
-        avg_precision_at_k=mean(item.precision_at_k for item in results) if results else 0.0,
-        avg_recall_at_k=mean(item.recall_at_k for item in results) if results else 0.0,
-        avg_f1_at_k=mean(item.f1_at_k for item in results) if results else 0.0,
+        avg_compression_ratio=_mean(item.compression_ratio for item in results),
+        avg_token_savings_pct=_mean(item.token_savings_pct for item in results),
+        avg_precision_at_k=_mean(item.precision_at_k for item in results),
+        avg_recall_at_k=_mean(item.recall_at_k for item in results),
+        avg_f1_at_k=_mean(item.f1_at_k for item in results),
         quality_cases_count=sum(1 for item in results if item.quality_metrics_available),
         results=results,
     )
@@ -255,7 +284,7 @@ def run_benchmark_cases(
 def filter_cases(
     cases: Iterable[BenchmarkCase], case_ids: Optional[Iterable[str]]
 ) -> List[BenchmarkCase]:
-    """Select a subset of cases by case_id. Returns all if case_ids is empty."""
+    """Return the cases with the given IDs, or all cases if ``case_ids`` is empty."""
     case_list = list(cases)
     if not case_ids:
         return case_list
@@ -264,7 +293,7 @@ def filter_cases(
 
 
 def summary_to_dict(summary: BenchmarkSummary) -> dict:
-    """Convert summary to a JSON-serializable dictionary."""
+    """Return the summary as a dictionary that can be written as JSON."""
     payload = asdict(summary)
     for item in payload["results"]:
         item["passed"] = item["meets_ratio_target"] and item["meets_savings_target"]
@@ -273,7 +302,7 @@ def summary_to_dict(summary: BenchmarkSummary) -> dict:
 
 
 def write_summary(summary: BenchmarkSummary, output_path: Path | str) -> Path:
-    """Write benchmark summary to JSON and return resolved output path."""
+    """Write the summary to a JSON file and return its path."""
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(summary_to_dict(summary), indent=2), encoding="utf-8")
@@ -281,7 +310,7 @@ def write_summary(summary: BenchmarkSummary, output_path: Path | str) -> Path:
 
 
 def run_method_comparison(cases: Iterable[BenchmarkCase]) -> dict[str, object]:
-    """Compare semantic baseline against a local extractive baseline."""
+    """Return the average ratio and savings of SemanticCompressor and of ExtractiveCompressor."""
     case_list = list(cases)
     semantic_summary = run_benchmark_cases(case_list, mode="baseline")
     extractive = ExtractiveCompressor()

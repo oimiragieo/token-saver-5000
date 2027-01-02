@@ -40,18 +40,18 @@ class TestSchemaCompressionLevel:
 
 
 class TestRouterPolicy:
-    def test_core_execution_tools_keep_their_schema_and_can_be_blacklisted(self) -> None:
+    def test_core_execution_tools_keep_their_schema_and_can_be_blocked(self) -> None:
         policy = RouterPolicy(
-            blacklist={"bash", "read_file", "apply_patch", "custom_danger"},
+            blocklist={"bash", "read_file", "apply_patch", "custom_danger"},
             core_pinned_tools={"my_pinned"},
         )
         for core in ("shell", "bash", "read", "read_file", "edit", "apply_patch"):
             assert core in DEFAULT_CORE_PINNED_TOOLS
             assert policy.is_core_pinned(core)
-            assert policy.is_blacklisted(core) is (core in {"bash", "read_file", "apply_patch"})
+            assert policy.is_blocked(core) is (core in {"bash", "read_file", "apply_patch"})
 
         assert policy.is_core_pinned("my_pinned")
-        assert policy.is_blacklisted("custom_danger")
+        assert policy.is_blocked("custom_danger")
 
     def test_byte_exact_read_tools_defaults_and_namespaced(self) -> None:
         policy = RouterPolicy()

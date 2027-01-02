@@ -1,5 +1,4 @@
-"""
-Limit the rate of tool calls with token buckets.
+"""Limit the rate of tool calls with token buckets.
 
 A bucket holds up to ``capacity`` tokens and receives ``rate`` tokens per second. A call that finds
 too few tokens waits for its turn.
@@ -7,10 +6,10 @@ too few tokens waits for its turn.
 Usage:
     from src.rate_limiter import RateLimiter, RATE_LIMITERS
 
-    # Global rate limiter
+    # Limiter of a tool handler
     await RATE_LIMITERS["ingest"].acquire()
 
-    # Custom rate limiter
+    # Separate limiter
     limiter = RateLimiter(rate=10.0, capacity=20)
     await limiter.acquire(tokens=5)
 """
@@ -28,19 +27,10 @@ logger = get_logger(__name__)
 
 
 class RateLimiter:
-    """
-    Token bucket rate limiter for API-style operations.
+    """Token bucket that limits the rate of an operation.
 
-    Implements token bucket algorithm:
-    - Tokens refill at constant rate
-    - Requests consume tokens
-    - Burst capacity allows temporary spikes
-    - Blocks when tokens unavailable
-
-    Example:
-        limiter = RateLimiter(rate=10.0, capacity=20)
-        await limiter.acquire()  # Acquire 1 token
-        await limiter.acquire(tokens=5)  # Acquire 5 tokens
+    The bucket is full at the start, so up to ``capacity`` calls can run at once. The tasks of one
+    event loop can share a limiter. It is not safe for several threads.
     """
 
     def __init__(
@@ -49,22 +39,20 @@ class RateLimiter:
         capacity: int,
         name: str = "unnamed",
     ):
-        """
-        Initialize token bucket rate limiter.
+        """Create a full bucket.
 
         Args:
-            rate: Tokens per second (refill rate)
-            capacity: Maximum bucket capacity (burst limit)
-            name: Name for logging purposes
+            rate: Number of tokens that are added per second
+            capacity: Maximum number of tokens in the bucket
+            name: Name for log entries and errors
         """
-        self.rate = rate  # Tokens per second
-        self.capacity = capacity  # Bucket capacity
+        self.rate = rate
+        self.capacity = capacity
         self.name = name
 
-        self.tokens = float(capacity)  # Start with full bucket
+        self.tokens = float(capacity)
         self.last_update = time.monotonic()
 
-        # Statistics
         self.total_requests = 0
         self.rejected_requests = 0
         self.total_wait_time = 0.0
@@ -81,15 +69,11 @@ class RateLimiter:
         tokens: int = 1,
         blocking: bool = True,
     ) -> bool:
-        """
-        Acquire tokens from bucket.
+        """Take tokens from the bucket and return True.
 
         Args:
-            tokens: Number of tokens to acquire
-            blocking: If True, wait for tokens; if False, return immediately
-
-        Returns:
-            True
+            tokens: Number of tokens to take
+            blocking: Whether to wait until enough tokens are available
 
         Raises:
             RateLimitExceededError: If not blocking and too few tokens are available
@@ -141,19 +125,10 @@ class RateLimiter:
         return True
 
     def get_stats(self) -> Dict[str, Any]:
-        """
-        Get rate limiter statistics.
+        """Return the settings, the available tokens and the statistics since the last reset.
 
-        Returns:
-            Dictionary with:
-            - name: Rate limiter name
-            - rate: Tokens per second
-            - capacity: Bucket capacity
-            - current_tokens: Current tokens available
-            - total_requests: Total requests processed
-            - rejected_requests: Requests rejected (non-blocking mode)
-            - total_wait_time: Total time spent waiting
-            - rejection_rate: Percentage of rejected requests
+        ``total_requests`` includes the rejected calls. Only calls with ``blocking=False`` can be
+        rejected.
         """
         rejection_rate = (
             (self.rejected_requests / self.total_requests * 100) if self.total_requests > 0 else 0.0
@@ -171,7 +146,7 @@ class RateLimiter:
         }
 
     def reset(self) -> None:
-        """Reset rate limiter to initial state."""
+        """Fill the bucket and set the statistics to zero."""
         self.tokens = float(self.capacity)
         self.last_update = time.monotonic()
         self.total_requests = 0
@@ -201,7 +176,7 @@ def build_rate_limiters() -> Dict[str, RateLimiter]:
     limiters = {}
     for name, (variable, value) in rates.items():
         rate = _configured_rate(variable, value)
-        # Two seconds' worth of calls may arrive at once.
+        # A burst can contain as many calls as the rate allows in two seconds.
         limiters[name] = RateLimiter(rate=rate, capacity=max(1, round(rate * 2)), name=name)
     return limiters
 
@@ -210,17 +185,13 @@ RATE_LIMITERS: Dict[str, RateLimiter] = build_rate_limiters()
 
 
 def get_rate_limiter(operation: str) -> RateLimiter:
-    """
-    Get rate limiter for operation.
+    """Return the limiter of an operation.
 
     Args:
-        operation: Operation name (e.g., "ingest", "batch_ingest")
-
-    Returns:
-        RateLimiter instance
+        operation: Key of ``RATE_LIMITERS``, such as "ingest" or "batch_ingest"
 
     Raises:
-        KeyError: If operation not configured
+        KeyError: If the operation has no limiter
     """
     if operation not in RATE_LIMITERS:
         logger.warning(
@@ -238,13 +209,12 @@ def configure_rate_limiter(
     rate: float,
     capacity: int,
 ) -> None:
-    """
-    Configure rate limiter for operation.
+    """Replace the limiter of an operation with a full bucket.
 
     Args:
-        operation: Operation name
-        rate: Tokens per second
-        capacity: Bucket capacity
+        operation: Key of ``RATE_LIMITERS``
+        rate: Number of tokens that are added per second
+        capacity: Maximum number of tokens in the bucket
 
     Example:
         configure_rate_limiter("ingest", rate=20.0, capacity=40)

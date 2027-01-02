@@ -34,15 +34,9 @@ def _build_compressor_with_doc(file_id="mig_doc"):
     return c
 
 
-# ---------------------------------------------------------------------------
-# 1. CompressionPreset exposes lambda_redundancy (COMI default 0.5)
-# ---------------------------------------------------------------------------
-
-
 class TestPresetExposesLambdaRedundancy:
     def test_preset_dataclass_has_lambda_redundancy_field(self):
         p = CompressionPreset(name="t", description="d", skeleton_ratio=0.3, fidelity="OUTLINE")
-        # COMI default
         assert p.lambda_redundancy == 0.5
 
     def test_to_dict_includes_lambda_redundancy(self):
@@ -61,15 +55,10 @@ class TestPresetExposesLambdaRedundancy:
             assert 0.0 <= preset.lambda_redundancy <= 1.0
 
     def test_aggressive_penalises_redundancy_more_than_code_review(self):
-        # Aggressive keeps very few nodes -> diversity matters most.
+        # "aggressive" keeps the fewest nodes, so it penalizes repeated content more.
         assert (
             get_preset("aggressive").lambda_redundancy > get_preset("code-review").lambda_redundancy
         )
-
-
-# ---------------------------------------------------------------------------
-# 2. Skeletons for a query use the weight of MIGScorer
-# ---------------------------------------------------------------------------
 
 
 class TestGenerateSkeletonUsesMigLambdaOnQuery:
@@ -106,14 +95,9 @@ class TestGenerateSkeletonUsesMigLambdaOnQuery:
         with patch.object(compressor, "_select_skeleton_nodes", side_effect=_spy):
             compressor._generate_skeleton("mig_doc", query=None, selection_strategy="auto")
 
-        # No-query path keeps the engine default (0.2) — the redundancy term is
-        # never applied because the selector short-circuits to importance sort.
+        # Without a query the value is 0.2 and has no effect, because the nodes are sorted by
+        # importance.
         assert captured.get("redundancy_penalty") == 0.2
-
-
-# ---------------------------------------------------------------------------
-# 3. The selection is vectorized
-# ---------------------------------------------------------------------------
 
 
 class TestA2VectorizedPathPreserved:
@@ -126,7 +110,6 @@ class TestA2VectorizedPathPreserved:
         with patch.object(
             sc, "cosine_similarity", side_effect=AssertionError("per-pair cosine loop reintroduced")
         ):
-            # Query-guided selection must complete using only numpy matmuls.
             skel = compressor._generate_skeleton("mig_doc", query=_QUERY, selection_strategy="auto")
         assert skel.skeleton_tokens > 0
-        assert skel.total_nodes > 0
+        assert skel.node_map

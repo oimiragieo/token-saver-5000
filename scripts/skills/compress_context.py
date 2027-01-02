@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compress context with baseline/query-guided/evidence-aware modes."""
+"""Compress a text with the embedding model of the server, optionally for a question."""
 
 from __future__ import annotations
 
@@ -25,33 +25,38 @@ def _read_text(args: argparse.Namespace) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Generate compressed context for Claude Skill workflows."
+        description="Compress a text with the embedding model of the server, optionally for a question."
     )
-    parser.add_argument("--text", type=str, default="", help="Inline text input.")
-    parser.add_argument("--file", type=Path, help="Path to UTF-8 text file.")
+    parser.add_argument("--text", type=str, default="", help="Text to process")
+    parser.add_argument("--file", type=Path, help="UTF-8 text file to process")
     parser.add_argument(
-        "--file-id", type=str, default="skill_context_doc", help="Document identifier."
+        "--file-id",
+        type=str,
+        default="skill_context_doc",
+        help="Identifier of the document in the result",
     )
     parser.add_argument(
         "--mode",
         choices=["baseline", "query_guided", "evidence_aware"],
         default="baseline",
-        help="Compression selection mode.",
+        help="How the nodes are selected",
     )
     parser.add_argument(
-        "--query", type=str, default="", help="Query for guided/evidence-aware modes."
+        "--query",
+        type=str,
+        default="",
+        help="Question, required for query_guided and evidence_aware",
     )
     parser.add_argument(
-        "--top-k", type=int, default=5, help="Evidence node count for evidence-aware mode."
+        "--top-k", type=int, default=5, help="Number of evidence nodes for evidence_aware"
     )
     parser.add_argument(
         "--min-similarity",
         type=float,
-        default=0.35,
-        help="Evidence sufficiency threshold for evidence-aware mode.",
+        help="Similarity from which the evidence is sufficient (default: depends on the model)",
     )
     parser.add_argument(
-        "--skeleton-ratio", type=float, default=0.2, help="Skeleton ratio for compression."
+        "--skeleton-ratio", type=float, default=0.2, help="Share of the nodes shown in the skeleton"
     )
     return parser
 
@@ -61,11 +66,11 @@ def main() -> int:
     args = parser.parse_args()
     text = _read_text(args)
     if not text.strip():
-        print("No input text provided.", file=sys.stderr)
+        print("The input is empty. Pass --text or --file.", file=sys.stderr)
         return 2
 
     if args.mode != "baseline" and not args.query.strip():
-        print("--query is required for query_guided and evidence_aware modes.", file=sys.stderr)
+        print("The modes query_guided and evidence_aware need --query.", file=sys.stderr)
         return 2
 
     compressor = SemanticCompressor(skeleton_ratio=args.skeleton_ratio)

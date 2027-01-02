@@ -1,4 +1,4 @@
-"""Unit tests for cache_align_sections and advise_with_cache_economics."""
+"""Tests for the order of prompt sections and for advice that considers the cost of the cache."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ def test_cache_align_sections_sorts_by_volatility_and_pins_anchors():
     result = cache_align_sections(sections, max_reorder_moves=10)
     names = [s["name"] for s in result["aligned_sections"]]
 
-    # Anchors stay at indices 0 and 4
+    # The first and last section keep their position.
     assert names[0] == "identity"
     assert names[4] == "constraints"
-    # Non-pinned sorted: global (tool_definitions) < session (rag_context) < none (user_query)
+    # The other sections are sorted from rarely to frequently changing content.
     assert names[1] == "tool_definitions"
     assert names[2] == "rag_context"
     assert names[3] == "user_query"
@@ -41,7 +41,9 @@ def test_cache_align_sections_respects_max_reorder_moves():
 
 def test_advise_with_cache_economics_abstains_when_tier_would_break():
     advisor = CompressionAdvisor()
-    # ~4000 tokens -> r_max_safe = 4000 // 3500 = 1, so compressing drops below T=3500
+    # The text has about 4,700 tokens. 4700
+    #
+    # 3500 = 1, so any compression would make the prefix shorter than the minimum of 3,500 tokens.
     doc = (
         "Quantum entanglement enables teleportation of quantum states across nodes. " * 360
     ).strip()
@@ -56,7 +58,7 @@ def test_advise_with_cache_economics_abstains_when_tier_would_break():
 
 def test_advise_with_cache_economics_caps_ratio_to_preserve_tier():
     advisor = CompressionAdvisor()
-    # ~10000 tokens -> r_max_safe = 2, while advisor estimates >2x -> caps at 2.0
+    # 2.0 is the highest ratio that keeps the prefix above 3,500 tokens. The estimate is higher.
     doc = (
         "Semantic graph compression preserves key structural anchors in large docs. " * 950
     ).strip()

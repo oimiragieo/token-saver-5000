@@ -12,11 +12,9 @@ from src.embedding_cache import LRUEmbeddingCache
 
 
 class TestThroughputPerformance:
-    """Throughput tests measuring processing speed in docs/second and tokens/second."""
-
     @pytest.mark.asyncio
     async def test_throughput_single_document_ingestion(self, compressor, large_document):
-        """Ingest the same large text under distinct IDs, including embedding and graph setup."""
+        """Ingest the same large text with different ids, including embeddings and the graph."""
         start = time.perf_counter()
         num_docs = 10
 
@@ -32,23 +30,20 @@ class TestThroughputPerformance:
 
     @pytest.mark.asyncio
     async def test_throughput_batch_ingestion(self, compressor, performance_documents):
-        """Compare the managed batch and sequential paths for the same 20 inputs."""
-        # Sequential baseline
+        """Ingest the same 20 documents one after the other and as a batch."""
         sequential_start = time.perf_counter()
         for i, doc in enumerate(performance_documents[:20]):
             await compressor.ingest_file_async(doc.text, f"seq_{i}")
         sequential_elapsed = time.perf_counter() - sequential_start
 
-        # Reset compressor
         compressor.graphs.clear()
         compressor.chunks.clear()
         compressor.file_metadata.clear()
 
-        # Both paths must encode the same inputs from a cold cache.
+        # Both runs start with an empty cache.
         compressor._embedding_manager._lru_cache.clear()
         batch_start = time.perf_counter()
         manager = BatchCompressionManager(compressor)
-        # performance_documents already returns BatchDocument objects
         batch_docs = performance_documents[:20]
         results = await manager.compress_batch(batch_docs)
         batch_elapsed = time.perf_counter() - batch_start
@@ -56,8 +51,7 @@ class TestThroughputPerformance:
         speedup = sequential_elapsed / batch_elapsed
         batch_throughput = 20 / batch_elapsed
 
-        # Note: Actual speedup may be lower than theoretical due to Python GIL and I/O contention
-        # In some environments, batch may not be faster than sequential
+        # A batch is not always faster, because Python threads share one interpreter lock.
         assert speedup > 0.5, f"Speedup {speedup:.2f}× too slow (expected > 0.5×)"
         assert batch_throughput > 0.5, f"Batch throughput {batch_throughput:.2f} docs/sec too slow"
         assert len(results) == 20
@@ -65,11 +59,10 @@ class TestThroughputPerformance:
 
     @pytest.mark.asyncio
     async def test_throughput_compression_speed(self, compressor, large_document):
-        """Measure skeleton reads on an already ingested document."""
         doc_id = "compression_speed_test"
         await compressor.ingest_file_async(large_document, doc_id)
 
-        # Measure compression time (skeleton generation is the "compression")
+        # The measured time includes only the creation of the skeleton.
         start = time.perf_counter()
         skeleton = compressor.read_skeleton(doc_id)
         elapsed = time.perf_counter() - start
@@ -84,11 +77,8 @@ class TestThroughputPerformance:
 
 
 class TestLatencyPerformance:
-    """Latency tests measuring p50, p95, p99 percentiles for key operations."""
-
     @pytest.mark.asyncio
     async def test_latency_p50_ingestion(self, compressor):
-        """Measure the median time to ingest small documents with different text."""
         latencies = []
 
         for i in range(50):
@@ -105,7 +95,7 @@ class TestLatencyPerformance:
 
     @pytest.mark.asyncio
     async def test_latency_p95_compression(self, compressor, large_document):
-        """Measure skeleton reads across 50 previously ingested graphs."""
+        """Measure the time to read a skeleton after its document was ingested."""
         latencies = []
 
         for i in range(50):
@@ -125,7 +115,6 @@ class TestLatencyPerformance:
 
     @pytest.mark.asyncio
     async def test_latency_p99_expansion(self, compressor, large_document):
-        """Measure real raw expansion of one node per document."""
         latencies = []
 
         node_ids = []
@@ -148,52 +137,33 @@ class TestLatencyPerformance:
 
 
 class TestMemoryUsagePerformance:
-    """Memory usage tests tracking RSS growth, leaks, and large document handling."""
-
     @pytest.mark.asyncio
     async def test_memory_usage_baseline(self, compressor):
-        """Test memory baseline before/after operations (should track RSS growth).
-
-        Performance threshold rationale:
-        - Baseline memory: Process RSS before operations
-        - After 100 small docs: Expected growth ~50MB (embeddings + graphs)
-        - Memory leak check: Growth should stabilize, not grow linearly
-        """
+        """After 100 small documents, the process uses less than 150 MB of additional memory."""
         process = psutil.Process()
-        baseline_rss = process.memory_info().rss / 1024 / 1024  # MB
+        baseline_rss = process.memory_info().rss / 1024 / 1024
 
-        # Ingest 100 small documents
         for i in range(100):
             doc = f"Small test document {i}. " * 5
             await compressor.ingest_file_async(doc, f"baseline_{i}")
 
-        after_rss = process.memory_info().rss / 1024 / 1024  # MB
+        after_rss = process.memory_info().rss / 1024 / 1024
         growth = after_rss - baseline_rss
 
-        # Memory growth should be reasonable (< 150MB for 100 small docs)
         assert growth < 150.0, f"Memory growth {growth:.1f}MB excessive for 100 small docs"
         assert len(compressor.graphs) == 100
 
     @pytest.mark.asyncio
     async def test_memory_usage_large_document(self, compressor, large_document):
-        """Test memory growth for large document (10k token doc should grow < 500MB).
-
-        Performance threshold rationale:
-        - Large document: ~500 tokens (2KB text)
-        - SBERT embeddings: 384-dim float32 = ~1.5KB per sentence
-        - Graph structure: ~50 nodes × 2KB = ~100KB
-        - Total expected: ~200MB for complete processing (with model overhead)
-        - Threshold: < 500MB to allow headroom for batch operations
-        """
+        """A document of 1,000 sentences needs less than 500 MB of additional memory."""
         process = psutil.Process()
-        baseline_rss = process.memory_info().rss / 1024 / 1024  # MB
+        baseline_rss = process.memory_info().rss / 1024 / 1024
 
-        # Ingest large document
         doc_id = "large_doc_memory_test"
         await compressor.ingest_file_async(large_document, doc_id)
         skeleton = compressor.read_skeleton(doc_id)
 
-        after_rss = process.memory_info().rss / 1024 / 1024  # MB
+        after_rss = process.memory_info().rss / 1024 / 1024
         growth = after_rss - baseline_rss
 
         assert growth < 500.0, f"Memory growth {growth:.1f}MB excessive for single large document"
@@ -203,35 +173,32 @@ class TestMemoryUsagePerformance:
     async def test_memory_usage_batch_processing(self, compressor, performance_documents):
         """A second batch needs less than half of the additional memory of the first batch."""
         process = psutil.Process()
-        baseline_rss = process.memory_info().rss / 1024 / 1024  # MB
+        baseline_rss = process.memory_info().rss / 1024 / 1024
 
-        # First batch
         from src.batch_manager import BatchDocument
 
         manager = BatchCompressionManager(compressor)
-        # performance_documents already returns BatchDocument objects, just update file_ids
         batch1_docs = [
             BatchDocument(f"batch1_{i}", doc.text, doc.metadata)
             for i, doc in enumerate(performance_documents[:50])
         ]
         await manager.compress_batch(batch1_docs)
 
-        after_batch1_rss = process.memory_info().rss / 1024 / 1024  # MB
+        after_batch1_rss = process.memory_info().rss / 1024 / 1024
         batch1_growth = after_batch1_rss - baseline_rss
 
-        # Clear compressor state
         compressor.graphs.clear()
         compressor.chunks.clear()
         compressor.file_metadata.clear()
 
-        # Second batch (should not grow significantly - cache reuse)
+        # These documents have other texts, so they are encoded again.
         batch2_docs = [
             BatchDocument(f"batch2_{i}", doc.text, doc.metadata)
             for i, doc in enumerate(performance_documents[50:100])
         ]
         await manager.compress_batch(batch2_docs)
 
-        after_batch2_rss = process.memory_info().rss / 1024 / 1024  # MB
+        after_batch2_rss = process.memory_info().rss / 1024 / 1024
         batch2_growth = after_batch2_rss - after_batch1_rss
 
         # More growth would mean that memory is not reused.
@@ -244,8 +211,6 @@ class TestMemoryUsagePerformance:
 
 
 class TestCacheEffectiveness:
-    """Exercise the bounded embedding cache independently of graph construction."""
-
     def test_cache_hit_rate_repeated_documents(self, monkeypatch):
         from src.embeddings import EmbeddingManager
 
@@ -278,7 +243,7 @@ class TestCacheEffectiveness:
         vector = np.ones(384, dtype=np.float32)
         for i in range(cache.max_entries):
             cache.put(str(i), vector)
-        assert cache.get("0") is not None  # Make the oldest insertion recently used.
+        assert cache.get("0") is not None  # "0" becomes the most recently used entry.
         elapsed = []
         for i in range(200):
             start = time.perf_counter()
@@ -293,17 +258,9 @@ class TestCacheEffectiveness:
 
 
 class TestBurstCapacity:
-    """Burst capacity tests measuring concurrent load handling with rate limiting."""
-
     @pytest.mark.asyncio
     async def test_concurrent_10_documents(self, compressor, performance_documents):
-        """Test handling 10 concurrent document ingestions (should complete without errors).
-
-        Performance threshold rationale:
-        - 10 concurrent: Light load, should complete without throttling
-        - Expected time: ~5s (parallel embedding generation)
-        - Error threshold: 0 failures (system should handle easily)
-        """
+        """Ten documents are ingested concurrently in less than 15 seconds and without errors."""
         start = time.perf_counter()
 
         tasks = [
@@ -314,7 +271,6 @@ class TestBurstCapacity:
 
         elapsed = time.perf_counter() - start
 
-        # Count errors
         errors = [r for r in results if isinstance(r, Exception)]
 
         assert len(errors) == 0, f"Encountered {len(errors)} errors in 10 concurrent ingestions"
@@ -322,14 +278,7 @@ class TestBurstCapacity:
 
     @pytest.mark.asyncio
     async def test_concurrent_50_documents(self, compressor, performance_documents):
-        """Test handling 50 concurrent document ingestions (may have some throttling).
-
-        Performance threshold rationale:
-        - 50 concurrent: Medium load, may trigger semaphore throttling
-        - BatchCompressionManager: Default 4 concurrent workers
-        - Expected time: ~25s (50 docs / 4 workers / 2 docs/sec)
-        - Error threshold: < 5% failures (acceptable for burst load)
-        """
+        """Less than 5% of 50 concurrent ingestions fail, and all end within 90 seconds."""
         start = time.perf_counter()
 
         tasks = [
@@ -340,7 +289,6 @@ class TestBurstCapacity:
 
         elapsed = time.perf_counter() - start
 
-        # Count errors
         errors = [r for r in results if isinstance(r, Exception)]
         error_rate = len(errors) / len(results)
 
@@ -351,17 +299,12 @@ class TestBurstCapacity:
     async def test_concurrent_100_documents_with_rate_limiting(
         self, compressor, performance_documents
     ):
-        """Test rate limiting prevents overload at 100 concurrent (should gracefully throttle).
+        """The batch manager ingests 100 documents, at most four at a time.
 
-        Performance threshold rationale:
-        - 100 concurrent: Heavy load, rate limiter should activate
-        - Rate limiter: Semaphore with max 4 concurrent (BatchCompressionManager)
-        - Expected time: ~50s (100 docs / 4 workers / 2 docs/sec)
-        - Success criteria: All docs processed, no crashes, < 10% errors
+        Less than 10% of them fail, and all end within 180 seconds.
         """
         start = time.perf_counter()
 
-        # Use BatchCompressionManager for rate limiting
         from src.batch_manager import BatchDocument
 
         manager = BatchCompressionManager(compressor, max_concurrent=4)
@@ -373,7 +316,6 @@ class TestBurstCapacity:
 
         elapsed = time.perf_counter() - start
 
-        # Count successes and failures
         successes = sum(1 for r in results if r.success)
         failures = sum(1 for r in results if not r.success)
         error_rate = failures / len(results)

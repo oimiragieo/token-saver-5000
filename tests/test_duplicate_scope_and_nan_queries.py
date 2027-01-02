@@ -41,7 +41,7 @@ def test_find_duplicates_same_file_code_nodes_not_compared():
 
 
 def test_max_dense_cosine_nan_query_returns_zero(monkeypatch):
-    """A degenerate (NaN) query embedding yields 0.0 relevance, not NaN."""
+    """A query embedding with NaN gives a relevance of 0.0 instead of NaN."""
     c = SemanticCompressor()
     c.chunks = {"d_n0": _node("d_n0", [1.0, 0.0, 0.0])}
     monkeypatch.setattr(c.model, "encode", lambda texts: [np.array([np.nan, np.nan, np.nan])])

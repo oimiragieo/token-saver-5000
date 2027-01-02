@@ -1,4 +1,4 @@
-"""Scoped explicit memory service for add/search/list/delete/profile flows."""
+"""Memories that a client stores, searches and deletes explicitly."""
 
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def _tokenize(text: str) -> set[str]:
 
 @dataclass(frozen=True)
 class MemoryEntry:
-    """Immutable explicit memory record."""
+    """A stored memory. ``confidence`` is 1.0 if the client set the category."""
 
     memory_id: str
     text: str
@@ -106,7 +106,11 @@ class MemoryEntry:
 
 
 class MemoryAPI:
-    """Thread-safe in-memory explicit memory API with scope-aware filtering."""
+    """Thread-safe store for memories, which are kept only while the process runs.
+
+    When the limit is reached, the oldest memory is removed. Each method filters by scope fields.
+    Without a scope field, only memories without a scope are used.
+    """
 
     _instance: Optional["MemoryAPI"] = None
 

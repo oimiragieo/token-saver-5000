@@ -37,14 +37,10 @@ Code concatenation methods reduce the required physical qubit count.
 
 
 class TestBasicFunctionality:
-    """Test core semantic compressor features"""
-
     def setup_method(self):
-        """Initialize compressor for each test"""
         self.compressor = SemanticCompressor()
 
     def test_document_ingestion(self):
-        """Test that documents can be ingested successfully"""
         result = self.compressor.ingest_file(SAMPLE_DOCUMENT, "test_doc")
 
         assert result is not None
@@ -61,7 +57,6 @@ class TestBasicFunctionality:
         print(f"   Compression: {result.compression_ratio:.1f}x")
 
     def test_skeleton_generation(self):
-        """Test that skeleton view is generated correctly"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "skeleton_test")
         skeleton = self.compressor.read_skeleton("skeleton_test")
 
@@ -75,20 +70,17 @@ class TestBasicFunctionality:
         print(f"   Preview:\n{skeleton[:300]}...")
 
     def test_semantic_graph_creation(self):
-        """Test that semantic graph is built with nodes and edges"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "graph_test")
 
         graph = self.compressor.graphs["graph_test"]
 
-        assert graph is not None
-        assert graph.number_of_nodes() > 0
-        assert graph.number_of_edges() >= 0  # May have no edges if chunks too dissimilar
+        nodes = {n for n in self.compressor.chunks if n.startswith("graph_test_n")}
+        assert nodes and set(graph.nodes()) == nodes
 
         print("\nSemantic Graph:")
         print(f"   Nodes: {graph.number_of_nodes()}")
         print(f"   Edges: {graph.number_of_edges()}")
 
-        # Check that importance scores were calculated
         for node_id in list(graph.nodes())[:3]:
             if node_id in self.compressor.chunks:
                 importance = self.compressor.chunks[node_id].importance
@@ -96,10 +88,8 @@ class TestBasicFunctionality:
                 print(f"   {node_id}: importance={importance:.3f}")
 
     def test_semantic_search(self):
-        """Test semantic search functionality"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "search_test")
 
-        # Search for relevant content
         results = self.compressor.search_semantic(
             query="error correction mechanisms", file_id="search_test", top_k=3
         )
@@ -118,7 +108,6 @@ class TestBasicFunctionality:
             print(f"   {i}. {node_id}: {summary}")
 
     def test_fidelity_modulation_levels(self):
-        """Test that all fidelity levels work correctly"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "fidelity_test")
 
         nodes = list(self.compressor.chunks.keys())[:2]
@@ -136,14 +125,12 @@ class TestBasicFunctionality:
             print(f"   {fidelity.name}: {tokens} tokens")
 
     def test_cross_file_search(self):
-        """Test searching across multiple ingested files"""
-        # Ingest multiple documents
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "doc1")
         self.compressor.ingest_file(
             "Machine learning uses neural networks for pattern recognition.", "doc2"
         )
 
-        # Search without specifying file_id (searches all)
+        # Without file_id, the search covers all documents.
         results = self.compressor.search_semantic(query="quantum error correction", top_k=5)
 
         assert len(results) > 0
@@ -152,16 +139,13 @@ class TestBasicFunctionality:
         print("   Query: 'quantum error correction'")
         print(f"   Total results: {len(results)}")
 
-        # Results should mostly come from doc1 (quantum content)
         doc1_count = sum(1 for r in results if r.startswith("doc1"))
         print(f"   From doc1: {doc1_count}")
         assert doc1_count > 0
 
     def test_stats_retrieval(self):
-        """Test that stats can be retrieved"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "stats_test")
 
-        # File-specific stats
         stats = self.compressor.get_stats("stats_test")
 
         assert stats is not None
@@ -175,27 +159,21 @@ class TestBasicFunctionality:
             if key != "metadata":
                 print(f"   {key}: {value}")
 
-        # Global stats
         global_stats = self.compressor.get_stats()
         assert "total_files" in global_stats
         assert global_stats["total_files"] > 0
 
 
 class TestBlindSpotDetection:
-    """Test blind spot detection functionality"""
-
     def setup_method(self):
-        """Initialize compressor and blind spot detector"""
         self.compressor = SemanticCompressor()
         self.detector = BlindSpotDetector(self.compressor)
 
     def test_blind_spot_detection_basic(self):
-        """Test that blind spots are detected"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "blindspot_test")
 
-        # Simulate AI response that only used some nodes
         ai_response = "Surface codes have approximately 1% error thresholds."
-        retrieved_nodes = list(self.compressor.chunks.keys())[:1]  # Only first node
+        retrieved_nodes = list(self.compressor.chunks.keys())[:1]
 
         blind_spots = self.detector.check_blind_spots(
             ai_response=ai_response,
@@ -215,13 +193,10 @@ class TestBlindSpotDetection:
             print(f"   Detected {len(blind_spots['blind_spot_nodes'])} missed nodes")
 
     def test_no_blind_spots_when_comprehensive(self):
-        """Test that no blind spots when all relevant nodes retrieved"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "complete_test")
 
-        # Retrieve ALL nodes
         all_nodes = list(self.compressor.chunks.keys())
 
-        # Generate response covering the content
         ai_response = """
         Quantum error correction uses surface codes with 1% error thresholds.
         Stabilizer measurements and syndrome extraction detect errors.
@@ -237,14 +212,11 @@ class TestBlindSpotDetection:
         print(f"   Total blind spots: {blind_spots['total_blind_spots']}")
         print(f"   Critical blind spots: {blind_spots['critical_blind_spots']}")
 
-        # Should have few or no blind spots when all nodes retrieved
-        assert blind_spots["total_blind_spots"] >= 0
+        assert blind_spots["total_blind_spots"] == 0
 
     def test_hallucination_detection(self):
-        """Test detection of hallucinated content"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "hallucination_test")
 
-        # AI response with hallucinated information
         hallucinated_response = """
         Quantum computers use surface codes with 5% error thresholds.
         The system employs entanglement swapping for error correction.
@@ -263,15 +235,11 @@ class TestBlindSpotDetection:
         print(f"   Grounded: {result['is_grounded']}")
         print(f"   Hallucination score: {result['hallucination_score']:.3f}")
 
-        # Hallucinated content should not be well grounded
-        # (though the threshold may need tuning)
+        # The score itself is not checked.
 
 
 class TestSCARFunctionality:
-    """Test SCAR-enhanced features"""
-
     def setup_method(self):
-        """Initialize SCAR-enhanced compressor"""
         base = SemanticCompressor()
         self.scar = SCAREnhancedCompressor(
             base_compressor=base,
@@ -281,7 +249,6 @@ class TestSCARFunctionality:
         self.base = base
 
     def test_scar_initialization(self):
-        """Test that SCAR modules initialize correctly"""
         assert self.scar.use_learnable_compression
         assert self.scar.use_alignment_guidance
         assert self.scar.learnable_compressor is not None
@@ -296,22 +263,19 @@ class TestSCARFunctionality:
             print(f"   {key}: {value}")
 
     def test_embedding_compression(self):
-        """Test that embeddings can be compressed"""
         sample_texts = [
             "Quantum error correction is essential",
             "Surface codes have high thresholds",
             "Syndrome extraction detects errors",
         ]
 
-        # Get original embeddings
         original = self.base.model.encode(sample_texts)
 
-        # Compress using SCAR
         compressed = self.scar.compress_embeddings(original)
 
         assert compressed is not None
-        assert compressed.shape[0] == original.shape[0]  # Same number of samples
-        assert compressed.shape[1] < original.shape[1]  # Smaller dimension
+        assert compressed.shape[0] == original.shape[0]
+        assert compressed.shape[1] < original.shape[1]
 
         compression_ratio = original.shape[1] / compressed.shape[1]
 
@@ -323,7 +287,6 @@ class TestSCARFunctionality:
         assert compression_ratio >= 3.0
 
     def test_alignment_guided_search(self):
-        """Test that alignment-guided search works"""
         self.base.ingest_file(SAMPLE_DOCUMENT, "alignment_search_test")
 
         query = "What are the challenges in quantum error correction?"
@@ -344,11 +307,9 @@ class TestSCARFunctionality:
             summary = self.base._generate_summary(node.text, 40)
             print(f"   {i}. {node_id} (score: {score:.3f}): {summary}")
 
-            # Scores should be between 0 and 1
             assert 0 <= score <= 1
 
     def test_adaptive_modulation(self):
-        """Test that adaptive fidelity modulation works"""
         self.base.ingest_file(SAMPLE_DOCUMENT, "adaptive_test")
 
         query = "error thresholds"
@@ -369,22 +330,16 @@ class TestSCARFunctionality:
 
 
 class TestEdgeCases:
-    """Test edge cases and error handling"""
-
     def setup_method(self):
-        """Initialize compressor"""
         self.compressor = SemanticCompressor()
 
     def test_empty_document(self):
-        """Test handling of empty document"""
-        # Empty documents should raise ValueError (strict validation)
         with pytest.raises(ValueError, match="empty|text"):
             self.compressor.ingest_file("", "empty_doc")
 
         print("\nEmpty Document Handling: Correctly rejects empty input")
 
     def test_very_short_document(self):
-        """Test handling of very short document"""
         result = self.compressor.ingest_file("Quantum computing.", "short_doc")
 
         assert result is not None
@@ -395,18 +350,14 @@ class TestEdgeCases:
         print(f"   Tokens: {result.total_tokens}")
 
     def test_nonexistent_file_stats(self):
-        """Test stats request for nonexistent file"""
-        # Nonexistent files should raise ValueError (strict validation)
         with pytest.raises(ValueError, match="not found"):
             self.compressor.get_stats("nonexistent_file")
 
         print("\nNonexistent File Handling: Correctly rejects missing file")
 
     def test_search_before_ingestion(self):
-        """Test search when no documents ingested"""
         results = self.compressor.search_semantic("test query", top_k=5)
 
-        # Should return empty list or handle gracefully
         assert isinstance(results, list)
         assert len(results) == 0
 
@@ -414,15 +365,12 @@ class TestEdgeCases:
         print(f"   Results: {results}")
 
     def test_duplicate_file_id_ingestion(self):
-        """Test re-ingesting same file_id"""
         self.compressor.ingest_file(SAMPLE_DOCUMENT, "duplicate_test")
         result2 = self.compressor.ingest_file("Different content", "duplicate_test")
 
-        # Should overwrite previous content
         assert result2 is not None
         assert result2.file_id == "duplicate_test"
 
-        # Check that graph was updated
         graph = self.compressor.graphs.get("duplicate_test")
         assert graph is not None
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Dialogue memory under a token budget.
+"""Dialogue memory under a token budget.
 
 ``FocusManager`` implements Adaptive Focus Memory (arXiv:2511.12712). It scores each message by
 similarity, recency and importance, then includes it in full, as a summary or as a placeholder.

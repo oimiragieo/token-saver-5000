@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained text compression and evidence scoring engine."""
+"""Selection of text segments and evaluation of evidence by word comparison."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from typing import Any, Dict, List
 
 from _pipeline import PipelineExecutionError, PipelineStage, run_pipeline
 from _token_utils import count_tokens
-
 
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 TOKEN_SPLIT = re.compile(r"[A-Za-z0-9_]+")
@@ -40,7 +39,7 @@ def _parse_bool(value: str) -> bool:
         return True
     if lowered in {"false", "0", "no"}:
         return False
-    raise ValueError(f"Invalid boolean value '{value}' for llmlingua tag attribute.")
+    raise ValueError(f"Invalid value '{value}' in a <llmlingua> tag. Use true or false")
 
 
 def _parse_llmlingua_attrs(raw: str) -> dict[str, Any]:
@@ -50,7 +49,7 @@ def _parse_llmlingua_attrs(raw: str) -> dict[str, Any]:
         return attrs
     for item in [part.strip() for part in normalized.split(",") if part.strip()]:
         if "=" not in item:
-            raise ValueError(f"Invalid llmlingua attribute syntax '{item}'.")
+            raise ValueError(f"Invalid attribute '{item}' in a <llmlingua> tag. Use name=value")
         key, value = [x.strip() for x in item.split("=", 1)]
         key = key.lower()
         if key == "compress":
@@ -58,10 +57,10 @@ def _parse_llmlingua_attrs(raw: str) -> dict[str, Any]:
         elif key == "rate":
             rate = float(value)
             if not 0.0 <= rate <= 1.0:
-                raise ValueError("llmlingua rate must be between 0.0 and 1.0.")
+                raise ValueError("The rate in a <llmlingua> tag must be between 0.0 and 1.0")
             attrs["rate"] = rate
         else:
-            raise ValueError(f"Unsupported llmlingua attribute '{key}'.")
+            raise ValueError(f"Unknown attribute '{key}' in a <llmlingua> tag")
     return attrs
 
 
@@ -85,7 +84,7 @@ def _split_with_structured_policy(text: str) -> list[dict[str, Any]]:
 
         if is_closing:
             if open_policy is None:
-                raise ValueError("Closing </llmlingua> tag found without matching opener.")
+                raise ValueError("The tag </llmlingua> has no opening tag")
             content = text[open_content_start:start]
             if content.strip():
                 blocks.append({"text": content, **open_policy})
@@ -94,7 +93,7 @@ def _split_with_structured_policy(text: str) -> list[dict[str, Any]]:
             continue
 
         if open_policy is not None:
-            raise ValueError("Nested <llmlingua> tags are not supported.")
+            raise ValueError("A <llmlingua> tag cannot contain another <llmlingua> tag")
 
         plain = text[cursor:start]
         if plain.strip():
@@ -117,7 +116,7 @@ def _split_with_structured_policy(text: str) -> list[dict[str, Any]]:
         cursor = end
 
     if open_policy is not None:
-        raise ValueError("Unclosed <llmlingua> tag.")
+        raise ValueError("Unclosed <llmlingua> tag")
 
     tail = text[cursor:]
     if tail.strip():
@@ -150,7 +149,7 @@ class CompressionResult:
 
 
 def _score_segment(segment: str, query: str | None, idx: int) -> float:
-    # Stable deterministic blend: relevance + light position prior.
+    # Earlier segments are preferred when the relevance is the same.
     relevance = _jaccard(segment, query or "")
     position = 1.0 / (1.0 + math.log2(idx + 2))
     return 0.75 * relevance + 0.25 * position
@@ -332,5 +331,9 @@ def evaluate_evidence(
         "threshold": min_similarity,
         "top_matches": top,
         "used_expanded_search": False,
-        "message": "Evidence sufficient." if sufficient else "Evidence below threshold.",
+        "message": (
+            "The evidence is sufficient."
+            if sufficient
+            else "The best match is below the threshold."
+        ),
     }

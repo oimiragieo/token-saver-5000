@@ -1,5 +1,4 @@
-"""Tests for the tool schemas of setup_mcp_tools() and the dispatch of route_tool_call()."""
-
+import inspect
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
 from mcp.types import Tool
@@ -8,16 +7,13 @@ from src.handlers import mcp_core
 
 
 class TestSetupMCPTools:
-    """Tests for setup_mcp_tools() function"""
-
     def test_returns_list_of_tools(self):
-        """Test that setup_mcp_tools returns a list"""
         tools = mcp_core.setup_mcp_tools()
         assert isinstance(tools, list)
         assert len(tools) > 0
 
     def test_correct_number_of_tools(self):
-        """Full profile tool count matches dispatch router (see MCP_TOOL_COUNTS.md)."""
+        """The full profile lists the tools for which the router has a handler."""
         tools = mcp_core.setup_mcp_tools()
         from tests.test_all_tools_have_handlers import _ROUTER_KEYS
 
@@ -27,7 +23,6 @@ class TestSetupMCPTools:
         assert len(tools) == len(_ROUTER_KEYS)
 
     def test_core_stable_profile_has_expected_tools(self):
-        """Test that core_stable profile exposes only stable core tools."""
         tools = mcp_core.setup_mcp_tools(profile="core_stable")
         tool_names = {tool.name for tool in tools}
         expected = {
@@ -44,13 +39,11 @@ class TestSetupMCPTools:
         assert tool_names == expected
 
     def test_invalid_profile_raises_value_error(self):
-        """Test that unsupported profile names fail fast."""
         with pytest.raises(ValueError) as exc_info:
             mcp_core.setup_mcp_tools(profile="invalid")
         assert "Unknown tool profile" in str(exc_info.value)
 
     def test_all_tools_have_required_fields(self):
-        """Test that all tools have name, description, and inputSchema"""
         tools = mcp_core.setup_mcp_tools()
 
         for tool in tools:
@@ -59,13 +52,11 @@ class TestSetupMCPTools:
             assert hasattr(tool, "description"), "Tool missing 'description' field"
             assert hasattr(tool, "inputSchema"), "Tool missing 'inputSchema' field"
 
-            # Validate fields are non-empty
             assert tool.name, f"Tool has empty name: {tool}"
             assert tool.description, f"Tool {tool.name} has empty description"
             assert tool.inputSchema, f"Tool {tool.name} has empty inputSchema"
 
     def test_tool_names_are_unique(self):
-        """Test that all tool names are unique (no duplicates)"""
         tools = mcp_core.setup_mcp_tools()
         tool_names = [tool.name for tool in tools]
 
@@ -74,7 +65,6 @@ class TestSetupMCPTools:
         ), f"Duplicate tool names found: {[name for name in tool_names if tool_names.count(name) > 1]}"
 
     def test_input_schemas_are_valid(self):
-        """Test that all inputSchemas are valid JSON Schema objects"""
         tools = mcp_core.setup_mcp_tools()
 
         for tool in tools:
@@ -87,7 +77,6 @@ class TestSetupMCPTools:
             assert "properties" in schema, f"Tool {tool.name} missing 'properties' in inputSchema"
 
     def test_required_fields_in_schemas(self):
-        """Test that tools with required fields properly define them"""
         tools = mcp_core.setup_mcp_tools()
 
         for tool in tools:
@@ -98,7 +87,6 @@ class TestSetupMCPTools:
                     required_fields, list
                 ), f"Tool {tool.name} 'required' is not a list: {required_fields}"
 
-                # Verify all required fields are in properties
                 properties = schema.get("properties", {})
                 for field in required_fields:
                     assert (
@@ -106,7 +94,6 @@ class TestSetupMCPTools:
                     ), f"Tool {tool.name} has required field '{field}' not in properties"
 
     def test_document_compression_tools_present(self):
-        """Test that all 9 document compression tools are registered"""
         tools = mcp_core.setup_mcp_tools()
         tool_names = {tool.name for tool in tools}
 
@@ -146,7 +133,6 @@ class TestSetupMCPTools:
         assert "min_similarity" in properties
 
     def test_afm_dialogue_tools_present(self):
-        """Test that all 6 AFM dialogue tools are registered"""
         tools = mcp_core.setup_mcp_tools()
         tool_names = {tool.name for tool in tools}
 
@@ -164,7 +150,6 @@ class TestSetupMCPTools:
         ), f"Missing AFM dialogue tools: {expected_afm_tools - tool_names}"
 
     def test_ace_framework_tools_present(self):
-        """Test that all 7 ACE framework tools are registered"""
         tools = mcp_core.setup_mcp_tools()
         tool_names = {tool.name for tool in tools}
 
@@ -183,7 +168,6 @@ class TestSetupMCPTools:
         ), f"Missing ACE framework tools: {expected_ace_tools - tool_names}"
 
     def test_file_sync_tools_present(self):
-        """Test that all 4 file sync tools are registered"""
         tools = mcp_core.setup_mcp_tools()
         tool_names = {tool.name for tool in tools}
 
@@ -200,10 +184,7 @@ class TestSetupMCPTools:
 
 
 class TestRouteToolCall:
-    """Tests for route_tool_call() function"""
-
     def setup_method(self):
-        """Set up mock context for routing tests"""
         self.mock_context = {
             "compressor": Mock(),
             "blind_spot_detector": Mock(),
@@ -225,7 +206,6 @@ class TestRouteToolCall:
 
     @pytest.mark.asyncio
     async def test_unknown_tool_raises_value_error(self):
-        """Test that routing unknown tool name raises ValueError"""
         with pytest.raises(ValueError) as exc_info:
             await mcp_core.route_tool_call("nonexistent_tool", {}, self.mock_context)
 
@@ -236,7 +216,6 @@ class TestRouteToolCall:
 
     @pytest.mark.asyncio
     async def test_core_stable_profile_blocks_non_core_tool(self):
-        """Test that non-core tools are blocked when profile is core_stable."""
         with pytest.raises(ValueError) as exc_info:
             await mcp_core.route_tool_call(
                 "afm_add_message",
@@ -251,7 +230,7 @@ class TestRouteToolCall:
 
     @pytest.mark.asyncio
     async def test_error_message_names_similar_tools(self):
-        """A misspelled name leads to the right tool without a list of all tools"""
+        """A misspelled name leads to the right tool without a list of all tools."""
         with pytest.raises(ValueError, match="Similar tools: .*ingest_context") as caught:
             await mcp_core.route_tool_call("ingest_contxt", {}, self.mock_context)
         assert len(str(caught.value)) < 300
@@ -259,8 +238,7 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.compression_handlers.handle_ingest", new_callable=AsyncMock)
     async def test_routes_ingest_context_correctly(self, mock_handler):
-        """Test that ingest_context routes to compression_handlers.handle_ingest"""
-        # Configure mock to have __name__ and __module__ for logging
+        # The router logs the name and the module of the handler.
         mock_handler.__name__ = "handle_ingest"
         mock_handler.__module__ = "src.handlers.compression_handlers"
         mock_handler.return_value = "success"
@@ -274,7 +252,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.compression_handlers.handle_read_skeleton", new_callable=AsyncMock)
     async def test_routes_read_skeleton_correctly(self, mock_handler):
-        """Test that read_skeleton routes to compression_handlers.handle_read_skeleton"""
         mock_handler.__name__ = "handle_read_skeleton"
         mock_handler.__module__ = "src.handlers.compression_handlers"
         mock_handler.return_value = "skeleton data"
@@ -288,7 +265,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.afm_handlers.handle_afm_add_message", new_callable=AsyncMock)
     async def test_routes_afm_add_message_correctly(self, mock_handler):
-        """Test that afm_add_message routes to afm_handlers.handle_afm_add_message"""
         mock_handler.__name__ = "handle_afm_add_message"
         mock_handler.__module__ = "src.handlers.afm_handlers"
         mock_handler.return_value = "message added"
@@ -302,7 +278,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.file_sync_handlers.handle_check_file_sync", new_callable=AsyncMock)
     async def test_routes_check_file_sync_correctly(self, mock_handler):
-        """Test that check_file_sync routes to file_sync_handlers.handle_check_file_sync"""
         mock_handler.__name__ = "handle_check_file_sync"
         mock_handler.__module__ = "src.handlers.file_sync_handlers"
         mock_handler.return_value = "in_sync: true"
@@ -316,7 +291,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.resource_handlers.handle_check_resource_health", new_callable=AsyncMock)
     async def test_routes_check_resource_health_correctly(self, mock_handler):
-        """Test that check_resource_health routes correctly"""
         mock_handler.__name__ = "handle_check_resource_health"
         mock_handler.__module__ = "src.handlers.resource_handlers"
         mock_handler.return_value = "healthy"
@@ -330,7 +304,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.detection_handlers.handle_check_blind_spots", new_callable=AsyncMock)
     async def test_routes_check_blind_spots_correctly(self, mock_handler):
-        """Test that check_blind_spots routes to detection_handlers"""
         mock_handler.__name__ = "handle_check_blind_spots"
         mock_handler.__module__ = "src.handlers.detection_handlers"
         mock_handler.return_value = "no blind spots"
@@ -344,32 +317,27 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.ace_handlers.handle_ace_generate", new_callable=AsyncMock)
     async def test_routes_ace_generate_with_handler_context(self, mock_handler):
-        """Test that ACE tools route correctly using HandlerContext"""
         mock_handler.return_value = "generated"
         args = {"query": "test"}
 
         result = await mcp_core.route_tool_call("ace_generate", args, self.mock_context)
 
-        # ACE handlers now use HandlerContext signature like all other handlers
         mock_handler.assert_called_once_with(self.mock_context, args)
         assert result == "generated"
 
     @pytest.mark.asyncio
     @patch("src.handlers.ace_handlers.handle_ace_execute_cycle", new_callable=AsyncMock)
     async def test_routes_ace_execute_cycle_with_handler_context(self, mock_handler):
-        """Test that ace_execute_cycle routes correctly using HandlerContext"""
         mock_handler.return_value = "cycle executed"
         args = {"context_id": "ctx1"}
 
         result = await mcp_core.route_tool_call("ace_execute_cycle", args, self.mock_context)
 
-        # ACE handlers now use HandlerContext signature like all other handlers
         mock_handler.assert_called_once_with(self.mock_context, args)
         assert result == "cycle executed"
 
     @pytest.mark.asyncio
     async def test_all_registered_tools_have_handlers(self):
-        """Every published name must dispatch to its registered handler."""
         from src.handlers.mcp_core.registry import get_registered_tool
 
         with patch("src.validation_hooks.validate_tool_input", return_value=[]):
@@ -388,7 +356,6 @@ class TestRouteToolCall:
     @pytest.mark.asyncio
     @patch("src.handlers.compression_handlers.handle_ingest", new_callable=AsyncMock)
     async def test_context_parameter_is_passed_to_handlers(self, mock_handler):
-        """Test that context dict is correctly passed to handlers"""
         mock_handler.__name__ = "handle_ingest"
         mock_handler.__module__ = "src.handlers.compression_handlers"
         mock_handler.return_value = "success"
@@ -396,14 +363,12 @@ class TestRouteToolCall:
 
         await mcp_core.route_tool_call("ingest_context", args, self.mock_context)
 
-        # Verify first argument to handler is the context dict
         call_args = mock_handler.call_args
         assert call_args[0][0] == self.mock_context
 
     @pytest.mark.asyncio
     @patch("src.handlers.compression_handlers.handle_ingest", new_callable=AsyncMock)
     async def test_args_parameter_is_passed_to_handlers(self, mock_handler):
-        """Test that args dict is correctly passed to handlers"""
         mock_handler.__name__ = "handle_ingest"
         mock_handler.__module__ = "src.handlers.compression_handlers"
         mock_handler.return_value = "success"
@@ -411,81 +376,28 @@ class TestRouteToolCall:
 
         await mcp_core.route_tool_call("ingest_context", args, self.mock_context)
 
-        # Verify second argument to handler is the args dict
         call_args = mock_handler.call_args
         assert call_args[0][1] == args
         assert call_args[0][1]["file_id"] == "doc123"
 
 
 class TestRouterIntegrity:
-    """Tests for router integrity and consistency"""
-
     @pytest.mark.asyncio
-    async def test_router_count_matches_tool_count(self):
-        """Test that internal router has same count as setup_mcp_tools"""
+    async def test_every_listed_tool_has_a_handler(self):
+        from src.handlers.mcp_core.registry import get_registered_tool
+
         tools = mcp_core.setup_mcp_tools()
 
-        # Every tool name is routed without the error "Unknown tool".
-        tool_names = {tool.name for tool in tools}
-
-        # Count how many tools can be successfully looked up
-        mock_context = {
-            "compressor": Mock(),
-            "ace_framework": Mock(),
-            "ace_contexts": Mock(),
-        }
-
-        routable_count = 0
-        for tool_name in tool_names:
-            try:
-                # Try routing with mocked handlers
-                with patch(
-                    "src.handlers.compression_handlers.handle_ingest",
-                    new_callable=AsyncMock,
-                    return_value="ok",
-                ):
-                    with patch(
-                        "src.handlers.afm_handlers.handle_afm_add_message",
-                        new_callable=AsyncMock,
-                        return_value="ok",
-                    ):
-                        with patch(
-                            "src.handlers.ace_handlers.handle_ace_generate",
-                            new_callable=AsyncMock,
-                            return_value="ok",
-                        ):
-                            try:
-                                await mcp_core.route_tool_call(tool_name, {}, mock_context)
-                                routable_count += 1
-                            except ValueError as e:
-                                if "Unknown tool" in str(e):
-                                    # This is a routing failure - tool not in router
-                                    pass
-                                else:
-                                    # This is a handler validation error - routing succeeded
-                                    routable_count += 1
-                            except Exception:
-                                # Handler errors mean routing succeeded
-                                routable_count += 1
-            except Exception:
-                # Setup errors - routing may still have worked
-                routable_count += 1
-
-        assert routable_count == len(
-            tools
-        ), f"Router has {routable_count} handlers but setup_mcp_tools returns {len(tools)} tools"
-
-
-# Run tests if called directly
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+        assert len({tool.name for tool in tools}) == len(tools)
+        for tool in tools:
+            assert inspect.iscoroutinefunction(get_registered_tool(tool.name).handler), tool.name
 
 
 def test_schemas_list_the_scope_fields():
     """A client that follows the schema must be able to reach its scoped documents."""
     from src.handlers.mcp_core.registry import REGISTERED_TOOLS
 
-    partly = ("afm_", "manage_context")  # These name a session or workspace themselves
+    partly = ("afm_", "manage_context")  # these name a session or workspace themselves
     unscoped = {
         entry.schema.name
         for entry in REGISTERED_TOOLS

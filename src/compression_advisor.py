@@ -118,7 +118,10 @@ class CompressionAdvisor:
         min_size = max(30, int(original_tokens * 0.05))
         estimated_compressed = max(estimated_compressed, min_size)
 
-        token_savings_pct = (1 - estimated_compressed / original_tokens) * 100
+        def savings_pct(compressed_tokens: int) -> float:
+            return (1 - compressed_tokens / original_tokens) * 100 if original_tokens else 0.0
+
+        token_savings_pct = savings_pct(estimated_compressed)
 
         best_ratio = adjusted_ratio * 1.3
         worst_ratio = adjusted_ratio * 0.7
@@ -126,16 +129,14 @@ class CompressionAdvisor:
         best_case = {
             "compressed_tokens": max(min_size, int(original_tokens / best_ratio)),
             "ratio": best_ratio,
-            "savings_pct": (1 - max(min_size, int(original_tokens / best_ratio)) / original_tokens)
-            * 100,
+            "savings_pct": savings_pct(max(min_size, int(original_tokens / best_ratio))),
             "scenario": "High redundancy and clear structure",
         }
 
         worst_case = {
             "compressed_tokens": max(min_size, int(original_tokens / worst_ratio)),
             "ratio": worst_ratio,
-            "savings_pct": (1 - max(min_size, int(original_tokens / worst_ratio)) / original_tokens)
-            * 100,
+            "savings_pct": savings_pct(max(min_size, int(original_tokens / worst_ratio))),
             "scenario": "Low redundancy and weak structure",
         }
 

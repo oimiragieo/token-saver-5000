@@ -9,8 +9,7 @@ from src.semantic_compressor import SemanticCompressor
 
 
 def _bare_compressor() -> SemanticCompressor:
-    # Bypass __init__ (no model load): _extract_key_entities + _generate_summary use
-    # only their arguments, no instance/model state.
+    # The tested methods use only their arguments, so __init__, which loads the model, is skipped.
     return object.__new__(SemanticCompressor)
 
 
@@ -31,7 +30,7 @@ class TestEntityStopwordFilter:
     def test_trailing_punctuation_stripped(self):
         c = _bare_compressor()
         ents = c._extract_key_entities("We deploy on Redis, Postgres; plus Fly infra.")
-        assert "Redis" in ents and "Postgres" in ents, ents  # not "Redis," / "Postgres;"
+        assert "Redis" in ents and "Postgres" in ents, ents  # without the trailing punctuation
 
     def test_python_literals_not_entities(self):
         """None, True and False are not entities, but a class name such as TokenBucket is."""
@@ -41,7 +40,7 @@ class TestEntityStopwordFilter:
         assert "True" not in ents, ents
         assert "False" not in ents, ents
         ents2 = c._extract_key_entities("We use the TokenBucket limiter and it returns None.")
-        assert "TokenBucket" in ents2, ents2  # real class name survives
+        assert "TokenBucket" in ents2, ents2
         assert "None" not in ents2, ents2
 
     def test_section_heading_words_not_entities(self):
@@ -50,10 +49,10 @@ class TestEntityStopwordFilter:
         ents = c._extract_key_entities("Read the Overview and Design sections for Redis details.")
         assert "Overview" not in ents, ents
         assert "Design" not in ents, ents
-        assert "Redis" in ents, ents  # real entity survives
+        assert "Redis" in ents, ents
 
     def test_common_adverbs_and_allcaps_emphasis_not_entities(self):
-        """Capitalized adverbs (Only) and emphasized function words (NOT) are not entities.
+        """Capitalized adverbs and function words in capitals are not entities.
 
         The acronym IT is one.
         """
@@ -61,8 +60,7 @@ class TestEntityStopwordFilter:
         ents = c._extract_key_entities("You must NOT deploy Only to Postgres.")
         assert "NOT" not in ents, ents
         assert "Only" not in ents, ents
-        assert "Postgres" in ents, ents  # real entity survives
-        # An acronym in capitals is an entity.
+        assert "Postgres" in ents, ents
         ents2 = c._extract_key_entities("The IT department runs Kubernetes.")
         assert "IT" in ents2, ents2
         assert "Kubernetes" in ents2, ents2
@@ -86,18 +84,17 @@ class TestEntityMarkdownLinkStrip:
         )
         ents = c._extract_key_entities(text)
         self._assert_no_url_fragments(ents)
-        # The link's visible text is still mined for real entities.
+        # The visible text of a link is a source of entities.
         assert "Apache-2.0" in ents, ents
 
     def test_bare_url_not_an_entity(self):
         c = _bare_compressor()
-        # A capitalized-scheme URL must not survive as an entity.
         ents = c._extract_key_entities("Docs live at Https://Example.com/Guide for reference.")
         self._assert_no_url_fragments(ents)
 
     def test_link_to_repository_not_an_entity(self):
         c = _bare_compressor()
-        # A list of links as in llms.txt files
+        # A list of links, as in llms.txt files.
         text = (
             "GitHub (SDKs + plugin + benchmarks) - "
             "[tensor-grep (open source, Apache-2.0)](https://github.com/oimiragieo/tensor-grep), Fast"
@@ -118,11 +115,10 @@ class TestEntityMarkdownLinkStrip:
         ents = c._extract_key_entities("The token is a JWT** bearer for the Config service.")
         assert "JWT" in ents, ents
         assert "JWT**" not in ents, ents
-        # Underscores stay, also at the end of a word.
         ents2 = c._extract_key_entities("We deploy Gc_Kb_Query over TCP/IP, keep Type_ intact.")
         assert "Gc_Kb_Query" in ents2, ents2
         assert "TCP/IP" in ents2, ents2
-        assert "Type_" in ents2, ents2  # legit trailing-underscore identifier kept
+        assert "Type_" in ents2, ents2  # the underscore is part of the name
 
 
 class TestSummaryMarkdownStrip:
@@ -144,7 +140,6 @@ class TestSummaryMarkdownStrip:
 
     def test_plain_text_first_sentence_unchanged(self):
         c = _bare_compressor()
-        # Regression: plain prose must still yield the first sentence verbatim.
         s = c._generate_summary("First sentence is here. Second follows.")
         assert s == "First sentence is here.", s
 
@@ -161,4 +156,4 @@ class TestSummaryMarkdownStrip:
         s = c._generate_summary("The *async* gc_kb_query handler runs first here.")
         assert "*" not in s, s
         assert "async" in s, s
-        assert "gc_kb_query" in s, s  # snake_case survives (underscores untouched)
+        assert "gc_kb_query" in s, s

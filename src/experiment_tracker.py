@@ -1,4 +1,4 @@
-"""Tracked experiment runs over benchmark and evaluation datasets."""
+"""Runs of benchmark datasets with their verification and reward scores."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ from .account_registry import AccountMapping
 from .benchmark_harness import (
     BenchmarkExecutionDetail,
     filter_cases,
-    run_benchmark_cases,
     run_benchmark_cases_detailed,
+    summarize_details,
     summary_to_dict,
 )
 from .bounded_registry import BoundedDict
@@ -36,7 +36,7 @@ def _utc_now() -> str:
 
 @dataclass
 class ExperimentRunRecord:
-    """Stored experiment run."""
+    """Result of one experiment."""
 
     run_id: str
     dataset_name: str
@@ -73,7 +73,7 @@ class ExperimentRunRecord:
 
 
 class ExperimentTracker:
-    """Experiment run tracker backed by benchmark datasets."""
+    """Run benchmark datasets and keep the latest ``max_runs`` results of each account in memory."""
 
     _instance: Optional["ExperimentTracker"] = None
 
@@ -111,24 +111,20 @@ class ExperimentTracker:
         dataset = self._dataset_registry.get_dataset(dataset_name)
         selected_cases = filter_cases(dataset.cases, case_ids)
         if not selected_cases:
-            raise ValueError(f"No cases selected for dataset '{dataset_name}'")
+            raise ValueError(f"No cases selected for dataset '{dataset_name}'. Check case_ids")
 
         with self._lock:
             self._counter += 1
             run_id = f"exp_{self._counter}"
 
+        created_at = _utc_now()
         details = run_benchmark_cases_detailed(
             selected_cases,
             mode=mode,
             similarity_threshold=similarity_threshold,
             skeleton_ratio=skeleton_ratio,
         )
-        summary = run_benchmark_cases(
-            selected_cases,
-            mode=mode,
-            similarity_threshold=similarity_threshold,
-            skeleton_ratio=skeleton_ratio,
-        )
+        summary = summarize_details(details)
 
         verifier = CompressionVerifier()
         reward_calculator = CompressionRewardCalculator()
@@ -161,7 +157,7 @@ class ExperimentTracker:
             dataset_name=dataset_name,
             mode=mode,
             status="completed",
-            created_at=_utc_now(),
+            created_at=created_at,
             completed_at=_utc_now(),
             parameters={
                 "mode": mode,

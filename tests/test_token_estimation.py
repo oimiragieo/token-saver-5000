@@ -1,10 +1,10 @@
-"""Tests for the TokenEstimator class of src/token_estimation.py.
+"""TokenEstimator.
 
-- estimate_all(text): dict with accurate, estimated, json_estimated and bytes
-- count_tokens(text): tiktoken cl100k_base, or len/4 if tiktoken is not available
-- estimate_fast(text): len(text) // 4
-- estimate_json(text): len(text) // 2
-- count_bytes(text): number of UTF-8 bytes
+- ``count_tokens``: tokens of tiktoken cl100k_base, or a quarter of the characters without tiktoken
+- ``estimate_fast``: a quarter of the characters
+- ``estimate_json``: half of the characters
+- ``count_bytes``: size in UTF-8
+- ``estimate_all``: all of these values
 """
 
 import pytest
@@ -13,106 +13,70 @@ from unittest.mock import patch
 
 from src.token_estimation import TokenEstimator
 
-# ============================================================================
-# Fixtures
-# ============================================================================
-
 
 @pytest.fixture
 def estimator():
-    """Fresh TokenEstimator for each test."""
     return TokenEstimator()
 
 
-# ============================================================================
-# estimate_fast — len(text) // 4
-# ============================================================================
-
-
 def test_fast_estimate_uses_len_div_4(estimator):
-    """estimate_fast returns len(text) // 4."""
     text = "A" * 100
     result = estimator.estimate_fast(text)
     assert result == 100 // 4
 
 
 def test_fast_estimate_on_short_text(estimator):
-    """estimate_fast works on text shorter than 4 characters."""
     assert estimator.estimate_fast("hi") == 0
     assert estimator.estimate_fast("hey!") == 1
 
 
 def test_fast_estimate_on_empty_string(estimator):
-    """estimate_fast returns 0 for empty string."""
     assert estimator.estimate_fast("") == 0
 
 
-# ============================================================================
-# estimate_json — len(text) // 2
-# ============================================================================
-
-
 def test_json_estimate_uses_len_div_2(estimator):
-    """estimate_json returns len(text) // 2."""
     text = "B" * 200
     result = estimator.estimate_json(text)
     assert result == 200 // 2
 
 
 def test_json_estimate_on_empty_string(estimator):
-    """estimate_json returns 0 for empty string."""
     assert estimator.estimate_json("") == 0
 
 
-# ============================================================================
-# count_bytes — exact UTF-8 byte count
-# ============================================================================
-
-
 def test_byte_count_is_exact(estimator):
-    """count_bytes returns exact byte length of UTF-8 encoding."""
     text = "Hello"
     assert estimator.count_bytes(text) == len("Hello".encode("utf-8"))
 
 
 def test_byte_count_on_empty_string(estimator):
-    """count_bytes returns 0 for empty string."""
     assert estimator.count_bytes("") == 0
 
 
 def test_unicode_content_byte_difference(estimator):
-    """Unicode chars: byte count > len(text) for multi-byte characters."""
-    text = "\u00e9\u00e0\u00fc"  # é, à, ü — each is 2 bytes in UTF-8
+    """Characters that are not ASCII need more than one byte."""
+    text = "\u00e9\u00e0\u00fc"  # Three letters with accents, 2 bytes each in UTF-8
     char_len = len(text)
     byte_len = estimator.count_bytes(text)
     assert byte_len > char_len
 
 
 def test_ascii_bytes_equal_char_count(estimator):
-    """For pure ASCII, byte count equals character count."""
     text = "hello world 123"
     assert estimator.count_bytes(text) == len(text)
 
 
-# ============================================================================
-# count_tokens — tiktoken or fallback
-# ============================================================================
-
-
 def test_accurate_count_is_positive_for_nonempty(estimator):
-    """count_tokens returns a positive integer for non-empty text."""
     result = estimator.count_tokens("Hello, world!")
     assert isinstance(result, int)
     assert result > 0
 
 
 def test_accurate_count_zero_for_empty(estimator):
-    """count_tokens returns 0 for empty string."""
     assert estimator.count_tokens("") == 0
 
 
 def test_accurate_count_matches_tiktoken():
-    """When tiktoken is available, count_tokens uses cl100k_base encoding."""
     tiktoken = pytest.importorskip("tiktoken")
     enc = tiktoken.get_encoding("cl100k_base")
     est = TokenEstimator()
@@ -122,29 +86,20 @@ def test_accurate_count_matches_tiktoken():
 
 
 def test_fallback_when_tiktoken_unavailable():
-    """When tiktoken import fails, count_tokens falls back to len(text) // 4."""
+    """Without tiktoken, the estimate is a quarter of the number of characters."""
     with patch.dict("sys.modules", {"tiktoken": None}):
-        # Re-instantiate so it re-evaluates tiktoken availability
         est = TokenEstimator()
         text = "A" * 80
         result = est.count_tokens(text)
-        # Fallback is len // 4, so should equal 20
         assert result == 80 // 4
 
 
-# ============================================================================
-# estimate_all — combined dict
-# ============================================================================
-
-
 def test_estimate_all_returns_dict(estimator):
-    """estimate_all(text) returns a dict."""
     result = estimator.estimate_all("some text")
     assert isinstance(result, dict)
 
 
 def test_estimate_all_has_required_keys(estimator):
-    """estimate_all dict contains accurate, estimated, json_estimated, bytes."""
     result = estimator.estimate_all("some text")
     assert "accurate" in result
     assert "estimated" in result
@@ -153,7 +108,6 @@ def test_estimate_all_has_required_keys(estimator):
 
 
 def test_empty_string_returns_zeros(estimator):
-    """All estimate_all values are 0 for empty string."""
     result = estimator.estimate_all("")
     assert result["estimated"] == 0
     assert result["json_estimated"] == 0
@@ -162,27 +116,19 @@ def test_empty_string_returns_zeros(estimator):
 
 
 def test_estimate_all_values_are_non_negative(estimator):
-    """All estimate_all values are >= 0."""
     result = estimator.estimate_all("Hello there!")
     for key, value in result.items():
         assert value >= 0, f"estimate_all[{key!r}] is negative"
 
 
 def test_estimate_all_json_estimate_gte_fast_estimate(estimator):
-    """json_estimated >= estimated for the same text (json is denser)."""
+    """JSON needs more tokens per character, so the estimate for JSON is higher."""
     text = "word " * 50
     result = estimator.estimate_all(text)
-    # json_estimated = len // 2, estimated = len // 4, so json > estimated
     assert result["json_estimated"] >= result["estimated"]
 
 
-# ============================================================================
-# Code content
-# ============================================================================
-
-
 def test_code_content_estimation(estimator):
-    """Code content (Python) is estimated correctly — all fields positive."""
     code = """
 def fibonacci(n: int) -> int:
     if n <= 1:
@@ -196,32 +142,23 @@ def fibonacci(n: int) -> int:
 
 
 def test_code_content_byte_count_matches_utf8(estimator):
-    """Byte count for code matches manual UTF-8 encoding."""
     code = "def foo(): pass\n"
     assert estimator.count_bytes(code) == len(code.encode("utf-8"))
 
 
-# ============================================================================
-# Consistency checks
-# ============================================================================
-
-
 def test_bytes_field_matches_count_bytes(estimator):
-    """estimate_all['bytes'] equals count_bytes(text)."""
     text = "Testing consistency 123"
     result = estimator.estimate_all(text)
     assert result["bytes"] == estimator.count_bytes(text)
 
 
 def test_estimated_field_matches_estimate_fast(estimator):
-    """estimate_all['estimated'] equals estimate_fast(text)."""
     text = "Testing fast estimate consistency"
     result = estimator.estimate_all(text)
     assert result["estimated"] == estimator.estimate_fast(text)
 
 
 def test_json_estimated_field_matches_estimate_json(estimator):
-    """estimate_all['json_estimated'] equals estimate_json(text)."""
     text = "Testing json estimate consistency"
     result = estimator.estimate_all(text)
     assert result["json_estimated"] == estimator.estimate_json(text)

@@ -1,4 +1,4 @@
-"""Tests for the rerank stage and the condition under which it runs.
+"""The rerank stage and the condition under which it runs.
 
 The cross-encoder is a mock, so no model is loaded.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from src.reranker_gate import RerankConfig, rerank_candidates
 
-# Candidate = (id, retrieval_score, text), ordered best-first by retrieval_score.
+# A candidate is (id, retrieval score, text). The best score comes first.
 _TEXT = lambda c: c[2]  # noqa: E731
 _SCORE = lambda c: c[1]  # noqa: E731
 
@@ -46,7 +46,7 @@ def test_empty_query_is_noop():
 
 
 def test_reorders_by_rerank_score():
-    # Retrieval order a,b,c but the cross-encoder says c is most relevant.
+    # Retrieval ranks a first, and the scorer ranks c first.
     cands = [("a", 0.9, "ta"), ("b", 0.5, "tb"), ("c", 0.1, "tc")]
     out, did = _run("q", cands, lambda q, d: [0.2, 0.5, 0.9], enabled=True)
     assert did is True
@@ -55,14 +55,14 @@ def test_reorders_by_rerank_score():
 
 def test_pool_truncation_keeps_tail_in_place():
     cands = [("a", 0.9, "ta"), ("b", 0.8, "tb"), ("c", 0.7, "tc")]
-    # Only the top 2 are reranked (and reversed); c stays as the tail.
+    # The first two are reranked, which reverses them. The third keeps its place.
     out, did = _run("q", cands, lambda q, d: [0.1, 0.9], enabled=True, pool_size=2)
     assert did is True
     assert _ids(out) == ["b", "a", "c"]
 
 
 def test_confidence_skip_fires_on_separated_top1():
-    # top1 (0.95) - top2 (0.10) = 0.85 > margin 0.5 -> skip reranking.
+    # The first two scores differ by 0.85, which is more than the margin of 0.5.
     cands = [("a", 0.95, "ta"), ("b", 0.10, "tb")]
     out, did = _run("q", cands, lambda q, d: [0.0, 9.0], enabled=True, confidence_skip_margin=0.5)
     assert did is False
@@ -70,7 +70,7 @@ def test_confidence_skip_fires_on_separated_top1():
 
 
 def test_confidence_skip_does_not_fire_on_close_scores():
-    # top1 (0.55) - top2 (0.50) = 0.05 < margin 0.5 -> rerank runs.
+    # The first two scores differ by 0.05, which is less than the margin of 0.5.
     cands = [("a", 0.55, "ta"), ("b", 0.50, "tb")]
     out, did = _run("q", cands, lambda q, d: [0.0, 9.0], enabled=True, confidence_skip_margin=0.5)
     assert did is True
@@ -79,7 +79,7 @@ def test_confidence_skip_does_not_fire_on_close_scores():
 
 def test_scorer_wrong_length_fails_safe():
     cands = [("a", 0.9, "ta"), ("b", 0.5, "tb")]
-    out, did = _run("q", cands, lambda q, d: [0.1], enabled=True)  # 1 score for 2 docs
+    out, did = _run("q", cands, lambda q, d: [0.1], enabled=True)  # one score for two documents
     assert did is False
     assert out is cands
 
@@ -99,7 +99,6 @@ def test_scorer_receives_query_and_texts():
 
 
 def test_ties_preserve_retrieval_order():
-    # Equal rerank scores -> stable: retrieval order a,b,c preserved.
     cands = [("a", 0.9, "ta"), ("b", 0.8, "tb"), ("c", 0.7, "tc")]
     out, did = _run("q", cands, lambda q, d: [0.5, 0.5, 0.5], enabled=True)
     assert did is True

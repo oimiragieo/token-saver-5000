@@ -1,18 +1,18 @@
-"""
-MCP over Streamable HTTP, for clients that cannot start the server themselves.
+"""MCP over Streamable HTTP, for clients that cannot start the server themselves.
 
-Enabled with MCP_TRANSPORT=http; the default transport is stdio.
+``MCP_TRANSPORT=http`` selects this transport. The default transport is stdio.
 
-Every request needs "Authorization: Bearer <MCP_HTTP_TOKEN>". Everyone who holds the token shares
-all documents: one server is one trust domain, and tenant ids in tool arguments only organise
-documents within it. The connection is not encrypted, so put a TLS proxy in front of it.
+Every request needs the header ``Authorization: Bearer <MCP_HTTP_TOKEN>``. Everyone who holds the
+token can access all documents. The scope fields in tool arguments organize documents, but they do
+not protect the documents of one token holder from another. The connection is not encrypted, so put
+a TLS proxy in front of the server.
 
-Configuration:
-- MCP_TRANSPORT      ("stdio" or "http", default: "stdio")
-- MCP_HTTP_TOKEN     (str,  required, at least 32 characters)
-- MCP_HTTP_HOST      (str,  default: "127.0.0.1")
-- MCP_HTTP_PORT      (int,  default: 8000)
-- MCP_HTTP_FILES_DIR (str,  optional; the only directory whose files tools may read)
+Environment variables:
+- ``MCP_TRANSPORT``: ``stdio`` or ``http``. The default is ``stdio``.
+- ``MCP_HTTP_TOKEN``: required, at least 32 characters.
+- ``MCP_HTTP_HOST``: address to listen on. The default is ``127.0.0.1``.
+- ``MCP_HTTP_PORT``: port to listen on. The default is 8000.
+- ``MCP_HTTP_FILES_DIR``: the only directory whose files tools may read. By default there is none.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from .bearer_auth import is_valid_bearer
 
 MCP_PATH = "/mcp"
 MIN_TOKEN_LENGTH = 32
-# Below the 30 seconds that Kubernetes waits, so that state is still saved after requests end.
+# Kubernetes waits 30 seconds by default. A shorter limit leaves time to save the state.
 SHUTDOWN_GRACE_SECONDS = 20
 
 
@@ -49,7 +49,11 @@ class McpHttpSettings:
 
     @classmethod
     def from_env(cls) -> McpHttpSettings | None:
-        """Return the settings, or None for stdio. Raise ``ValueError`` if they are unsafe."""
+        """Return the settings, or None for stdio.
+
+        Raises:
+            ValueError: If a setting is invalid or the token is too short.
+        """
         transport = os.getenv("MCP_TRANSPORT") or "stdio"
         if transport == "stdio":
             return None
@@ -74,12 +78,12 @@ class McpHttpSettings:
 
     @property
     def readable_dirs(self) -> list[str]:
-        """Directories that tools may read. The caller has no claim to this machine's files."""
+        """Return the directories that tools may read. Without ``files_dir`` there are none."""
         return [self.files_dir] if self.files_dir else []
 
 
 class _RequireToken:
-    """Refuse a request before its body is read, unless it carries the token."""
+    """Refuse a request without the token before its body is read."""
 
     def __init__(self, app: ASGIApp, token: str) -> None:
         self._app = app
@@ -94,8 +98,9 @@ class _RequireToken:
                     "Unauthorized", 401, headers={"WWW-Authenticate": 'Bearer realm="mcp"'}
                 )
             elif "origin" in headers:
-                # Only browsers send it. The MCP specification requires refusing unknown origins
-                # against DNS rebinding, and no web page is a known client.
+                # Only browsers send this header. The MCP specification requires servers to refuse
+                # unknown origins as a protection against DNS rebinding, and no web page is a known
+                # client.
                 refusal = PlainTextResponse("Browser requests are not supported", 403)
             if refusal is not None:
                 await refusal(scope, receive, send)
@@ -104,7 +109,10 @@ class _RequireToken:
 
 
 class _McpEndpoint:
-    """ASGI adapter; Starlette treats a plain function or method as a request handler."""
+    """ASGI application for the session manager.
+
+    It is a class, because Starlette treats a function or method as a request handler.
+    """
 
     def __init__(self, manager: StreamableHTTPSessionManager) -> None:
         self._manager = manager
@@ -118,12 +126,12 @@ def _ignore(_signal: int, _frame: object) -> None:
 
 
 async def serve_mcp_http(server: Any, settings: McpHttpSettings) -> None:
-    """Serve ``server`` until the process is asked to stop, then return for a clean shutdown."""
-    # Stateless: tools name their document or session in the arguments, so any request can be
-    # answered on its own and clients keep working when the server is restarted.
+    """Serve ``server`` until the process receives SIGTERM or SIGINT, then return."""
+    # Each request is independent: tools name their document or session in the arguments. Clients
+    # therefore continue to work after the server is restarted.
     manager = StreamableHTTPSessionManager(app=server, stateless=True)
     app = Starlette(
-        # POST only: without sessions there is nothing to push over GET or to end with DELETE.
+        # Without sessions, GET has no events to send and DELETE has no session to end.
         routes=[Route(MCP_PATH, _McpEndpoint(manager), methods=["POST"])],
         lifespan=lambda _app: manager.run(),
     )
@@ -134,8 +142,8 @@ async def serve_mcp_http(server: Any, settings: McpHttpSettings) -> None:
         server_header=False,
         timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
     )
-    # After stopping, uvicorn sends itself the signal again for the handlers it found. The default
-    # ones would end the process here, before the caller has saved its state.
+    # After stopping, uvicorn sends itself the signal again for the handlers that it replaced. The
+    # default handlers would end the process here, before the caller has saved its state.
     previous = {stop: signal.signal(stop, _ignore) for stop in (signal.SIGTERM, signal.SIGINT)}
     try:
         await uvicorn.Server(config).serve()

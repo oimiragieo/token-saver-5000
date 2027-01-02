@@ -106,7 +106,7 @@ def _make_node(node_id: str, embedding, text: str = "sample text") -> SemanticNo
 
 
 def test_cold_boot_server_skips_heavy_ml_imports() -> None:
-    """Importing worker-owned modules and src.server must not import sklearn/scipy/torch/ST."""
+    """Importing the server must not load sklearn, scipy, torch or sentence_transformers."""
     script_modules = """
 import sys
 import src.afm  # noqa: F401
@@ -165,7 +165,7 @@ print("CLEAN_SERVER_OK")
 
 
 def test_similarity_matches_sklearn_within_1e12() -> None:
-    """Dense pure-NumPy cosine_similarity matches sklearn < 1e-12 on all edge cases."""
+    """Results for dense arrays differ from those of sklearn by less than 1e-12."""
     sklearn_pairwise = pytest.importorskip("sklearn.metrics.pairwise")
     sklearn_cos = sklearn_pairwise.cosine_similarity
 
@@ -173,14 +173,13 @@ def test_similarity_matches_sklearn_within_1e12() -> None:
     x_rand = rng.normal(size=(12, 32))
     y_rand = rng.normal(size=(7, 32))
 
-    # Y is None self-similarity
     np.testing.assert_allclose(cosine_similarity(x_rand), sklearn_cos(x_rand), atol=1e-12, rtol=0.0)
-    # Two 2D matrices
     np.testing.assert_allclose(
         cosine_similarity(x_rand, y_rand), sklearn_cos(x_rand, y_rand), atol=1e-12, rtol=0.0
     )
 
-    # 1D, 0D, 3D, empty, non-finite, and mismatched feature dims raise ValueError (matching sklearn)
+    # As in sklearn, arrays with a wrong shape, empty arrays and values that are not finite are
+    # rejected.
     v1 = rng.normal(size=(32,))
     for bad in (
         v1,
@@ -196,13 +195,13 @@ def test_similarity_matches_sklearn_within_1e12() -> None:
     with pytest.raises(ValueError):
         cosine_similarity(np.ones((2, 3)), np.ones((2, 4)))
 
-    # Overflow-safe (1e308) and underflow-safe (1e-300) self-cosine == 1.0
+    # The squares of these values overflow or underflow, but the similarity must be 1.0.
     extreme = np.array([[1e308, 1e308], [1e-300, 1e-300]], dtype=np.float64)
     np.testing.assert_allclose(
         cosine_similarity(extreme), np.ones((2, 2), dtype=np.float64), atol=1e-12, rtol=0.0
     )
 
-    # float32 output dtype preservation (matches sklearn)
+    # As in sklearn, the result has the type float32 only if both inputs have it.
     x_f32 = rng.normal(size=(4, 8)).astype(np.float32)
     y_f32 = rng.normal(size=(3, 8)).astype(np.float32)
     assert cosine_similarity(x_f32).dtype == np.float32
@@ -222,12 +221,12 @@ def test_similarity_matches_sklearn_within_1e12() -> None:
     got_edge = cosine_similarity(edge)
     ref_edge = sklearn_cos(edge)
     np.testing.assert_allclose(got_edge, ref_edge, atol=1e-12, rtol=0.0)
-    # Specifically verify tiny non-zero vectors keep unit cosine with collinear scaled vectors
+    # Rows 1 and 2 have the same direction, so their similarity is 1.0.
     assert got_edge[1, 2] == pytest.approx(1.0, abs=1e-12)
     assert got_edge[0, 1] == 0.0
     assert got_edge[0, 0] == 0.0
 
-    # Even smaller non-zero vector (5e-16) stays exact unit-normalized without 1e-12 clip
+    # A norm of 5e-16 must not be clipped either.
     ultra_tiny = np.array([[-3e-16, 4e-16, 0.0], [-3.0, 4.0, 0.0]], dtype=np.float64)
     np.testing.assert_allclose(
         cosine_similarity(ultra_tiny), np.ones((2, 2), dtype=np.float64), atol=1e-12, rtol=0.0
@@ -235,7 +234,7 @@ def test_similarity_matches_sklearn_within_1e12() -> None:
 
 
 def test_similarity_sparse_delegates_to_sklearn() -> None:
-    """Scipy sparse matrices still work via lazy sklearn delegation."""
+    """Sparse matrices are passed on to sklearn."""
     scipy_sparse = pytest.importorskip("scipy.sparse")
     sklearn_pairwise = pytest.importorskip("sklearn.metrics.pairwise")
 
@@ -246,7 +245,7 @@ def test_similarity_sparse_delegates_to_sklearn() -> None:
 
 
 def test_estimate_gemini_matches_sequential_reference() -> None:
-    """estimate_gemini fast path is 100% exact vs sequential loop on ASCII & non-ASCII."""
+    """The fast path of estimate_gemini gives the same results as a loop over all characters."""
     import random
 
     est = TokenEstimator()
@@ -264,9 +263,9 @@ def test_estimate_gemini_matches_sequential_reference() -> None:
         "prefix \u00e9\u00e0\u00fc middle 123 \u65e5\u672c\u8a9e",
         "def f():  # em-dash \u2014 spinner \u280b\n    return 1\n",
     ]
-    # Pure non-ASCII k=1..300 covering all Witness W7 IEEE-754 integer boundary counts (incl. k=30)
+    # Adding 1.3 repeatedly can end slightly below an integer, for example for 30 characters.
     cases.extend(["\u4e2d" * k for k in range(1, 301)])
-    # Mixed ASCII + non-ASCII hitting exact/near-integer thresholds (e.g. 2 ASCII + 5 non-ASCII = 7.0)
+    # Mixed text whose sum is close to an integer: 2 ASCII and 5 other characters give 7.0.
     cases.extend(["a" * (k % 11) + "\u4e2d" * k for k in range(1, 120)])
 
     rng = random.Random(20261127)
@@ -281,7 +280,7 @@ def test_estimate_gemini_matches_sequential_reference() -> None:
 
 
 def test_token_estimator_shared_encoder_and_bounded_cache(monkeypatch) -> None:
-    """TokenEstimator uses digest-only per-encoder cache, honors monkeypatches, and is thread-safe."""
+    """Token counts are cached for each encoder, without storing the text."""
     import src.token_estimation as te
 
     est1 = TokenEstimator()
@@ -289,7 +288,7 @@ def test_token_estimator_shared_encoder_and_bounded_cache(monkeypatch) -> None:
     if est1._encoder is not None:
         assert est1._encoder is est2._encoder
 
-    # Monkeypatching _load_tiktoken_encoder must not return stale cached encoder
+    # A new encoder must be used even if another one is cached.
     fake_enc = MagicMock()
     fake_enc.encode.side_effect = lambda s: list(range(len(s) + 7))
     monkeypatch.setattr(te, "_load_tiktoken_encoder", lambda: fake_enc)
@@ -299,7 +298,7 @@ def test_token_estimator_shared_encoder_and_bounded_cache(monkeypatch) -> None:
     secret_text = "SECRET_TENANT_ALPHA_abc"
     assert est_patched.count_tokens(secret_text) == len(secret_text) + 7
     assert est_patched.count_tokens(secret_text) == len(secret_text) + 7
-    # Cached for len <= 65536
+    # The second call used the cache.
     assert fake_enc.encode.call_count == 1
 
     # The cache maps (32-byte digest, length) to a count and keeps no text.
@@ -317,13 +316,13 @@ def test_token_estimator_shared_encoder_and_bounded_cache(monkeypatch) -> None:
     assert est_patched.count_tokens(huge) == 70_007
     assert fake_enc.encode.call_count == 3
 
-    # Bounded to _TOKEN_CACHE_MAX_SIZE (256)
+    # The cache never has more than 256 entries.
     assert _TOKEN_CACHE_MAX_SIZE == 256
     for i in range(300):
         est_patched.count_tokens(f"bounded_probe_{i}")
     assert len(_ENCODER_COUNT_CACHES[fake_enc]) <= _TOKEN_CACHE_MAX_SIZE
 
-    # Concurrent calls + swapped encoder stay consistent
+    # Concurrent calls after another change of the encoder use only the new one.
     fake_enc2 = MagicMock()
     fake_enc2.encode.side_effect = lambda s: list(range(len(s) + 100))
     monkeypatch.setattr(te, "_load_tiktoken_encoder", lambda: fake_enc2)
@@ -334,7 +333,7 @@ def test_token_estimator_shared_encoder_and_bounded_cache(monkeypatch) -> None:
 
 
 def test_bill_prefix_turn_matches_direct_concatenation_lcp() -> None:
-    """bill_prefix_turn matches full concatenation LCP with digest-only segment count cache."""
+    """bill_prefix_turn gives the same result as comparing the joined texts."""
     profiles = [
         ANTHROPIC_SONNET_4_6,
         OPENAI_GPT5,
@@ -356,11 +355,11 @@ def test_bill_prefix_turn_matches_direct_concatenation_lcp() -> None:
                 prev, curr, profile
             )
 
-    # Large segment > 65536 chars must bypass segment cache and still match reference
+    # A segment of more than 65,536 characters is not cached, and the result is the same.
     assert _SEGMENT_CACHE_MAX_SIZE == 256
     enc = _get_encoder()
     _SEGMENT_COUNT_CACHES.pop(enc, None)
-    huge_seg = "token " * 12_000  # 72_000 chars > 65_536
+    huge_seg = "token " * 12_000  # 72,000 characters
     secret_seg = "CONFIDENTIAL_PREFIX_SEGMENT_42"
     got = bill_prefix_turn([huge_seg, secret_seg, "a"], [huge_seg, secret_seg, "b"], OPENAI_GPT5)
     ref = _ref_bill_prefix_turn(
@@ -376,7 +375,7 @@ def test_bill_prefix_turn_matches_direct_concatenation_lcp() -> None:
 
 
 def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(monkeypatch) -> None:
-    """_max_dense_cosine and search_semantic_with_scores_typed match per-node cosine + edge cases."""
+    """Comparing all nodes in one array gives the same results as a loop over the nodes."""
     comp = SemanticCompressor()
     query_vec = np.array([1.0, 0.5, -0.25, 0.75], dtype=np.float64)
     monkeypatch.setattr(comp.model, "encode", lambda texts: [query_vec])
@@ -389,7 +388,6 @@ def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(m
         "other_n0": _make_node("other_n0", [0.2, 0.4, 0.6, 0.8]),
     }
 
-    # Reference per-node calculations
     doc_nodes = [(nid, node) for nid, node in comp.chunks.items() if nid.startswith("doc_")]
     ref_max = max(
         float(cosine_similarity([query_vec], [node.embedding])[0][0]) for _, node in doc_nodes
@@ -410,7 +408,7 @@ def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(m
     for (_, s_got), (_, s_ref) in zip(ranked, ref_ranked):
         assert s_got == pytest.approx(s_ref, abs=1e-12)
 
-    # Partial NaN similarity: NaN must be ignored if a finite similarity exists
+    # NaN is ignored if another similarity is finite.
     with monkeypatch.context() as mp:
         mp.setattr(
             "src.semantic_compressor_retrieval.cosine_similarity",
@@ -418,7 +416,7 @@ def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(m
         )
         assert comp._max_dense_cosine("q", file_id="doc") == pytest.approx(0.42, abs=1e-12)
 
-    # All-NaN similarities -> -1.0 without RuntimeWarning
+    # Without a finite similarity the result is -1.0.
     comp.chunks = {"nan_n0": _make_node("nan_n0", [np.nan, np.nan, np.nan, np.nan])}
     with monkeypatch.context() as mp:
         mp.setattr(
@@ -427,12 +425,12 @@ def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(m
         )
         assert comp._max_dense_cosine("q", file_id="nan") == -1.0
 
-    # Ragged embedding shapes fallback cleanly to per-node loop
+    # Embeddings with different shapes are compared one by one.
     comp.chunks = {
         "rag_n0": _make_node("rag_n0", [1.0, 0.0, 0.0, 0.0]),
         "rag_n1": _make_node("rag_n1", [0.0, 1.0, 0.0, 0.0]),
     }
-    # Force one node embedding to a 2D shape so np.asarray raises inhomogeneous ValueError
+    # This shape cannot be combined with the other one into one array.
     comp.chunks["rag_n1"].embedding = np.array([[0.0, 1.0, 0.0, 0.0]], dtype=np.float64)
     monkeypatch.setattr(
         "src.semantic_compressor_retrieval.cosine_similarity",
@@ -444,7 +442,7 @@ def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(m
 
 
 def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> None:
-    """Chunked <=256-row retrieval preserves float32 parity, excludes NaNs, and clamps block size."""
+    """Nodes are compared in blocks of at most 256 rows, and rows with NaN are left out."""
     import src.semantic_compressor_retrieval as ret_mod
 
     comp = SemanticCompressor()
@@ -459,7 +457,7 @@ def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> Non
         if i in (0, 300):
             emb = np.array([np.nan, 0.0, 0.0, 0.0], dtype=np.float32)
         if i == 599:
-            emb = query_vec.copy()  # Exact top-1 valid candidate after NaN rows
+            emb = query_vec.copy()  # The best match is in the last block.
         chunks[f"big_n{i}"] = SemanticNode(
             node_id=f"big_n{i}",
             text=f"chunk {i}",
@@ -480,7 +478,7 @@ def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> Non
 
     monkeypatch.setattr(ret_mod, "cosine_similarity", _spy_cosine)
 
-    # Reference per-node float32 scores (excluding non-finite rows)
+    # Reference without the rows that are not finite
     ref_pairs = []
     for nid, node in chunks.items():
         if not np.isfinite(node.embedding).all():
@@ -504,7 +502,7 @@ def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> Non
     for (_, g_score), (_, r_score) in zip(got_ranked, ref_pairs[:25]):
         assert g_score == pytest.approx(r_score, abs=1e-7)
 
-    # Mixed float32/float64 block with float32 query preserves exact per-node float32 precision
+    # A block with float32 and float64 rows keeps the precision of each row.
     mixed_nodes = [
         SemanticNode(
             node_id="m_f32",
@@ -537,7 +535,8 @@ def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> Non
     )
     assert np.isnan(mixed_scores[2])
 
-    # Explicit [1, 1] float32 counterexample against sklearn's float32 intermediate rounding
+    # For [1, 1] sklearn returns 0.99999994 in float32. Converting the whole block to float64 would
+    # change this value.
     from sklearn.metrics.pairwise import cosine_similarity as sk_cosine
 
     monkeypatch.setattr(ret_mod, "cosine_similarity", sk_cosine)
@@ -564,12 +563,12 @@ def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> Non
 
 
 def test_afm_and_embeddings_broken_optional_package_fallback(monkeypatch) -> None:
-    """find_spec non-None with broken runtime import falls back cleanly in afm and embeddings."""
+    """An optional package can be installed and still fail when it is imported."""
     import builtins
     import src.afm as afm_mod
     import src.embeddings as emb_mod
 
-    # 1. afm.FocusManager falls back to HashingEmbedder when sentence_transformers import breaks
+    # FocusManager uses HashingEmbedder if sentence_transformers cannot be imported.
     real_import = builtins.__import__
 
     def _broken_st_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -585,7 +584,7 @@ def test_afm_and_embeddings_broken_optional_package_fallback(monkeypatch) -> Non
     assert isinstance(fm.embedder, afm_mod.HashingEmbedder)
     monkeypatch.setattr(builtins, "__import__", real_import)
 
-    # 2. embeddings.EmbeddingManager handles broken sklearn without corrupting _tfidf_manager
+    # _tfidf_manager stays None if sklearn cannot be imported.
     emb_mod.EmbeddingManager.reset_for_testing()
     try:
         mgr = emb_mod.EmbeddingManager(tier=emb_mod.EmbeddingTier.TFIDF, enable_cache=False)

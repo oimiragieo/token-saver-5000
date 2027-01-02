@@ -1,4 +1,4 @@
-"""Test FIFO eviction and bulk writes in src.bounded_registry.BoundedDict."""
+"""BoundedDict evicts the oldest key above its limit, also for bulk writes."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from src.bounded_registry import BoundedDict
 
 
 def test_construct_and_insert_under_cap_no_eviction():
-    """Basic sanity: construct, insert under the cap, nothing evicted."""
     d = BoundedDict(max_items=3)
     d["a"] = 1
     d["b"] = 2
@@ -46,8 +45,6 @@ def test_fifo_position_proof_reassign_does_not_move_key():
     assert len(d) == 2
     assert d["a"] == "updated"
 
-    # Insert a third key -- A (oldest by original insertion) must be evicted,
-    # not B.
     d["c"] = 3
     assert len(d) == 2
     assert "a" not in d
@@ -57,9 +54,7 @@ def test_fifo_position_proof_reassign_does_not_move_key():
 
 
 def test_bulk_update_enforces_cap():
-    """dict.update() is a C bulk-op that bypasses __setitem__ by default --
-    BoundedDict.update() must route through per-key eviction anyway.
-    """
+    """``OrderedDict.update`` does not call ``__setitem__``, so BoundedDict overrides it."""
     d = BoundedDict(max_items=2)
     d.update({"a": 1, "b": 2, "c": 3})
     assert len(d) == 2
@@ -82,9 +77,7 @@ def test_setdefault_enforces_cap():
 
 
 def test_ior_bulk_operator_enforces_cap():
-    """dict/OrderedDict's `|=` in-place-or is a third C bulk-op that bypasses
-    __setitem__ independently of update().
-    """
+    """``|=`` does not call ``__setitem__`` or ``update``, so BoundedDict overrides it."""
     d = BoundedDict(max_items=2)
     d["a"] = 1
     d |= {"y": 1, "z": 2}
@@ -109,9 +102,7 @@ def test_get_stats_reports_total_max_and_approaching_limit():
 
 
 def test_read_paths_unaffected_below_cap():
-    """Reads (.get(), bracket, iteration, len()) are the plain, unmodified
-    OrderedDict/dict behavior -- nothing special-cased.
-    """
+    """Below the limit, reads behave as in a normal dictionary."""
     d = BoundedDict(max_items=5)
     d["a"] = 1
     d["b"] = 2

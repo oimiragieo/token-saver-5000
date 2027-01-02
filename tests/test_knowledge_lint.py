@@ -1,5 +1,3 @@
-"""Tests for knowledge lint (src/knowledge_lint.py)."""
-
 from datetime import datetime, timezone, timedelta
 
 import pytest
@@ -32,11 +30,6 @@ def _make_memory(
         "category": category,
         "created_at": created_at or _utc_iso(0),
     }
-
-
-# ---------------------------------------------------------------------------
-# LintFinding / LintReport
-# ---------------------------------------------------------------------------
 
 
 class TestLintFinding:
@@ -74,11 +67,6 @@ class TestLintReport:
         assert r.warning_count == 2
 
 
-# ---------------------------------------------------------------------------
-# Staleness checks
-# ---------------------------------------------------------------------------
-
-
 class TestStaleCheck:
     def test_fresh_memory_not_flagged(self):
         linter = KnowledgeLinter(stale_days=30)
@@ -110,11 +98,6 @@ class TestStaleCheck:
         assert len(stale_findings) == 0
 
 
-# ---------------------------------------------------------------------------
-# Duplicate checks
-# ---------------------------------------------------------------------------
-
-
 class TestDuplicateCheck:
     def test_near_duplicates_detected(self):
         linter = KnowledgeLinter(duplicate_threshold=0.75)
@@ -141,11 +124,6 @@ class TestDuplicateCheck:
         linter = KnowledgeLinter()
         report = linter.lint([])
         assert len(report.findings) == 0
-
-
-# ---------------------------------------------------------------------------
-# Contradiction checks
-# ---------------------------------------------------------------------------
 
 
 class TestContradictionCheck:
@@ -179,11 +157,6 @@ class TestContradictionCheck:
         report = linter.lint(memories)
         contradiction_findings = [f for f in report.findings if f.check == "contradiction"]
         assert len(contradiction_findings) == 0
-
-
-# ---------------------------------------------------------------------------
-# ACE bullet decay checks
-# ---------------------------------------------------------------------------
 
 
 class TestACEDecayCheck:
@@ -220,11 +193,6 @@ class TestACEDecayCheck:
         assert "ace_decay" not in report.checks_run
 
 
-# ---------------------------------------------------------------------------
-# Orphan checks
-# ---------------------------------------------------------------------------
-
-
 class TestOrphanCheck:
     def test_orphan_detected(self):
         linter = KnowledgeLinter()
@@ -245,11 +213,6 @@ class TestOrphanCheck:
         linter = KnowledgeLinter()
         report = linter.lint([_make_memory("m1", "test")])
         assert "orphans" not in report.checks_run
-
-
-# ---------------------------------------------------------------------------
-# Full lint from API
-# ---------------------------------------------------------------------------
 
 
 class TestLintFromAPI:
@@ -274,3 +237,17 @@ class TestLintFromAPI:
         assert isinstance(d, dict)
         assert "findings" in d
         assert isinstance(d["findings"], list)
+
+
+@pytest.mark.parametrize(
+    "first, second, contradicts",
+    [
+        ("You must not log tokens", "Tokens must not be logged", False),
+        ("Builds should not use the network", "Tests should not use the network", False),
+        ("Requests must be signed", "Requests must not be signed", True),
+        ("Builds should be offline", "Builds shouldn't be offline", True),
+    ],
+)
+def test_two_prohibitions_do_not_contradict_each_other(first, second, contradicts):
+    report = KnowledgeLinter().lint([_make_memory("m1", first), _make_memory("m2", second)])
+    assert any(f.check == "contradiction" for f in report.findings) is contradicts

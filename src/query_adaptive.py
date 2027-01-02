@@ -1,9 +1,6 @@
-"""
-Query-adaptive compression ratios.
+"""Compression ratios of document sections that depend on a query.
 
-Based on KVzip (2025) and LazyLLM (ICLR 2025) — dynamically adjusts
-compression ratio per section based on query relevance. Sections matching
-the query get lighter compression; irrelevant sections get compressed harder.
+A section that is relevant to the query keeps a larger share of its content than other sections.
 """
 
 from typing import List, Optional
@@ -18,20 +15,19 @@ def compute_section_ratios(
     min_ratio: float = 0.05,
     max_ratio: float = 1.0,
 ) -> List[float]:
-    """Compute per-section compression ratios based on query relevance.
+    """Return the share of its content that each section keeps.
 
-    Relevant sections get higher ratios (keep more), irrelevant get lower.
-    The average ratio is kept close to base_ratio.
+    The ratio of a section is proportional to its cosine similarity with the query, and the average
+    is ``base_ratio``. ``min_ratio`` and ``max_ratio`` then limit each value, so the final average
+    can differ. All sections get ``base_ratio`` when there is no query or when no section has a
+    positive similarity.
 
     Args:
-        sections: List of dicts with "embedding" key (np.ndarray)
-        query_embedding: Query embedding vector (None = uniform ratios)
-        base_ratio: Target average compression ratio
-        min_ratio: Minimum ratio for any section
-        max_ratio: Maximum ratio for any section
-
-    Returns:
-        List of per-section ratios
+        sections: Dictionaries with the key "embedding". The value None counts as similarity 0.
+        query_embedding: Embedding of the query, or None without a query
+        base_ratio: Ratio of a section with average relevance
+        min_ratio: Lowest ratio of a section
+        max_ratio: Highest ratio of a section
     """
     if not sections:
         return []
@@ -42,7 +38,6 @@ def compute_section_ratios(
     if query_embedding is None:
         return [base_ratio] * len(sections)
 
-    # Compute relevance scores
     query_norm = np.linalg.norm(query_embedding)
     if query_norm == 0:
         return [base_ratio] * len(sections)
@@ -57,17 +52,14 @@ def compute_section_ratios(
             sim = float(np.dot(emb, query_embedding) / (emb_norm * query_norm))
             relevance_scores.append(max(0.0, sim))
 
-    # Normalize scores to distribute budget
     total_relevance = sum(relevance_scores)
     if total_relevance == 0:
         return [base_ratio] * len(sections)
 
-    # Scale ratios: more relevant = higher ratio
     n = len(sections)
     total_budget = base_ratio * n
     ratios = []
     for score in relevance_scores:
-        # Proportional allocation
         ratio = (score / total_relevance) * total_budget
         ratio = max(min_ratio, min(max_ratio, ratio))
         ratios.append(ratio)

@@ -1,4 +1,4 @@
-"""Additional tests for the benchmark guard."""
+"""Further error cases of the benchmark guard."""
 
 
 class TestBenchmarkGuard:

@@ -1,5 +1,3 @@
-"""Tests for explicit memory MCP handlers."""
-
 import json
 
 import pytest

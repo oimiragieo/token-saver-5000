@@ -1,4 +1,4 @@
-"""Public-only address policy exercised through the real engine fetch adapter."""
+"""fetch_url connects only to public addresses."""
 
 import socket
 

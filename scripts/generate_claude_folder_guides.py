@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Regenerate the ``claude.md`` index of each code directory and list the files written.
+"""Regenerate the ``claude.md`` index of each code directory and list the files written.
 
 The output is the same on every operating system: UTF-8, LF line endings and sorted names.
 

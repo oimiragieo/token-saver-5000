@@ -208,7 +208,7 @@ CONNECTOR_TOOLS: list = [
         inputSchema={
             "type": "object",
             "properties": {
-                "name": {"type": "string", "description": "Connector feed name"},
+                "name": {"type": "string", "description": "Name of the feed"},
                 "connector_type": {
                     "type": "string",
                     "enum": ["web", "github", "s3", "slack_export"],
@@ -220,7 +220,7 @@ CONNECTOR_TOOLS: list = [
                 },
                 "metadata": {
                     "type": "object",
-                    "description": "Optional feed metadata",
+                    "description": "Optional metadata",
                 },
             },
             "required": ["name", "connector_type", "config"],
@@ -236,7 +236,7 @@ CONNECTOR_TOOLS: list = [
         description="Return the definition of a connector feed.",
         inputSchema={
             "type": "object",
-            "properties": {"name": {"type": "string", "description": "Connector feed name"}},
+            "properties": {"name": {"type": "string", "description": "Name of the feed"}},
             "required": ["name"],
         },
     ),
@@ -246,7 +246,7 @@ CONNECTOR_TOOLS: list = [
         inputSchema={
             "type": "object",
             "properties": {
-                "name": {"type": "string", "description": "Connector feed name"},
+                "name": {"type": "string", "description": "Name of the feed"},
                 **SCOPE_PROPERTIES,
             },
             "required": ["name"],

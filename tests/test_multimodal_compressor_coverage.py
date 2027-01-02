@@ -16,7 +16,7 @@ class _DummyEncoder:
     def encode(self, items, show_progress_bar: bool = True):
         out = []
         for item in items:
-            if hasattr(item, "size"):  # PIL-like object path
+            if hasattr(item, "size"):  # stands for a PIL image
                 seed = 7
             else:
                 text = str(item)
@@ -51,7 +51,7 @@ def test_ingest_search_get_content_and_summary(monkeypatch):
     monkeypatch.setattr(mm, "EmbeddingManager", _DummyManager)
     compressor = MultiModalCompressor(use_clip_for_images=False, use_codebert_for_code=False)
 
-    # Force image branch without PIL dependency
+    # This replacement makes the image branch work without PIL.
     monkeypatch.setattr(compressor, "_encode_image", lambda _img: None)
     stats = compressor.ingest_mixed_content(
         [
@@ -80,7 +80,7 @@ def test_ingest_search_get_content_and_summary(monkeypatch):
     unknown_query = compressor.search_cross_modal("fallback", query_type="weird", project_id="proj")
     assert unknown_query
 
-    # Insert an image node to exercise base64 content path
+    # The content of an image node is returned as base64.
     compressor.nodes["proj_img_manual"] = MultiModalNode(
         node_id="proj_img_manual",
         modality=ModalityType.IMAGE,

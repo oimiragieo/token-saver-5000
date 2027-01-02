@@ -23,7 +23,7 @@ class TestTeeStoreBaseline:
         assert entry_id is not None
         assert store.get_original(entry_id) == "line1\nline2\nline3\n"
 
-        # Reload from disk into a fresh store instance
+        # A new store reads the entries from disk.
         reloaded = TeeStore(mode=TEE_MODE_ALWAYS, persist_dir=str(tmp_path))
         assert reloaded.get_original(entry_id) == "line1\nline2\nline3\n"
 

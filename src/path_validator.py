@@ -22,11 +22,14 @@ def _is_within(path: str, directory: str) -> bool:
 
 
 def local_access_rules(cwd: str, home_dir: str) -> Dict[str, Any]:
-    """Return the ``PathValidator`` arguments of a server on the user's own machine.
+    """Return the ``PathValidator`` arguments of a server on the user's own computer.
 
-    ``GOTCONTEXT_ALLOWED_DIRS`` names the readable directories. Without it, tools may read
-    the working directory and the home directory, except hidden entries at the top of the
-    home directory: these hold SSH keys, cloud credentials and application settings.
+    ``GOTCONTEXT_ALLOWED_DIRS`` names the readable directories. Without it, tools may read the
+    working directory and the home directory, except hidden entries at the top of the home
+    directory: these contain SSH keys, cloud credentials and application settings.
+
+    Raises:
+        ValueError: If ``GOTCONTEXT_ALLOWED_DIRS`` contains a relative or missing directory
     """
     configured = [
         d for d in os.getenv("GOTCONTEXT_ALLOWED_DIRS", "").split(os.pathsep) if d.strip()
@@ -57,7 +60,7 @@ def local_access_rules(cwd: str, home_dir: str) -> Dict[str, Any]:
 
 
 def default_path_validator(cwd: str, home_dir: str) -> "PathValidator":
-    """Return the validator of a server on the user's own machine."""
+    """Return the validator of a server on the user's own computer."""
     return PathValidator(**local_access_rules(cwd, home_dir))
 
 
@@ -79,10 +82,13 @@ class PathValidator:
         allowed_base_dirs: Optional[List[str]] = None,
         is_refused: Optional[Callable[[str], bool]] = None,
     ):
-        """
+        """Create a validator.
+
         Args:
-            allowed_base_dirs: Allowed directories (default: current working directory)
-            is_refused: Test that refuses a resolved path inside those directories
+            allowed_base_dirs: Allowed directories. The default is the working directory. An empty
+                list refuses every path
+            is_refused: Function that returns True for a resolved path that must be refused although
+                it is inside an allowed directory
         """
         self._is_refused = is_refused
         if allowed_base_dirs is None:
@@ -92,7 +98,7 @@ class PathValidator:
                 os.path.normpath(os.path.realpath(d)) for d in allowed_base_dirs
             ]
 
-        # Longer paths first, so that the most specific directory comes first
+        # The most specific directory comes first.
         self.allowed_base_dirs.sort(key=len, reverse=True)
 
         logger.info(
@@ -114,7 +120,7 @@ class PathValidator:
             ValueError: If the path is empty, invalid or not allowed
         """
         if not file_path or not isinstance(file_path, str):
-            raise ValueError("file_path cannot be empty or non-string")
+            raise ValueError("file_path must be a non-empty string")
 
         try:
             abs_path = os.path.normpath(os.path.realpath(file_path))
@@ -156,7 +162,7 @@ class PathValidator:
         return abs_path
 
     def is_allowed(self, file_path: str) -> bool:
-        """Check whether a path is allowed without raising an exception."""
+        """Tell whether ``validate`` accepts a path."""
         try:
             self.validate(file_path)
             return True
@@ -169,9 +175,6 @@ class PathValidator:
 
     def add_allowed_directory(self, directory: str) -> None:
         """Allow another directory.
-
-        Args:
-            directory: Path of the directory
 
         Raises:
             ValueError: If the directory does not exist
@@ -189,36 +192,33 @@ class PathValidator:
     def validate_web_url(self, url: str) -> str:
         """Return the URL if a connector may use it. It must be HTTP(S) without credentials."""
         if not url or not isinstance(url, str):
-            raise ValueError("url cannot be empty or non-string")
+            raise ValueError("url must be a non-empty string")
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("Web connector only supports absolute http/https URLs")
+            raise ValueError("url must be an absolute HTTP or HTTPS URL")
         if parsed.username or parsed.password:
-            raise ValueError("Credentials in URLs are not allowed")
+            raise ValueError("url must not contain credentials")
         return url
 
     def validate_github_repo(self, repo: str) -> str:
         """Return the repository name if it has the form ``owner/repo``."""
         if not repo or not isinstance(repo, str):
-            raise ValueError("repo cannot be empty or non-string")
+            raise ValueError("repo must be a non-empty string")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo.strip()):
-            raise ValueError("GitHub repo must use 'owner/repo' format")
+            raise ValueError("repo must have the form 'owner/repo'")
         return repo.strip()
 
     def validate_s3_bucket(self, bucket: str) -> str:
         """Return the S3 bucket name if it is valid."""
         if not bucket or not isinstance(bucket, str):
-            raise ValueError("bucket cannot be empty or non-string")
+            raise ValueError("bucket must be a non-empty string")
         bucket = bucket.strip()
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or ".." in bucket:
-            raise ValueError("Invalid S3 bucket name")
+            raise ValueError("bucket is not a valid S3 bucket name")
         return bucket.strip()
 
     def remove_allowed_directory(self, directory: str) -> None:
-        """Stop allowing a directory.
-
-        Args:
-            directory: Path of the directory
+        """Remove a directory from the allowed directories.
 
         Raises:
             ValueError: If the directory is not in the list

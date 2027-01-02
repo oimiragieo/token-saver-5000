@@ -24,7 +24,7 @@ def test_extract_key_entities_first_occurrence_deterministic():
 
 
 def test_extract_key_entities_dedup_preserves_order():
-    """Dedup keeps the first occurrence and drops later repeats, order intact."""
+    """A repeated entity is returned once, at the position of its first occurrence."""
     compressor = SemanticCompressor()
     text = "x Apple then Banana then Apple then Cherry then Banana end"
     result = compressor._extract_key_entities(text, max_entities=10)
@@ -32,7 +32,6 @@ def test_extract_key_entities_dedup_preserves_order():
 
 
 def test_skeleton_deterministic_same_process():
-    """Compressing the same input twice in one process yields identical skeletons."""
     text = (
         "The Roman Empire was a powerful state founded by Augustus. Trajan expanded it "
         "to its peak. Constantine later moved the capital to Byzantium, renaming it "
@@ -47,8 +46,8 @@ def test_skeleton_deterministic_same_process():
     assert first == second
 
 
-# Compresses a few different documents and prints the skeletons. The tests run it in processes
-# with different values of PYTHONHASHSEED, which changes the order in which sets are iterated.
+# This program compresses several documents and prints the skeletons. The tests run it in processes
+# with different values of PYTHONHASHSEED, which changes the iteration order of sets.
 _SKELETON_WORKER = r"""
 import sys
 from src.semantic_compressor import SemanticCompressor

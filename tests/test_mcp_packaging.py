@@ -37,7 +37,8 @@ def test_distribution_keeps_the_mit_notice_and_current_terms():
     assert PROJECT["license"] == "BUSL-1.1"
     assert set(PROJECT["license-files"]) == {"LICENSE", "NOTICE", "COMMERCIAL.md"}
     notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
-    # Exact license distributed in v0.11.0 and mit-final. CI has only a shallow clone.
+    # This is the hash of the MIT license text that the tags v0.11.0 and mit-final contain. CI makes
+    # a shallow clone without these tags.
     legacy = notice[notice.index("MIT License\n\nCopyright (c) 2025 Semantic Modulator") :]
     assert hashlib.sha256(legacy.encode()).hexdigest() == (
         "f1d79dbcc12666198616eee66734f42a7b27cb941a9896b02bfa080ee937100d"
@@ -54,7 +55,7 @@ def test_version_specific_grant_preserves_standard_busl_terms():
         "this version of the Licensed Work under this License. "
         "Change License: Apache License, Version 2.0"
     )
-    # Only the parameters can be customized under the BUSL licensor covenants.
+    # The BUSL allows the licensor to change only the parameters above the terms.
     assert hashlib.sha256(terms.encode()).hexdigest() == (
         "2666e6a82f8a9617b1bd66ca9505ada7efbef617e7cdb6f3b53834ed1a3ac8e9"
     )
@@ -327,7 +328,7 @@ def test_inspect_mcp_installation_reports_desktop_config(tmp_path: Path, monkeyp
     desktop_path = appdata / "Claude" / "claude_desktop_config.json"
 
     install_mcp(config_path=desktop_path, root=tmp_path / "repo")
-    # Ensure inspect uses the same path (detect_claude_config_path is platform-dependent)
+    # The path of the desktop configuration depends on the platform.
     monkeypatch.setattr("src.mcp_install.detect_claude_config_path", lambda: desktop_path)
     status = inspect_mcp_installation(root=tmp_path / "repo")
 

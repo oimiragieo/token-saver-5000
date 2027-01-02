@@ -1,8 +1,4 @@
-"""
-Tests for SessionJournal (src/session_journal.py).
-
-All tests use a temporary directory so they never touch the real data store.
-"""
+"""Events, summaries, persistence and SQLite settings of the session journal."""
 
 from __future__ import annotations
 
@@ -12,18 +8,9 @@ from pathlib import Path
 
 from src.session_journal import JournalEvent, SessionJournal, SessionSummary
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _make_journal(tmp_path: Path, session_id: str = "test-session") -> SessionJournal:
     return SessionJournal(session_id=session_id, storage_dir=tmp_path)
-
-
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
 
 
 class TestWriteEvent:
@@ -45,7 +32,7 @@ class TestWriteEvent:
             journal.close()
 
     def test_write_event_stores_in_db(self, tmp_path: Path) -> None:
-        """Event data should be persisted and retrievable via raw SQL."""
+        """The test reads the event directly from the database."""
         j = _make_journal(tmp_path)
         j.write_event(
             "ingest", {"file_id": "doc1", "original_tokens": 100, "compressed_tokens": 10}
@@ -63,7 +50,6 @@ class TestWriteEvent:
         assert data["file_id"] == "doc1"
 
     def test_write_event_returns_event_with_id(self, tmp_path: Path) -> None:
-        """write_event() should return a JournalEvent with a positive event_id."""
         j = _make_journal(tmp_path)
         event = j.write_event("configure", {"model_id": "gpt-4"})
         j.close()
@@ -75,7 +61,6 @@ class TestWriteEvent:
         assert event.timestamp > 0
 
     def test_event_count_matches_number_of_writes(self, tmp_path: Path) -> None:
-        """event_count() should reflect exactly how many events were written."""
         j = _make_journal(tmp_path)
         for i in range(5):
             j.write_event("tool_call", {"tool_name": f"tool_{i}"})
@@ -85,7 +70,6 @@ class TestWriteEvent:
 
 class TestRecover:
     def test_recover_empty_session(self, tmp_path: Path) -> None:
-        """Recovering an empty journal should return a zero-count summary."""
         j = _make_journal(tmp_path)
         summary = j.recover()
         j.close()
@@ -99,7 +83,6 @@ class TestRecover:
         assert summary.total_tokens_saved == 0
 
     def test_recover_with_ingest_events(self, tmp_path: Path) -> None:
-        """Ingest events should populate ingested_files list."""
         j = _make_journal(tmp_path)
         j.write_event(
             "ingest", {"file_id": "readme.md", "original_tokens": 500, "compressed_tokens": 50}
@@ -116,7 +99,7 @@ class TestRecover:
         assert "main.py" in file_ids
 
     def test_recover_with_configure_event(self, tmp_path: Path) -> None:
-        """The last configure event should populate client_config."""
+        """The configuration comes from the configure event."""
         j = _make_journal(tmp_path)
         j.write_event(
             "configure",
@@ -129,7 +112,7 @@ class TestRecover:
         assert summary.client_config["model_id"] == "gpt-3.5"
 
     def test_recover_with_profile_event(self, tmp_path: Path) -> None:
-        """The last profile event should populate active_profile."""
+        """The profile comes from the profile event."""
         j = _make_journal(tmp_path)
         j.write_event("profile", {"profile_name": "balanced"})
         summary = j.recover()
@@ -138,7 +121,6 @@ class TestRecover:
         assert summary.active_profile == "balanced"
 
     def test_recover_with_tool_calls(self, tmp_path: Path) -> None:
-        """tool_call events should be counted per tool name."""
         j = _make_journal(tmp_path)
         j.write_event("tool_call", {"tool_name": "ingest_context"})
         j.write_event("tool_call", {"tool_name": "ingest_context"})
@@ -150,18 +132,18 @@ class TestRecover:
         assert summary.tool_call_stats["read_skeleton"] == 1
 
     def test_recover_total_tokens_saved(self, tmp_path: Path) -> None:
-        """total_tokens_saved should be sum of (original - compressed)."""
+        """The saving of an event is the original size minus the compressed size."""
         j = _make_journal(tmp_path)
         j.write_event("ingest", {"file_id": "a", "original_tokens": 1000, "compressed_tokens": 100})
         j.write_event("ingest", {"file_id": "b", "original_tokens": 500, "compressed_tokens": 50})
         summary = j.recover()
         j.close()
 
-        # (1000 - 100) + (500 - 50) = 900 + 450 = 1350
+        # (1,000 - 100) + (500 - 50) = 1,350
         assert summary.total_tokens_saved == 1350
 
     def test_last_configure_wins(self, tmp_path: Path) -> None:
-        """When multiple configure events exist, the last one should be used."""
+        """The last of several configure events is used."""
         j = _make_journal(tmp_path)
         j.write_event(
             "configure",
@@ -178,7 +160,7 @@ class TestRecover:
         assert summary.client_config["model_id"] == "new-model"
 
     def test_last_profile_event_wins(self, tmp_path: Path) -> None:
-        """When multiple profile events exist, the last one should be used."""
+        """The last of several profile events is used."""
         j = _make_journal(tmp_path)
         j.write_event("profile", {"profile_name": "minimal"})
         j.write_event("profile", {"profile_name": "detailed"})
@@ -188,7 +170,6 @@ class TestRecover:
         assert summary.active_profile == "detailed"
 
     def test_multiple_ingests_all_listed(self, tmp_path: Path) -> None:
-        """All ingest events should appear in ingested_files regardless of order."""
         j = _make_journal(tmp_path)
         for i in range(10):
             j.write_event(
@@ -202,7 +183,6 @@ class TestRecover:
 
 class TestSessionIsolation:
     def test_session_isolation(self, tmp_path: Path) -> None:
-        """Two journals with different session_ids should not share events."""
         j1 = SessionJournal(session_id="session-A", storage_dir=tmp_path)
         j2 = SessionJournal(session_id="session-B", storage_dir=tmp_path)
         j1.write_event("configure", {"model_id": "claude"})
@@ -216,12 +196,10 @@ class TestSessionIsolation:
 
 class TestPersistence:
     def test_close_and_reopen_persists_data(self, tmp_path: Path) -> None:
-        """Data should survive a close/reopen cycle."""
         j = _make_journal(tmp_path)
         j.write_event("profile", {"profile_name": "minimal"})
         j.close()
 
-        # Re-open
         j2 = _make_journal(tmp_path)
         summary = j2.recover()
         j2.close()
@@ -229,7 +207,6 @@ class TestPersistence:
         assert summary.active_profile == "minimal"
 
     def test_auto_creates_directory(self, tmp_path: Path) -> None:
-        """SessionJournal should create storage_dir if it does not exist."""
         nested_dir = tmp_path / "nested" / "deep"
         assert not nested_dir.exists()
         j = SessionJournal(session_id="new-session", storage_dir=nested_dir)
@@ -239,7 +216,6 @@ class TestPersistence:
 
 class TestWALMode:
     def test_wal_mode_enabled(self, tmp_path: Path) -> None:
-        """The SQLite journal should be in WAL mode."""
         j = _make_journal(tmp_path)
         row = j._conn.execute("PRAGMA journal_mode").fetchone()
         j.close()
@@ -249,7 +225,6 @@ class TestWALMode:
 
 class TestContextDigest:
     def test_to_context_digest_format(self, tmp_path: Path) -> None:
-        """SessionSummary.to_context_digest() returns a compact formatted string."""
         j = _make_journal(tmp_path, session_id="sess-digest-123")
         j.write_event("profile", {"profile_name": "balanced"})
         j.write_event(

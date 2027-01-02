@@ -165,7 +165,7 @@ HELP_TEXTS: Dict[str, Dict[str, Any]] = {
     },
     "search_memory": {
         "category": "Memory API",
-        "description": "Search the memories of a scope for words of the query.",
+        "description": "Return the memories of a scope that are most similar to the query.",
         "parameters": {
             "query": "Search query (required)",
             "top_k": "Optional maximum number of results (default: 5)",

@@ -41,16 +41,14 @@ artifacts/
 skills/*-workspace/
 skills/*/references/skill-creator-reference/
 
-# Documentation (not needed in runtime)
+# Documentation and examples, which the image does not need
 docs/
 *.md
 !README.md
 !COMMERCIAL.md
-
-# Examples (not needed in runtime)
 examples/
 
-# Data directories (will be volumes)
+# Data directories
 data/
 chromadb_data/
 json_backup/

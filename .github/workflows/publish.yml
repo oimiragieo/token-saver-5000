@@ -1,16 +1,15 @@
 name: Publish gotcontext-server to PyPI
 
-# Publish the self-hosted MCP server to PyPI as `gotcontext-server`.
-# Version tags also deploy. For a package-only release, dispatch with a pypi-X.Y.Z tag.
+# A version tag (vX.Y.Z) publishes the package and also starts the workflows Build and Deploy. To
+# publish only the package, create a tag pypi-X.Y.Z and run this workflow manually with that tag.
 #
-# PyPI must list this workflow as a trusted publisher
-# (https://pypi.org/manage/account/publishing/) with these values:
+# PyPI must list this workflow as a trusted publisher with the values below. Trusted publishing needs
+# no password or API token. Settings: https://pypi.org/manage/account/publishing/
 #   - PyPI project:     gotcontext-server
 #   - Owner:            oimiragieo
 #   - Repository:       token-saver-5000
 #   - Workflow:         publish.yml
 #   - Environment:      pypi
-# Trusted publishing needs no password or API token.
 
 on:
   push:
@@ -60,7 +59,7 @@ jobs:
       url: https://pypi.org/p/gotcontext-server
     permissions:
       contents: read
-      id-token: write  # required for PyPI OIDC trusted publishing
+      id-token: write  # To sign in to PyPI as a trusted publisher
 
     steps:
       - name: Download the exact wheel and sdist tested by CI

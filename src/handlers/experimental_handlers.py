@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-import inspect
-from typing import TYPE_CHECKING, Any, Dict
+from typing import TYPE_CHECKING, Any, Dict, Optional
 from src.identity_scope import compose_scoped_file_id
 from src.node_identity import extract_file_id_from_node
 
@@ -27,9 +26,6 @@ def _scoped_doc_id(args: Dict[str, Any]) -> str:
         agent_id=args.get("agent_id"),
         session_id=args.get("session_id"),
     )
-
-
-# --- Optional components ---
 
 
 def _get_toon_serializer():
@@ -51,18 +47,18 @@ def _get_multimodal_compressor(use_clip: bool = False, use_codebert: bool = Fals
     return MultiModalCompressor(use_clip_for_images=use_clip, use_codebert_for_code=use_codebert)
 
 
-def _get_scar_compressor(context: "HandlerContext"):
+def _get_scar_compressor(context: "HandlerContext", compressed_dim: Optional[int] = None):
     """Return a SCAREnhancedCompressor with random weights, because no trained model is available.
 
     Raises:
+        ValueError: If the dimension is not between 1 and the embedding dimension
         ImportError: If PyTorch is not installed
     """
     from src.scar_compressor import SCAREnhancedCompressor
 
-    return SCAREnhancedCompressor(base_compressor=context["compressor"])
-
-
-# --- TOON ---
+    return SCAREnhancedCompressor(
+        base_compressor=context["compressor"], compressed_dim=compressed_dim
+    )
 
 
 async def handle_toon_encode(context: "HandlerContext", args: Dict[str, Any]) -> str:
@@ -123,9 +119,6 @@ async def handle_toon_decode(context: "HandlerContext", args: Dict[str, Any]) ->
     return json.dumps({"data": rows, "experimental": True})
 
 
-# --- SCAR ---
-
-
 async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) -> str:
     """Reduce the dimension of a document's embeddings with SCAR.
 
@@ -149,7 +142,7 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
         except ImportError:
             return json.dumps(
                 {
-                    "error": "SCAR requires PyTorch. Install with: pip install torch",
+                    "error": "SCAR requires PyTorch. Install it with: pip install torch",
                     "experimental": True,
                 }
             )
@@ -190,13 +183,8 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
 
         embeddings_array = np.asarray(embeddings, dtype=np.float32)
 
-        scar = _get_scar_compressor(context)
-        target_dim = args.get("target_dim", 128)
-        compress_signature = inspect.signature(scar.compress_embeddings)
-        if "target_dim" in compress_signature.parameters:
-            compressed = scar.compress_embeddings(embeddings_array, target_dim=target_dim)
-        else:
-            compressed = scar.compress_embeddings(embeddings_array)
+        scar = _get_scar_compressor(context, int(args.get("target_dim", 128)))
+        compressed = scar.compress_embeddings(embeddings_array)
 
         original_dim = embeddings_array.shape[-1]
         compressed_dim = compressed.shape[-1]
@@ -264,9 +252,6 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
         return json.dumps({"error": f"Failed to get SCAR stats: {str(e)}", "experimental": True})
 
 
-# --- Multimodal content ---
-
-
 async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, Any]) -> str:
     """Ingest text and code into one document.
 
@@ -297,7 +282,7 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
     if not any([text_content, code_content]):
         return json.dumps(
             {
-                "error": "At least one content type required: text_content or code_content",
+                "error": "Pass text_content, code_content or both",
                 "experimental": True,
             }
         )
@@ -341,9 +326,6 @@ async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, An
     except Exception as e:
         logger.error(f"Multimodal ingest failed: {e}")
         return json.dumps({"error": f"Multimodal ingestion failed: {str(e)}", "experimental": True})
-
-
-# --- Verification and test generation ---
 
 
 def _get_compression_verifier():
@@ -611,8 +593,6 @@ async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[
         logger.error(f"Synthetic test generation failed: {e}")
         return json.dumps({"error": f"Test generation failed: {str(e)}", "experimental": True})
 
-
-# --- Registry ---
 
 EXPERIMENTAL_HANDLERS = {
     "toon_encode": handle_toon_encode,

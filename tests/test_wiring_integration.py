@@ -1,4 +1,4 @@
-"""The compression pipeline and the MCP tools use the optional modules."""
+"""Optional modules in the compression pipeline and in the tools, and the texts of ``tool_help``."""
 
 import json
 import time
@@ -9,10 +9,6 @@ import numpy as np
 import pytest
 
 from src.semantic_compressor import SemanticCompressor, SemanticNode
-
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -36,7 +32,6 @@ def sample_text():
 
 @pytest.fixture
 def handler_context(compressor):
-    """Minimal handler context for testing handlers."""
     from unittest.mock import AsyncMock
     from src.file_sync_manager import FileSyncManager
 
@@ -69,36 +64,23 @@ def handler_context(compressor):
     }
 
 
-# ---------------------------------------------------------------------------
-# Test: AccessTracker + CompressionReplayLog are initialized
-# ---------------------------------------------------------------------------
-
-
 class TestCompressorInitialization:
     def test_access_tracker_initialized(self, compressor):
-        """AccessTracker should be created in __init__."""
         assert hasattr(compressor, "_access_tracker")
         from src.context_decay import AccessTracker
 
         assert isinstance(compressor._access_tracker, AccessTracker)
 
     def test_compression_replay_initialized(self, compressor):
-        """CompressionReplayLog should be created in __init__."""
         assert hasattr(compressor, "_compression_replay")
         from src.compression_replay import CompressionReplayLog
 
         assert isinstance(compressor._compression_replay, CompressionReplayLog)
 
 
-# ---------------------------------------------------------------------------
-# Test: handle_ingest records to tracker and replay
-# ---------------------------------------------------------------------------
-
-
 class TestIngestWiring:
     @pytest.mark.asyncio
     async def test_ingest_records_access(self, handler_context, sample_text):
-        """After ingest, access_tracker should have an entry for the file."""
         from src.handlers.compression_handlers import handle_ingest
 
         args = {"text": sample_text, "file_id": "test_doc"}
@@ -113,7 +95,6 @@ class TestIngestWiring:
 
     @pytest.mark.asyncio
     async def test_ingest_records_replay(self, handler_context, sample_text):
-        """After ingest, compression_replay should have an entry."""
         from src.handlers.compression_handlers import handle_ingest
 
         args = {"text": sample_text, "file_id": "replay_doc"}
@@ -127,7 +108,6 @@ class TestIngestWiring:
 
     @pytest.mark.asyncio
     async def test_ingest_includes_fidelity_score(self, handler_context, sample_text):
-        """The ingest response includes fidelity_score."""
         from src.handlers.compression_handlers import handle_ingest
 
         args = {"text": sample_text, "file_id": "fidelity_doc"}
@@ -138,7 +118,6 @@ class TestIngestWiring:
 
     @pytest.mark.asyncio
     async def test_ingest_with_semantic_chunking(self, handler_context):
-        """Ingest with chunking_strategy='semantic' should work."""
         from src.handlers.compression_handlers import handle_ingest
 
         long_text = " ".join(
@@ -154,20 +133,14 @@ class TestIngestWiring:
         assert response["total_nodes"] > 0
 
 
-# ---------------------------------------------------------------------------
-# Test: handle_read_skeleton records access + keyword anchoring
-# ---------------------------------------------------------------------------
-
-
 class TestSkeletonWiring:
     @pytest.mark.asyncio
     async def test_skeleton_records_access(self, handler_context, sample_text):
-        """Reading skeleton should record access in the tracker."""
         from src.handlers.compression_handlers import handle_ingest, handle_read_skeleton
 
         await handle_ingest(handler_context, {"text": sample_text, "file_id": "skel_doc"})
 
-        # Reset tracker to verify skeleton adds its own access
+        # The entry of the ingestion is removed, so a later entry comes from the skeleton.
         handler_context["compressor"]._access_tracker._access_log.clear()
 
         await handle_read_skeleton(handler_context, {"file_id": "skel_doc"})
@@ -179,7 +152,7 @@ class TestSkeletonWiring:
 
     @pytest.mark.asyncio
     async def test_skeleton_keyword_anchoring(self, handler_context, sample_text):
-        """Skeleton with anchored_keywords should force matching nodes into anchors."""
+        """Nodes that contain one of the keywords become anchors."""
         from src.handlers.compression_handlers import handle_ingest, handle_read_skeleton
 
         await handle_ingest(handler_context, {"text": sample_text, "file_id": "anchor_doc"})
@@ -196,15 +169,9 @@ class TestSkeletonWiring:
             assert f"[{node_id}] [rag:{node_id}] [ANCHOR]" in response["skeleton_text"]
 
 
-# ---------------------------------------------------------------------------
-# Test: handle_search_semantic records access
-# ---------------------------------------------------------------------------
-
-
 class TestSearchWiring:
     @pytest.mark.asyncio
     async def test_search_records_access(self, handler_context, sample_text):
-        """Semantic search should record access for found documents."""
         from src.handlers.compression_handlers import handle_ingest, handle_search_semantic
 
         await handle_ingest(handler_context, {"text": sample_text, "file_id": "search_doc"})
@@ -222,48 +189,35 @@ class TestSearchWiring:
         assert info is not None
 
 
-# ---------------------------------------------------------------------------
-# Test: evict_stale and get_compression_insights now work
-# ---------------------------------------------------------------------------
-
-
 class TestToolsReturnResults:
     @pytest.mark.asyncio
     async def test_evict_stale_returns_data(self, handler_context, sample_text):
-        """evict_stale should return stale docs when tracker is wired."""
+        """Only the document that was not read for two hours is older than the limit."""
         from src.handlers.compression_handlers import handle_ingest, handle_evict_stale
 
-        await handle_ingest(handler_context, {"text": sample_text, "file_id": "old_doc"})
-
-        # Manually set access time to the past
+        for file_id in ("old_doc", "new_doc"):
+            await handle_ingest(handler_context, {"text": sample_text, "file_id": file_id})
         tracker = handler_context["compressor"]._access_tracker
-        tracker._access_log["old_doc"]["last_accessed"] = time.time() - 7200  # 2 hours ago
+        tracker._access_log["old_doc"]["last_accessed"] = time.time() - 7200
 
-        result = await handle_evict_stale(handler_context, {"max_age_seconds": 3600})
-        response = json.loads(result)
-        assert "old_doc" in response.get("stale_documents", [])
+        for hours, expected in ((1.5, ["old_doc"]), (3, [])):
+            result = await handle_evict_stale(handler_context, {"max_age_hours": hours})
+            assert json.loads(result)["stale_documents"] == expected
 
     @pytest.mark.asyncio
     async def test_get_compression_insights_returns_data(self, handler_context, sample_text):
-        """get_compression_insights should return data after ingest."""
         from src.handlers.compression_handlers import handle_ingest, handle_get_compression_insights
 
         await handle_ingest(handler_context, {"text": sample_text, "file_id": "insight_doc"})
 
         result = await handle_get_compression_insights(handler_context, {})
         response = json.loads(result)
-        # After ingest, insights should have at least one content type entry
         assert len(response.get("insights", {})) > 0
-
-
-# ---------------------------------------------------------------------------
-# Test: semantic chunking module works in _chunk_text
-# ---------------------------------------------------------------------------
 
 
 class TestSemanticChunking:
     def test_chunk_text_auto_uses_semantic_for_large_structured_docs(self, compressor):
-        """Auto mode should upgrade larger structured documents to semantic chunking."""
+        """A long document with several paragraphs is split by meaning."""
         text = "\n\n".join(
             [
                 "Paragraph one discusses authentication, authorization, and token rotation. " * 16,
@@ -281,7 +235,7 @@ class TestSemanticChunking:
         assert mocked.call_args.kwargs["max_chunk_size"] == 512
 
     def test_chunk_text_auto_keeps_fixed_for_small_docs(self, compressor):
-        """Auto mode should avoid semantic chunking for small/simple docs."""
+        """A short document is split by size."""
         text = "Short doc. " * 20
         with patch(
             "src.semantic_chunking.chunk_by_semantics",
@@ -291,13 +245,12 @@ class TestSemanticChunking:
         assert len(chunks) > 0
 
     def test_chunk_text_fixed_strategy(self, compressor):
-        """Fixed strategy should work as before."""
+        """The document is split by size."""
         text = "Paragraph one. " * 50 + "\n\n" + "Paragraph two. " * 50
         chunks = compressor._chunk_text(text, strategy="fixed")
         assert len(chunks) > 0
 
     def test_chunk_text_semantic_strategy(self, compressor):
-        """Semantic strategy should produce chunks."""
         text = " ".join(
             [
                 f"Topic {i} is about something completely different from the others."
@@ -308,24 +261,18 @@ class TestSemanticChunking:
         assert len(chunks) > 0
 
     def test_chunk_text_semantic_fallback(self, compressor):
-        """If semantic chunking fails, should fall back to fixed."""
+        """If the split by meaning fails, the document is split by size."""
         with patch("src.semantic_chunking.chunk_by_semantics", side_effect=Exception("fail")):
             text = "Hello world. " * 20
             chunks = compressor._chunk_text(text, strategy="semantic")
             assert len(chunks) > 0
 
 
-# ---------------------------------------------------------------------------
-# Test: repetition inside a document never costs text
-# ---------------------------------------------------------------------------
-
-
 class TestIntraDocRepetition:
     def test_ingest_keeps_every_copy_of_a_repeated_paragraph(self, compressor):
-        """The original must be recoverable, repetition included."""
-        # Create text with highly redundant paragraphs
+        """Repeated paragraphs are kept, so the original text can be restored."""
         para = "Machine learning uses neural networks for pattern recognition in data. " * 5
-        text = "\n\n".join([para] * 6)  # 6 identical paragraphs
+        text = "\n\n".join([para] * 6)
         result = compressor.ingest_file(text, "dedup_test")
         stored = " ".join(
             compressor.chunks[f"dedup_test_n{i}"].text for i in range(result.total_nodes)
@@ -333,7 +280,7 @@ class TestIntraDocRepetition:
         assert stored.split() == text.split()
 
     def test_ingest_keeps_near_duplicates_in_order_and_encodes_once(self, compressor):
-        """A passage that looks like another one is still a node, in document order."""
+        """Similar passages are separate nodes in the order of the document."""
         passages = ["first chunk", "duplicate chunk", "last chunk"]
         compressor._chunk_text = lambda text, max_chunk_size=512, strategy="fixed": passages
 
@@ -352,14 +299,9 @@ class TestIntraDocRepetition:
         assert encode_calls == [passages]
 
 
-# ---------------------------------------------------------------------------
-# Test: query-adaptive ratios affect skeleton
-# ---------------------------------------------------------------------------
-
-
 class TestQueryAdaptive:
     def test_skeleton_with_query_uses_adaptive_ratios(self, compressor):
-        """When query is provided, adaptive ratios should be passed into selection."""
+        """With a query, the nodes are selected by their relevance to it."""
         doc_id = "adaptive_doc"
         graph = nx.Graph()
         nodes = {
@@ -425,22 +367,15 @@ class TestQueryAdaptive:
         assert any(score > 0 for score in captured["priority_scores"].values())
 
     def test_skeleton_without_query_uses_uniform_ratios(self, compressor):
-        """Without query, all sections get equal treatment."""
         text = "Topic A is important. " * 10 + "\n\n" + "Topic B matters too. " * 10
         compressor.ingest_file(text, "uniform_doc")
         result = compressor._generate_skeleton("uniform_doc")
         assert result.total_nodes > 0
 
 
-# ---------------------------------------------------------------------------
-# Test: workflow guidance in tool_help
-# ---------------------------------------------------------------------------
-
-
 class TestWorkflowGuidance:
     @pytest.mark.asyncio
     async def test_tool_help_includes_workflow(self):
-        """tool_help() with no args should include recommended workflow."""
         from src.handlers.help_handlers import handle_tool_help
 
         result = await handle_tool_help({}, {})
@@ -450,7 +385,6 @@ class TestWorkflowGuidance:
 
     @pytest.mark.asyncio
     async def test_tool_help_includes_profiles(self):
-        """tool_help() should document core_stable and full profiles."""
         from src.handlers.help_handlers import handle_tool_help
 
         result = await handle_tool_help({}, {})
@@ -461,7 +395,7 @@ class TestWorkflowGuidance:
 
     @pytest.mark.asyncio
     async def test_tool_help_core_stable_matches_actual_tools(self):
-        """Workflow guidance should list the real core_stable profile tools."""
+        """The list contains exactly the tools of the profile core_stable."""
         from src.handlers.help_handlers import handle_tool_help
 
         result = await handle_tool_help({}, {})
@@ -478,7 +412,7 @@ class TestWorkflowGuidance:
 
     @pytest.mark.asyncio
     async def test_modulate_region_help_uses_fidelity_level_param(self):
-        """Help examples should use the real fidelity_level argument name."""
+        """The example uses the real name of the argument."""
         from src.handlers.help_handlers import handle_tool_help
 
         result = await handle_tool_help({}, {"tool_name": "modulate_region", "verbose": True})

@@ -1,9 +1,6 @@
-"""Reservation of resources before a document is ingested.
+"""Resources are reserved before a document is ingested, so that requests cannot exceed a limit.
 
-- reserve_document, commit_document and release_document
-- of two concurrent requests only one gets the last slot
-- a failed ingestion releases its reservation
-- committing or releasing twice has no effect
+A failed ingestion releases its reservation.
 """
 
 from __future__ import annotations
@@ -18,23 +15,20 @@ def test_reserve_commit_release_lifecycle():
         ResourceLimits(max_document_size_mb=2.0, max_total_storage_mb=5.0, max_documents=2)
     )
 
-    # Reserve doc1
     token1, err1 = manager.reserve_document("doc1", 1024 * 1024)
     assert token1 is not None
     assert err1 is None
     assert "doc1" in manager.pending_reservations
 
-    # Commit doc1
     committed = manager.commit_document(token1)
     assert committed is True
     assert "doc1" in manager.document_sizes
     assert token1.file_id not in manager.pending_reservations
     assert token1.token_id not in manager.reservations_by_token
 
-    # Double commit should be harmless False
+    # A token can be committed only once.
     assert manager.commit_document(token1) is False
 
-    # Unregister doc1
     manager.unregister_document("doc1")
     assert "doc1" not in manager.document_sizes
 
@@ -48,19 +42,17 @@ def test_reserve_release_lifecycle():
     assert token is not None
     assert err is None
 
-    # Release
     released = manager.release_document(token)
     assert released is True
     assert token.file_id not in manager.pending_reservations
     assert token.token_id not in manager.reservations_by_token
     assert "doc1" not in manager.document_sizes
 
-    # Double release should be harmless False
+    # A token can be released only once.
     assert manager.release_document(token) is False
 
 
 def test_concurrent_reservations_cannot_exceed_capacity():
-    # Only 1 document slot available
     manager = ResourceManager(
         ResourceLimits(max_document_size_mb=2.0, max_total_storage_mb=5.0, max_documents=1)
     )
@@ -81,7 +73,6 @@ def test_concurrent_reservations_cannot_exceed_capacity():
     t1.join()
     t2.join()
 
-    # Exactly one succeeded and one failed
     successes = [r for r in results if r[0] is not None]
     failures = [r for r in results if r[0] is None]
 

@@ -56,11 +56,6 @@ def test_list_provider_profiles_includes_multiple_providers():
     assert {"anthropic", "openai", "google"} <= providers
 
 
-# ---------------------------------------------------------------------------
-# Smaller models of each provider
-# ---------------------------------------------------------------------------
-
-
 def test_gemini_flash_is_cheaper_than_pro():
     pro = get_provider_profile("gemini-3.1-pro-preview")
     flash = get_provider_profile("gemini-3.1-flash")
@@ -77,7 +72,7 @@ def test_gemini_auto_priced_between_pro_and_flash():
 
 
 def test_gemini_flash_alias_resolves():
-    # Generation at the time of the last price update.
+    # These names select the generation at the time of the last price update.
     assert get_provider_profile("gemini-flash").model == "gemini-3.5-flash"
     assert get_provider_profile("gemini-3.5").model == "gemini-3.5-flash"
     # The id "gemini-3.1-flash" still works and has the price of 2.5 Flash.
@@ -105,11 +100,6 @@ def test_mini_aliases_resolve():
     assert get_provider_profile("gpt-4o-mini").model == "gpt-4.1-mini"
 
 
-# ---------------------------------------------------------------------------
-# Claude Opus 4.7 — flagship model, 1M-token context.
-# ---------------------------------------------------------------------------
-
-
 def test_opus_4_7_is_registered():
     profile = get_provider_profile("claude-opus-4.7")
     assert profile.provider == "anthropic"
@@ -123,19 +113,13 @@ def test_opus_4_7_aliases_resolve():
     # Names without a minor version select the newest Opus profile.
     assert get_provider_profile("claude-opus").model == "claude-opus-4.8"
     assert get_provider_profile("claude-opus-4").model == "claude-opus-4.8"
-    # Hyphenated 4.7 (MCP _meta.model convention in some clients) stays pinned.
+    # A name with hyphens, which some MCP clients send, selects the version that it contains.
     assert get_provider_profile("claude-opus-4-7").model == "claude-opus-4.7"
 
 
 def test_opus_4_6_still_resolves_with_hyphen_alias():
-    """Pinned 4.6 users keep working."""
     assert get_provider_profile("claude-opus-4-6").model == "claude-opus-4.6"
     assert get_provider_profile("claude-opus-4.6").model == "claude-opus-4.6"
-
-
-# ---------------------------------------------------------------------------
-# GPT-5.6 models: Sol, Terra and Luna
-# ---------------------------------------------------------------------------
 
 
 def test_gpt_5_6_family_registered():
@@ -154,7 +138,6 @@ def test_gpt_5_6_family_registered():
     assert (luna.input_cost_per_million, luna.output_cost_per_million) == (0.2, 1.2)
     assert terra.cached_input_cost_per_million == 0.20
     assert luna.cached_input_cost_per_million == 0.02
-    # Tier ordering: Sol > Terra > Luna on input and output price.
     assert luna.input_cost_per_million < terra.input_cost_per_million < sol.input_cost_per_million
     assert (
         luna.output_cost_per_million < terra.output_cost_per_million < sol.output_cost_per_million
@@ -169,9 +152,7 @@ def test_gpt_5_6_alias_resolves_to_sol():
     assert get_provider_profile("gpt-5-6-luna").model == "gpt-5.6-luna"
 
 
-# ---------------------------------------------------------------------------
-# Minimum number of tokens that a provider caches
-# ---------------------------------------------------------------------------
+# Minimum number of tokens that a provider caches, by model.
 
 
 @pytest.mark.parametrize(
@@ -221,7 +202,6 @@ def test_gpt_5_5_instant_profile():
     assert profile.output_cost_per_million == 15.0
     assert profile.cached_input_cost_per_million == 0.25
 
-    # Check aliases
     assert get_provider_profile("instant").model == "gpt-5.5-instant"
     assert get_provider_profile("chatgpt-instant").model == "gpt-5.5-instant"
 

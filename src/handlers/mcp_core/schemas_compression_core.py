@@ -131,7 +131,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "as_of": {
                     "type": "string",
-                    "description": "Optional ISO-8601 or unix timestamp for temporal filtering",
+                    "description": "Leave out facts that were invalid at this time, as ISO 8601 text or Unix timestamp (default: now)",
                 },
                 "include_invalidated": {
                     "type": "boolean",
@@ -218,7 +218,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "as_of": {
                     "type": "string",
-                    "description": "Optional ISO-8601 or unix timestamp for temporal filtering",
+                    "description": "Leave out facts that were invalid at this time, as ISO 8601 text or Unix timestamp (default: now)",
                 },
                 "include_invalidated": {
                     "type": "boolean",
@@ -241,7 +241,7 @@ COMPRESSION_CORE_TOOLS: list = [
             "properties": {
                 "file_id": {
                     "type": "string",
-                    "description": "Optional document ID. Without it, the totals of all documents are returned.",
+                    "description": "Optional document ID (default: the totals of all documents)",
                 },
                 **SCOPE_PROPERTIES,
             },

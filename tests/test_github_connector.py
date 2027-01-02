@@ -1,5 +1,3 @@
-"""Tests for GitHub connector normalization."""
-
 from src.connectors.github_connector import GitHubConnector
 
 

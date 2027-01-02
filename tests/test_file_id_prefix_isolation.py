@@ -19,7 +19,7 @@ import pytest
 
 
 class _Node:
-    """Stand-in for a node. Most of the tested functions read only `.text`."""
+    """Stand-in for a node. Most of the tested functions read only `text`."""
 
     def __init__(self, text: str, tokens: int = 5):
         self.text = text
@@ -29,7 +29,7 @@ class _Node:
 
 
 # =========================================================================
-# src/handlers/compression_handlers.py -- handle_ingest persist-chunks filter
+# src/handlers/compression_handlers.py: chunks saved by handle_ingest
 # =========================================================================
 
 
@@ -85,7 +85,7 @@ async def test_handle_ingest_persists_only_own_chunks_not_prefix_sibling():
 
 
 # =========================================================================
-# src/handlers/compression_handlers.py -- handle_diff_reingest persist filter
+# src/handlers/compression_handlers.py: chunks saved by handle_diff_reingest
 # =========================================================================
 
 
@@ -124,7 +124,7 @@ async def test_handle_diff_reingest_persists_only_own_chunks_not_prefix_sibling(
 
 
 # =========================================================================
-# src/handlers/compression_handlers.py -- handle_read_skeleton anchored_keywords
+# src/handlers/compression_handlers.py: anchored_keywords of handle_read_skeleton
 # =========================================================================
 
 
@@ -146,12 +146,12 @@ def test_resolve_anchored_node_ids_excludes_prefix_sibling():
 
 
 # =========================================================================
-# src/handlers/compression_handlers.py -- handle_delete_document
+# src/handlers/compression_handlers.py: handle_delete_document
 # =========================================================================
 
 
 def _plain_semantic_compressor(chunks: dict, graphs: dict, file_metadata: dict | None = None):
-    """A SemanticCompressor without a model.
+    """Return a SemanticCompressor without a model.
 
     It has no ``delete_document_from_memory``, which only CodeCompressionAdapter provides, so
     handle_delete_document changes the dictionaries directly.
@@ -198,7 +198,7 @@ async def test_delete_confirmation_count_excludes_prefix_sibling():
 
     result = await handle_delete_document(context, {"file_id": "doc", "confirm": False})
 
-    # Own document has exactly 2 nodes; the sibling's 1 node must not be counted.
+    # The document has two nodes. The node of the other document is not counted.
     assert "Remove all 2 semantic nodes" in result
 
 
@@ -242,7 +242,7 @@ async def test_delete_document_removes_only_own_chunks_from_plain_compressor():
 
 
 # =========================================================================
-# src/handlers/connector_handlers.py -- handle_sync_connector_feed persist filter
+# src/handlers/connector_handlers.py: chunks saved by handle_sync_connector_feed
 # =========================================================================
 
 
@@ -263,8 +263,7 @@ async def test_connector_sync_persists_only_own_chunks_not_prefix_sibling():
     compressor.ingest_file_async = AsyncMock(
         return_value=SimpleNamespace(total_tokens=100, skeleton_tokens=20, compression_ratio=5.0)
     )
-    # "feed/doc-large_n0" already exists from a prior sync of a sibling
-    # document; "feed/doc" is the scoped_file_id this sync call targets.
+    # The call synchronizes "feed/doc". "feed/doc-large" was synchronized earlier.
     compressor.chunks = {
         "feed/doc_n0": _Node("own"),
         "feed/doc-large_n0": _Node("sibling"),
@@ -306,7 +305,7 @@ async def test_connector_sync_persists_only_own_chunks_not_prefix_sibling():
 
 
 # =========================================================================
-# src/handlers/file_sync_handlers.py -- handle_refresh_document persist filter
+# src/handlers/file_sync_handlers.py: chunks saved by handle_refresh_document
 # =========================================================================
 
 
@@ -367,7 +366,7 @@ async def test_refresh_document_persists_only_own_chunks_not_prefix_sibling(tmp_
 
 
 # =========================================================================
-# src/code_compressor.py -- search_code file_id filter
+# src/code_compressor.py: file_id filter of search_code
 # =========================================================================
 
 
@@ -411,7 +410,7 @@ def test_search_code_file_id_filter_excludes_prefix_sibling():
 
 
 # =========================================================================
-# src/scar_compressor.py -- search_with_alignment file_id filter
+# src/scar_compressor.py: file_id filter of search_with_alignment
 # =========================================================================
 
 

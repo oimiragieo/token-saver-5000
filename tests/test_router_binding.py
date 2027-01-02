@@ -1,4 +1,4 @@
-"""Contract tests for app-layer MCP router binding helper."""
+"""The router binding registers all MCP handlers and turns exceptions into error results."""
 
 from __future__ import annotations
 
@@ -164,11 +164,10 @@ async def test_router_binding_call_handler_wraps_result_and_errors():
     prompt = await fake_server.get_prompt_handler("document_compression_workflow", {"goal": "x"})
     resource = await fake_server.read_resource_handler("token-saver://catalog/tools")
 
-    # Successful result should be valid JSON with ResponseFormatter metadata
     ok_data = _json.loads(ok[0]["text"])
     assert ok_data["ok"] is True
     assert ok_data["name"] == "ingest_context"
-    assert "_truncated" in ok_data  # ResponseFormatter adds metadata
+    assert "_truncated" in ok_data  # added by ResponseFormatter
     assert err.isError is True
     assert _json.loads(err.content[0].text) == {
         "error": "RuntimeError",

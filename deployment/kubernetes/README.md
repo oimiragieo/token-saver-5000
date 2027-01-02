@@ -6,7 +6,7 @@ These manifests run the Token Saver 5000 MCP server in Kubernetes. MCP clients c
 
 - **MCP over HTTP** at `/mcp` on port 8000, protected by a bearer token
 - **One pod with a persistent volume.** Documents are held in memory and in files, so several pods
-  would answer differently. Updates and restarts interrupt the service for a short time. Documents
+  would return different results. Updates and restarts interrupt the service for a short time. Documents
   are kept
 - **Health checks and metrics** on port 8080, without authentication, for use inside the cluster only
 - **Security**: non-root, read-only root filesystem, no Kubernetes API access, network policy
@@ -18,7 +18,7 @@ These manifests run the Token Saver 5000 MCP server in Kubernetes. MCP clients c
 
 ## Prerequisites
 
-- Kubernetes 1.23+ with a default storage class, and `kubectl`
+- Kubernetes 1.23 or later with a default storage class, and `kubectl`
 - A network plugin that enforces NetworkPolicy, otherwise the network policy has no effect
 - For access from outside the cluster: an Ingress controller with TLS
 - Optional: [Prometheus Operator](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
@@ -136,11 +136,11 @@ with an `Origin` header.
 | `secret.yaml` | Template for the token, with examples for External Secrets and Sealed Secrets. Not applied by `kustomization.yaml` |
 | `pvc.yaml` | Volume of 10 GiB for the documents |
 | `deployment.yaml` | One pod with 1 to 2 GiB of memory and 0.5 to 2 CPU cores, and startup, liveness and readiness probes |
-| `service.yaml` | Ports 8000 (MCP), 8080 (health) and 9090 (metrics), and a headless Service for debugging |
+| `service.yaml` | Ports 8000 (MCP), 8080 (health) and 9090 (metrics), and a Service that resolves to the address of the pod |
 | `networkpolicy.yaml` | MCP from this namespace and labeled ones, port 8080 from `monitoring` or `prometheus`. Outgoing traffic only to DNS and public HTTPS |
 | `poddisruptionbudget.yaml` | Lets node drains move the pod |
 | `hpa.yaml` | Limits the Deployment to one pod |
-| `servicemonitor.yaml`, `prometheusrule.yaml` | Monitoring. Both need the Prometheus Operator |
+| `servicemonitor.yaml`, `prometheusrule.yaml` | Monitoring. Both files need the Prometheus Operator |
 | `kustomization.yaml` | Applies everything except the Secret and the monitoring files |
 
 `./validate.sh` checks the manifests against your cluster without changing it.

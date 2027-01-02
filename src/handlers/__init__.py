@@ -1,8 +1,8 @@
 """Handlers of the MCP tools, grouped by subject.
 
-``mcp_core`` contains the tool definitions and the dispatch."""
+``mcp_core`` contains the tool definitions and the dispatch.
+"""
 
-# Convenience exports (can be expanded as needed)
 __all__ = [
     "mcp_core",
     "compression_handlers",

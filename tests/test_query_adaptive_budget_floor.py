@@ -48,8 +48,8 @@ def _anchor_count(skeleton_text: str) -> int:
 
 class TestQueryAdaptiveBudgetNeverCollapsesBelowFloor:
     def test_concentrated_relevance_does_not_collapse_budget_to_one(self):
-        # Fixed skeleton_ratio (not "auto") so the proportional floor is a
-        # known, stable number for this test.
+        # A fixed ratio gives a known minimum. With "auto" it would depend on the size of the
+        # document.
         compressor = SemanticCompressor(skeleton_ratio=0.2)
         file_id = "budget_floor_doc"
         compressor.ingest_file(_build_ten_topic_doc(), file_id=file_id)
@@ -91,7 +91,7 @@ class TestQueryAdaptiveBudgetNeverCollapsesBelowFloor:
 
         file_nodes = [(nid, compressor.chunks[nid]) for nid in compressor.graphs[file_id].nodes()]
         n = len(file_nodes)
-        uniform_ratios = [0.2] * n  # every node exactly at effective_ratio
+        uniform_ratios = [0.2] * n  # equal to the ratio of the compressor
 
         with patch.object(
             query_adaptive_module, "compute_section_ratios", return_value=uniform_ratios

@@ -1,5 +1,5 @@
-"""CLI benchmark harness for Token Saver 5000.
+"""Measure the token savings of compression with coding agents on the command line.
 
-Measures real token savings by running identical tasks through Claude Code
-and Gemini CLI with and without semantic compression applied to the context.
+The benchmark runs the same prompt with and without compression in Claude Code, Gemini CLI, Codex
+and OpenCode.
 """

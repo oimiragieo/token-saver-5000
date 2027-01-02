@@ -89,8 +89,9 @@ class InterceptionStats:
 
 
 class ResponseInterceptor:
-    """Shortens the results of MCP tools in these steps:
+    """Shortens the results of MCP tools.
 
+    The steps are:
     1. :class:`~src.cli_output_optimizer.CLIOutputOptimizer` filters command-line output (only with
        *enable_cli_filters*).
     2. :class:`~src.token_refiner.TokenRefiner` removes filler words from prose (only with
@@ -287,13 +288,7 @@ class ResponseInterceptor:
     def intercept_tool_descriptions(self, tools: list[dict]) -> list[dict]:
         """Remove filler words from long tool descriptions if ``refiner_ratio`` is below ``1.0``.
 
-        Tool names and input schemas stay unchanged.
-
-        Args:
-            tools: Tools from the ``tools/list`` response of the upstream server
-
-        Returns:
-            New list of tools
+        Tool names and input schemas stay unchanged. The given dictionaries are not modified.
         """
         result = []
         for tool in tools:

@@ -14,12 +14,13 @@ import threading
 from typing import Any
 from weakref import WeakKeyDictionary
 
+from .provider_profiles import get_provider_profile
 from .token_estimation import encode_document_text
 
 
 @dataclass(frozen=True)
 class ProviderCacheProfile:
-    """Prompt-cache pricing and tier profile for a model provider."""
+    """Price of input tokens, price factors of the cache and minimum cacheable length."""
 
     name: str
     input_rate_per_1m: float
@@ -28,22 +29,34 @@ class ProviderCacheProfile:
     persistent_tier_tokens: int
 
 
-ANTHROPIC_SONNET_4_6 = ProviderCacheProfile(
-    name="anthropic_sonnet_4_6",
-    input_rate_per_1m=3.0,
+def _profile_for_model(
+    name: str, model: str, *, cache_write_mult: float, persistent_tier_tokens: int
+) -> ProviderCacheProfile:
+    """Return a profile with the prices that ``provider_profiles`` lists for a model."""
+    prices = get_provider_profile(model)
+    return ProviderCacheProfile(
+        name=name,
+        input_rate_per_1m=prices.input_cost_per_million,
+        cache_write_mult=cache_write_mult,
+        cache_read_mult=round(
+            prices.cached_input_cost_per_million / prices.input_cost_per_million, 4
+        ),
+        persistent_tier_tokens=persistent_tier_tokens,
+    )
+
+
+ANTHROPIC_SONNET_4_6 = _profile_for_model(
+    "anthropic_sonnet_4_6",
+    "claude-sonnet-4.6",
     cache_write_mult=1.25,
-    cache_read_mult=0.10,
     persistent_tier_tokens=3500,
 )
 
-OPENAI_GPT5 = ProviderCacheProfile(
-    name="openai_gpt5",
-    input_rate_per_1m=2.50,
-    cache_write_mult=1.0,
-    cache_read_mult=0.25,
-    persistent_tier_tokens=1024,
+OPENAI_GPT5 = _profile_for_model(
+    "openai_gpt5", "gpt-5", cache_write_mult=1.0, persistent_tier_tokens=1024
 )
 
+# provider_profiles has no entry for DeepSeek.
 DEEPSEEK_V3 = ProviderCacheProfile(
     name="deepseek_v3",
     input_rate_per_1m=0.27,
@@ -52,12 +65,8 @@ DEEPSEEK_V3 = ProviderCacheProfile(
     persistent_tier_tokens=64,
 )
 
-GEMINI_FLASH = ProviderCacheProfile(
-    name="gemini_flash",
-    input_rate_per_1m=0.15,
-    cache_write_mult=1.0,
-    cache_read_mult=0.25,
-    persistent_tier_tokens=1024,
+GEMINI_FLASH = _profile_for_model(
+    "gemini_flash", "gemini-flash", cache_write_mult=1.0, persistent_tier_tokens=1024
 )
 
 PROVIDER_CACHE_PROFILES: dict[str, ProviderCacheProfile] = {
@@ -69,7 +78,10 @@ PROVIDER_CACHE_PROFILES: dict[str, ProviderCacheProfile] = {
 
 
 def get_provider_cache_profile(name: str) -> ProviderCacheProfile:
-    """Resolve a preset or model ID to a ``ProviderCacheProfile``."""
+    """Return the profile for a preset name or a model ID.
+
+    An unknown name gives the profile for Claude Sonnet.
+    """
     if name in PROVIDER_CACHE_PROFILES:
         return PROVIDER_CACHE_PROFILES[name]
 
@@ -112,11 +124,15 @@ def _get_encoder() -> Any:
     try:
         import tiktoken
     except ImportError as exc:
-        raise ImportError("tiktoken is required for cache_economics token/cost accounting") from exc
+        raise ImportError(
+            "tiktoken is required to calculate prompt cache costs. Install it with: pip install tiktoken"
+        ) from exc
     try:
         return tiktoken.get_encoding("cl100k_base")
     except Exception as exc:
-        raise RuntimeError(f"Failed to load {TOKENIZER_NAME} encoder for cache_economics") from exc
+        raise RuntimeError(
+            f"Could not load the {TOKENIZER_NAME} encoding, which is required to calculate prompt cache costs"
+        ) from exc
 
 
 def _segment_cache_key(seg: str) -> tuple[bytes, int]:

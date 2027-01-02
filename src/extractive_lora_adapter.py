@@ -1,8 +1,8 @@
 """Optional client for a local model that extracts relevant lines.
 
 The client connects only to loopback addresses, keeps the request within the context size of the
-model and caches results by the hash of the text. It uses a result only if the identifiers in it
-occur in the source, and otherwise falls back to the built-in selection.
+model and caches results by the hash of the instruction and the text. It uses a result only if the identifiers in it
+occur in the source. Otherwise it uses the built-in selection.
 """
 
 from __future__ import annotations
@@ -18,16 +18,18 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from .bounded_registry import BoundedDict
 from .token_estimation import TokenEstimator
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 _MAX_RESPONSE_BYTES = 1_048_576
 _PROMPT_OVERHEAD_TOKENS = 4
+MAX_CACHED_SEGMENTS = 1_000
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Reject all HTTP 3xx redirects to prevent SSRF redirect escapes."""
+    """Reject all redirects, so that a local endpoint cannot send the request to another host."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise urllib.error.HTTPError(
@@ -40,56 +42,68 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _verify_resolved_loopback(url: str) -> None:
-    """Resolve hostname via socket.getaddrinfo and verify all IPs are loopback."""
+    """Resolve the host name of ``url`` and raise ``ValueError`` if an address is not loopback."""
     parsed = urllib.parse.urlparse(url)
     hostname = parsed.hostname or ""
     port = parsed.port or 80
     infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
     if not infos:
-        raise ValueError(f"Could not resolve loopback host {hostname!r}")
+        raise ValueError(f"Could not resolve the base_url host {hostname!r}")
     for _, _, _, _, sockaddr in infos:
         ip_str = str(sockaddr[0]).split("%")[0]
         ip_obj = ipaddress.ip_address(ip_str)
         if not ip_obj.is_loopback:
-            raise ValueError(f"Resolved non-loopback IP {ip_str!r} for host {hostname!r}")
+            raise ValueError(
+                f"base_url host resolves to the non-loopback address {ip_str!r} ({hostname!r})"
+            )
 
 
 def validate_loopback_url(url: str) -> str:
-    """Validate that *url* is a clean HTTP loopback endpoint.
+    """Return ``url`` without a trailing slash if it is an HTTP address of this computer.
 
-    Allows only ``http`` scheme and ``127.0.0.1``, ``::1``, or ``localhost``.
-    Rejects credentials, non-loopback hosts, invalid ports, and query/fragments.
+    The host must be ``127.0.0.1``, ``::1`` or ``localhost``. Credentials, query parameters and
+    fragments are not allowed.
+
+    Raises:
+        ValueError: If the URL breaks one of these rules or its port is invalid.
     """
     if not isinstance(url, str) or not url.strip():
         raise ValueError("base_url must be a non-empty string")
 
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme != "http":
-        raise ValueError(
-            f"Only 'http' scheme is allowed for loopback endpoints, got {parsed.scheme!r}"
-        )
+        raise ValueError(f"base_url must use the 'http' scheme, got {parsed.scheme!r}")
     if parsed.username is not None or parsed.password is not None:
-        raise ValueError("Credentials in base_url are forbidden")
+        raise ValueError("base_url must not contain credentials")
     if parsed.query or parsed.fragment:
-        raise ValueError("Query parameters and fragments are not allowed in base_url")
+        raise ValueError("base_url must not contain query parameters or a fragment")
 
     hostname = (parsed.hostname or "").lower()
     if hostname not in _LOOPBACK_HOSTS:
         raise ValueError(
-            f"Non-loopback host {hostname!r} is forbidden; allowed: {sorted(_LOOPBACK_HOSTS)}"
+            f"base_url host {hostname!r} is not allowed. Use one of {sorted(_LOOPBACK_HOSTS)}"
         )
 
-    # Accessing parsed.port raises ValueError on malformed/out-of-range ports
+    # parsed.port raises ValueError if the port is malformed or larger than 65535.
     port = parsed.port
     if port is not None and not (1 <= port <= 65535):
-        raise ValueError(f"Port out of range: {port}")
+        raise ValueError(f"base_url port must be between 1 and 65535, got {port}")
 
     return url.strip().rstrip("/")
 
 
 @dataclass
 class ExtractivePrunerConfig:
-    """Configuration for the local loopback extractive LoRA pruner."""
+    """Settings of the local model endpoint.
+
+    Attributes:
+        base_url: HTTP address of the endpoint. Only loopback hosts are accepted
+        model: Name of the model at the endpoint
+        num_ctx: Context size of the model in tokens
+        min_num_predict: Number of tokens that is always reserved for the answer
+        ctx_safety_margin: Number of tokens that stays unused, because token counts are estimates
+        timeout_s: Timeout of a request in seconds
+    """
 
     base_url: str = "http://127.0.0.1:11434"
     model: str = "qwen3-4b-extractive"
@@ -117,11 +131,15 @@ def _intent_budget(
     min_num_predict: int,
     ctx_safety_margin: int,
 ) -> Tuple[int, int]:
-    """Compute safe (budgeted_content_tokens, num_predict) within *num_ctx*.
+    """Divide the context of ``num_ctx`` tokens between the content and the answer.
 
-    Guarantees:
-        system_tokens + budgeted_content_tokens + num_predict + ctx_safety_margin <= num_ctx
-        num_predict >= min_num_predict
+    Returns:
+        The maximum number of content tokens and the number of tokens for the answer. Together with
+        ``system_tokens`` and ``ctx_safety_margin`` they do not exceed ``num_ctx``. The answer gets
+        at least ``min_num_predict`` tokens.
+
+    Raises:
+        ValueError: If an argument is out of range or ``num_ctx`` is too small.
     """
     if system_tokens < 0 or content_tokens < 0 or ctx_safety_margin < 0:
         raise ValueError("Token counts and safety margin must be non-negative")
@@ -147,7 +165,12 @@ def check_extractiveness(
     pruned_text: str,
     min_ratio: float = 0.95,
 ) -> Tuple[bool, float]:
-    """Verify >= *min_ratio* of emitted identifiers appear verbatim in *source_text*."""
+    """Tell whether the identifiers in a result occur in the source.
+
+    Returns:
+        Whether the share of known identifiers is at least ``min_ratio``, and the share itself. A
+        result without identifiers must be contained in the source as a whole.
+    """
     if not pruned_text.strip():
         return (not source_text.strip(), 1.0 if not source_text.strip() else 0.0)
 
@@ -164,7 +187,16 @@ def check_extractiveness(
 
 @dataclass
 class ExtractivePruneResult:
-    """Result of an extractive pruning attempt."""
+    """Result of ``ExtractiveLoRAAdapter.prune``.
+
+    Attributes:
+        text: The extracted lines, or the result of the fallback
+        used_lora: Whether the text comes from the local model
+        cache_hit: Whether the text comes from the cache
+        extractiveness_ratio: Share of the identifiers that occur in the source. It is 1.0 if the
+            model was not used
+        fallback_reason: Why the fallback was used, or None
+    """
 
     text: str
     used_lora: bool
@@ -174,7 +206,11 @@ class ExtractivePruneResult:
 
 
 class ExtractiveLoRAAdapter:
-    """Optional loopback extractive LoRA adapter with caching and safe fallback."""
+    """Extract relevant lines with a local model and cache the results.
+
+    If the model fails or returns unknown identifiers, ``fallback_fn`` or the generic filter of
+    ``CLIOutputOptimizer`` selects the lines.
+    """
 
     def __init__(
         self,
@@ -189,11 +225,12 @@ class ExtractiveLoRAAdapter:
         self._transport = transport
         self._fallback_fn = fallback_fn
         self._estimator = token_estimator or TokenEstimator()
-        self._cache: Dict[str, str] = {}
+        self._cache: Dict[str, str] = BoundedDict(MAX_CACHED_SEGMENTS)
 
     @staticmethod
-    def _segment_key(model: str, segment: str) -> str:
-        return hashlib.sha256(f"{model}:{segment}".encode("utf-8")).hexdigest()
+    def _segment_key(model: str, system_prompt: str, segment: str) -> str:
+        parts = json.dumps([model, system_prompt, segment])
+        return hashlib.sha256(parts.encode("utf-8")).hexdigest()
 
     def _default_fallback(self, text: str) -> str:
         if self._fallback_fn is not None:
@@ -232,7 +269,7 @@ class ExtractiveLoRAAdapter:
         with opener.open(req, timeout=self.config.timeout_s) as resp:
             raw_bytes = resp.read(_MAX_RESPONSE_BYTES + 1)
             if len(raw_bytes) > _MAX_RESPONSE_BYTES:
-                raise ValueError(f"Response body exceeds {_MAX_RESPONSE_BYTES} bytes cap")
+                raise ValueError(f"The response exceeds {_MAX_RESPONSE_BYTES} bytes")
             body = raw_bytes.decode("utf-8")
             parsed = json.loads(body)
             return str(parsed.get("response", ""))
@@ -240,13 +277,13 @@ class ExtractiveLoRAAdapter:
     def prune(
         self, text: str, system_prompt: str = "Extract key lines verbatim."
     ) -> ExtractivePruneResult:
-        """Prune *text* via local loopback LoRA, falling back cleanly on any failure."""
+        """Return the relevant lines of ``text``. Errors of the model select the fallback."""
         if not text or not text.strip():
             return ExtractivePruneResult(
                 text=text, used_lora=False, cache_hit=False, extractiveness_ratio=1.0
             )
 
-        cache_key = self._segment_key(self.config.model, text)
+        cache_key = self._segment_key(self.config.model, system_prompt, text)
         if cache_key in self._cache:
             cached = self._cache[cache_key]
             ok, ratio = check_extractiveness(text, cached, self.min_extractiveness)
@@ -255,7 +292,7 @@ class ExtractiveLoRAAdapter:
                     text=cached, used_lora=True, cache_hit=True, extractiveness_ratio=ratio
                 )
 
-        # Use TokenEstimator + explicit prompt framing overhead to enforce _intent_budget
+        # The prompt framing adds tokens that the estimate of the system prompt does not contain.
         sys_tokens = max(1, self._estimator.count_tokens(system_prompt) + _PROMPT_OVERHEAD_TOKENS)
         content_tokens = max(1, self._estimator.count_tokens(text))
         try:

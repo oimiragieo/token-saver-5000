@@ -1,5 +1,4 @@
-"""
-The vectorized MMR selection returns the same nodes in the same order as a simple loop.
+"""The vectorized MMR selection returns the same nodes in the same order as a simple loop.
 
 ``_select_skeleton_nodes`` normalizes the embedding matrix once and keeps a running maximum of
 the similarity to the selected nodes. The reference below computes each similarity on its own
@@ -19,10 +18,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.semantic_compressor import SemanticCompressor, SemanticNode
 from src.semantic_compressor_types import CompressorState
 
-# ---------------------------------------------------------------------------
-# Reference: greedy selection with one cosine_similarity call per pair
-# ---------------------------------------------------------------------------
-
 
 def _reference_select_skeleton_nodes(
     compressor: SemanticCompressor,
@@ -33,7 +28,7 @@ def _reference_select_skeleton_nodes(
     priority_scores=None,
     importance_override=None,
 ):
-    """Greedy MMR selection with pairwise similarities."""
+    """Select the nodes like the vectorized version, with one similarity call for each pair."""
     if num_skeleton <= 0 or not file_nodes:
         return set(), []
 
@@ -102,13 +97,8 @@ def _reference_select_skeleton_nodes(
     return selected_set, selected
 
 
-# ---------------------------------------------------------------------------
-# Fixture builders
-# ---------------------------------------------------------------------------
-
-
 class _FakeModel:
-    """Deterministic encoder: maps a query string to a fixed unit vector."""
+    """Returns the same vector for every text."""
 
     def __init__(self, query_vec):
         self._query_vec = np.asarray(query_vec, dtype=np.float32)
@@ -151,10 +141,10 @@ def _build_compressor(query_vec):
     return c
 
 
-# A battery of ≥10 diverse fixtures: varied node counts, dims, query/no-query,
-# MMR lambda (redundancy_penalty), seeds.
+# The cases differ in the number of nodes, the dimension, the query, the redundancy penalty and the
+# seed.
 _FIXTURES = [
-    # (name, n, dim, seed, num_skeleton, redundancy_penalty, with_query, with_priority)
+    # Columns: name, n, dim, seed, num_skeleton, redundancy_penalty, with_query, with_priority
     ("tiny_q", 5, 8, 1, 3, 0.2, True, False),
     ("small_q", 12, 16, 2, 5, 0.2, True, False),
     ("medium_q", 40, 32, 3, 12, 0.2, True, False),
@@ -182,11 +172,6 @@ def _params(fix):
     if with_prio:
         priority = {nid: float(rng.uniform(0.0, 1.0)) for nid, _ in nodes}
     return name, nodes, num_skel, query, pen, priority, query_vec
-
-
-# ---------------------------------------------------------------------------
-# Same selection
-# ---------------------------------------------------------------------------
 
 
 class TestMMRSelectionEquivalence:
@@ -246,11 +231,6 @@ class TestMMRSelectionEquivalence:
         assert compressor._select_skeleton_nodes(nodes, 0, query="x") == set()
 
 
-# ---------------------------------------------------------------------------
-# Speed
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.slow
 class TestMMRSpeedup:
     def test_vectorized_is_at_least_5x_faster(self):
@@ -269,13 +249,13 @@ class TestMMRSpeedup:
         num_skel = 15
         query = "performance benchmark query"
 
-        # Warm up (model.encode, BLAS) so timing reflects the algorithm.
+        # The first calls are slower, so they are not measured.
         _ = compressor._select_skeleton_nodes(nodes, num_skel, query=query)
         _ref_set, _ref_order = _reference_select_skeleton_nodes(
             compressor, nodes, num_skel, query=query
         )
 
-        # One run each is enough, because the difference is about a factor of 1000.
+        # One run each is enough, because the factor is far above the limit.
         t0 = time.perf_counter()
         _reference_select_skeleton_nodes(compressor, nodes, num_skel, query=query)
         ref_time = time.perf_counter() - t0

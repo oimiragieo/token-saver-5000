@@ -26,7 +26,10 @@ logger = logging.getLogger(__name__)
 
 
 def _storage_key(ace_contexts: Any, context_id: str) -> str:
-    """Namespace keys on plain dict contexts when an account is active."""
+    """Return the key of a playbook in ``ace_contexts``.
+
+    A plain dictionary does not separate accounts, so its keys contain a digest of the account.
+    """
     if isinstance(ace_contexts, (ACEContextManager, AccountMapping)):
         return context_id
     owner = registry_account.get()
@@ -49,19 +52,19 @@ def _get_or_create_context(
 
 
 def _calculate_avg_confidence(items: List[Dict[str, Any]]) -> float:
-    """Return the average of the 'confidence' values, or 0.0 for an empty list."""
+    """Return the average of the ``confidence`` values, or 0.0 for an empty list."""
     if not items:
         return 0.0
     return sum(item["confidence"] for item in items) / len(items)
 
 
 def _build_success_response(data: Dict[str, Any]) -> str:
-    """Return the data as JSON with status "success"."""
+    """Return the data as JSON with the status "success"."""
     return json.dumps({"status": "success", **data}, indent=2)
 
 
 def _build_error_response(error_msg: str, operation: str = "ACE operation") -> str:
-    """Log the error and return it as JSON with status "error"."""
+    """Log the error and return it as JSON with the status "error"."""
     logger.error(f"Error in {operation}: {error_msg}", exc_info=True)
     return json.dumps({"status": "error", "message": error_msg})
 
@@ -73,16 +76,17 @@ def _add_bullet_to_context(
 
     Args:
         ace_context: Playbook that receives the bullet
-        bullet_data: Dictionary with 'text', 'bullet_type', and optional 'confidence'
+        bullet_data: Dictionary with ``text``, ``bullet_type`` and optionally ``confidence``
         text_model: Embedding model for the text of the bullet
 
     Raises:
-        ValueError: If 'bullet_type' is missing or unknown
+        KeyError: If ``text`` is missing
+        ValueError: If ``bullet_type`` is missing or unknown
     """
     text = bullet_data["text"]
     raw_bullet_type = bullet_data.get("bullet_type")
     if not raw_bullet_type:
-        raise ValueError("bullet_type is required for each bullet (got missing or empty key)")
+        raise ValueError("bullet_type is required for each bullet, but it is missing or empty")
     bullet_type = BulletType(raw_bullet_type)
     confidence = bullet_data.get("confidence", 0.5)
 
@@ -168,7 +172,8 @@ def _filter_and_serialize_bullets(
 async def handle_ace_generate(context: HandlerContext, args: Dict[str, Any]) -> str:
     """Apply the bullets of a playbook to a task with a text template.
 
-    No language model is called. Each step lists the bullets that are most similar to the task.
+    No language model is called. Every step lists the same bullets: those most similar to the task,
+    weighted by their confidence.
 
     Args:
         context: Handler context with ace_framework and ace_contexts
@@ -184,7 +189,10 @@ async def handle_ace_generate(context: HandlerContext, args: Dict[str, Any]) -> 
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         task = args["task"]
@@ -228,7 +236,7 @@ async def handle_ace_reflect(context: HandlerContext, args: Dict[str, Any]) -> s
         context: Handler context with ace_framework and ace_contexts
         args: Tool arguments:
             - trajectory (list): Steps returned by ace_generate
-            - outcome (str): What actually happened
+            - outcome (str): Description of what happened
             - success (bool): Whether the task succeeded
             - context_id (str, optional): Playbook ID (default: "default")
 
@@ -239,7 +247,10 @@ async def handle_ace_reflect(context: HandlerContext, args: Dict[str, Any]) -> s
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         trajectory = args["trajectory"]
@@ -284,7 +295,10 @@ async def handle_ace_curate(context: HandlerContext, args: Dict[str, Any]) -> st
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         insights = args["insights"]
@@ -330,12 +344,15 @@ async def handle_ace_grow_context(context: HandlerContext, args: Dict[str, Any])
             - context_id (str, optional): Playbook ID (default: "default")
 
     Returns:
-        JSON string with the number of added bullets and the state of the playbook
+        JSON string with the number of added bullets and the size and version of the playbook
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         bullets_data = args["bullets"]
@@ -364,7 +381,7 @@ async def handle_ace_grow_context(context: HandlerContext, args: Dict[str, Any])
 
 
 async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Change the confidence of bullets after they were used.
+    """Raise or lower the confidence of bullets after they were used.
 
     Args:
         context: Handler context with ace_framework and ace_contexts
@@ -380,7 +397,10 @@ async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         bullet_ids = args["bullet_ids"]
@@ -420,7 +440,7 @@ async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any
 
 
 async def handle_ace_get_playbook(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Return the bullets, statistics and recent changes of a playbook.
+    """Return the bullets, the statistics and the last five changes of a playbook.
 
     Args:
         context: Handler context with ace_framework and ace_contexts
@@ -431,12 +451,15 @@ async def handle_ace_get_playbook(context: HandlerContext, args: Dict[str, Any])
             - bullet_type (str, optional): Bullet type to include
 
     Returns:
-        JSON string with the state of the playbook
+        JSON string with the matching bullets and the version of the playbook
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         context_id = args.get("context_id", "default")
@@ -486,7 +509,7 @@ async def handle_ace_execute_cycle(context: HandlerContext, args: Dict[str, Any]
         context: Handler context with ace_framework and ace_contexts
         args: Tool arguments:
             - task (str): The task or query
-            - outcome (str): What actually happened
+            - outcome (str): Description of what happened
             - success (bool): Whether the task succeeded
             - context_id (str, optional): Playbook ID (default: "default")
             - max_trajectory_steps (int, optional): Maximum number of steps (default: 5)
@@ -497,7 +520,10 @@ async def handle_ace_execute_cycle(context: HandlerContext, args: Dict[str, Any]
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for ACE operations. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for ACE operations. Retry in a moment.\n"
+            "RATE_LIMIT_COMPRESSION sets the number of operations per second."
+        )
 
     try:
         task = args["task"]

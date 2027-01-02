@@ -37,7 +37,10 @@ class TestAconRuleOptimizer:
         )
 
         def good_evaluator(fixture: HeldOutFixture, cand: CandidateRuleDiff) -> tuple[float, int]:
-            return 1.0, 14  # improves recall (1.0 >= 0.5) without inflating tokens (14 <= 15)
+            return (
+                1.0,
+                14,
+            )  # Recall rises from 0.5 to 1.0 and the tokens stay below the baseline of 15.
 
         opt = AconRuleOptimizer(min_fidelity=0.8, evaluator=good_evaluator)
         res = opt.optimize(log, _sample_fixtures())
@@ -53,7 +56,7 @@ class TestAconRuleOptimizer:
         def regressing_evaluator(
             fixture: HeldOutFixture, cand: CandidateRuleDiff
         ) -> tuple[float, int]:
-            return 0.2, 10  # drops recall below 0.5
+            return 0.2, 10  # Recall falls below the baseline of 0.5.
 
         opt = AconRuleOptimizer(min_fidelity=0.8, evaluator=regressing_evaluator)
         res = opt.optimize(log, _sample_fixtures())
@@ -68,7 +71,7 @@ class TestAconRuleOptimizer:
         def inflating_evaluator(
             fixture: HeldOutFixture, cand: CandidateRuleDiff
         ) -> tuple[float, int]:
-            return 1.0, 25  # inflates tokens above baseline 15
+            return 1.0, 25  # The tokens exceed the baseline of 15.
 
         opt = AconRuleOptimizer(min_fidelity=0.8, evaluator=inflating_evaluator)
         res = opt.optimize(log, _sample_fixtures())

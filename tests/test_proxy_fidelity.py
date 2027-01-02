@@ -84,7 +84,7 @@ def test_tool_list_without_schema_compression_hides_refused_tools():
         {"name": name, "description": "d", "inputSchema": {"type": "object"}}
         for name in ("bash", "query")
     ]
-    proxy = ProxyServer(ProxyConfig(upstream_command="x", blacklist=["bash"]))
+    proxy = ProxyServer(ProxyConfig(upstream_command="x", blocklist=["bash"]))
     proxy.setup_schema_compression(tools)
     assert [tool["name"] for tool in proxy.get_tools(tools)] == ["query"]
 
@@ -95,7 +95,7 @@ class TestCommandLine:
         [
             (["npx", "-y", "server", "/data"], "npx", ["-y", "server", "/data"]),
             (["--verbose", "npx", "-y", "server"], "npx", ["-y", "server"]),
-            (["--verbose", "--", "npx", "-y", "--blacklist"], "npx", ["-y", "--blacklist"]),
+            (["--verbose", "--", "npx", "-y", "--blocklist"], "npx", ["-y", "--blocklist"]),
             (["python", "--", "-m", "server", "--", "x"], "python", ["-m", "server", "--", "x"]),
             (["gotcontext-mcp"], "gotcontext-mcp", []),
         ],
@@ -106,10 +106,23 @@ class TestCommandLine:
 
     def test_proxy_options_still_work_after_the_command(self):
         config, args = proxy_cli.parse_command_line(
-            ["npx", "-y", "server", "--blacklist", "bash", "--whitelist=read", "--verbose", "--env"]
+            ["npx", "-y", "server", "--blocklist", "bash", "--allowlist=read", "--verbose", "--env"]
         )
         assert config.upstream_args == ["-y", "server", "--env"]
-        assert (config.blacklist, config.whitelist, args.verbose) == (["bash"], ["read"], True)
+        assert (config.blocklist, config.allowlist, args.verbose) == (["bash"], ["read"], True)
+
+    @pytest.mark.parametrize(
+        "arguments",
+        [
+            ["--blacklist", "bash", "--whitelist=read", "npx", "server"],
+            ["npx", "server", "--blacklist", "bash", "--whitelist=read"],
+        ],
+    )
+    def test_previous_names_of_the_lists_still_refuse_tools(self, arguments):
+        """If they were passed to the upstream server, the proxy would allow every tool."""
+        config, _ = proxy_cli.parse_command_line(arguments)
+        assert config.upstream_args == ["server"]
+        assert (config.blocklist, config.allowlist) == (["bash"], ["read"])
 
     def test_environment_is_forwarded_by_name_and_never_printed(self, monkeypatch, capsys):
         monkeypatch.setenv("SERVICE_TOKEN", "value-to-hide")

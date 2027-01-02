@@ -1,4 +1,4 @@
-"""Enterprise package namespace for Semantic Modulator."""
+"""Application services and MCP interface of the server."""
 
 from src import __version__
 

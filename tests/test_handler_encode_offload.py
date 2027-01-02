@@ -19,13 +19,12 @@ def _loop_thread_id() -> int:
 
 
 class _RecordingCompressor:
-    """Records the thread id each sync entrypoint runs on."""
+    """Records the thread in which each synchronous method runs."""
 
     def __init__(self):
         self.chunks = {}
         self.thread_ids = {}
 
-    # --- search_semantic path ------------------------------------------------
     def search_semantic_with_scores(self, query, file_id, top_k, file_filter=None):
         self.thread_ids["search_semantic_with_scores"] = threading.get_ident()
         return [("doc_n0", 0.9)]

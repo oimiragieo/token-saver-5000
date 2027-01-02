@@ -1,4 +1,4 @@
-"""Handler for the recommend_fidelity tool."""
+"""Handler of the recommend_fidelity tool."""
 
 import json
 from typing import Any, Dict
@@ -9,15 +9,15 @@ from .compression_handlers_common import logger
 
 
 async def handle_recommend_fidelity(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle the recommend_fidelity tool.
+    """Recommend a fidelity level for a use case and a number of nodes.
 
     Args:
         context: Server context (not used)
-        args: Tool arguments with use_case, num_nodes and optionally token_budget and
-            query_complexity
+        args: Tool arguments ``use_case``, ``num_nodes`` and optionally ``token_budget`` and
+            ``query_complexity``
 
     Returns:
-        JSON with the recommended fidelity level, the reasoning, a token estimate and alternatives
+        JSON with the recommended level, the reasoning, a token estimate and alternatives
 
     Raises:
         ValueError: If an argument is invalid
@@ -34,7 +34,7 @@ async def handle_recommend_fidelity(context: HandlerContext, args: Dict[str, Any
         )
 
     if num_nodes > 1000:
-        raise ValueError(f"num_nodes is very high ({num_nodes})\n" "The maximum is 1000.")
+        raise ValueError(f"num_nodes is too high ({num_nodes})\n" "The maximum is 1000.")
 
     if token_budget is not None:
         if token_budget < 10:
@@ -46,13 +46,13 @@ async def handle_recommend_fidelity(context: HandlerContext, args: Dict[str, Any
 
         if token_budget > 1_000_000:
             raise ValueError(
-                f"token_budget is very high ({token_budget:,})\n" "The maximum is 1,000,000."
+                f"token_budget is too high ({token_budget:,})\n" "The maximum is 1,000,000."
             )
 
     if query_complexity not in ["simple", "medium", "complex"]:
         raise ValueError(
             f"query_complexity must be 'simple', 'medium', or 'complex', got '{query_complexity}'\n"
-            "Use 'medium' if unsure."
+            "The default is 'medium'."
         )
 
     try:

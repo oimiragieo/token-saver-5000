@@ -1,5 +1,4 @@
-"""
-Prometheus metrics of the server.
+"""Prometheus metrics of the server.
 
 Most label values are checked against fixed sets, so that the number of time series stays limited.
 Without the prometheus_client package, the collector records nothing.
@@ -114,8 +113,7 @@ def compute_cost_savings(
 
 
 class MetricsCollector:
-    """
-    Record the metrics of the server. Use ``get_metrics()`` for the shared instance.
+    """Record the metrics of the server. Use ``get_metrics()`` for the shared instance.
 
     Attributes:
         registry: Prometheus registry with all metrics
@@ -135,7 +133,7 @@ class MetricsCollector:
         if not PROMETHEUS_AVAILABLE:
             logger.warning(
                 "prometheus_client not installed. No metrics are collected. "
-                "Install with: pip install prometheus-client"
+                "Install it with: pip install prometheus-client"
             )
             self._enabled = False
             return
@@ -246,7 +244,7 @@ class MetricsCollector:
 
     @classmethod
     def reset_singleton(cls):
-        """Forget the shared instance, so that the next call creates a new one. For tests only."""
+        """Forget the shared instance, so that the next call creates a new one. Used by tests."""
         cls._instance = None
 
     def _validate_fidelity(self, fidelity: Optional[str]) -> bool:
@@ -301,8 +299,7 @@ class MetricsCollector:
         return True
 
     def record_compression_ratio(self, ratio: float, fidelity: str):
-        """
-        Record the compression ratio of a document.
+        """Record the compression ratio of a document.
 
         Args:
             ratio: original_tokens / compressed_tokens
@@ -317,8 +314,7 @@ class MetricsCollector:
         self.compression_ratio.labels(fidelity_level=fidelity).observe(ratio)
 
     def record_latency(self, operation: str, latency_seconds: float, fidelity: str = None):
-        """
-        Record the duration of an operation.
+        """Record the duration of an operation.
 
         Args:
             operation: One of ALLOWED_OPERATIONS
@@ -341,8 +337,7 @@ class MetricsCollector:
         )
 
     def increment_documents_processed(self, operation: str, fidelity: str, status: str = "success"):
-        """
-        Count a processed document.
+        """Count a processed document.
 
         Args:
             operation: One of ALLOWED_OPERATIONS
@@ -393,8 +388,7 @@ class MetricsCollector:
             self.active_documents.set_function(count)
 
     def increment_errors(self, error_type: str, operation: str):
-        """
-        Count an error.
+        """Count an error.
 
         Args:
             error_type: Name of the exception class. It is not checked, so do not pass text with
@@ -410,8 +404,7 @@ class MetricsCollector:
         self.errors_total.labels(error_type=error_type, operation=operation).inc()
 
     def record_batch_size(self, size: int, operation: str = "batch_ingest"):
-        """
-        Record the number of documents in a batch.
+        """Record the number of documents in a batch.
 
         Args:
             size: Number of documents
@@ -453,7 +446,7 @@ class MetricsCollector:
             self.provider_cache_savings_usd.labels(provider=provider).inc(savings)
 
     def reset_all_metrics(self):
-        """Replace all metrics with empty ones. For tests only."""
+        """Replace all metrics with empty ones. Used by tests."""
         if not self._enabled:
             return
 

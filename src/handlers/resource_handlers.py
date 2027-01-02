@@ -9,7 +9,7 @@ from ..account_registry import registry_account
 from ..data_dir import data_disk_path
 from ..identity_scope import display_file_id, scope_matches
 from ..node_identity import extract_file_id_from_node
-from ..types import HandlerContext  # TypedDict for handler context
+from ..types import HandlerContext
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -262,8 +262,7 @@ CODE_LIKE_EXTENSIONS = {
 def is_binary_content(
     file_path: str, sniff_size: int = BINARY_SNIFF_SIZE
 ) -> Tuple[bool, Optional[str]]:
-    """
-    Return whether the start of a file looks like binary content.
+    """Return whether the start of a file looks like binary content.
 
     A file counts as binary when more than 1% of the sampled bytes are null bytes.
 
@@ -288,16 +287,9 @@ def is_binary_content(
 
 
 async def handle_check_resource_health(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle check_resource_health tool call.
+    """Return a report of storage, document count and memory use.
 
-    Args:
-        context: Server context containing resource_manager
-        args: Tool arguments (unused)
-
-    Returns:
-        Report with storage, document count and memory use, and with warnings and
-        recommendations when a limit is close.
+    The report contains warnings and recommendations when a limit is close.
     """
     resource_manager = context["resource_manager"]
     # The manager uses a thread lock, which must not block the event loop.
@@ -360,15 +352,9 @@ async def handle_check_resource_health(context: HandlerContext, args: Dict[str, 
 
 
 def create_progress_bar(percentage: float, width: int = 40) -> str:
-    """
-    Return a progress bar in ASCII characters with a status label.
+    """Return a progress bar in ASCII characters with a status label.
 
-    Args:
-        percentage: Usage percentage (0-100)
-        width: Character width of the bar (default: 40)
-
-    Returns:
-        Formatted progress bar string with status indicator
+    ``percentage`` is between 0 and 100, and ``width`` is the number of characters of the bar.
 
     Examples:
         >>> create_progress_bar(25.0)
@@ -395,16 +381,10 @@ def create_progress_bar(percentage: float, width: int = 40) -> str:
 
 
 async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the check_environment tool.
+    """Return the state of the server as JSON.
 
-    Args:
-        context: Server context with the compressor, the sync manager and the tool profile
-        args: Optional scope (workspace_id, user_id, agent_id, session_id)
-
-    Returns:
-        JSON with the loaded models, memory, disk space, document counts, changed source
-        files, warnings and recommendations. Calls with a scope get no cache statistics.
+    The result contains the loaded models, memory, disk space, document counts, changed source
+    files, warnings and recommendations. Calls with a scope get no cache statistics.
     """
     import psutil
 
@@ -458,16 +438,10 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     # to a caller with a scope.
     cache_stats: Dict[str, Any] = {}
     cache_hit_ratio = 0.0
-    if not is_scoped and hasattr(compressor, "_text_compressor"):
-        tc = compressor._text_compressor
-        if hasattr(tc, "embedding_cache") and tc.embedding_cache:
-            cache = tc.embedding_cache
-            if hasattr(cache, "get_stats"):
-                cache_stats = cache.get_stats()
-                hits = cache_stats.get("hits", 0)
-                misses = cache_stats.get("misses", 0)
-                if hits + misses > 0:
-                    cache_hit_ratio = hits / (hits + misses)
+    embedding_manager = getattr(text_compressor, "_embedding_manager", None)
+    if not is_scoped and hasattr(embedding_manager, "get_cache_stats"):
+        cache_stats = embedding_manager.get_cache_stats().get("lru_cache") or {}
+        cache_hit_ratio = cache_stats.get("hit_rate", 0.0)
 
     # A document is stale when its source file changed after the ingestion.
     stale_documents = []
@@ -488,7 +462,10 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
 
     if stale_documents:
         status = "degraded"
-        warnings.append(f"{len(stale_documents)} documents are stale and need refresh")
+        warnings.append(
+            f"The source files of {len(stale_documents)} documents changed after the ingestion. "
+            "Use refresh_document to update the documents"
+        )
 
     disk_space_mb = None
     try:
@@ -499,7 +476,7 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
         if disk_space_mb < 100:
             status = "degraded"
             warnings.append(f"Low disk space: {disk_space_mb}MB free")
-            recommendations.append("Free up disk space or delete unused documents")
+            recommendations.append("Delete unused documents or other files to get more disk space")
     except Exception:
         pass
 
@@ -525,11 +502,13 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
         total_chunks = 0
 
     if not is_scoped and cache_hit_ratio < 0.5 and total_chunks > 100:
-        recommendations.append("Consider increasing cache size for better performance")
+        recommendations.append(
+            "The hit ratio of the embedding cache is below 50%, or no cache statistics are available."
+        )
 
     if not any(model["type"] == "text" for model in models_loaded):
         status = "unhealthy"
-        warnings.append("No embedding models loaded")
+        warnings.append("No embedding model is loaded")
 
     response = {
         "status": status,
@@ -635,7 +614,7 @@ def _recommendation_for_size(size: int, tokens: int) -> Tuple[str, str]:
     if size == 0:
         return "SKIP", "File is empty. No content to process."
     if tokens < SKIP_THRESHOLD_TOKENS:
-        return "SKIP", f"File is tiny (~{tokens} tokens). Compression would not save tokens."
+        return "SKIP", f"File is very small (~{tokens} tokens). Compression would not save tokens."
     if tokens < DIRECT_READ_THRESHOLD_TOKENS:
         return (
             "DIRECT_READ",
@@ -662,14 +641,13 @@ def _assumed_compression_ratio(tokens: int) -> float:
 
 
 async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the should_compress tool.
+    """Recommend whether to compress a file.
 
     The estimate uses the file size. Only the start of a file with an unknown extension is read,
     to detect binary content.
 
     Args:
-        context: Server context containing path_validator
+        context: Server context
         args: Tool arguments:
             - file_path (str): Path of the file
             - content_type (str, optional): "prose", "code", or "auto" (default)
@@ -685,7 +663,7 @@ async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) 
     content_type = args.get("content_type", "auto")
 
     if not file_path:
-        return _assessment_error("file_path is required", "Provide a valid file path to assess")
+        return _assessment_error("file_path is required", "Pass the path of the file to check")
 
     # Validate the path before any file access, to prevent path traversal (CWE-22).
     path_validator = context.get("path_validator")
@@ -699,21 +677,19 @@ async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) 
     except ValueError as e:
         return _assessment_error(
             f"Path validation failed: {args.get('file_path')}",
-            "File path must be within allowed directories",
+            "The path must be inside an allowed directory",
             str(e),
         )
 
     if not os.path.exists(file_path):
         return _assessment_error(
-            f"File not found: {file_path}", "Verify the file path exists and is accessible"
+            f"File not found: {file_path}", "Check the path and that the server can read the file"
         )
 
     try:
         file_size_bytes = os.path.getsize(file_path)
     except OSError as e:
-        return _assessment_error(
-            f"Cannot read file size: {e}", "Check file permissions and accessibility"
-        )
+        return _assessment_error(f"Cannot read file size: {e}", "Check the permissions of the file")
 
     ext = os.path.splitext(file_path)[1].lower()
 
@@ -725,7 +701,7 @@ async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) 
         if file_size_bytes > 0:
             is_binary, read_error = is_binary_content(file_path)
             if read_error:
-                return _assessment_error(read_error, "Check file permissions and accessibility")
+                return _assessment_error(read_error, "Check the permissions of the file")
 
     if is_binary:
         return _binary_file_assessment(file_path, file_size_bytes, ext, detected_by)

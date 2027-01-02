@@ -48,6 +48,7 @@ Run the tests for the part that you changed first, then the formatter and the li
 python -m pytest -o addopts= -q tests/test_mcp_routing.py tests/test_docs_contracts.py
 python -m black --check src tests scripts
 python -m ruff check src tests scripts
+python scripts/check_language.py
 ```
 
 The configuration in [`pyproject.toml`](../../pyproject.toml) sets a line length of 100 characters. CI runs the complete test suite and requires a coverage of at least 70%:
@@ -85,7 +86,29 @@ Update the documentation in the same pull request as the behavior:
 | Component or data flow | [Architecture](../reference/ARCHITECTURE.md) |
 | Any change that users notice | [Release notes](../../CHANGELOG.md) |
 
-Write in American English and in complete sentences. State limits plainly, and check every command and example before you commit it.
+Check every command and example before you commit it, and follow the writing standard.
+
+## Writing standard
+
+The standard applies to documentation, docstrings, comments, log and error messages, tool descriptions, scripts and workflows.
+
+| Topic | Rule |
+| --- | --- |
+| Language | American English, complete sentences, present tense. No contractions, slang, idioms, exclamation marks or emoji |
+| Voice | Describe the software or address the reader as "you". Do not write "we", "our" or "I". Do not assume a gender. Write "allowlist" and "blocklist" |
+| Content | State what the code does, its limits and its failures. Give a source or a reproducible command for every measurement and every statement about another product |
+| Claims | No promotional words. The check lists them |
+| Emphasis | Do not use capitals for emphasis. Put identifiers in backticks |
+| History | Describe the current behavior. Explain changes in the commit message and the release notes, not in comments |
+| Planning | No ticket numbers, project phases, names of reviewers or `TODO` notes |
+| Docstrings | Start with a one-line summary that is a sentence. Describe arguments and results only when the signature does not explain them |
+| Comments | Explain why the code is written this way. Remove comments that repeat the code, and code that is commented out |
+| Tests | The name states the behavior. Add a docstring only when it explains more than the name |
+| Errors | Say what is wrong and what the user can do. Name the argument or setting |
+
+`python scripts/check_language.py` reports wording that does not follow the standard, and Ruff checks the form of docstrings. CI runs both. When a word has a technical meaning in a file, add it to `ALLOWED` in the script.
+
+To run these checks before each commit, install [pre-commit](https://pre-commit.com/) and run `pre-commit install`.
 
 ## Public repository files
 

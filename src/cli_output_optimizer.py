@@ -279,7 +279,7 @@ class CLIOutputOptimizer:
             if rule is None and command_hint and command_hint != command_type:
                 rule = self._rule_engine.find_rule(command_type)
 
-        # A custom rule needs the original output, so it excludes the external program.
+        # A custom rule is applied to the result of the built-in strategy, not of the external program.
         rtk_result = self._try_rtk(text) if rule is None else None
         if rtk_result is not None:
             filtered_lines = len(rtk_result.splitlines())
@@ -859,11 +859,9 @@ class CLIOutputOptimizer:
         return "\n".join(output_lines)
 
     def _progress_strip(self, text: str) -> str:
-        """Remove lines with carriage returns, percentages, spinners or only dots."""
+        """Remove lines that show a percentage, a spinner or only dots."""
         result_lines: list[str] = []
         for line in text.splitlines():
-            if "\r" in line:
-                continue
             stripped = line.strip()
             if _PROGRESS_PCT_LINE_RE.match(line):
                 continue

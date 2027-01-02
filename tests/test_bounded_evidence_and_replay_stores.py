@@ -1,7 +1,7 @@
-"""Check FIFO eviction in EvidenceStore and CompressionReplayLog.
+"""EvidenceStore and CompressionReplayLog drop their oldest entries above a limit.
 
 The limits are MAX_EVIDENCE_BUNDLES and MAX_REPLAY_LOG_ENTRIES in src/constants.py.
-Both stores use bounded deques to retain recent entries."""
+"""
 
 from src.compression_replay import CompressionReplayLog
 from src.evidence_bundle import EvidenceBundle, EvidenceStore
@@ -29,7 +29,7 @@ class TestEvidenceStoreEvictsOldestBeyondCap:
             store.append(_make_bundle(str(i)))
 
         assert len(store) <= cap
-        # The newest bundles must survive; the earliest ones must be gone.
+        # The newest bundles remain and the oldest ones are gone.
         surviving_ops = [store[i].parameters["tag"] for i in range(len(store))]
         assert surviving_ops[-1] == str(total - 1)
         assert str(0) not in surviving_ops

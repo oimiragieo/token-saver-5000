@@ -1,5 +1,3 @@
-"""Contract tests for explicit memory MCP tools."""
-
 import json
 
 import pytest
@@ -80,7 +78,6 @@ async def test_router_dispatches_memory_tools():
 async def test_router_dispatches_knowledge_tools():
     context = {"memory_api": MemoryAPI()}
 
-    # ingest_transcript
     ingested = json.loads(
         await route_tool_call(
             "ingest_transcript",
@@ -90,16 +87,13 @@ async def test_router_dispatches_knowledge_tools():
     )
     assert ingested["status"] == "success"
 
-    # compile_knowledge
     compiled = json.loads(await route_tool_call("compile_knowledge", {}, context))
     assert compiled["status"] == "success"
 
-    # lint_knowledge
     linted = json.loads(await route_tool_call("lint_knowledge", {}, context))
     assert linted["status"] == "success"
     assert "checks_run" in linted
 
-    # search_memory_index
     searched = json.loads(
         await route_tool_call("search_memory_index", {"query": "PostgreSQL"}, context)
     )

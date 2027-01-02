@@ -78,7 +78,6 @@ def _make_estimate(
 
 @pytest.mark.asyncio
 async def test_ingest_surfaces_reasoning_confidence_and_estimated_compressed():
-    """A large doc must return the enriched estimate + note=None."""
     context, compressor = _make_context()
     compressor.ingest_file_async = AsyncMock(return_value=_make_skeleton(1000, 100))
     args = {"text": "x" * 4000, "file_id": "wc_estimate"}
@@ -94,14 +93,14 @@ async def test_ingest_surfaces_reasoning_confidence_and_estimated_compressed():
     assert data["estimate"]["reasoning"] == "Large structured doc."
     assert data["estimate"]["confidence"] == "high"
     assert data["estimate"]["estimated_compressed"] == 105
-    assert data["note"] is None  # 90% savings on a 1000-token doc -> no small-doc note
+    assert data["note"] is None  # no note, because the savings are high
 
 
 @pytest.mark.asyncio
 async def test_ingest_small_doc_returns_note():
-    """A tiny input that expands must return a truthful small-doc note (not silent growth)."""
+    """A result that is longer than the document is explained by a note."""
     context, compressor = _make_context()
-    # 60-token input yielding a 90-token skeleton = negative savings (expansion).
+    # The skeleton is longer than the document.
     compressor.ingest_file_async = AsyncMock(return_value=_make_skeleton(60, 90))
     args = {"text": "Small snippet that is over twenty characters long.", "file_id": "wc_small"}
     with (
@@ -116,13 +115,8 @@ async def test_ingest_small_doc_returns_note():
     assert data["token_savings_percent"] <= 0
 
 
-# ---------------------------------------------------------------------------
-# The explanation of hidden nodes appears once, in the header
-# ---------------------------------------------------------------------------
-
-
 def test_hidden_boilerplate_hoisted_to_header_once():
-    """The verbose per-node phrase must be gone; [node_id]+[HIDDEN]+pointer survive."""
+    """Hidden nodes show their identifier, and only the header explains how to expand them."""
     compressor = SemanticCompressor(skeleton_ratio=0.2)
     compressor.ingest_file(_MULTI_NODE_DOC, "wc_hidden_doc")
     skeleton = compressor._generate_skeleton("wc_hidden_doc")
@@ -132,11 +126,9 @@ def test_hidden_boilerplate_hoisted_to_header_once():
         ln for ln in text.splitlines() if ln.lstrip().startswith("[") and "[HIDDEN]" in ln
     ]
     assert hidden_node_lines, f"expected hidden nodes at aggressive ratio:\n{text}"
-    # The phrase must not be repeated for every hidden node.
     assert text.count("Detail hidden (use modulate_region to expand)") == 0
     for ln in hidden_node_lines:
         assert "[HIDDEN]" in ln
-        assert ln.lstrip().startswith("[")  # node_id preserved for modulate_region
-    # The drill-down pointer + a version marker now live in the header (once).
+        assert ln.lstrip().startswith("[")  # the identifier for modulate_region
     assert "modulate_region" in text
     assert "Skeleton-Version: 2" in text

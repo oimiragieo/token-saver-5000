@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Measure the Python memory that the in-memory stores keep after repeated use.
+"""Measure the Python memory that the in-memory stores keep after repeated use.
 
 Each check runs one cycle to fill caches, records the traced memory, repeats the cycle and reports
 the difference. Growth that increases with ``--cycles`` points to a leak. ``tracemalloc`` does not
@@ -108,10 +107,10 @@ def profile(name: str, cycle: Cycle, cycles: int, top: int) -> None:
 def main() -> int:
     names = ("embedder", "documents", "file_sync", "versions")
     parser = argparse.ArgumentParser(description="Measure the memory kept after repeated use")
-    parser.add_argument("--check", choices=names, help="run one check (default: all)")
-    parser.add_argument("--cycles", type=int, default=5, help="repetitions (default: 5)")
+    parser.add_argument("--check", choices=names, help="Run one check (default: all)")
+    parser.add_argument("--cycles", type=int, default=5, help="Repetitions (default: 5)")
     parser.add_argument(
-        "--top", type=int, default=0, help="list the source lines with the largest change"
+        "--top", type=int, default=0, help="List the source lines with the largest change"
     )
     args = parser.parse_args()
 

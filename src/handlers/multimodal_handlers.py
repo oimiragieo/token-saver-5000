@@ -45,7 +45,7 @@ def get_multimodal_output_fields() -> list[str]:
 async def handle_ingest_multimodal(context: dict[str, Any], args: dict[str, Any]) -> str:
     doc_id = args.get("doc_id")
     if not isinstance(doc_id, str) or not doc_id.strip():
-        raise ValueError("ingest_multimodal requires non-empty 'doc_id'")
+        raise ValueError("ingest_multimodal requires a non-empty 'doc_id'")
 
     content_items, manifest = build_multimodal_request(
         args,
@@ -70,7 +70,7 @@ async def handle_ingest_multimodal(context: dict[str, Any], args: dict[str, Any]
 async def handle_search_multimodal(context: dict[str, Any], args: dict[str, Any]) -> str:
     doc_id = args.get("doc_id")
     if not isinstance(doc_id, str) or not doc_id.strip():
-        raise ValueError("search_multimodal requires non-empty 'doc_id'")
+        raise ValueError("search_multimodal requires a non-empty 'doc_id'")
 
     query = args.get("query")
     image_query_path = args.get("image_query_path")
@@ -79,14 +79,18 @@ async def handle_search_multimodal(context: dict[str, Any], args: dict[str, Any]
         if not image_query_path:
             raise ValueError("search_multimodal requires 'image_query_path' for image queries")
         if context.get("path_validator") is None:
-            raise ValueError("PathValidator not configured - cannot safely handle image queries")
+            raise ValueError(
+                "path_validator missing from server context, so image_query_path cannot be checked"
+            )
         validated_path = context["path_validator"].validate(image_query_path)
         query_payload: str | bytes = context.get(
             "read_binary_file", lambda path: Path(path).read_bytes()
         )(validated_path)
     else:
         if not isinstance(query, str) or not query.strip():
-            raise ValueError("search_multimodal requires non-empty 'query' for text/code queries")
+            raise ValueError(
+                "search_multimodal requires a non-empty 'query' for text and code queries"
+            )
         query_payload = query.strip()
 
     scoped_doc_id = _scoped_doc_id(args)

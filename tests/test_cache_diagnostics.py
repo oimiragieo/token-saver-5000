@@ -37,7 +37,7 @@ def test_diagnose_cache_miss_detects_framework_uuid_injection():
     assert diagnostic["prefix_changed"] is True
     assert diagnostic["probable_cause"] == "framework_uuid_injection"
     assert diagnostic["framework_signature"]["has_uuid"] is True
-    assert "disable dynamic id injection" in diagnostic["suggested_remediation"].lower()
+    assert "remove generated ids" in diagnostic["suggested_remediation"].lower()
 
 
 def test_diagnose_cache_miss_detects_timestamp_in_prefix():
@@ -145,7 +145,7 @@ def test_diagnose_cache_miss_detects_section_interleaving_before_uuid_injection(
     assert diagnostic["probable_cause"] == "section_interleaving"
     assert diagnostic["section_interleaving"]["layout_changed"] is True
     assert diagnostic["section_interleaving"]["unexpected_stable_sections"] == ["few_shot_examples"]
-    assert "canonical section ordering" in diagnostic["suggested_remediation"].lower()
+    assert "canonical order" in diagnostic["suggested_remediation"].lower()
 
 
 def test_diagnose_cache_miss_detects_whitespace_only_semantic_drift():
@@ -174,7 +174,7 @@ def test_diagnose_cache_miss_detects_whitespace_only_semantic_drift():
     assert diagnostic["probable_cause"] == "semantic_equivalence_drift"
     assert diagnostic["semantic_equivalence"]["semantic_match"] is True
     assert diagnostic["semantic_equivalence"]["drift_type"] == "whitespace_only"
-    assert "canonical whitespace" in diagnostic["suggested_remediation"].lower()
+    assert "same white space" in diagnostic["suggested_remediation"].lower()
 
 
 def test_diagnose_cache_miss_detects_json_serialization_semantic_drift():
@@ -230,7 +230,7 @@ def test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance():
     assert diagnostic["partial_reuse"]["actual_cached_tokens"] == 80
     assert diagnostic["partial_reuse"]["expected_cached_tokens"] == 500
     assert diagnostic["partial_reuse"]["cache_shortfall_tokens"] == 420
-    assert "partial cache reuse" in diagnostic["suggested_remediation"].lower()
+    assert "less than half of the expected tokens" in diagnostic["suggested_remediation"].lower()
 
 
 @pytest.mark.asyncio

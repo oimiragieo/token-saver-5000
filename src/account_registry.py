@@ -1,6 +1,7 @@
 """Separate in-memory registries for each account.
 
-The transport authenticates the account and sets it for the request."""
+The transport authenticates the account and sets it for the request.
+"""
 
 from __future__ import annotations
 
@@ -16,13 +17,16 @@ registry_account = ContextVar("registry_account", default=None)
 
 
 def account_digest(owner: Any) -> str:
-    """Return a collision-resistant filesystem-safe digest for an account key."""
+    """Return the SHA-256 digest of an account key, for use in file names."""
     return hashlib.sha256(f"{type(owner).__qualname__}:{owner!r}".encode("utf-8")).hexdigest()
 
 
 @contextmanager
 def account_scope(context: Mapping[str, Any] | None):
-    """Bind ``registry_account`` to ``context['_registry_account']`` when present."""
+    """Set ``registry_account`` to ``context["_registry_account"]`` inside the block.
+
+    Without this key, the current account stays as it is.
+    """
     if context is not None and "_registry_account" in context:
         token = registry_account.set(context.get("_registry_account"))
         try:
@@ -34,7 +38,12 @@ def account_scope(context: Mapping[str, Any] | None):
 
 
 class AccountMapping(MutableMapping):
-    """Two-level per-account bounded store with LRU eviction over idle accounts."""
+    """Mapping with a separate store for each account.
+
+    Every operation uses the store of the current ``registry_account``. ``store_factory`` creates
+    the store of an account on the first write. When there are more than ``max_accounts`` stores,
+    the store of the least recently used account is removed.
+    """
 
     def __init__(
         self,

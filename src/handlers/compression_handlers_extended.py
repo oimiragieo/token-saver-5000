@@ -44,17 +44,17 @@ def _profile_ratio(context: HandlerContext, args: Dict[str, Any]) -> float | Non
 
 
 def _warn_if_not_persisted(response: Dict[str, Any]) -> None:
-    """Name the ingested documents that would be gone after a restart."""
+    """Add a warning that names the ingested documents that could not be saved."""
     unsaved = [r["file_id"] for r in response["results"] if r["success"] and not r["persisted"]]
     if unsaved:
         response["persistence_warning"] = (
-            "Ingested in memory, but persistent storage save was not confirmed; "
-            f"these may be lost on restart: {', '.join(unsaved)}"
+            "Some documents are in memory only, because saving them failed. "
+            f"They will be lost on restart: {', '.join(unsaved)}"
         )
 
 
 def _record_batch_savings(results: List[BatchResult], tool_name: str, args: Dict[str, Any]) -> None:
-    """Record the savings of a batch. Batches do not pass through ``handle_ingest``."""
+    """Record the savings of a batch, because batches do not pass through ``handle_ingest``."""
     try:
         from .token_optimization_handlers import _get_tracker
 
@@ -74,36 +74,29 @@ def _record_batch_savings(results: List[BatchResult], tool_name: str, args: Dict
 
 
 async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle batch_ingest_documents tool call.
-
-    Documents are ingested concurrently. A failed document does not stop the others.
+    """Ingest several documents concurrently. A failed document does not stop the others.
 
     Args:
-        context: Server context dict
+        context: Server context
         args: Tool arguments:
             - documents: List of {file_id, text, metadata} objects
-            - max_concurrent: Optional max concurrent ingestions (default 4)
+            - max_concurrent: Number of concurrent ingestions, from 1 to 8 (default: 4)
 
     Returns:
-        JSON string with batch results:
-        {
-            "total": 10,
-            "successful": 9,
-            "failed": 1,
-            "results": [
-                {"file_id": "doc1", "success": true, "processing_time": 1.2},
-                {"file_id": "doc2", "success": false, "error": "ValueError: text too short"}
-            ],
-            "summary": "Batch complete: 9/10 succeeded in 12.5s"
-        }
+        JSON string with the totals, a summary and one entry per document in ``results``. The entry
+        contains ``persisted`` and ``compression_ratio`` after a success and ``error`` after a
+        failure.
 
     Raises:
-        ValueError: If validation fails or the rate limit is exceeded
+        ValueError: If an argument is invalid or the rate limit is exceeded
     """
     try:
         await RATE_LIMITERS["batch_ingest"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for batch ingestion. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for batch ingestion. Retry in a moment.\n"
+            "RATE_LIMIT_BATCH sets the number of operations per second."
+        )
 
     documents_list = args.get("documents", [])
     max_concurrent = args.get("max_concurrent", 4)
@@ -114,13 +107,13 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
     if not isinstance(documents_list, list):
         raise ValueError(
             f"documents must be a list, got {type(documents_list).__name__}\n"
-            "Tip: Provide a list of objects with 'file_id' and 'text' fields"
+            "Tip: Provide a list of objects with the fields 'file_id' and 'text'."
         )
 
     if not (1 <= max_concurrent <= 8):
         raise ValueError(
             f"max_concurrent must be between 1 and 8, got {max_concurrent}\n"
-            "Tip: Use 4 as a default or 1 for sequential processing"
+            "Tip: The default is 4. With 1, the documents are processed one after another."
         )
 
     batch_documents = []
@@ -128,7 +121,7 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         if not isinstance(doc, dict):
             raise ValueError(
                 f"Document {i} must be an object, got {type(doc).__name__}\n"
-                "Tip: Each document should have 'file_id' and 'text' fields"
+                "Tip: Each document needs the fields 'file_id' and 'text'."
             )
 
         file_id = doc.get("file_id")
@@ -216,7 +209,7 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
         failed_ids = [display_file_id(r.file_id) for r in results if not r.success]
         response["failed_file_ids"] = failed_ids
         response["tip"] = (
-            f"{failed} documents failed. Check the error message of each failed document."
+            f"{failed} documents failed. The field 'error' of each result contains the reason."
         )
 
     _record_batch_savings(results, "batch_ingest_documents", args)
@@ -228,7 +221,9 @@ async def handle_batch_ingest(context: HandlerContext, args: Dict[str, Any]) -> 
 def _read_matching_files(
     directory: Path, path_validator: Any, args: Dict[str, Any]
 ) -> Tuple[int, int, List[BatchDocument], List[Dict[str, str]]]:
-    """Read the files of ``ingest_directory``.
+    """Read up to ``max_files`` files of a directory that match the patterns.
+
+    Files that resolve to a path outside the allowed directories are left out.
 
     Returns:
         (number of matching files, number of excluded files, documents, unreadable files)
@@ -246,7 +241,7 @@ def _read_matching_files(
         try:
             file_path = Path(path_validator.validate(str(path)))
         except ValueError:
-            logger.warning(f"Skipping file outside allowed directories: {path}")
+            logger.warning(f"Skipping file outside the allowed directories: {path}")
             continue
         try:
             with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -289,22 +284,22 @@ def _directory_entry(result: BatchResult, persisted_ids: Set[str]) -> Dict[str, 
 
 
 async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle ingest_directory tool call, which ingests the files that match glob patterns.
+    """Ingest the files of a directory that match glob patterns.
 
     Args:
-        context: Server context dict with path_validator and compressor
+        context: Server context with the path_validator and the compressor
         args: Tool arguments:
-            - directory: Directory path to scan
-            - patterns: Glob patterns for files to include (default: ['*.py', '*.js', '*.ts'])
-            - exclude_patterns: Patterns to exclude (default: ``DEFAULT_EXCLUDES``)
-            - max_files: Maximum files to ingest (default: 50, max: 100)
-            - max_concurrent: Maximum concurrent ingestions (default: 4, max: 8)
+            - directory: Directory to scan
+            - patterns: Patterns of the files to include (default: ``DEFAULT_PATTERNS``)
+            - exclude_patterns: Patterns of the files to exclude (default: ``DEFAULT_EXCLUDES``)
+            - max_files: Maximum number of files, up to 100 (default: 50)
+            - max_concurrent: Number of concurrent ingestions, from 1 to 8 (default: 4)
 
     Returns:
-        JSON string with directory ingestion results
+        JSON string with the number of files found, excluded and ingested, and one entry per file
 
     Raises:
-        ValueError: If the directory is invalid or outside the allowed directories
+        ValueError: If an argument is invalid or the directory is outside the allowed directories
     """
     directory = args.get("directory", "")
     patterns = args.get("patterns", DEFAULT_PATTERNS)
@@ -326,19 +321,19 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
 
     if not os.path.isdir(validated_dir):
         raise ValueError(
-            f"Directory not found: {validated_dir}\n" "Tip: Provide an existing directory path."
+            f"Directory not found: {validated_dir}\n"
+            "Tip: Provide the path of an existing directory."
         )
 
     if not (1 <= max_files <= 100):
         raise ValueError(
-            f"max_files must be between 1 and 100, got {max_files}\n"
-            "Tip: Use smaller values for faster ingestion."
+            f"max_files must be between 1 and 100, got {max_files}\n" "Tip: The default is 50."
         )
 
     if not (1 <= max_concurrent <= 8):
         raise ValueError(
             f"max_concurrent must be between 1 and 8, got {max_concurrent}\n"
-            "Tip: Use 4 as a default."
+            "Tip: The default is 4."
         )
 
     logger.info(f"Scanning directory: {validated_dir}")
@@ -353,8 +348,8 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
                 "status": "no_files",
                 "directory": validated_dir,
                 "patterns": patterns,
-                "message": "No matching files found in directory.",
-                "tip": "Try different patterns or check the directory path.",
+                "message": "The directory contains no files that match the patterns.",
+                "tip": "Check the arguments 'directory', 'patterns' and 'exclude_patterns'.",
             },
             indent=2,
         )
@@ -365,7 +360,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
                 "status": "read_failed",
                 "directory": validated_dir,
                 "skipped_files": skipped_files,
-                "message": "Could not read any files.",
+                "message": "None of the matching files could be read.",
             },
             indent=2,
         )
@@ -424,7 +419,7 @@ async def handle_ingest_directory(context: HandlerContext, args: Dict[str, Any])
 
 
 async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Ingest a new version of a document and keep the embeddings of unchanged chunks."""
+    """Ingest a new version of a document and reuse the embeddings of unchanged chunks."""
     file_id = args.get("file_id")
     text = args.get("text")
 
@@ -478,7 +473,7 @@ async def handle_diff_reingest(context: HandlerContext, args: Dict[str, Any]) ->
         }
         if not doc_persisted:
             payload["persistence_warning"] = (
-                "Diff-reingested document is active in memory, but persistent storage save was not confirmed."
+                "The document is in memory only, because saving it failed. It will be lost on restart."
             )
         return json.dumps(payload, indent=2)
     except ValueError as e:
@@ -519,7 +514,7 @@ async def handle_find_duplicates(context: HandlerContext, args: Dict[str, Any]) 
 
 
 async def handle_get_presets(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """List available compression presets."""
+    """List the compression presets."""
     from ..compression_presets import list_presets
 
     presets = list_presets()
@@ -534,7 +529,7 @@ async def handle_get_presets(context: HandlerContext, args: Dict[str, Any]) -> s
 
 
 async def handle_check_context_budget(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Check context budget usage and recommend compression action."""
+    """Compare the used tokens with the context window and recommend an action."""
     current_tokens = args.get("current_tokens")
     if current_tokens is None:
         return json.dumps({"error": "'current_tokens' is required"}, indent=2)
@@ -569,13 +564,16 @@ async def handle_prune_by_relevance(context: HandlerContext, args: Dict[str, Any
             node_embeddings[nid] = node.embedding
 
     if not node_embeddings:
-        return json.dumps({"error": "No nodes found for document"})
+        return json.dumps({"error": "The document has no nodes with embeddings"})
 
     encoder = compressor.model_for_file(scoped_doc_id)
     query_emb = (await asyncio.to_thread(encoder.encode, [query]))[0]
     if any(vector.shape != query_emb.shape for vector in node_embeddings.values()):
         return json.dumps(
-            {"error": "Vector dimensions changed. Re-ingest the document before pruning."}
+            {
+                "error": "The stored embeddings and the query embedding have different dimensions. "
+                "Re-ingest the document before pruning."
+            }
         )
 
     kept_ids = prune_by_relevance(node_embeddings, query_emb, keep_ratio)
@@ -635,8 +633,9 @@ async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> s
     if tracker is None:
         return json.dumps(
             {
-                "evicted": [],
-                "message": "Access tracking not enabled. Access documents first.",
+                "stale_documents": [],
+                "evictable": [],
+                "message": "Access tracking is not enabled, so stale documents cannot be found.",
             }
         )
 
@@ -663,7 +662,7 @@ async def handle_evict_stale(context: HandlerContext, args: Dict[str, Any]) -> s
 
 
 async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Analyze the stored documents and recommend a strategy."""
+    """Compare the size of the stored documents with context windows and recommend a strategy."""
     from ..context_advisor import advise_context
 
     compressor = context["compressor"]
@@ -719,7 +718,7 @@ async def handle_advise_context(context: HandlerContext, args: Dict[str, Any]) -
 
 
 async def handle_get_compression_insights(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Return statistics of earlier compressions."""
+    """Return statistics of the recorded compressions."""
     from ..account_registry import account_scope
 
     with account_scope(context):
@@ -727,7 +726,7 @@ async def handle_get_compression_insights(context: HandlerContext, args: Dict[st
         replay_log = getattr(compressor, "_compression_replay", None)
 
         if replay_log is None:
-            return json.dumps({"insights": {}, "message": "No compression history recorded yet."})
+            return json.dumps({"insights": {}, "message": "No compressions have been recorded."})
 
         scope_kw = _scope_kwargs(args)
         if "scope_kw" in inspect.signature(replay_log.get_insights).parameters:
@@ -738,7 +737,7 @@ async def handle_get_compression_insights(context: HandlerContext, args: Dict[st
 
 
 async def handle_generate_rewrite_prompt(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Generate a prompt with which the client's language model can compress a text."""
+    """Return a prompt that asks the language model of the client to shorten a text."""
     from ..generative_rewrite import generate_rewrite_prompt
 
     text = args.get("text", "")
@@ -769,9 +768,9 @@ from .compression_handlers_code_flow import (  # noqa: E402, F401
 
 
 async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle search_code tool call, which searches code with tensor-grep.
+    """Search the code of a directory with tensor-grep.
 
-    Without tensor-grep, the response has the status "fallback" and no matches.
+    If tensor-grep is not installed, the response has the status "fallback" and no matches.
     """
     from ..tensor_grep_integration import code_search, is_available
 
@@ -781,13 +780,15 @@ async def handle_search_code(context: HandlerContext, args: Dict[str, Any]) -> s
     # Without a validator the directory cannot be checked (CWE-22), so the search is refused.
     path_validator = context.get("path_validator")
     if path_validator is None:
-        logger.error("path_validator absent from context; refusing to run unconfined (CWE-22)")
+        logger.error(
+            "path_validator missing from server context. The directory was not read (CWE-22)."
+        )
         return json.dumps(
             {
                 "status": "error",
                 "error": "path_validator missing from server context",
                 "message": "The directory cannot be checked without a path validator, "
-                "so the search was refused.",
+                "so the request was refused.",
             }
         )
     try:

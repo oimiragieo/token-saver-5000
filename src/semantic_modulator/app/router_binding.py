@@ -1,4 +1,4 @@
-"""Registers the tool, prompt and resource handlers with an MCP server."""
+"""Registration of the tool, prompt and resource handlers with an MCP server."""
 
 from __future__ import annotations
 

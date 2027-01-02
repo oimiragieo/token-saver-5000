@@ -1,4 +1,4 @@
-"""App-layer lifecycle service for startup and shutdown orchestration."""
+"""Steps that the server runs when it starts and stops."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from src.semantic_modulator.app.contract_validation import (
 
 
 class StartupRequest(TypedDict):
-    """Startup request envelope for lifecycle orchestration."""
+    """Arguments of ``ServerLifecycleService.startup``."""
 
     load_persisted_documents: Callable[[], None]
     load_file_sync_metadata: Callable[[], None]
@@ -19,14 +19,14 @@ class StartupRequest(TypedDict):
 
 
 class ShutdownRequest(TypedDict):
-    """Shutdown request envelope for lifecycle orchestration."""
+    """Arguments of ``ServerLifecycleService.shutdown``."""
 
     save_file_sync_metadata: Callable[[], None]
     logger: Any
 
 
 class ServerLifecycleService:
-    """Coordinates startup/shutdown sequencing around persistence and sync state."""
+    """Load the stored state at the start and save the file sync metadata at the end."""
 
     STARTUP_REQUEST_KEYS: frozenset[str] = frozenset(StartupRequest.__annotations__.keys())
     SHUTDOWN_REQUEST_KEYS: frozenset[str] = frozenset(ShutdownRequest.__annotations__.keys())
@@ -80,6 +80,7 @@ class ServerLifecycleService:
         load_file_sync_metadata: Callable[[], None],
         logger,
     ) -> None:
+        """Load the stored documents, then the file sync metadata."""
         request = cls.validate_startup_request_map(
             {
                 "load_persisted_documents": load_persisted_documents,
@@ -97,6 +98,11 @@ class ServerLifecycleService:
 
     @classmethod
     def shutdown(cls, *, save_file_sync_metadata: Callable[[], None], logger) -> bool:
+        """Save the file sync metadata. An error is logged and does not stop the shutdown.
+
+        Returns:
+            False, so that ``__aexit__`` does not suppress an exception of the server.
+        """
         request = cls.validate_shutdown_request_map(
             {"save_file_sync_metadata": save_file_sync_metadata, "logger": logger}
         )

@@ -1,9 +1,9 @@
-"""
-Node identity helpers shared across server and handlers.
+"""Relations between node IDs and the documents that contain the nodes.
 
-Node IDs in this project currently use two patterns:
-- Text nodes: "{file_id}_n{index}" (example: "paper_n12")
-- Code nodes: "{file_id}::{symbol}" (example: "main.py::parse_args")
+Node IDs have two forms:
+
+- Text: ``{file_id}_n{index}``, for example ``paper_n12``
+- Code: ``{file_id}::{symbol}``, for example ``main.py::parse_args``
 """
 
 import re
@@ -13,15 +13,7 @@ _TEXT_NODE_SUFFIX_RE = re.compile(r"^(?P<file_id>.+)_n\d+$")
 
 
 def extract_file_id_from_node(node_id: str) -> str:
-    """
-    Extract file_id from a node ID, handling both text and code patterns.
-
-    Args:
-        node_id: Node identifier in either text or code format.
-
-    Returns:
-        The extracted file identifier.
-    """
+    """Return the file ID that a node ID contains, or the node ID if it has neither form."""
     if "::" in node_id:
         return node_id.split("::", 1)[0]
     match = _TEXT_NODE_SUFFIX_RE.match(node_id)
@@ -31,25 +23,16 @@ def extract_file_id_from_node(node_id: str) -> str:
 
 
 def collect_file_ids(node_ids: Iterable[str]) -> Set[str]:
-    """
-    Collect unique file IDs from an iterable of node IDs.
-
-    Args:
-        node_ids: Iterable of node identifiers.
-
-    Returns:
-        Set of unique file IDs.
-    """
+    """Return the file IDs of several nodes without duplicates."""
     return {extract_file_id_from_node(node_id) for node_id in node_ids}
 
 
 def drop_document_chunks(chunks: MutableMapping[str, Any], file_id: str) -> int:
-    """Remove every chunk of exactly this document; returns how many were removed.
+    """Remove all nodes of a document and return their number.
 
-    Matches the extracted file id, never a string prefix: dropping "foo" must not
-    touch "foobar" or "foo_bar".
+    The complete file ID is compared, so removing "foo" keeps the nodes of "foobar" and "foo_bar".
     """
-    # list(): code files are ingested on worker threads, which may be adding chunks now.
+    # Worker threads can add code nodes at the same time, so a copy of the keys is used.
     owned = [node_id for node_id in list(chunks) if extract_file_id_from_node(node_id) == file_id]
     for node_id in owned:
         del chunks[node_id]

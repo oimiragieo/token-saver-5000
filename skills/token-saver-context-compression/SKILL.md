@@ -1,176 +1,107 @@
 ---
 name: token-saver-context
-description: Compress large context before reasoning with exact local script commands from this repo. Use this whenever the user asks for the command or command pattern for `compress_context.py`, `run_skill_workflow.py`, `validate_evidence.py`, `--input-adapter`, query-guided compression, evidence-aware compression, LangChain-style JSON adaptation, prompt-caching-friendly context trimming, or cheaper large-context handling. Prefer this skill over generic repo or MCP guidance when the user wants a local script command.
-compatibility: Python 3.10+
+description: Compress long text before it is sent to a model, with local Python scripts and without an MCP server. Use this skill when the user asks to shorten a document, transcript, log or JSON payload, to reduce token cost, to keep the passages that answer a question, to check whether a compressed text still contains enough evidence, or to prepare context for prompt caching. Also use it for questions about compress_context.py, run_skill_workflow.py, validate_evidence.py or profile_tokens.py.
+compatibility: Python 3.10 or later
 ---
 
-# Token Saver Context Compression
+# Context compression
 
-Use this skill when the problem is mostly "too much context" rather than "not enough capability."
+The scripts of this skill select the important parts of a long text. They compare words and do not need an embedding model, an MCP server or additional packages.
 
-This skill is a self-contained local package. It does not require the MCP server. Prefer it when you need quick token profiling, local compression, evidence checks, or a reproducible compression workflow inside the repository.
+Run the commands from the root of the repository. To use the skill in another location, adjust the paths. When you distribute it, include the license and notices as described in the [packaging instructions](../../docs/guides/CLAUDE_SKILL_PACKAGING.md).
 
-When distributing this skill, include the full license and notices from the same revision. See [packaging instructions](../../docs/guides/CLAUDE_SKILL_PACKAGING.md).
+## Scripts
 
-## Ground-truth policy
+| Task | Script in `skills/token-saver-context-compression/scripts/` |
+| --- | --- |
+| Measure the token counts before and after compression | `profile_tokens.py` |
+| Compress a text or JSON payload | `compress_context.py` |
+| Check whether the text contains evidence for a question | `validate_evidence.py` |
+| Measure, compress and check in one step | `run_skill_workflow.py` |
+| Compare the output formats | `benchmark_toon_vs_json.py` |
 
-Treat the bundled script commands in this skill as the source of truth.
+The skill contains no other scripts. Use these scripts and not the MCP tools or `python -m src.server`, unless the user asks for the server.
 
-- Prefer the local scripts in `skills\token-saver-context-compression\scripts\`.
-- Do **not** fall back to MCP tools, `python -m src.server`, or generic repo guidance unless the user explicitly asks for MCP mode.
-- Do **not** invent script names like `compress.py` or tool names like `read_context`.
-- If the user asks for an exact command, answer with one of the exact command forms from this skill before adding any explanation.
-- If filesystem tools are unavailable, still use the commands documented in this skill rather than claiming you cannot determine them.
+## Modes
 
-## What this skill does
+| Mode | Use |
+| --- | --- |
+| `baseline` | There is no specific question |
+| `query_guided` | There is a question |
+| `evidence_aware` | There is a question, and the result must state whether the evidence is sufficient |
 
-Use the bundled Python scripts to:
-
-1. measure raw versus compressed token usage
-2. compress large text or adapted JSON payloads
-3. preserve query-relevant evidence instead of doing naive summarization
-4. check whether compressed output still contains enough evidence to answer safely
-5. support cache-friendly prompt assembly by keeping stable context early and volatile query text late
-
-## When to trigger
-
-Reach for this skill when the user is asking for any of the following:
-
-- compress this file, transcript, document, or code dump
-- reduce token cost before sending context to a model
-- make a prompt or RAG payload more cache-friendly
-- compact multi-turn history while keeping recent turns intact
-- compare semantic compression to a lighter extractive baseline
-- validate whether a compressed context still has enough evidence
-
-## Quick workflow
-
-Default to this sequence:
-
-1. profile first
-2. run `query_guided` when there is a specific question
-3. run `evidence_aware` when correctness matters and you need a sufficiency check
-4. if evidence is weak, reduce compression aggressiveness or increase retrieval breadth
-5. report savings, risks, and the next safest action
-
-If the user only wants one command, use `run_skill_workflow.py`.
-
-## Exact command map
-
-When the user asks for the exact command, use one of these verbatim patterns and then adapt only the file path, query text, or payload path:
-
-### Exact query-targeted command
-
-```bash
-python skills\token-saver-context-compression\scripts\compress_context.py --file tests\fixtures\skill_context_sample.txt --mode query_guided --query "what are the retry rules?" --output-format auto
-```
-
-### Exact high-confidence workflow command
-
-```bash
-python skills\token-saver-context-compression\scripts\run_skill_workflow.py --file tests\fixtures\skill_context_sample.txt --mode evidence_aware --query "what are the retry rules?" --output-format auto --fail-on-insufficient-evidence
-```
-
-### Exact evidence-only command
-
-```bash
-python skills\token-saver-context-compression\scripts\validate_evidence.py --file tests\fixtures\skill_context_sample.txt --query "what are the retry rules?" --min-similarity 0.4 --output-format json
-```
-
-### Exact LangChain-style JSON command
-
-```bash
-python skills\token-saver-context-compression\scripts\compress_context.py --json-file <payload.json> --input-adapter auto --mode query_guided --query "<question>" --output-format auto
-```
-
-## Response rules
-
-When answering from this skill:
-
-1. lead with the exact command if the user asks for a command or command pattern
-2. name the selected mode explicitly: `baseline`, `query_guided`, or `evidence_aware`
-3. say whether the result is safe to answer from
-4. if the answer is not safe enough, recommend `run_skill_workflow.py` or `validate_evidence.py`
-
-## Anti-patterns
-
-Do not do any of these unless the user explicitly asks for them:
-
-- recommend `python -m src.server`
-- answer with MCP tool sequences instead of the bundled scripts
-- cite broad `CLAUDE.md` repo context when the skill already provides an exact local script command
-- claim the command is unknown when it is documented here
+Use `evidence_aware` when a wrong answer has consequences, for example in audits and reviews.
 
 ## Commands
 
-Run from the repository root.
-
-### 1. Profile token usage
+Compress a file for a question:
 
 ```bash
-python skills\token-saver-context-compression\scripts\profile_tokens.py --file <path> --output-format auto
+python skills/token-saver-context-compression/scripts/compress_context.py --file <path> --mode query_guided --query "<question>" --output-format auto
 ```
 
-### 2. Compress context
+Run the complete workflow. The command returns exit code 1 if the evidence is not sufficient:
 
 ```bash
-python skills\token-saver-context-compression\scripts\compress_context.py --file <path> --mode baseline --output-format auto
-python skills\token-saver-context-compression\scripts\compress_context.py --file <path> --mode query_guided --query "<question>" --output-format auto
-python skills\token-saver-context-compression\scripts\compress_context.py --file <path> --mode evidence_aware --query "<question>" --min-similarity 0.4 --output-format auto
+python skills/token-saver-context-compression/scripts/run_skill_workflow.py --file <path> --mode evidence_aware --query "<question>" --output-format auto --fail-on-insufficient-evidence
 ```
 
-### 3. Adapt framework JSON and compress it
+Check the evidence only. The command returns exit code 1 if the evidence is not sufficient:
 
 ```bash
-python skills\token-saver-context-compression\scripts\compress_context.py --json-file <payload.json> --input-adapter auto --mode query_guided --query "<question>" --output-format auto
+python skills/token-saver-context-compression/scripts/validate_evidence.py --file <path> --query "<question>" --min-similarity 0.4 --output-format json
 ```
 
-### 4. Run the full workflow
+Measure the token counts:
 
 ```bash
-python skills\token-saver-context-compression\scripts\run_skill_workflow.py --file <path> --mode evidence_aware --query "<question>" --output-format auto --fail-on-insufficient-evidence
+python skills/token-saver-context-compression/scripts/profile_tokens.py --file <path> --output-format auto
 ```
 
-### 5. Validate evidence only
+Compress a JSON payload from LangChain or LlamaIndex:
 
 ```bash
-python skills\token-saver-context-compression\scripts\validate_evidence.py --file <path> --query "<question>" --min-similarity 0.4 --output-format json
+python skills/token-saver-context-compression/scripts/compress_context.py --json-file <payload.json> --input-adapter auto --mode query_guided --query "<question>" --output-format auto
 ```
 
-### 6. Run the TOON vs JSON guard
+Compare the output formats:
 
 ```bash
-python skills\token-saver-context-compression\scripts\benchmark_toon_vs_json.py
+python skills/token-saver-context-compression/scripts/benchmark_toon_vs_json.py
 ```
 
-## How to choose a mode
+## Output format
 
-- `baseline`: quick general compression when there is no concrete question yet
-- `query_guided`: best default for QA, review, or targeted extraction tasks
-- `evidence_aware`: use for high-stakes answers, audits, or when you need an explicit sufficiency signal
+| Value of `--output-format` | Output |
+| --- | --- |
+| `json` | Compact JSON |
+| `toon` | Token-Oriented Object Notation (TOON), or JSON if TOON needs more tokens |
+| `auto` | TOON if the result contains a list of at least 8 objects with the same fields and TOON does not need more tokens. Otherwise JSON |
 
-If the user asks whether the result is safe to answer from, prefer `evidence_aware` or `run_skill_workflow.py` over `query_guided`.
+## Procedure
 
-## Output expectations
+1. Measure the text with `profile_tokens.py`.
+2. Select the mode from the table above and compress the text.
+3. If the evidence is not sufficient, use the words of the document in the question, or set a higher `--skeleton-ratio` or `--top-k`, and compress the text again.
+4. Report the result.
 
-When using this skill, summarize results in plain language:
+For several requests with the same context, compress the context once, and place it before the question and other content that changes. A provider can then reuse the beginning of the prompt.
 
-1. original size versus compressed size
-2. estimated token savings or compression ratio
-3. whether the output is query-targeted or generic
-4. whether evidence looked sufficient
-5. any risk that the answer could miss important detail
+## Report
 
-If the scripts return insufficient evidence, do not bluff. Say the compressed context is not yet safe enough and recommend a broader pass.
+If the user asks for a command, give the command first. Then state:
 
-## Bundled references
+1. the mode and the reason for the choice
+2. the token counts, or the percentage of tokens saved
+3. whether the evidence was sufficient, and therefore whether the result is safe to answer from
+4. the next step if the evidence was not sufficient, for example `run_skill_workflow.py` or `validate_evidence.py`
 
-Read these only when they are relevant:
+Do not state that an answer is safe if the evidence check failed or was not run. Mention that a compressed text can omit details.
 
-- `references\workflow-guide.md`: command selection, mode choice, and example flows
-- `references\prompt-caching.md`: stable-prefix ordering, cache telemetry, and cache-safe prompt structure
-- `references\evaluation.md`: how to benchmark the skill and interpret results
+## References
 
-## Eval scaffolding
+Read a reference when the task needs it:
 
-Starter prompts live in `evals\evals.json`. Use them when iterating on the skill or when you want a small repeatable benchmark set.
+- [Workflow guide](references/workflow-guide.md): selection of the script, mode and input
+- [Prompt caching](references/prompt-caching.md): order of a prompt and the fields that report the reuse
+- [Evaluation](references/evaluation.md): how to check the skill with the prompts in [`evals/evals.json`](evals/evals.json)

@@ -1,5 +1,4 @@
-"""
-Event journal of a session, from which its state is restored after a conversation was compacted.
+"""Event journal of a session, from which its state is restored after a conversation was compacted.
 
 Each session has its own SQLite file in the ``sessions`` folder of the data directory.
 """

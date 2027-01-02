@@ -1,5 +1,4 @@
-"""
-Tests for building the similarity graph in blocks.
+"""Tests for building the similarity graph in blocks.
 
 The result must equal the edges from the full similarity matrix, and the peak memory for a
 document with hundreds of chunks must stay below 2 GB instead of growing quadratically.
@@ -18,13 +17,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.code_compressor import CodeSemanticCompressor
 from src.semantic_compressor import SemanticCompressor, _SIMILARITY_BLOCK_SIZE, _MAX_GRAPH_CHUNKS
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _make_l2_normalised(n: int, dim: int = 64, seed: int = 42) -> np.ndarray:
-    """Return an (n, dim) float32 array of L2-normalised random unit vectors."""
+    """Return `n` random unit vectors as a float32 array with `dim` columns."""
     rng = np.random.default_rng(seed)
     raw = rng.standard_normal((n, dim)).astype(np.float32)
     norms = np.linalg.norm(raw, axis=1, keepdims=True)
@@ -36,11 +31,10 @@ def _reference_edges(
     node_ids: list,
     threshold: float,
 ) -> set:
-    """
-    Edges (upper triangle) from the full similarity matrix of scikit-learn.
+    """Return the edges from the full similarity matrix of scikit-learn.
 
-    Weights are rounded to 5 decimal places, because the two calculations differ in the last
-    float32 digits.
+    Weights are rounded to 5 decimal places, because the two calculations differ in the last float32
+    digits.
     """
     sim_matrix = cosine_similarity(embeddings)
     n = len(node_ids)
@@ -59,11 +53,7 @@ def _blockwise_edges(
     block_size: int = _SIMILARITY_BLOCK_SIZE,
     max_chunks: int = _MAX_GRAPH_CHUNKS,
 ) -> set:
-    """
-    Build the edge set with the block-wise static helper.
-
-    Weights are rounded to 5 decimal places to match the reference helper.
-    """
+    """Return the edges of `_build_similarity_edges` with weights rounded to 5 decimal places."""
     raw = SemanticCompressor._build_similarity_edges(
         embeddings=embeddings,
         node_ids=node_ids,
@@ -74,21 +64,12 @@ def _blockwise_edges(
     return {(src, dst, round(w, 5)) for src, dst, w in raw}
 
 
-# ---------------------------------------------------------------------------
-# Same edges
-# ---------------------------------------------------------------------------
-
-
 class TestBlockWiseEdgeEquivalence:
-    """
-    For a small document (N < block_size and N < max_chunks), the block-wise
-    helper must produce the identical edge set as the full cosine_similarity
-    reference computation.
-    """
+    """The calculation in blocks returns the same edges as the full similarity matrix."""
 
     @pytest.mark.parametrize("compressor", [SemanticCompressor, CodeSemanticCompressor])
     def test_order_and_strict_float32_cutoff_across_blocks(self, compressor):
-        # float32(0.6) is just above the Python float 0.6. Rounding the cutoff loses edges.
+        # float32(0.6) is slightly above the Python float 0.6. Rounding the cutoff loses edges.
         vectors = np.array(
             [[1, 0], [0, 1], [0.6, 0.8], [1, 0], [0, 0], [1, 0], [1, 0]], dtype=np.float32
         )
@@ -115,9 +96,6 @@ class TestBlockWiseEdgeEquivalence:
             compressor._build_similarity_edges(vectors, ["a", "b", "c"], 0.5)
 
     def test_edges_match_reference_small_doc(self):
-        """
-        30-chunk document, default threshold.  Block-wise == full-matrix.
-        """
         n = 30
         embeddings = _make_l2_normalised(n, dim=64, seed=1)
         node_ids = [f"doc_n{i}" for i in range(n)]
@@ -133,10 +111,7 @@ class TestBlockWiseEdgeEquivalence:
         )
 
     def test_edges_match_reference_threshold_zero(self):
-        """
-        With threshold=0 all upper-triangle pairs become edges.  The two
-        methods must agree on the full upper triangle.
-        """
+        """With a threshold of 0, all pairs with a positive similarity become edges."""
         n = 20
         embeddings = _make_l2_normalised(n, dim=32, seed=7)
         node_ids = [f"x_n{i}" for i in range(n)]
@@ -148,14 +123,11 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_edges_match_reference_threshold_one(self):
-        """
-        With threshold=1.0 (above any realistic cosine similarity) no edges
-        should be added by either method.
-        """
+        """The similarity of different vectors does not exceed 1.0, so there are no edges."""
         n = 40
         embeddings = _make_l2_normalised(n, dim=64, seed=13)
         node_ids = [f"y_n{i}" for i in range(n)]
-        threshold = 1.0  # nothing passes
+        threshold = 1.0
 
         ref = _reference_edges(embeddings, node_ids, threshold)
         bw = _blockwise_edges(embeddings, node_ids, threshold)
@@ -164,10 +136,6 @@ class TestBlockWiseEdgeEquivalence:
         assert len(bw) == 0
 
     def test_edges_match_reference_block_size_1(self):
-        """
-        Stress the block iteration path: block_size=1 forces one row per
-        iteration.  Output must still match the full-matrix reference.
-        """
         n = 25
         embeddings = _make_l2_normalised(n, dim=64, seed=21)
         node_ids = [f"z_n{i}" for i in range(n)]
@@ -179,10 +147,7 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_edges_match_reference_block_size_larger_than_n(self):
-        """
-        When block_size > N the first (and only) block covers everything.
-        Output must still match the full-matrix reference.
-        """
+        """A block size above the number of nodes gives a single block."""
         n = 15
         embeddings = _make_l2_normalised(n, dim=64, seed=99)
         node_ids = [f"w_n{i}" for i in range(n)]
@@ -194,10 +159,7 @@ class TestBlockWiseEdgeEquivalence:
         assert bw == ref
 
     def test_weight_precision_matches_reference(self):
-        """
-        Edge weights must match the full-matrix reference to at least 6 decimal
-        places (the round() call in the helpers).
-        """
+        """The weights agree with the reference to 5 decimal places."""
         n = 10
         embeddings = _make_l2_normalised(n, dim=128, seed=55)
         node_ids = [f"p_n{i}" for i in range(n)]
@@ -206,24 +168,19 @@ class TestBlockWiseEdgeEquivalence:
         ref = _reference_edges(embeddings, node_ids, threshold)
         bw = _blockwise_edges(embeddings, node_ids, threshold)
 
-        # Both sets must be equal — weight included in the tuple comparison
+        # The tuples contain the weights.
         assert bw == ref
 
     def test_max_chunks_ceiling_limits_edges(self):
-        """
-        When max_chunks < N, edges are only built among the first max_chunks
-        nodes.  Nodes beyond max_chunks should appear as destinations only up
-        to the ceiling.
-        """
+        """Nodes beyond max_chunks get no edges."""
         n = 60
         max_chunks = 20
         embeddings = _make_l2_normalised(n, dim=64, seed=77)
         node_ids = [f"c_n{i}" for i in range(n)]
-        threshold = 0.0  # everything connects so the ceiling is observable
+        threshold = 0.0  # all pairs with a positive similarity get an edge
 
         bw = _blockwise_edges(embeddings, node_ids, threshold, max_chunks=max_chunks)
 
-        # All edge endpoints must be within [0, max_chunks)
         for src, dst, _ in bw:
             src_idx = int(src.split("_n")[1])
             dst_idx = int(dst.split("_n")[1])
@@ -231,22 +188,11 @@ class TestBlockWiseEdgeEquivalence:
             assert dst_idx < max_chunks, f"dst={dst} exceeds max_chunks={max_chunks}"
 
 
-# ---------------------------------------------------------------------------
-# Peak memory
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.slow
 class TestGraphBuildingMemoryBound:
-    """The allocations for a large document stay below 2 GB."""
-
     @staticmethod
     def _make_large_text(target_chunks: int = 300) -> str:
-        """
-        Build a synthetic document large enough to produce ~target_chunks
-        chunks after the compressor's chunking pass.  Each paragraph is
-        ~80 words (≈110 tokens), well above the default min-chunk threshold.
-        """
+        """Return a document of `target_chunks` paragraphs with about 70 words each."""
         paragraphs = []
         topics = [
             "quantum computing",
@@ -275,7 +221,7 @@ class TestGraphBuildingMemoryBound:
         return "\n\n".join(paragraphs)
 
     def test_peak_memory_stays_under_2gb(self):
-        """About 300 paragraphs are processed with less than 2 GB, measured with tracemalloc."""
+        """Ingesting 300 paragraphs allocates less than 2 GB, measured with tracemalloc."""
         text = self._make_large_text(target_chunks=300)
 
         tracemalloc.start()
@@ -293,16 +239,8 @@ class TestGraphBuildingMemoryBound:
         )
 
     def test_block_wise_helper_peak_memory_scales_subquadratically(self):
-        """
-        Direct memory check on the static helper:  process 500 L2-normalised
-        unit vectors (dim=384, matching MiniLM output) in block_size=256 blocks.
-
-        Peak tracemalloc should be dominated by the (256 × 500) float32 block
-        (≈0.5 MB) rather than a (500 × 500) matrix (≈1 MB before copies).
-        Both are tiny, but this confirms the code path is exercised and that
-        doubling N does not quadruple peak allocation.
-        """
-        dim = 384  # MiniLM embedding dimension
+        """The similarity buffer holds one block of 256 rows instead of the full matrix."""
+        dim = 384  # size of the embeddings of the default model
         node_ids_500 = [f"n{i}" for i in range(500)]
         emb_500 = _make_l2_normalised(500, dim=dim, seed=42)
 

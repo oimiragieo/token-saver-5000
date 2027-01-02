@@ -30,7 +30,7 @@ class CompressionPreset:
         return {
             "name": prompt_name,
             "description": (
-                f"Managed prompt template seeded from compression preset '{self.name}'. "
+                f"Prompt template created from the compression preset '{self.name}'. "
                 f"{self.description}."
             ),
             "system_prompt": (
@@ -59,7 +59,7 @@ class CompressionPreset:
 _PRESETS = {
     "code-review": CompressionPreset(
         name="code-review",
-        description="High fidelity, preserves structure and detail for thorough code review",
+        description="Low compression for code review, keeps structure and detail",
         skeleton_ratio=0.5,
         fidelity="DETAILED",
         # Similar passages, such as similar calls of a function, matter in a review.
@@ -67,21 +67,21 @@ _PRESETS = {
     ),
     "chat": CompressionPreset(
         name="chat",
-        description="Balanced compression for conversational context, keeps outlines",
+        description="Medium compression for conversations, keeps outlines",
         skeleton_ratio=0.25,
         fidelity="OUTLINE",
         lambda_redundancy=0.5,
     ),
     "research": CompressionPreset(
         name="research",
-        description="Moderate compression preserving structure for research analysis",
+        description="Medium compression for research, keeps the structure",
         skeleton_ratio=0.35,
         fidelity="STRUCTURE",
         lambda_redundancy=0.5,
     ),
     "aggressive": CompressionPreset(
         name="aggressive",
-        description="Maximum compression for large codebases, abstract summaries only",
+        description="Highest compression for large codebases, keeps only short summaries",
         skeleton_ratio=0.1,
         fidelity="ABSTRACT",
         # Few nodes remain, so each should add different information.
@@ -89,7 +89,7 @@ _PRESETS = {
     ),
     "balanced": CompressionPreset(
         name="balanced",
-        description="Default balance between compression and detail preservation",
+        description="Balance between compression and detail for general use",
         skeleton_ratio=0.2,
         fidelity="STRUCTURE",
         lambda_redundancy=0.5,

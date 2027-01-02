@@ -17,7 +17,10 @@ from .cli_benchmark.compressor import compress_text
 
 @dataclass
 class SearchCompressResult:
-    """Result from a single search-then-compress pipeline run."""
+    """Matched files, token counts and savings of one search.
+
+    The token counts are estimates. The result does not contain the compressed text.
+    """
 
     query: str
     # Search
@@ -43,6 +46,20 @@ class SearchCompressResult:
     stages: list[str] = field(default_factory=list)
 
 
+def _source_files(directory: str, patterns: list[str] | None = None) -> list[str]:
+    """Return the sorted paths of the files in a directory that match a pattern.
+
+    The default patterns are ``*.py``, ``*.js``, ``*.ts``, ``*.go`` and ``*.rs``.
+    """
+    if patterns is None:
+        patterns = ["*.py", "*.js", "*.ts", "*.go", "*.rs"]
+    return sorted(
+        path
+        for pattern in patterns
+        for path in glob.glob(os.path.join(directory, "**", pattern), recursive=True)
+    )
+
+
 def _glob_search(
     query: str,
     directory: str,
@@ -51,23 +68,16 @@ def _glob_search(
     """Search file contents for the query terms when tensor-grep is not installed.
 
     Args:
-        query: Search query string; individual words are matched independently.
-        directory: Root directory to search recursively.
-        extensions: Glob patterns to include (default: Python and common code files).
+        query: Words to search for, separated by spaces. Case is ignored.
+        directory: Directory to search, including its subdirectories.
+        extensions: Glob patterns of the files to search (default: see ``_source_files``).
 
     Returns:
-        List of file paths whose content contains at least one query term.
+        Paths of the files that contain at least one of the words.
     """
-    if extensions is None:
-        extensions = ["*.py", "*.js", "*.ts", "*.go", "*.rs"]
-
-    all_files: list[str] = []
-    for ext in extensions:
-        all_files.extend(glob.glob(os.path.join(directory, "**", ext), recursive=True))
-
     query_terms = query.lower().split()
     matched: list[str] = []
-    for fpath in all_files:
+    for fpath in _source_files(directory, extensions):
         try:
             content = Path(fpath).read_text(encoding="utf-8", errors="replace").lower()
             if any(term in content for term in query_terms):
@@ -78,14 +88,7 @@ def _glob_search(
 
 
 def _count_tokens(text: str) -> int:
-    """Estimate the number of tokens as one per four characters.
-
-    Args:
-        text: Input text to estimate.
-
-    Returns:
-        Integer token estimate.
-    """
+    """Estimate the number of tokens as one per four characters."""
     return len(text) // 4
 
 
@@ -99,34 +102,32 @@ def search_then_compress(
 ) -> SearchCompressResult:
     """Search a directory and compress the files that match.
 
-    All ``.py`` files are also read and compressed to measure how much the search saves.
+    All source files are also read and compressed to measure how much the search saves. Without a
+    source file in the directory, the result is empty.
 
     Args:
-        directory: Path to directory containing code files.
-        query: Natural-language or keyword search query.
+        directory: Directory with the source files.
+        query: Words to search for. A file matches if it contains at least one of them.
         max_files: Maximum number of matched files to compress.
         refine: Whether to remove low-information tokens after compression.
         exclude_dead_code: If True, skip matched files that no other matched file imports.
-        use_structural_summary: If True, return the imports and signatures of each file instead
-            of a semantic compression. This is faster.
-
-    Returns:
-        Matched files, token counts and savings.
+        use_structural_summary: If True, reduce each file to its imports and signatures instead of
+            compressing it.
     """
     result = SearchCompressResult(query=query)
     directory = str(Path(directory).resolve())
 
-    all_py_files = sorted(glob.glob(os.path.join(directory, "**", "*.py"), recursive=True))
-    result.files_scanned = len(all_py_files)
+    all_files = _source_files(directory)
+    result.files_scanned = len(all_files)
     result.stages.append("scan")
 
-    if not all_py_files:
+    if not all_files:
         return result
 
     if tg_available():
         search_result = code_search(query, directory, use_index=False)
         if search_result.available and search_result.matches:
-            # The best matches come first, and only max_files of them are used.
+            # Keep the order of tensor-grep, because only the first max_files paths are used.
             matched_paths = list(
                 dict.fromkeys(m["file"] for m in search_result.matches if m.get("file"))
             )
@@ -168,7 +169,7 @@ def search_then_compress(
             result.stages.append("dead_code_exclusion")
 
     all_content = ""
-    for fpath in all_py_files:
+    for fpath in all_files:
         try:
             all_content += Path(fpath).read_text(encoding="utf-8", errors="replace") + "\n"
         except OSError:

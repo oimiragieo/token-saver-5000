@@ -20,9 +20,9 @@ ENV_PATTERN = re.compile(
     r"|os\.environ\[['\"]([A-Z][A-Z0-9_]+)['\"]\]"
 )
 
-# Set by the operating system. Listing them in a file people copy to .env.local would
-# invite blanking them.
-OS_PROVIDED = {"PATH", "PATHEXT"}
+# Set by the operating system. They are left out of .env.example, because an empty value in a copy of
+# the file would replace the value of the system.
+OS_PROVIDED = {"APPDATA", "PATH", "PATHEXT"}
 
 
 def collect_src_env_vars() -> set[str]:

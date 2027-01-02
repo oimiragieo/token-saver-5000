@@ -1,4 +1,4 @@
-"""Handlers for model recommendations and cache telemetry."""
+"""Handlers for provider profiles, cost estimates and prompt cache telemetry."""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ async def handle_get_provider_profile(context: dict[str, Any], args: dict[str, A
     observe = get_observability()
     model = args.get("model")
     if not isinstance(model, str) or not model.strip():
-        raise ValueError("get_provider_profile requires non-empty 'model'")
+        raise ValueError("get_provider_profile requires a non-empty 'model'")
     with observe.trace("model_optimization.get_profile", model=model.strip()):
         profile = get_provider_profile(model.strip())
     return json.dumps({"status": "success", "profile": profile.to_dict()}, indent=2)
@@ -139,11 +139,13 @@ async def handle_estimate_model_cost(context: dict[str, Any], args: dict[str, An
     original_tokens = args.get("original_tokens")
     compressed_tokens = args.get("compressed_tokens")
     if not isinstance(model, str) or not model.strip():
-        raise ValueError("estimate_model_cost requires non-empty 'model'")
+        raise ValueError("estimate_model_cost requires a non-empty 'model'")
     if not isinstance(original_tokens, int) or original_tokens < 0:
-        raise ValueError("estimate_model_cost requires integer 'original_tokens' >= 0")
+        raise ValueError("estimate_model_cost requires an integer 'original_tokens' of at least 0")
     if not isinstance(compressed_tokens, int) or compressed_tokens < 0:
-        raise ValueError("estimate_model_cost requires integer 'compressed_tokens' >= 0")
+        raise ValueError(
+            "estimate_model_cost requires an integer 'compressed_tokens' of at least 0"
+        )
     with observe.trace(
         "model_optimization.estimate_cost",
         model=model.strip(),
@@ -165,13 +167,15 @@ async def handle_optimize_for_model(context: dict[str, Any], args: dict[str, Any
     use_case = args.get("use_case")
     num_nodes = args.get("num_nodes")
     if not isinstance(model, str) or not model.strip():
-        raise ValueError("optimize_for_model requires non-empty 'model'")
+        raise ValueError("optimize_for_model requires a non-empty 'model'")
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("optimize_for_model requires non-empty 'text'")
+        raise ValueError("optimize_for_model requires a non-empty 'text'")
     if not isinstance(use_case, str) or use_case not in {member.value for member in UseCase}:
-        raise ValueError("optimize_for_model requires valid 'use_case'")
+        raise ValueError(
+            "optimize_for_model requires a valid 'use_case'. The input schema lists the values."
+        )
     if not isinstance(num_nodes, int) or num_nodes <= 0:
-        raise ValueError("optimize_for_model requires integer 'num_nodes' > 0")
+        raise ValueError("optimize_for_model requires an integer 'num_nodes' above 0")
 
     with observe.trace(
         "model_optimization.optimize",
@@ -197,13 +201,13 @@ async def handle_assess_cache_compatibility(context: dict[str, Any], args: dict[
     raw_usage_available = args.get("raw_usage_available", False)
     cli_stats_available = args.get("cli_stats_available", False)
     if not isinstance(model, str) or not model.strip():
-        raise ValueError("assess_cache_compatibility requires non-empty 'model'")
+        raise ValueError("assess_cache_compatibility requires a non-empty 'model'")
     if not isinstance(harness, str) or not harness.strip():
-        raise ValueError("assess_cache_compatibility requires non-empty 'harness'")
+        raise ValueError("assess_cache_compatibility requires a non-empty 'harness'")
     if not isinstance(raw_usage_available, bool):
-        raise ValueError("assess_cache_compatibility requires boolean 'raw_usage_available'")
+        raise ValueError("assess_cache_compatibility requires a boolean 'raw_usage_available'")
     if not isinstance(cli_stats_available, bool):
-        raise ValueError("assess_cache_compatibility requires boolean 'cli_stats_available'")
+        raise ValueError("assess_cache_compatibility requires a boolean 'cli_stats_available'")
 
     with observe.trace(
         "model_optimization.assess_cache_compatibility",
@@ -230,21 +234,25 @@ async def handle_capture_cache_telemetry(context: dict[str, Any], args: dict[str
     expected_cache_hit = args.get("expected_cache_hit", False)
 
     if not isinstance(model, str) or not model.strip():
-        raise ValueError("capture_cache_telemetry requires non-empty 'model'")
+        raise ValueError("capture_cache_telemetry requires a non-empty 'model'")
     if not isinstance(api_response, dict):
-        raise ValueError("capture_cache_telemetry requires object 'api_response'")
+        raise ValueError("capture_cache_telemetry requires an object 'api_response'")
     if file_id is not None and not isinstance(file_id, str):
-        raise ValueError("capture_cache_telemetry requires string 'file_id' when provided")
+        raise ValueError("capture_cache_telemetry requires a string 'file_id' when it is provided")
     if prompt_id is not None and not isinstance(prompt_id, str):
-        raise ValueError("capture_cache_telemetry requires string 'prompt_id' when provided")
+        raise ValueError(
+            "capture_cache_telemetry requires a string 'prompt_id' when it is provided"
+        )
     if session_id is not None and not isinstance(session_id, str):
-        raise ValueError("capture_cache_telemetry requires string 'session_id' when provided")
+        raise ValueError(
+            "capture_cache_telemetry requires a string 'session_id' when it is provided"
+        )
     if actual_rendered_prefix is not None and not isinstance(actual_rendered_prefix, str):
         raise ValueError(
-            "capture_cache_telemetry requires string 'actual_rendered_prefix' when provided"
+            "capture_cache_telemetry requires a string 'actual_rendered_prefix' when it is provided"
         )
     if not isinstance(expected_cache_hit, bool):
-        raise ValueError("capture_cache_telemetry requires boolean 'expected_cache_hit'")
+        raise ValueError("capture_cache_telemetry requires a boolean 'expected_cache_hit'")
 
     with observe.trace(
         "model_optimization.capture_cache_telemetry",
@@ -271,7 +279,7 @@ async def handle_capture_cache_telemetry(context: dict[str, Any], args: dict[str
                     "Cache validation used a stale expectation for "
                     f"'{stale['template_name']}' label '{stale['label']}' "
                     f"(rendered version {stale['rendered_version']}, current version {stale['current_version']}). "
-                    "Re-render to capture the current stable prefix."
+                    "Re-render the prompt to record the current stable prefix."
                 )
             elif "warning" in telemetry["validation"] and "warning" not in telemetry:
                 telemetry["warning"] = telemetry["validation"]["warning"]
@@ -305,17 +313,17 @@ async def handle_diagnose_cache_miss(context: dict[str, Any], args: dict[str, An
     api_response = args.get("api_response")
 
     if not isinstance(prompt_id, str) or not prompt_id.strip():
-        raise ValueError("diagnose_cache_miss requires non-empty 'prompt_id'")
+        raise ValueError("diagnose_cache_miss requires a non-empty 'prompt_id'")
     if not isinstance(model, str) or not model.strip():
-        raise ValueError("diagnose_cache_miss requires non-empty 'model'")
+        raise ValueError("diagnose_cache_miss requires a non-empty 'model'")
     if not isinstance(actual_rendered_prefix, str) or not actual_rendered_prefix.strip():
-        raise ValueError("diagnose_cache_miss requires non-empty 'actual_rendered_prefix'")
+        raise ValueError("diagnose_cache_miss requires a non-empty 'actual_rendered_prefix'")
     if not isinstance(api_response, dict):
-        raise ValueError("diagnose_cache_miss requires object 'api_response'")
+        raise ValueError("diagnose_cache_miss requires an object 'api_response'")
 
     expectation = PromptCacheMiddleware.get_expectation(prompt_id.strip())
     if expectation is None:
-        raise ValueError(f"Unknown prompt_id '{prompt_id}'")
+        raise ValueError(f"Unknown prompt_id '{prompt_id}'. Render the prompt first.")
 
     with observe.trace(
         "model_optimization.diagnose_cache_miss",

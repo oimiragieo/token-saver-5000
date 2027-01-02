@@ -1,4 +1,4 @@
-"""Basic behavior of the proxy components."""
+"""Meta-tools, text compression and default options of the proxy."""
 
 from __future__ import annotations
 

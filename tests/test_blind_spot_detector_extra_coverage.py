@@ -1,4 +1,4 @@
-"""Additional tests for the blind spot detector."""
+"""Urgency levels, analysis and validation of the blind spot detector."""
 
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -14,8 +14,6 @@ def _make_semantic_node(text="test", importance=0.5, embedding=None):
 
 
 class TestBlindSpotDetector:
-    """Cover blind spot detector urgency and detection paths."""
-
     def _make_detector(self):
         from src.blind_spot_detector import BlindSpotDetector
 
@@ -25,23 +23,22 @@ class TestBlindSpotDetector:
         return detector, compressor
 
     def test_urgency_levels(self):
-        """All urgency levels."""
         detector, _ = self._make_detector()
-        # critical: score >= 0.6
+        # The score is the product of both arguments. Critical: at least 0.6.
         level, score = detector._calculate_urgency(0.8, 0.8)
         assert level == "critical"
-        # high: score >= 0.4
+        # High: at least 0.4.
         level, score = detector._calculate_urgency(0.65, 0.65)
         assert level == "high"
-        # medium: score >= 0.25
+        # Medium: at least 0.25.
         level, score = detector._calculate_urgency(0.5, 0.55)
         assert level == "medium"
-        # low: score < 0.25
+        # Low: below 0.25.
         level, score = detector._calculate_urgency(0.3, 0.3)
         assert level == "low"
 
     def test_analyze_response_with_retrieved_relevant(self):
-        """Relevant content was retrieved."""
+        """Nodes that were retrieved are not blind spots."""
         import networkx as nx
 
         detector, compressor = self._make_detector()
@@ -54,13 +51,13 @@ class TestBlindSpotDetector:
         node1 = _make_semantic_node("other text", importance=0.2)
         compressor.chunks = {"doc_n0": node0, "doc_n1": node1}
 
-        # High similarity with retrieved node
+        # Both nodes are similar to the response.
         with patch("src.blind_spot_detector.cosine_similarity", return_value=[[0.85]]):
             report = detector.analyze_response("response text", "doc", ["doc_n0", "doc_n1"])
             assert report.total_blind_spots == 0
 
     def test_analyze_response_high_spots(self):
-        """High urgency blind spots."""
+        """Important nodes that were not retrieved are blind spots."""
         import networkx as nx
 
         detector, compressor = self._make_detector()
@@ -81,7 +78,6 @@ class TestBlindSpotDetector:
             assert report.total_blind_spots > 0
 
     def test_validate_response_critical(self):
-        """Validate finds critical blind spots."""
         detector, compressor = self._make_detector()
         mock_report = MagicMock()
         mock_report.critical_blind_spots = 2
@@ -92,7 +88,6 @@ class TestBlindSpotDetector:
             assert "incomplete" in msg
 
     def test_hallucination_detector_no_graph(self):
-        """Hallucination detector with no graph."""
         from src.blind_spot_detector import HaloEffectDetector
 
         compressor = MagicMock()

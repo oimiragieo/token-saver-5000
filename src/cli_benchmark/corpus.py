@@ -1,4 +1,4 @@
-"""Corpus loader for benchmark harness."""
+"""Load the documents and the prompt of the CLI benchmark."""
 
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ class CorpusEntry:
 
 
 def load_manifest(corpus_dir: Path = CORPUS_DIR) -> dict:
-    """Load and parse manifest.json."""
+    """Return the content of manifest.json."""
     manifest_path = corpus_dir / "manifest.json"
     with open(manifest_path) as f:
         return json.load(f)
 
 
 def load_corpus(name: str, corpus_dir: Path = CORPUS_DIR) -> CorpusEntry:
-    """Load a single corpus file by name (small/medium/large)."""
+    """Return the document with the given name (small, medium or large)."""
     manifest = load_manifest(corpus_dir)
     entry = next((f for f in manifest["files"] if f["name"] == name), None)
     if entry is None:
@@ -44,13 +44,13 @@ def load_corpus(name: str, corpus_dir: Path = CORPUS_DIR) -> CorpusEntry:
 
 
 def load_all_corpus(corpus_dir: Path = CORPUS_DIR) -> list[CorpusEntry]:
-    """Load all corpus files."""
+    """Return all documents."""
     manifest = load_manifest(corpus_dir)
     return [load_corpus(f["name"], corpus_dir) for f in manifest["files"]]
 
 
 def build_prompt(context: str, corpus_dir: Path = CORPUS_DIR) -> str:
-    """Build the benchmark prompt with context inserted."""
+    """Return the benchmark prompt with the given context."""
     manifest = load_manifest(corpus_dir)
     template = manifest["prompt_template"]
     return template.replace("{context}", context)

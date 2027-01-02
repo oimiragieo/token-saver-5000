@@ -1,4 +1,4 @@
-"""Contract tests for app-layer server service adapter."""
+"""ServerServiceAdapter passes calls to the persistence, context and progress services."""
 
 from __future__ import annotations
 

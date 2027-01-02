@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Convert pickle files written before version 0.8.0 to the current storage format.
+"""Convert pickle files written before version 0.8.0 to the current storage format.
 
 The server refuses to read pickle files because unpickling can execute code. This script reads
 them with an allow-list of the classes the old versions stored, writes each document or dialogue
@@ -120,19 +119,19 @@ def main() -> int:
         description="Convert pickle files written before version 0.8.0 to the current format"
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="list the files without changing anything"
+        "--dry-run", action="store_true", help="List the files without changing anything"
     )
     parser.add_argument(
         "--backup",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="keep each converted file as *.pkl.bak (default); --no-backup deletes it",
+        help="Keep each converted file as *.pkl.bak (default); --no-backup deletes it",
     )
     parser.add_argument(
         "--storage-dir",
         type=Path,
         default=None,
-        help="storage directory (default: GOTCONTEXT_DATA_DIR or .semantic_modulator_data)",
+        help="Storage directory (default: GOTCONTEXT_DATA_DIR or .semantic_modulator_data)",
     )
     args = parser.parse_args()
 

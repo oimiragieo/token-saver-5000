@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Normalize external framework payloads to portable text input."""
+"""Conversion of JSON payloads from LangChain and LlamaIndex to text."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def _safe_str(value: Any) -> str:
 
 
 def normalize_langchain_like(documents: list[Any]) -> list[dict[str, Any]]:
-    """Normalize LangChain-like documents to a common row shape."""
+    """Convert LangChain documents to rows with ``source_id``, ``text`` and ``metadata``."""
     rows: list[dict[str, Any]] = []
     for index, doc in enumerate(documents):
         if isinstance(doc, dict):
@@ -35,7 +35,7 @@ def normalize_langchain_like(documents: list[Any]) -> list[dict[str, Any]]:
 
 
 def normalize_llamaindex_like(nodes: list[Any]) -> list[dict[str, Any]]:
-    """Normalize LlamaIndex-like nodes to a common row shape."""
+    """Convert LlamaIndex nodes to rows with ``source_id``, ``text`` and ``metadata``."""
     rows: list[dict[str, Any]] = []
     for index, node in enumerate(nodes):
         text = ""
@@ -69,7 +69,7 @@ def normalize_llamaindex_like(nodes: list[Any]) -> list[dict[str, Any]]:
 
 
 def infer_adapter(payload: Any) -> str:
-    """Infer adapter for JSON payload shapes."""
+    """Return the adapter that fits the fields of the payload."""
     if not isinstance(payload, list) or not payload:
         return "raw_json"
     first = payload[0]
@@ -85,7 +85,7 @@ def infer_adapter(payload: Any) -> str:
 
 
 def adapt_input_to_text(payload: Any, *, adapter: str) -> tuple[str, dict[str, Any]]:
-    """Adapt framework payload to plain text and attach adapter diagnostics."""
+    """Return the text of the payload, and the adapter and number of documents used."""
     resolved = adapter
     if resolved == "auto":
         resolved = infer_adapter(payload)
@@ -93,11 +93,11 @@ def adapt_input_to_text(payload: Any, *, adapter: str) -> tuple[str, dict[str, A
     rows: list[dict[str, Any]]
     if resolved == "langchain_json":
         if not isinstance(payload, list):
-            raise ValueError("langchain_json adapter expects a JSON array input.")
+            raise ValueError("The adapter langchain_json needs a JSON array")
         rows = normalize_langchain_like(payload)
     elif resolved == "llamaindex_json":
         if not isinstance(payload, list):
-            raise ValueError("llamaindex_json adapter expects a JSON array input.")
+            raise ValueError("The adapter llamaindex_json needs a JSON array")
         rows = normalize_llamaindex_like(payload)
     elif resolved == "raw_json":
         if isinstance(payload, (dict, list)):
@@ -106,7 +106,7 @@ def adapt_input_to_text(payload: Any, *, adapter: str) -> tuple[str, dict[str, A
             text = _safe_str(payload)
         return text, {"adapter": "raw_json", "document_count": 1}
     else:
-        raise ValueError(f"Unsupported input adapter '{adapter}'.")
+        raise ValueError(f"Unknown input adapter '{adapter}'")
 
     text = "\n\n".join(row["text"] for row in rows)
     return text, {"adapter": resolved, "document_count": len(rows)}

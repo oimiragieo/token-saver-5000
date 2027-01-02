@@ -1,8 +1,7 @@
-"""
-Knowledge lint — quality checks on stored memories and compiled articles.
+"""Checks of stored memories and ACE bullets for quality problems.
 
-Detects orphan memories, staleness, near-duplicates, contradictions, and
-ACE bullet decay.  Surfaces results via MCP tool or CLI.
+The checks find old memories, near-duplicates, possible contradictions, memories without a compiled
+article and bullets with a low success rate.
 """
 
 from __future__ import annotations
@@ -23,11 +22,12 @@ from .memory_api import MemoryAPI
 
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
 
-# Contradiction signal pairs — lightweight heuristic
+# Two memories of a category may contradict each other if one matches the first expression of a pair
+# and the other matches the second one. The expressions compare words, not meaning.
 _NEGATION_PAIRS: list[tuple[re.Pattern[str], re.Pattern[str]]] = [
     (re.compile(r"\balways\b", re.I), re.compile(r"\bnever\b", re.I)),
-    (re.compile(r"\bshould\b", re.I), re.compile(r"\bshould\s+not\b", re.I)),
-    (re.compile(r"\bmust\b", re.I), re.compile(r"\bmust\s+not\b", re.I)),
+    (re.compile(r"\bshould\b(?!\s+not\b)", re.I), re.compile(r"\bshould(?:\s+not|n['’]t)\b", re.I)),
+    (re.compile(r"\bmust\b(?!\s+not\b)", re.I), re.compile(r"\bmust(?:\s+not|n['’]t)\b", re.I)),
     (re.compile(r"\buse\b", re.I), re.compile(r"\bavoid\b", re.I)),
     (re.compile(r"\benable\b", re.I), re.compile(r"\bdisable\b", re.I)),
 ]
@@ -38,7 +38,7 @@ def _similarity(a: str, b: str) -> float:
 
 
 def _parse_iso(ts: str) -> datetime | None:
-    """Best-effort ISO 8601 timestamp parse."""
+    """Return the time of an ISO 8601 string, or None if it cannot be parsed."""
     try:
         cleaned = ts.replace("Z", "+00:00")
         return datetime.fromisoformat(cleaned)
@@ -46,17 +46,12 @@ def _parse_iso(ts: str) -> datetime | None:
         return None
 
 
-# ---------------------------------------------------------------------------
-# Finding types
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class LintFinding:
-    """A single lint finding."""
+    """A problem that one check found."""
 
-    severity: str  # "warning" | "error" | "info"
-    check: str  # e.g. "stale", "duplicate", "contradiction"
+    severity: str  # "error", "warning" or "info"
+    check: str  # "stale", "duplicate", "contradiction", "ace_decay" or "orphan"
     message: str
     memory_ids: list[str] = field(default_factory=list)
     details: dict[str, Any] = field(default_factory=dict)
@@ -73,7 +68,7 @@ class LintFinding:
 
 @dataclass
 class LintReport:
-    """Aggregated lint report."""
+    """All findings with the number of memories and the names of the checks that ran."""
 
     findings: list[LintFinding] = field(default_factory=list)
     total_memories: int = 0
@@ -98,13 +93,14 @@ class LintReport:
         }
 
 
-# ---------------------------------------------------------------------------
-# Linter
-# ---------------------------------------------------------------------------
-
-
 class KnowledgeLinter:
-    """Run quality checks on a collection of memory dicts."""
+    """Run the quality checks on memories.
+
+    Args:
+        stale_days: Age in days from which a memory is reported as old
+        duplicate_threshold: Text similarity from which two memories are near-duplicates, from 0 to
+            1
+    """
 
     def __init__(
         self,
@@ -122,13 +118,14 @@ class KnowledgeLinter:
         ace_bullets: list[dict[str, Any]] | None = None,
         compiled_article_titles: list[str] | None = None,
     ) -> LintReport:
-        """Run all checks and return a LintReport.
+        """Run all checks for which data is available.
 
         Args:
-            memories: List of memory dicts from MemoryAPI.
-            ace_bullets: Optional list of ACE bullet dicts for decay check.
-            compiled_article_titles: Optional list of compiled article titles
-                for orphan detection.
+            memories: Dictionaries from ``MemoryAPI``
+            ace_bullets: Bullets with ``success_rate`` and ``total_usage``. Without them, the check
+                for a low success rate does not run
+            compiled_article_titles: Titles of the compiled articles. Without them, the check for
+                memories without an article does not run
         """
         report = LintReport(total_memories=len(memories))
 
@@ -162,7 +159,7 @@ class KnowledgeLinter:
         ace_bullets: list[dict[str, Any]] | None = None,
         compiled_article_titles: list[str] | None = None,
     ) -> LintReport:
-        """Convenience wrapper that pulls memories from MemoryAPI."""
+        """Check the memories of a scope. Without ``memory_api`` the shared instance is used."""
         api = memory_api or MemoryAPI.get_api()
         memories = api.list_memories(
             workspace_id=workspace_id,
@@ -175,8 +172,6 @@ class KnowledgeLinter:
             ace_bullets=ace_bullets,
             compiled_article_titles=compiled_article_titles,
         )
-
-    # -- checks --------------------------------------------------------------
 
     def _check_stale(self, memories: list[dict[str, Any]]) -> list[LintFinding]:
         findings: list[LintFinding] = []
@@ -232,7 +227,6 @@ class KnowledgeLinter:
                 mem_b = memories[j]
                 text_b = str(mem_b.get("text", ""))
                 cat_b = mem_b.get("category", "")
-                # Only compare within same category
                 if cat_a != cat_b:
                     continue
                 for pos_re, neg_re in _NEGATION_PAIRS:
@@ -254,7 +248,8 @@ class KnowledgeLinter:
                                 details={"text_a": text_a[:100], "text_b": text_b[:100]},
                             )
                         )
-                        break  # One contradiction per pair
+                        # One finding for a pair of memories is sufficient.
+                        break
         return findings
 
     def _check_ace_decay(self, bullets: list[dict[str, Any]]) -> list[LintFinding]:

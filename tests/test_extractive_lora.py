@@ -227,8 +227,9 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
             calls += 1
             return "should_not_be_called"
 
-        # num_ctx=400, min_num_predict=256, ctx_safety_margin=128 => max 16 tokens for sys+content.
-        # _PROMPT_OVERHEAD_TOKENS=4, so count_tokens("sys")=12 => sys_tokens=16 => budgeted_tokens=0.
+        # The limits leave at most 400 - 256 - 128 = 16 tokens for the system prompt and the
+        # content.
+        # The prompt uses 4 (_PROMPT_OVERHEAD_TOKENS) + 12 tokens, so none remain for the content.
         class ZeroBudgetEstimator:
             def count_tokens(self, text: str) -> int:
                 if text == "sys":
@@ -245,8 +246,8 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
         assert calls == 0
         assert "available_content_tokens <= 0" in (res.fallback_reason or "")
 
-        # Even with 1 token budget, never force 1 char if count_tokens(char) > budgeted_tokens.
-        # _PROMPT_OVERHEAD_TOKENS=4, count_tokens("sys")=11 => sys_tokens=15 => budgeted_tokens=1.
+        # The prompt uses 4 + 11 tokens, so one remains. Every character costs 5 tokens in this
+        # estimator, so no part of the content fits.
         class OneBudgetEstimator:
             def count_tokens(self, text: str) -> int:
                 if text == "sys":
@@ -262,3 +263,26 @@ class TestExtractiveLoraSecurityAndTokenEstimator:
         assert res_one.used_lora is False
         assert calls == 0
         assert "exceeds available_content_tokens" in (res_one.fallback_reason or "")
+
+
+class TestCacheOfResults:
+    def test_result_belongs_to_the_instruction(self):
+        prompts = []
+
+        def transport(url: str, payload: dict, timeout: float) -> str:
+            prompts.append(payload["prompt"])
+            return "ERROR disk_full"
+
+        adapter = ExtractiveLoRAAdapter(transport=transport)
+        text = "INFO boot\nERROR disk_full\n" * 5
+        adapter.prune(text, system_prompt="Keep errors.")
+        second = adapter.prune(text, system_prompt="Keep warnings.")
+        assert second.cache_hit is False
+        assert len(prompts) == 2
+
+    def test_number_of_results_is_limited(self, monkeypatch):
+        monkeypatch.setattr("src.extractive_lora_adapter.MAX_CACHED_SEGMENTS", 3)
+        adapter = ExtractiveLoRAAdapter(transport=lambda *_: "ERROR disk_full")
+        for i in range(6):
+            adapter.prune(f"INFO {i}\nERROR disk_full\n" * 5)
+        assert len(adapter._cache) == 3

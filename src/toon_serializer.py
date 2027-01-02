@@ -2,13 +2,13 @@
 
 Rows use a table: a header with the number of rows and the field names, then one line for each
 row. This follows the idea of TOON (https://github.com/toon-format/toon), but uses its own rules
-for escaping, so other TOON parsers can't read it.
+for escaping, so other TOON parsers cannot read it.
 
     results[2]{node_id,importance,summary}:
      doc_n0,0.87,First row
      doc_n5,0.72,Second row
 
-Each cell is empty (the row doesn't have the field), ``null``, ``true``, ``false``, a number,
+Each cell is empty (the row does not have the field), ``null``, ``true``, ``false``, a number,
 JSON (objects, lists, and text that would read as another value) or plain text. A backslash
 escapes commas, line breaks and backslashes.
 """
@@ -22,7 +22,7 @@ import math
 import re
 from enum import Enum
 
-# The start of everything that json.loads accepts, so that plain text isn't parsed
+# The start of everything that json.loads accepts, so that plain text is not parsed
 _JSON_START = re.compile(r'[-\d"{\[tfnNI]')
 
 
@@ -38,8 +38,7 @@ class TOONSerializer:
     """Write and read rows and handoff bundles in the compact format."""
 
     def __init__(self, indent_size: int = 1):
-        """
-        Create a serializer.
+        """Create a serializer.
 
         Args:
             indent_size: Number of spaces that ``_indent`` adds per level
@@ -64,7 +63,7 @@ class TOONSerializer:
             decimals: The number of decimals for fractions, by default all of them.
 
         Raises:
-            ValueError: If ``rows`` isn't a list of objects.
+            ValueError: If ``rows`` is not a list of objects.
         """
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise ValueError("The data must be an object or a list of objects")
@@ -89,7 +88,7 @@ class TOONSerializer:
         """Read the output of ``serialize_rows``.
 
         Raises:
-            ValueError: If the text isn't a complete table.
+            ValueError: If the text is not a complete table.
         """
         lines = text.strip("\n").split("\n")
         header = re.fullmatch(r"\s*results\[(\d+)\]\{(.*)\}:?\s*", lines[0])
@@ -112,8 +111,7 @@ class TOONSerializer:
         }
 
     def serialize_document_inventory(self, documents: List[Dict[str, Any]]) -> str:
-        """
-        Write the size and compression ratio of documents as a table.
+        """Write the size and compression ratio of documents as a table.
 
         Args:
             documents: List of document metadata dictionaries
@@ -126,8 +124,7 @@ class TOONSerializer:
         return self.serialize_search_results(documents, fields)
 
     def serialize_afm_context(self, messages: List[tuple], stats: Dict[str, Any]) -> str:
-        """
-        Write a dialogue context and its statistics.
+        """Write a dialogue context and its statistics.
 
         Messages are cut after 100 characters, and nested statistics are left out.
 
@@ -160,8 +157,7 @@ class TOONSerializer:
         return "\n".join(toon_lines)
 
     def serialize_skeleton(self, nodes: List[Dict[str, Any]], metadata: Dict[str, Any]) -> str:
-        """
-        Write the nodes of a skeleton as a table below the document metadata.
+        """Write the nodes of a skeleton as a table below the document metadata.
 
         Args:
             nodes: List of semantic nodes
@@ -183,9 +179,7 @@ class TOONSerializer:
         return "\n".join(toon_lines)
 
     def serialize_stats(self, stats: Dict[str, Any]) -> str:
-        """
-        Write a dictionary as one line per key. A list of objects becomes a table.
-        """
+        """Write a dictionary as one line per key. A list of objects becomes a table."""
         toon_lines = ["stats:"]
 
         for key, value in stats.items():
@@ -244,7 +238,7 @@ class TOONSerializer:
         artifact: Dict[str, Any] = {"skeleton": {}, "search_results": []}
         lines = toon_str.split("\n")
         if lines[0].strip() != "handoff_bundle:":
-            raise ValueError("Invalid handoff bundle TOON payload")
+            raise ValueError("The text is not a handoff bundle in the compact format")
 
         for index, line in enumerate(lines[1:], start=1):
             key, _, value = line[1:].partition(": ")
@@ -297,7 +291,7 @@ class TOONSerializer:
 
     @staticmethod
     def _decode_value(text: str) -> Any:
-        """Read JSON, or return the text itself if it isn't JSON."""
+        """Read JSON, or return the text itself if it is not JSON."""
         if not _JSON_START.match(text):
             return text
         try:
@@ -316,8 +310,7 @@ def format_response(
     format_type: OutputFormat = OutputFormat.TEXT,
     serializer: Optional[TOONSerializer] = None,
 ) -> str:
-    """
-    Return data in the requested format.
+    """Return data in the requested format.
 
     Args:
         data: Data to format. The compact format supports lists of objects and dictionaries, and
@@ -518,8 +511,7 @@ def dequantize_numeric_columns(quantized_payload: Dict[str, Any]) -> List[Dict[s
 
 
 def estimate_token_savings(json_str: str, toon_str: str) -> Dict[str, Any]:
-    """
-    Compare the token counts of JSON data and of the same data in the compact format.
+    """Compare the token counts of JSON data and of the same data in the compact format.
 
     The JSON is counted without optional whitespace, so that indentation does not count as a
     saving. Text that is not JSON is counted as it is.
@@ -529,7 +521,7 @@ def estimate_token_savings(json_str: str, toon_str: str) -> Dict[str, Any]:
         toon_str: The data in the compact format
 
     Returns:
-        Dictionary with token counts and savings percentage
+        Both token counts, and the savings as a number of tokens and as a percentage
     """
     from src.token_estimation import TokenEstimator
 

@@ -1,31 +1,23 @@
-"""Tests for the optional compression features that follow published methods.
+"""Optional compression features that work on embeddings, access times and past results.
 
-- pruning by attention (AttentionRAG)
-- semantic chunking and fidelity scores (SCOPE)
-- removal of repeated content within a document (R-KV)
-- decay and eviction of context (DynamicKV, ACON)
-- multi-level skeletons (Squeezed Attention)
-- budgets that depend on the query (KVzip, LazyLLM)
-- advice on the context window, and the replay log (ACON)
+- Pruning of nodes by relevance to a query.
+- Semantic chunking and fidelity scores.
+- Removal of repeated content within a document.
+- Decay and eviction of documents that are not used.
+- Skeletons with several levels of detail.
+- Ratios that depend on the query.
+- Advice on the context window, the replay log and prompts for a rewrite.
 """
 
 import time
 import numpy as np
 import pytest
 
-# =============================================================================
-# 1. Attention-Guided Pruning
-# =============================================================================
-
 
 class TestAttentionPruning:
-    """Tests for attention-guided node pruning based on query relevance."""
-
     def test_score_nodes_by_relevance(self):
-        """Nodes should be scored by cosine similarity to query embedding."""
         from src.attention_pruning import score_nodes_by_relevance
 
-        # 3 node embeddings, query aligns with node 0
         node_embeddings = {
             "n0": np.array([1.0, 0.0, 0.0]),
             "n1": np.array([0.0, 1.0, 0.0]),
@@ -40,7 +32,6 @@ class TestAttentionPruning:
         assert scores["n0"] > scores["n2"] > scores["n1"]
 
     def test_prune_by_relevance(self):
-        """Prune nodes below relevance threshold, keeping top-k."""
         from src.attention_pruning import prune_by_relevance
 
         node_embeddings = {
@@ -58,14 +49,12 @@ class TestAttentionPruning:
         assert "n3" in kept or "n2" in kept
 
     def test_prune_empty_nodes(self):
-        """Pruning empty node set returns empty."""
         from src.attention_pruning import prune_by_relevance
 
         result = prune_by_relevance({}, np.array([1.0, 0.0]), keep_ratio=0.5)
         assert result == []
 
     def test_prune_keep_ratio_one(self):
-        """keep_ratio=1.0 keeps all nodes."""
         from src.attention_pruning import prune_by_relevance
 
         nodes = {"n0": np.array([1.0]), "n1": np.array([0.0])}
@@ -73,7 +62,7 @@ class TestAttentionPruning:
         assert len(result) == 2
 
     def test_prune_keep_ratio_zero(self):
-        """keep_ratio=0.0 keeps at least 1 node."""
+        """At least one node remains."""
         from src.attention_pruning import prune_by_relevance
 
         nodes = {"n0": np.array([1.0]), "n1": np.array([0.0])}
@@ -81,16 +70,8 @@ class TestAttentionPruning:
         assert len(result) >= 1
 
 
-# =============================================================================
-# 2. Semantic Chunking
-# =============================================================================
-
-
 class TestSemanticChunking:
-    """Tests for embedding-based semantic boundary detection."""
-
     def test_detect_boundaries(self):
-        """Should detect semantic boundaries between dissimilar sentences."""
         from src.semantic_chunking import detect_semantic_boundaries
 
         sentences = [
@@ -100,7 +81,6 @@ class TestSemanticChunking:
             "Tomorrow will be rainy.",
         ]
 
-        # Mock embedder that returns distinct embeddings for different topics
         def mock_encode(texts):
             embeddings = []
             for t in texts:
@@ -112,11 +92,9 @@ class TestSemanticChunking:
 
         boundaries = detect_semantic_boundaries(sentences, mock_encode, threshold=0.5)
 
-        # Should detect boundary between sentence 1 and 2 (topic change)
-        assert 2 in boundaries  # index where new chunk starts
+        assert 2 in boundaries  # index of the first sentence of the second topic
 
     def test_chunk_by_semantics(self):
-        """Should group semantically similar sentences into chunks."""
         from src.semantic_chunking import chunk_by_semantics
 
         sentences = ["A about cats.", "B about cats.", "C about dogs.", "D about dogs."]
@@ -137,7 +115,6 @@ class TestSemanticChunking:
         assert all("dogs" in s for s in chunks[1])
 
     def test_single_sentence(self):
-        """Single sentence returns single chunk."""
         from src.semantic_chunking import chunk_by_semantics
 
         def mock_encode(texts):
@@ -147,7 +124,6 @@ class TestSemanticChunking:
         assert len(chunks) == 1
 
     def test_empty_input(self):
-        """Empty input returns empty chunks."""
         from src.semantic_chunking import chunk_by_semantics
 
         def mock_encode(texts):
@@ -157,7 +133,6 @@ class TestSemanticChunking:
         assert chunks == []
 
     def test_max_chunk_size_respected(self):
-        """Chunks should not exceed max_chunk_size sentences."""
         from src.semantic_chunking import chunk_by_semantics
 
         sentences = [f"Same topic sentence {i}." for i in range(20)]
@@ -169,16 +144,8 @@ class TestSemanticChunking:
         assert all(len(c) <= 5 for c in chunks)
 
 
-# =============================================================================
-# 3. Intra-Document Redundancy Collapse
-# =============================================================================
-
-
 class TestIntraDocDedup:
-    """Tests for within-document redundancy detection and collapse."""
-
     def test_find_intra_duplicates(self):
-        """Should find near-duplicate nodes within same document."""
         from src.intra_doc_dedup import find_intra_duplicates
 
         nodes = {
@@ -194,7 +161,6 @@ class TestIntraDocDedup:
         assert pair["similarity"] >= 0.9
 
     def test_collapse_redundant_nodes(self):
-        """Should collapse duplicate nodes into representative with count."""
         from src.intra_doc_dedup import collapse_redundant_nodes
 
         nodes = {
@@ -205,15 +171,12 @@ class TestIntraDocDedup:
 
         collapsed = collapse_redundant_nodes(nodes, threshold=0.9)
 
-        # Should have fewer nodes
         assert len(collapsed) < len(nodes)
-        # Representative should have occurrence_count
         for node in collapsed.values():
             if node.get("occurrence_count", 1) > 1:
                 assert node["occurrence_count"] == 2
 
     def test_no_duplicates(self):
-        """Orthogonal nodes should not be collapsed."""
         from src.intra_doc_dedup import collapse_redundant_nodes
 
         nodes = {
@@ -225,16 +188,8 @@ class TestIntraDocDedup:
         assert len(collapsed) == 2
 
 
-# =============================================================================
-# 4. Context Decay and Eviction
-# =============================================================================
-
-
 class TestContextDecay:
-    """Tests for document access tracking and stale eviction."""
-
     def test_access_tracker_records_time(self):
-        """AccessTracker should record access timestamps."""
         from src.context_decay import AccessTracker
 
         tracker = AccessTracker()
@@ -246,7 +201,6 @@ class TestContextDecay:
         assert "last_accessed" in info
 
     def test_access_tracker_multiple_accesses(self):
-        """Multiple accesses should increment count."""
         from src.context_decay import AccessTracker
 
         tracker = AccessTracker()
@@ -258,33 +212,29 @@ class TestContextDecay:
         assert info["access_count"] == 3
 
     def test_find_stale_documents(self):
-        """Should identify documents not accessed within max_age."""
         from src.context_decay import AccessTracker
 
         tracker = AccessTracker()
-        # Manually set old timestamp
         tracker.record_access("old_doc")
-        tracker._access_log["old_doc"]["last_accessed"] = time.time() - 7200  # 2 hours ago
+        tracker._access_log["old_doc"]["last_accessed"] = time.time() - 7200
         tracker.record_access("new_doc")
 
-        stale = tracker.find_stale(max_age_seconds=3600)  # 1 hour
+        stale = tracker.find_stale(max_age_seconds=3600)
         assert "old_doc" in stale
         assert "new_doc" not in stale
 
     def test_compute_decay_score(self):
-        """Decay score should decrease over time."""
+        """A document that was used recently and often has a higher score."""
         from src.context_decay import compute_decay_score
 
-        # Recent access = high score
         recent_score = compute_decay_score(
-            last_accessed=time.time() - 60,  # 1 min ago
+            last_accessed=time.time() - 60,
             access_count=5,
             base_importance=0.8,
         )
 
-        # Old access = lower score
         old_score = compute_decay_score(
-            last_accessed=time.time() - 86400,  # 1 day ago
+            last_accessed=time.time() - 86400,
             access_count=1,
             base_importance=0.8,
         )
@@ -294,23 +244,14 @@ class TestContextDecay:
         assert 0.0 <= old_score <= 1.0
 
     def test_unknown_doc_returns_none(self):
-        """Unknown document should return None."""
         from src.context_decay import AccessTracker
 
         tracker = AccessTracker()
         assert tracker.get_access_info("nonexistent") is None
 
 
-# =============================================================================
-# 5. Compression Fidelity Scoring
-# =============================================================================
-
-
 class TestFidelityScoring:
-    """Tests for measuring compression quality via embedding similarity."""
-
     def test_fidelity_identical(self):
-        """Identical input/output should have fidelity ~1.0."""
         from src.fidelity_scoring import compute_fidelity_score
 
         text = "Python is a programming language used for many tasks."
@@ -322,7 +263,6 @@ class TestFidelityScoring:
         assert score == pytest.approx(1.0, abs=0.01)
 
     def test_fidelity_different(self):
-        """Very different input/output should have low fidelity."""
         from src.fidelity_scoring import compute_fidelity_score
 
         def mock_encode(texts):
@@ -338,7 +278,6 @@ class TestFidelityScoring:
         assert score < 0.5
 
     def test_fidelity_returns_float(self):
-        """Fidelity score should always be a float in [0, 1]."""
         from src.fidelity_scoring import compute_fidelity_score
 
         def mock_encode(texts):
@@ -349,7 +288,6 @@ class TestFidelityScoring:
         assert 0.0 <= score <= 1.0
 
     def test_fidelity_empty_input(self):
-        """Empty input should return 0.0 fidelity."""
         from src.fidelity_scoring import compute_fidelity_score
 
         def mock_encode(texts):
@@ -359,16 +297,8 @@ class TestFidelityScoring:
         assert score == pytest.approx(0.0, abs=0.01) or score == pytest.approx(1.0, abs=0.01)
 
 
-# =============================================================================
-# 6. Multi-Level Skeleton
-# =============================================================================
-
-
 class TestMultiLevelSkeleton:
-    """Tests for 3-tier skeleton output (headline/summary/full)."""
-
     def test_generate_multi_level(self):
-        """Should return 3 levels: headline, summary, full."""
         from src.multi_level_skeleton import generate_multi_level_skeleton
 
         nodes = []
@@ -388,7 +318,6 @@ class TestMultiLevelSkeleton:
         assert "full" in result
 
     def test_headline_is_smallest(self):
-        """Headline should have fewest nodes."""
         from src.multi_level_skeleton import generate_multi_level_skeleton
 
         nodes = [
@@ -402,7 +331,6 @@ class TestMultiLevelSkeleton:
         assert len(result["summary"]["nodes"]) <= len(result["full"]["nodes"])
 
     def test_headline_ratio(self):
-        """Headline should be ~10% of nodes."""
         from src.multi_level_skeleton import generate_multi_level_skeleton
 
         nodes = [
@@ -412,11 +340,10 @@ class TestMultiLevelSkeleton:
 
         result = generate_multi_level_skeleton(nodes)
 
-        assert len(result["headline"]["nodes"]) <= 15  # ~10% + buffer
-        assert len(result["summary"]["nodes"]) <= 35  # ~30% + buffer
+        assert len(result["headline"]["nodes"]) <= 15  # 10% of the nodes, with a margin
+        assert len(result["summary"]["nodes"]) <= 35  # 30% of the nodes, with a margin
 
     def test_levels_contain_text(self):
-        """Each level should have concatenated text."""
         from src.multi_level_skeleton import generate_multi_level_skeleton
 
         nodes = [
@@ -430,7 +357,6 @@ class TestMultiLevelSkeleton:
         assert "text" in result["full"]
 
     def test_empty_nodes(self):
-        """Empty nodes should return empty levels."""
         from src.multi_level_skeleton import generate_multi_level_skeleton
 
         result = generate_multi_level_skeleton([])
@@ -439,16 +365,9 @@ class TestMultiLevelSkeleton:
         assert result["full"]["nodes"] == []
 
 
-# =============================================================================
-# 7. Query-Adaptive Compression
-# =============================================================================
-
-
 class TestQueryAdaptiveCompression:
-    """Tests for per-section compression based on query relevance."""
-
     def test_compute_section_ratios(self):
-        """Relevant sections get lighter compression, irrelevant heavier."""
+        """Relevant sections keep more text than others. The average stays near `base_ratio`."""
         from src.query_adaptive import compute_section_ratios
 
         sections = [
@@ -460,14 +379,11 @@ class TestQueryAdaptiveCompression:
 
         ratios = compute_section_ratios(sections, query_embedding, base_ratio)
 
-        # Python section should keep more (higher ratio)
         assert ratios[0] > ratios[1]
-        # Average should be close to base_ratio
         avg = sum(ratios) / len(ratios)
         assert avg == pytest.approx(base_ratio, abs=0.15)
 
     def test_no_query_uniform_ratios(self):
-        """Without query, all sections get same ratio."""
         from src.query_adaptive import compute_section_ratios
 
         sections = [
@@ -480,7 +396,6 @@ class TestQueryAdaptiveCompression:
         assert ratios[0] == pytest.approx(ratios[1], abs=0.01)
 
     def test_single_section(self):
-        """Single section gets base_ratio."""
         from src.query_adaptive import compute_section_ratios
 
         sections = [{"text": "Only one", "embedding": np.array([1.0])}]
@@ -489,7 +404,6 @@ class TestQueryAdaptiveCompression:
         assert ratios[0] == pytest.approx(0.4, abs=0.2)
 
     def test_ratios_clamped(self):
-        """Ratios should be clamped to [0.05, 1.0]."""
         from src.query_adaptive import compute_section_ratios
 
         sections = [
@@ -501,16 +415,8 @@ class TestQueryAdaptiveCompression:
         assert all(0.05 <= r <= 1.0 for r in ratios)
 
 
-# =============================================================================
-# 8. Context Window Advisor
-# =============================================================================
-
-
 class TestContextAdvisor:
-    """Tests for context window analysis and recommendations."""
-
     def test_advise_basic(self):
-        """Should return model recommendations and pruning suggestions."""
         from src.context_advisor import advise_context
 
         doc_stats = [
@@ -528,7 +434,6 @@ class TestContextAdvisor:
         assert len(advice["prune_first"]) > 0
 
     def test_prune_first_ordered_by_importance(self):
-        """Prune suggestions should be ordered by lowest importance first."""
         from src.context_advisor import advise_context
 
         doc_stats = [
@@ -539,30 +444,24 @@ class TestContextAdvisor:
 
         advice = advise_context(doc_stats)
 
-        # First prune suggestion should be lowest importance
         assert advice["prune_first"][0]["doc_id"] == "low"
 
     def test_model_recommendations(self):
-        """Should recommend models that fit the total token count."""
         from src.context_advisor import advise_context
 
-        # Small context — many models fit
         small = advise_context([{"doc_id": "d1", "tokens": 1000, "importance": 0.5}])
         assert len(small["recommended_models"]) > 0
 
-        # Huge context — fewer models fit
         huge = advise_context([{"doc_id": "d1", "tokens": 500000, "importance": 0.5}])
         assert len(huge["recommended_models"]) <= len(small["recommended_models"])
 
     def test_empty_docs(self):
-        """Empty doc list should return zero tokens."""
         from src.context_advisor import advise_context
 
         advice = advise_context([])
         assert advice["total_tokens"] == 0
 
     def test_compression_strategy(self):
-        """Should include a recommended compression strategy."""
         from src.context_advisor import advise_context
 
         advice = advise_context(
@@ -574,16 +473,8 @@ class TestContextAdvisor:
         assert isinstance(advice["strategy"], str)
 
 
-# =============================================================================
-# 10. Compression Replay Log
-# =============================================================================
-
-
 class TestCompressionReplay:
-    """Tests for tracking compression history and insights."""
-
     def test_record_compression(self):
-        """Should record compression event."""
         from src.compression_replay import CompressionReplayLog
 
         log = CompressionReplayLog()
@@ -601,7 +492,7 @@ class TestCompressionReplay:
         assert history[0]["ratio"] == 0.3
 
     def test_get_insights(self):
-        """Should compute insights: best ratio per content type."""
+        """The best ratio of a content type is the one with the highest fidelity score."""
         from src.compression_replay import CompressionReplayLog
 
         log = CompressionReplayLog()
@@ -613,11 +504,9 @@ class TestCompressionReplay:
 
         assert "code" in insights
         assert "prose" in insights
-        # Best for code: the one with highest fidelity
         assert insights["code"]["best_ratio"] == 0.3
 
     def test_recommend_ratio(self):
-        """Should recommend ratio based on past performance."""
         from src.compression_replay import CompressionReplayLog
 
         log = CompressionReplayLog()
@@ -629,7 +518,6 @@ class TestCompressionReplay:
         assert recommended == 0.3  # Only ratio with fidelity >= 0.85
 
     def test_empty_log(self):
-        """Empty log should return empty insights."""
         from src.compression_replay import CompressionReplayLog
 
         log = CompressionReplayLog()
@@ -637,7 +525,7 @@ class TestCompressionReplay:
         assert log.get_history("nonexistent") == []
 
     def test_recommend_unknown_type(self):
-        """Unknown content type should return default ratio."""
+        """A content type without records has no recommendation."""
         from src.compression_replay import CompressionReplayLog
 
         log = CompressionReplayLog()
@@ -645,16 +533,8 @@ class TestCompressionReplay:
         assert recommended is None
 
 
-# =============================================================================
-# 11. Generative Rewrite Stub
-# =============================================================================
-
-
 class TestGenerativeRewrite:
-    """Tests for generative rewrite prompt template generation."""
-
     def test_generate_rewrite_prompt(self):
-        """Should produce a structured rewrite prompt for client LLM."""
         from src.generative_rewrite import generate_rewrite_prompt
 
         original_text = "Python is a high-level programming language. It supports OOP and functional programming. Python is widely used in data science."
@@ -669,7 +549,6 @@ class TestGenerativeRewrite:
         assert "original_token_count" in prompt
 
     def test_rewrite_prompt_includes_original(self):
-        """Rewrite prompt should contain the original text."""
         from src.generative_rewrite import generate_rewrite_prompt
 
         text = "Machine learning is a subset of AI."
@@ -678,7 +557,6 @@ class TestGenerativeRewrite:
         assert text in prompt["user_prompt"]
 
     def test_rewrite_prompt_with_keywords(self):
-        """Should include keyword preservation instructions."""
         from src.generative_rewrite import generate_rewrite_prompt
 
         prompt = generate_rewrite_prompt(
@@ -690,10 +568,9 @@ class TestGenerativeRewrite:
         assert "OAuth2" in prompt["system_instruction"] or "OAuth2" in prompt["user_prompt"]
 
     def test_target_token_count(self):
-        """Target token count should be ratio * original."""
         from src.generative_rewrite import generate_rewrite_prompt
 
-        text = "word " * 100  # ~100 words
+        text = "word " * 100  # 100 words
         prompt = generate_rewrite_prompt(text, target_ratio=0.3)
 
         assert prompt["target_token_count"] < prompt["original_token_count"]
@@ -701,7 +578,6 @@ class TestGenerativeRewrite:
         assert ratio == pytest.approx(0.3, abs=0.05)
 
     def test_empty_text(self):
-        """Empty text should return prompt with zero counts."""
         from src.generative_rewrite import generate_rewrite_prompt
 
         prompt = generate_rewrite_prompt("", 0.5)
@@ -709,46 +585,35 @@ class TestGenerativeRewrite:
         assert prompt["target_token_count"] == 0
 
 
-# =============================================================================
-# Integration: MCP Tool Wiring
-# =============================================================================
-
-
 class TestMcpToolsUseTheFeatures:
-    """Tests that new features are wired as MCP tools."""
+    """The handlers of these features can be imported."""
 
     def test_prune_by_relevance_tool_exists(self):
-        """prune_by_relevance should be registered as MCP tool handler."""
         from src.handlers.compression_handlers import handle_prune_by_relevance
 
         assert callable(handle_prune_by_relevance)
 
     def test_multi_level_skeleton_tool_exists(self):
-        """get_multi_level_skeleton should be a callable handler."""
         from src.handlers.compression_handlers import handle_multi_level_skeleton
 
         assert callable(handle_multi_level_skeleton)
 
     def test_evict_stale_tool_exists(self):
-        """evict_stale should be a callable handler."""
         from src.handlers.compression_handlers import handle_evict_stale
 
         assert callable(handle_evict_stale)
 
     def test_advise_context_tool_exists(self):
-        """advise_context should be a callable handler."""
         from src.handlers.compression_handlers import handle_advise_context
 
         assert callable(handle_advise_context)
 
     def test_get_compression_insights_tool_exists(self):
-        """get_compression_insights should be a callable handler."""
         from src.handlers.compression_handlers import handle_get_compression_insights
 
         assert callable(handle_get_compression_insights)
 
     def test_generate_rewrite_prompt_tool_exists(self):
-        """generate_rewrite_prompt should be a callable handler."""
         from src.handlers.compression_handlers import handle_generate_rewrite_prompt
 
         assert callable(handle_generate_rewrite_prompt)

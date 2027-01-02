@@ -1,4 +1,4 @@
-"""Bridge rendered prompt expectations to provider cache telemetry validation."""
+"""Comparison of rendered prompts with the cache use that a provider reports."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _extract_cached_tokens(telemetry: dict[str, Any]) -> int:
 
 @dataclass
 class PromptCacheExpectation:
-    """Cache expectations derived from a rendered prompt."""
+    """Cache use that is expected for a rendered prompt."""
 
     prompt_id: str
     template_name: str
@@ -96,7 +96,11 @@ class PromptCacheExpectation:
 
 
 class PromptCacheMiddleware:
-    """Track prompt cache expectations across render and telemetry steps."""
+    """Records rendered prompts and compares them with the responses of the provider.
+
+    Each account has its own records. They are kept in memory, and the oldest ones are removed
+    first.
+    """
 
     _max_records_per_account = 1_000
     _expectations: dict[str, PromptCacheExpectation] = AccountMapping(lambda: BoundedDict(1_000))
@@ -111,6 +115,9 @@ class PromptCacheMiddleware:
     _cache_creation_history: dict[tuple[str, str, str], dict[str, Any]] = AccountMapping(
         lambda: BoundedDict(1_000)
     )
+    # Limits for the warnings: responses before a label has a baseline hit ratio, decrease below
+    # this baseline, difference between labels, share of changed prefixes, and number of cache
+    # writes.
     _cache_health_baseline_min_events = 3
     _cache_health_degradation_threshold = 0.3
     _cache_health_coherence_threshold = 0.5
@@ -129,6 +136,7 @@ class PromptCacheMiddleware:
 
     @classmethod
     def record_expectation(cls, template_name: str, rendered: dict[str, Any]) -> str:
+        """Store the expected cache use of a rendered prompt and return its new prompt ID."""
         if not isinstance(rendered, dict):
             raise ValueError("record_expectation requires dict 'rendered'")
 
@@ -213,6 +221,11 @@ class PromptCacheMiddleware:
         prompt_id: str,
         telemetry: dict[str, Any],
     ) -> list[dict[str, Any]]:
+        """Update the hit ratio of each deployment label of a prompt and return the new values.
+
+        The hit ratio after the first responses is the baseline. A label is degraded if its ratio
+        is more than ``_cache_health_degradation_threshold`` below this baseline.
+        """
         if not isinstance(telemetry, dict):
             raise ValueError("record_cache_health requires dict 'telemetry'")
 
@@ -265,8 +278,8 @@ class PromptCacheMiddleware:
             health["degraded"] = degraded
             baseline_display = baseline if baseline is not None else health["current_hit_ratio"]
             degradation_warning = (
-                f"Cache hit ratio degraded for template '{expectation.template_name}' "
-                f"label '{label}' from {baseline_display:.2f} "
+                f"The cache hit ratio degraded for template '{expectation.template_name}', "
+                f"label '{label}', from {baseline_display:.2f} "
                 f"to {health['current_hit_ratio']:.2f}."
             )
             health["coherence"] = cls.build_cache_health_coherence(
@@ -329,8 +342,8 @@ class PromptCacheMiddleware:
         warning = None
         if skew_detected:
             warning = (
-                f"Cross-label cache skew detected for template '{template_name}' label '{label}'. "
-                f"Labels sharing the same stable prefix differ by up to {max_hit_ratio_delta:.2f} hit ratio."
+                f"Cross-label difference in cache hits for template '{template_name}', label '{label}'. "
+                f"The hit ratios of labels with the same stable prefix differ by up to {max_hit_ratio_delta:.2f}."
             )
         return {
             "skew_detected": skew_detected,
@@ -375,12 +388,11 @@ class PromptCacheMiddleware:
         warning = None
         if prefix_changed:
             first_difference_index = _first_difference_index(
-                expectation.cacheable_prefix_hash,
-                actual_prefix_hash,
+                expectation.cacheable_prefix, actual_rendered_prefix
             )
             warning = (
-                "Actual rendered prefix diverged from the expected stable prefix. "
-                "Cacheability may be reduced even if provider telemetry still reports reuse."
+                "The rendered prefix diverged from the expected stable prefix. "
+                "The provider may reuse less of its cache, even if the response reports a cache hit."
             )
             if semantic_equivalence["warning"] is not None:
                 warning = f"{warning} {semantic_equivalence['warning']}"
@@ -424,8 +436,8 @@ class PromptCacheMiddleware:
         warning = None
         if systematic_drift_detected:
             warning = (
-                "Repeated prefix drift detected for this rendered prompt. "
-                "Re-audit the stable prefix and investigate hidden dynamic content."
+                "Repeated prefix drift was detected for this prompt. "
+                "Check the stable prefix for content that changes between requests."
             )
 
         return {
@@ -443,6 +455,10 @@ class PromptCacheMiddleware:
         expectation: PromptCacheExpectation,
         telemetry: dict[str, Any],
     ) -> dict[str, Any] | None:
+        """Count the cache writes of a prompt that should be read from the cache.
+
+        Returns None if no cache hit is expected.
+        """
         creation_tokens = int(telemetry.get("cache_creation_input_tokens", 0) or 0)
         if not expectation.expected_cache_hit:
             return None
@@ -482,9 +498,9 @@ class PromptCacheMiddleware:
         if churn_detected:
             labels_display = ", ".join(sorted(snapshot["label"] for snapshot in snapshots))
             warning = (
-                f"Repeated cache creation churn detected for template "
-                f"'{expectation.template_name}' labels [{labels_display}]. "
-                "The provider keeps rebuilding cached prompt state for a stable prefix "
+                f"Repeated cache creation churn was detected for template "
+                f"'{expectation.template_name}', labels [{labels_display}]. "
+                "The provider writes the same stable prefix to its cache again "
                 "instead of reusing it."
             )
 
@@ -614,6 +630,7 @@ class PromptCacheMiddleware:
 
     @classmethod
     def get_prefix_collision_map(cls) -> dict[str, Any]:
+        """Return the stable prefixes that are shared by more than one rendered prompt."""
         return {
             prefix_hash: {
                 "prefix_hash": payload["prefix_hash"],
@@ -626,6 +643,7 @@ class PromptCacheMiddleware:
 
     @classmethod
     def get_cache_siblings(cls, prompt_id: str) -> list[dict[str, Any]]:
+        """Return the other rendered prompts with the same stable prefix."""
         expectation = cls._expectations.get(prompt_id)
         if expectation is None:
             return []
@@ -657,8 +675,8 @@ class PromptCacheMiddleware:
         warning = None
         if stale_siblings:
             warning = (
-                "Stale sibling renders detected for a shared stable prefix. "
-                "Cache-hit attribution may be ambiguous until those sibling templates are re-rendered."
+                "Stale sibling prompts have the same stable prefix, so a cache hit can belong to one of them. "
+                "Render their templates again."
             )
 
         return {
@@ -676,6 +694,7 @@ class PromptCacheMiddleware:
         previous_version: int | None,
         new_version: int,
     ) -> dict[str, Any]:
+        """Mark the stored prompts of a version as stale after its label moved to another version."""
         stale_expectations = 0
         if previous_version is None:
             return {
@@ -717,6 +736,11 @@ class PromptCacheMiddleware:
         api_response: dict[str, Any],
         actual_rendered_prefix: str | None = None,
     ) -> dict[str, Any]:
+        """Compare the cache use in a provider response with the expectation for a prompt.
+
+        The prefix is checked only if ``actual_rendered_prefix`` is given. For an unknown prompt ID,
+        the status is ``missing_expectation``.
+        """
         expectation = cls._expectations.get(prompt_id)
         if expectation is None:
             return {"status": "missing_expectation", "prompt_id": prompt_id}
@@ -792,8 +816,8 @@ class PromptCacheMiddleware:
             and validation["diagnostic"]["partial_reuse"]["partial_reuse_detected"]
         ):
             partial_reuse_warning = (
-                "Partial cache reuse detected, but cached-token reuse materially underperformed "
-                "the stable-prefix expectation."
+                "Partial cache reuse was detected. The provider reused fewer tokens than expected for "
+                "the stable prefix."
             )
         cache_creation_churn_warning = None
         if "cache_creation_churn" in validation:

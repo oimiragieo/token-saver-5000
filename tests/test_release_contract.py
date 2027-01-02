@@ -1,4 +1,4 @@
-"""Check the deployment contract without pushing images or contacting a cluster."""
+"""The deployment files use a fixed image digest. Nothing is pushed or applied to a cluster."""
 
 import re
 from pathlib import Path

@@ -1,9 +1,8 @@
-"""
-Tests for hybrid retrieval, ``GOTCONTEXT_SEARCH_RANKING=hybrid``: BM25 and reciprocal rank fusion (RRF).
+"""Tests for ``GOTCONTEXT_SEARCH_RANKING=hybrid``.
 
-They check that BM25 scores only the nodes of the requested document, that other documents do
-not change its IDF values, that the response names the score type, and that fused scores differ
-from cosine scores, which shows that BM25 contributes.
+The hybrid ranking fuses embedding similarity and BM25 with reciprocal rank fusion (RRF). The tests
+check that BM25 scores only the nodes of the requested document, that the response names the score
+type, and that fused scores differ from cosine scores.
 """
 
 from __future__ import annotations
@@ -17,16 +16,11 @@ import pytest
 
 from tests.search_ranking_helpers import restore_search_ranking, set_search_ranking
 
-# ---------------------------------------------------------------------------
-# Minimal stubs — avoid importing the full server stack in CI
-# ---------------------------------------------------------------------------
-
 
 class _FakeEmbedder:
-    """Returns deterministic embeddings so tests are reproducible without models."""
+    """Returns a random unit vector for each text, with a seed from its characters."""
 
     def encode(self, texts: list[str]) -> np.ndarray:
-        """Hash-based deterministic embedding (dim=8, L2-normalized)."""
         vecs = []
         for text in texts:
             seed = sum(ord(c) for c in text) % (2**31)
@@ -42,20 +36,13 @@ def fake_embedder():
     return _FakeEmbedder()
 
 
-# ---------------------------------------------------------------------------
-# Inline SemanticNode + SemanticCompressor stubs
-# (avoids needing live ONNX models in CI)
-# ---------------------------------------------------------------------------
-
-
 def _make_compressor_with_chunks(
     chunks: Dict[str, Dict[str, Any]],
     embedder: _FakeEmbedder,
 ) -> Any:
-    """Build a minimal SemanticCompressor-like object backed by fake_embedder.
+    """Return a SemanticCompressor that uses the fake embedder.
 
-    Each chunk dict must have: text (str), importance (float).
-    The node_id is the dict key.
+    ``chunks`` maps node identifiers to dictionaries with ``text`` and optionally ``importance``.
     """
     from src.semantic_compressor import SemanticCompressor, SemanticNode
     from src.semantic_compressor_types import CompressorState
@@ -64,31 +51,21 @@ def _make_compressor_with_chunks(
     CompressorState.__init__(compressor)
     compressor.model = embedder
 
-    # Build chunks dict with SemanticNode instances
     compressor.chunks = {}
     for node_id, data in chunks.items():
         node = object.__new__(SemanticNode)
         node.text = data["text"]
         node.importance = data.get("importance", 0.5)
         node.metadata = {"tokens": len(data["text"].split())}
-        # Compute embedding via fake embedder
         node.embedding = embedder.encode([data["text"]])[0]
         compressor.chunks[node_id] = node
 
-    # Minimal stubs for unused attributes
     compressor.graphs = {}
 
     return compressor
 
 
-# ---------------------------------------------------------------------------
-# bm25_utils unit tests
-# ---------------------------------------------------------------------------
-
-
 class TestBM25Utils:
-    """Unit tests for the shared BM25 utility module."""
-
     def test_bm25_tokenize_lowercases(self):
         from src.bm25_utils import bm25_tokenize
 
@@ -123,22 +100,21 @@ class TestBM25Utils:
 
         tokenized = [["the", "cat"], ["the", "dog"], ["the", "fish"]]
         idf_val = bm25_idf("the", tokenized)
-        # log(1 + (3 - 3 + 0.5) / (3 + 0.5)) = log(1 + 0.5/3.5) ≈ 0.133
+        # The value is log(1 + 0.5 / 3.5), about 0.13.
         assert not math.isnan(idf_val)
         assert not math.isinf(idf_val)
         assert idf_val >= 0.0
 
     def test_bm25_prefix_stemming_matches_variant(self):
-        """Query 'authentication' should match 'authenticate' via prefix."""
         from src.bm25_utils import bm25_scores
 
         texts = ["authenticate users via token", "completely different content"]
         scores = bm25_scores("authentication", texts)
-        # Prefix match: "authen" matches "authenticate"
+        # Both words share their first 8 characters, "authenti".
         assert scores[0] > 0.0, "Expected prefix-stem match"
 
     def test_bm25_short_term_requires_exact_match(self):
-        """Terms < 6 chars need exact match (no prefix stemming)."""
+        """Terms with fewer than 8 characters match only the same word."""
         from src.bm25_utils import bm25_scores
 
         texts = ["authentication required", "auth token valid"]
@@ -148,14 +124,7 @@ class TestBM25Utils:
         assert scores[0] == 0.0, "'auth' must not match 'authentication'"
 
 
-# ---------------------------------------------------------------------------
-# SemanticCompressor._bm25_scores_for_nodes tests
-# ---------------------------------------------------------------------------
-
-
 class TestBM25ScoresForNodes:
-    """Tests for the file_id-filtered BM25 helper on SemanticCompressor."""
-
     def test_returns_empty_for_empty_candidate_nodes(self, fake_embedder):
         compressor = _make_compressor_with_chunks({}, fake_embedder)
         result = compressor._bm25_scores_for_nodes("query", [])
@@ -169,7 +138,6 @@ class TestBM25ScoresForNodes:
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
         candidates = list(compressor.chunks.items())
         result = compressor._bm25_scores_for_nodes("python coroutines", candidates)
-        # Zero-score nodes must be excluded
         for nid, score in result:
             assert score > 0.0, f"Node {nid} has score {score} (expected >0)"
 
@@ -184,11 +152,6 @@ class TestBM25ScoresForNodes:
         result = compressor._bm25_scores_for_nodes("bm25 retrieval", candidates)
         scores = [s for _, s in result]
         assert scores == sorted(scores, reverse=True), "BM25 results must be sorted descending"
-
-
-# ---------------------------------------------------------------------------
-# IDF values come from the requested document only
-# ---------------------------------------------------------------------------
 
 
 class TestIdfScope:
@@ -221,7 +184,7 @@ class TestIdfScope:
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
         query = "ValueError datetime"
 
-        # Filtered: only doc_a candidates (as in the hybrid ranking)
+        # These are the candidates of the hybrid ranking for doc_a.
         doc_a_candidates = [
             (nid, node) for nid, node in compressor.chunks.items() if nid.startswith("doc_a")
         ]
@@ -233,7 +196,6 @@ class TestIdfScope:
             doc_b_ids
         ), f"the results for doc_a contain nodes of doc_b: {filtered_node_ids & doc_b_ids}"
 
-        # Verify: at least one doc_a node scored > 0 on the query
         doc_a_ids = {nid for nid, _ in filtered_scores}
         assert (
             len(doc_a_ids) > 0
@@ -260,8 +222,7 @@ class TestIdfScope:
 
     @pytest.mark.asyncio
     async def test_search_semantic_with_scores_does_not_pollute_across_files(self, fake_embedder):
-        """
-        handle_search_semantic with a file_id returns only nodes of that document.
+        """handle_search_semantic with a file_id returns only nodes of that document.
 
         doc_a holds Python error terms and doc_b holds recipes. The query "ValueError asyncpg"
         is limited to doc_a.
@@ -302,14 +263,12 @@ class TestIdfScope:
 
             result_ids = [r["node_id"] for r in response.get("results", [])]
 
-            # Primary assertion: no doc_b node should appear in doc_a-scoped search
             doc_b_leaks = [nid for nid in result_ids if nid.startswith("doc_b")]
             assert doc_b_leaks == [], (
                 f"IDF pollution detected: doc_b nodes {doc_b_leaks} "
                 "appeared in a doc_a-scoped search_semantic call"
             )
 
-            # Sanity: at least one doc_a result must be returned
             doc_a_results = [nid for nid in result_ids if nid.startswith("doc_a")]
             assert (
                 len(doc_a_results) > 0
@@ -318,17 +277,12 @@ class TestIdfScope:
             restore_search_ranking(orig)
 
     def test_full_corpus_bm25_differs_from_filtered(self, fake_embedder):
-        """
-        The IDF over all documents differs from the IDF over one document.
-        """
         from src.bm25_utils import bm25_scores as raw_bm25
 
-        # doc_a text
         doc_a_texts = [
             "ValueError datetime string conversion asyncpg",
             "datetime object required got string",
         ]
-        # doc_b text (different vocabulary)
         doc_b_texts = [
             "recipe flour sugar butter bake cookie",
             "chocolate brownie frosting vanilla extract",
@@ -336,12 +290,9 @@ class TestIdfScope:
 
         query = "ValueError datetime"
 
-        # BM25 over doc_a only
         scores_doc_a_only = raw_bm25(query, doc_a_texts)
-        # BM25 over full corpus
         scores_full = raw_bm25(query, doc_a_texts + doc_b_texts)
 
-        # doc_a scores under full corpus (first 2 elements)
         scores_full_doc_a = scores_full[:2]
 
         # They must differ because N is 2 in one case and 4 in the other.
@@ -352,45 +303,35 @@ class TestIdfScope:
         )
 
 
-# ---------------------------------------------------------------------------
-# _rrf_fuse unit tests
-# ---------------------------------------------------------------------------
-
-
 class TestRRFFuse:
-    """Unit tests for the Reciprocal Rank Fusion helper."""
-
     def test_rrf_degrades_to_dense_when_bm25_empty(self, fake_embedder):
-        """Null hypothesis: empty BM25 -> RRF output matches dense-only."""
         compressor = _make_compressor_with_chunks({}, fake_embedder)
         dense = [("a", 0.9), ("b", 0.8), ("c", 0.7)]
-        bm25 = []  # empty
+        bm25 = []
         fused = compressor._rrf_fuse(dense, bm25, k=60, top_k=3)
         fused_ids = [nid for nid, _ in fused]
         dense_ids = [nid for nid, _ in dense]
         assert fused_ids == dense_ids, "Empty BM25 must produce dense-only ranking"
 
     def test_rrf_k_parameter_affects_scores(self, fake_embedder):
-        """k=1 produces higher scores than k=60 for the same inputs."""
         compressor = _make_compressor_with_chunks({}, fake_embedder)
         dense = [("a", 0.9), ("b", 0.8)]
         bm25 = [("a", 1.0), ("b", 0.5)]
         fused_k1 = compressor._rrf_fuse(dense, bm25, k=1, top_k=2)
         fused_k60 = compressor._rrf_fuse(dense, bm25, k=60, top_k=2)
-        # k=1: score_a = 1/(1+1) + 1/(1+1) = 1.0; k=60: score_a = 1/61 + 1/61 ≈ 0.033
+        # Node a ranks first in both lists: 2 / (1 + 1) = 1.0 for k=1 and 2 / 61 = 0.033 for k=60.
         assert fused_k1[0][1] > fused_k60[0][1], "k=1 should produce higher RRF scores than k=60"
 
     def test_rrf_formula_correctness(self, fake_embedder):
-        """Verify exact RRF formula: RRF(d) = Σ 1/(k + rank)."""
+        """The score of a node is the sum of 1 / (k + rank) over both rankings."""
         compressor = _make_compressor_with_chunks({}, fake_embedder)
-        # node "a": dense rank 1, bm25 rank 2
-        # node "b": dense rank 2, bm25 rank 1
+        # Node a ranks first by embedding and second by BM25, and node b the other way round.
         dense = [("a", 0.9), ("b", 0.5)]
         bm25 = [("b", 1.5), ("a", 0.3)]
         k = 60
         fused = compressor._rrf_fuse(dense, bm25, k=k, top_k=2)
-        score_a = 1 / (k + 1) + 1 / (k + 2)  # dense rank-1 + bm25 rank-2
-        score_b = 1 / (k + 2) + 1 / (k + 1)  # dense rank-2 + bm25 rank-1
+        score_a = 1 / (k + 1) + 1 / (k + 2)
+        score_b = 1 / (k + 2) + 1 / (k + 1)
         result_map = {nid: s for nid, s in fused}
         assert (
             abs(result_map["a"] - score_a) < 1e-9
@@ -398,7 +339,7 @@ class TestRRFFuse:
         assert (
             abs(result_map["b"] - score_b) < 1e-9
         ), f"RRF score for 'b': {result_map['b']} ≠ {score_b}"
-        # Both have same score when contributions are symmetric
+        # The ranks are mirrored, so both scores are equal.
         assert abs(score_a - score_b) < 1e-9
 
     def test_rrf_top_k_truncates(self, fake_embedder):
@@ -409,10 +350,8 @@ class TestRRFFuse:
         assert len(fused) == 2
 
     def test_rrf_zero_division_safe(self, fake_embedder):
-        """k must never be zero (would divide by zero at rank=0)."""
+        """Ranks start at 1, so the score is finite for the smallest k."""
         compressor = _make_compressor_with_chunks({}, fake_embedder)
-        # k=0 with start=1 -> 1/(0+1) = 1.0, safe
-        # But we test k=1 as the minimum practical value
         dense = [("a", 0.9)]
         bm25 = [("a", 1.0)]
         result = compressor._rrf_fuse(dense, bm25, k=1, top_k=1)
@@ -421,18 +360,10 @@ class TestRRFFuse:
         assert not math.isinf(result[0][1])
 
 
-# ---------------------------------------------------------------------------
-# search_semantic_with_scores integration tests
-# ---------------------------------------------------------------------------
-
-
 class TestSearchSemanticWithScoresPathDispatch:
-    """Tests for the ranker dispatch in search_semantic_with_scores."""
-
     def test_feature_flag_off_uses_dense_only(self, fake_embedder, monkeypatch):
-        """GOTCONTEXT_SEARCH_RANKING=vector -> dense-only, scores are cosine-like."""
         monkeypatch.setenv("GOTCONTEXT_SEARCH_RANKING", "vector")
-        # Reload constant so monkeypatch takes effect
+        # The constant is read when the module is imported.
         import importlib
         import src.constants as _c
 
@@ -444,21 +375,16 @@ class TestSearchSemanticWithScoresPathDispatch:
         }
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
 
-        # Patch the module-level constant in semantic_compressor
-
         orig = set_search_ranking("vector")
         try:
             results = compressor.search_semantic_with_scores("python async", top_k=2)
             assert len(results) == 2
-            # With the vector ranking, scores are cosine similarity (floats, any range)
             for nid, score in results:
                 assert isinstance(score, float)
         finally:
             restore_search_ranking(orig)
 
     def test_feature_flag_c_enables_hybrid(self, fake_embedder):
-        """GOTCONTEXT_SEARCH_RANKING=hybrid -> BM25+RRF the rankings are fused."""
-
         orig = set_search_ranking("hybrid")
         try:
             chunks = {
@@ -472,25 +398,20 @@ class TestSearchSemanticWithScoresPathDispatch:
             compressor = _make_compressor_with_chunks(chunks, fake_embedder)
             results = compressor.search_semantic_with_scores("bm25 ranking", top_k=3)
             assert len(results) > 0
-            # RRF scores are positive
             for nid, score in results:
                 assert score > 0.0, f"RRF score for {nid} must be positive"
         finally:
             restore_search_ranking(orig)
 
     def test_rrf_scores_differ_from_dense_only(self, fake_embedder):
-        """
-        Fused scores differ from cosine scores, so BM25 contributes to the ranking.
+        """Fused scores differ from cosine scores, so BM25 contributes to the ranking.
 
         One chunk contains the query term "_rrf_fuse" literally, while the fake embedder gives
         it an unrelated vector. At least one of three queries must rank differently.
         """
 
-        # Build a corpus where BM25 and dense will disagree on at least one query
         chunks = {
-            # This chunk has the exact query term but fake embedder may give low cosine
             "doc_a::exact": {"text": "_rrf_fuse scoring term exact match bm25", "importance": 0.5},
-            # These have higher-similarity embeddings to other queries
             "doc_a::2": {"text": "embedding vector space cosine similarity", "importance": 0.5},
             "doc_a::3": {
                 "text": "semantic search information retrieval ranking",
@@ -501,9 +422,9 @@ class TestSearchSemanticWithScoresPathDispatch:
         compressor = _make_compressor_with_chunks(chunks, fake_embedder)
 
         test_queries = [
-            "_rrf_fuse",  # exact lexical match -> BM25 lifts "exact"
-            "bm25 match",  # partial match -> BM25 contributes
-            "exact term scoring",  # multi-term match
+            "_rrf_fuse",
+            "bm25 match",
+            "exact term scoring",
         ]
 
         orig_path = set_search_ranking("vector")
@@ -517,7 +438,6 @@ class TestSearchSemanticWithScoresPathDispatch:
             for q in test_queries:
                 rrf_results[q] = compressor.search_semantic_with_scores(q, top_k=4)
 
-            # At least one query must have a different first result or different scores.
             any_differ = False
             for q in test_queries:
                 dense_top1 = dense_results[q][0][0] if dense_results[q] else None
@@ -539,7 +459,7 @@ class TestSearchSemanticWithScoresPathDispatch:
             restore_search_ranking(orig_path)
 
     def test_single_document_corpus_does_not_raise(self, fake_embedder):
-        """Edge case: corpus with one node — BM25 avgdl = doc_len, no division issues."""
+        """With one node, the average document length equals the length of that node."""
 
         orig = set_search_ranking("hybrid")
         try:
@@ -551,8 +471,6 @@ class TestSearchSemanticWithScoresPathDispatch:
             restore_search_ranking(orig)
 
     def test_empty_corpus_returns_empty(self, fake_embedder):
-        """Empty corpus returns empty list without raising."""
-
         orig = set_search_ranking("hybrid")
         try:
             compressor = _make_compressor_with_chunks({}, fake_embedder)
@@ -601,31 +519,21 @@ class TestSearchSemanticWithScoresPathDispatch:
             restore_search_ranking(orig)
 
 
-# ---------------------------------------------------------------------------
-# score_type in the response of the handler
-# ---------------------------------------------------------------------------
-
-
 class TestScoreTypeInHandlerResponse:
     """handle_search_semantic returns score_type "rrf" or "cosine"."""
 
     def _build_mock_context(self, fake_embedder, chunks_data):
-        """Build a minimal HandlerContext-compatible dict."""
         compressor = _make_compressor_with_chunks(chunks_data, fake_embedder)
 
-        # Mock the compressor's _generate_summary method
         compressor._generate_summary = lambda text, max_length=100: text[:max_length]
 
-        # Mock access tracker (optional)
         compressor._access_tracker = None
 
-        # Build context dict matching HandlerContext shape
         context = {"compressor": compressor}
         return context
 
     @pytest.mark.asyncio
     async def test_response_includes_score_type_cosine_path_a(self, fake_embedder):
-        """The response of the vector ranking must include score_type: 'cosine'."""
         from src.handlers.compression_handlers import handle_search_semantic
 
         orig = set_search_ranking("vector")
@@ -655,7 +563,6 @@ class TestScoreTypeInHandlerResponse:
 
     @pytest.mark.asyncio
     async def test_response_includes_score_type_rrf_path_c(self, fake_embedder):
-        """The response of the hybrid ranking must include score_type: 'rrf'."""
         from src.handlers.compression_handlers import handle_search_semantic
 
         orig = set_search_ranking("hybrid")

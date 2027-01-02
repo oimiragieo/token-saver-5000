@@ -15,7 +15,7 @@ BIG = "x" * 200_000
 
 @contextmanager
 def full_disk(after_bytes=4096):
-    """The operating system itself refuses to grow any file past ``after_bytes``."""
+    """Set the file size limit of the process so that no file can grow beyond ``after_bytes``."""
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
     resource.setrlimit(resource.RLIMIT_FSIZE, (after_bytes, hard))
     try:

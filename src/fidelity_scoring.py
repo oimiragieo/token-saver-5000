@@ -10,21 +10,18 @@ def compute_fidelity_score(
     compressed_text: str,
     encode_fn: Callable[[List[str]], np.ndarray],
 ) -> float:
-    """Compute fidelity score between original and compressed text.
+    """Return the cosine similarity of the embeddings of two texts, limited to 0 through 1.
 
-    Uses cosine similarity of mean embeddings as a proxy for semantic
-    preservation. Score of 1.0 = perfect preservation, 0.0 = total loss.
+    The score estimates how much of the meaning is preserved. It is 1.0 if both texts are empty and
+    0.0 if only one is empty.
 
     Args:
-        original_text: The original uncompressed text
-        compressed_text: The compressed output text
-        encode_fn: Function that encodes texts to embedding vectors
-
-    Returns:
-        Fidelity score in [0, 1]
+        original_text: The text before compression
+        compressed_text: The text after compression
+        encode_fn: Function that returns one embedding for each text
     """
     if not original_text and not compressed_text:
-        return 1.0  # both empty = perfect preservation
+        return 1.0
 
     if not original_text or not compressed_text:
         return 0.0

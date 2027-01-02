@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Set up a source checkout for development.
+"""Set up a source checkout for development.
 
 Installs the requirements and the package into the current Python environment, verifies the
 installation, runs the functional tests and runs the compression example. The embedding model is
@@ -47,7 +46,7 @@ Troubleshooting:      docs/guides/TROUBLESHOOTING.md"""
 def main() -> int:
     parser = argparse.ArgumentParser(description="Set up a source checkout for development")
     parser.add_argument(
-        "--skip-install", action="store_true", help="use the packages that are already installed"
+        "--skip-install", action="store_true", help="Use the packages that are already installed"
     )
     args = parser.parse_args()
 

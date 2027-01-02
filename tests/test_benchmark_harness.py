@@ -1,4 +1,4 @@
-"""Tests for fixed-corpus benchmark harness."""
+"""Tests for the benchmark harness with its fixed corpus."""
 
 from pathlib import Path
 

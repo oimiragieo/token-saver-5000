@@ -1,4 +1,4 @@
-"""Wraps Token Saver skill scripts for pre-compression."""
+"""Compress benchmark documents with the script of the context compression skill."""
 
 from __future__ import annotations
 
@@ -28,16 +28,16 @@ class CompressResult:
 
 
 def compress_file(file_path: Path, mode: str = "baseline", refine: bool = True) -> CompressResult:
-    """Compress a file using the Token Saver skill script.
+    """Compress a file with compress_context.py.
 
     Args:
-        file_path: Path to the file to compress.
-        mode: Compression mode (baseline, query_guided, evidence_aware).
-        refine: If True, apply token-level refinement after compression.
+        file_path: File to compress
+        mode: Compression mode (baseline, query_guided or evidence_aware)
+        refine: If True, remove filler words from the compressed text with TokenRefiner
     """
     script = SKILLS_DIR / "compress_context.py"
     if not script.exists():
-        raise FileNotFoundError(f"Skill script not found: {script}")
+        raise FileNotFoundError(f"Compression script not found: {script}")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run(
         [
@@ -66,7 +66,6 @@ def compress_file(file_path: Path, mode: str = "baseline", refine: bool = True) 
     compressed_text = data.get("compressed_text", "")
     compressed_tokens = data.get("compressed_tokens", 0)
 
-    # Apply token-level refinement for additional compression
     if refine and compressed_text:
         refined = _refiner.refine(compressed_text, target_ratio=0.7)
         compressed_text = refined.refined_text
@@ -83,7 +82,7 @@ def compress_file(file_path: Path, mode: str = "baseline", refine: bool = True) 
 
 
 def compress_text(text: str, mode: str = "baseline", refine: bool = True) -> CompressResult:
-    """Compress text content by writing to a temp file first."""
+    """Compress a text. The script reads it from a temporary file."""
     import tempfile
 
     with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as f:

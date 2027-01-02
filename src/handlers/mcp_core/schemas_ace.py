@@ -1,4 +1,4 @@
-"""Definitions of the tools for ACE playbooks."""
+"""Schemas of the tools for ACE playbooks."""
 
 from mcp.types import Tool
 
@@ -70,9 +70,9 @@ ACE_TOOLS: list = [
     Tool(
         name="ace_curate",
         description=(
-            "Add insights from ace_reflect to the playbook. Insights that are similar to an "
-            "existing guideline update that guideline. If the playbook exceeds max_bullets, the "
-            "guidelines with the lowest scores are removed."
+            "Add insights from ace_reflect to the playbook. An insight that is similar to a "
+            "guideline of the playbook replaces it. If the playbook exceeds max_bullets, the "
+            "guidelines with the lowest confidence are removed."
         ),
         inputSchema={
             "type": "object",
@@ -89,7 +89,7 @@ ACE_TOOLS: list = [
                 },
                 "max_bullets": {
                     "type": "integer",
-                    "description": "Maximum number of guidelines. The ones with the lowest scores are removed",
+                    "description": "Maximum number of guidelines",
                 },
             },
             "required": ["insights"],

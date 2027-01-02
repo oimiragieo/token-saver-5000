@@ -1,5 +1,3 @@
-"""Additional tests for the experimental handlers."""
-
 import json
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -17,7 +15,6 @@ def _has_pillow() -> bool:
 
 
 def _make_mock_context(**overrides):
-    """Build a mock HandlerContext dict."""
     compressor = MagicMock()
     compressor.chunks = {}
     compressor.graphs = {}
@@ -43,22 +40,19 @@ def _make_mock_context(**overrides):
 
 
 class TestExperimentalHandlers:
-    """Cover experimental handler error/edge paths."""
-
     @pytest.mark.asyncio
     async def test_toon_decode_exception(self):
-        """TOON decode exception."""
         from src.handlers.experimental_handlers import handle_toon_decode
 
         ctx = _make_mock_context()
-        # Force exception during parsing
+        # A value of None causes an exception during parsing.
         result = await handle_toon_decode(ctx, {"toon_input": None})
         parsed = json.loads(result)
         assert "error" in parsed
 
     @pytest.mark.asyncio
     async def test_toon_decode_refuses_other_formats(self):
-        """Text without a table header gives an error and not guessed data."""
+        """Text without a table header causes an error instead of guessed data."""
         from src.handlers.experimental_handlers import handle_toon_decode
 
         ctx = _make_mock_context()
@@ -69,7 +63,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_compress_no_embeddings(self):
-        """Chunk doesn't match doc_id prefix."""
+        """Chunks of other documents are not used."""
         from src.handlers.experimental_handlers import handle_scar_compress
 
         ctx = _make_mock_context()
@@ -82,7 +76,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_compress_import_error(self):
-        """SCAR import error."""
         from src.handlers.experimental_handlers import handle_scar_compress
 
         ctx = _make_mock_context()
@@ -100,7 +93,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_get_stats_no_pytorch(self):
-        """PyTorch not available path."""
         from src.handlers.experimental_handlers import handle_scar_get_stats
 
         ctx = _make_mock_context()
@@ -119,7 +111,7 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_scar_get_stats_exception(self):
-        """Outer exception."""
+        """An exception outside the PyTorch check does not leave the handler."""
         from src.handlers.experimental_handlers import handle_scar_get_stats
 
         ctx = _make_mock_context()
@@ -130,36 +122,20 @@ class TestExperimentalHandlers:
             await handle_scar_get_stats(ctx, {})
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(not _has_pillow(), reason="Pillow not installed")
-    async def test_multimodal_ingest_with_images(self):
-        """Image paths added."""
+    async def test_multimodal_ingest_refuses_images(self):
         from src.handlers.experimental_handlers import handle_multimodal_ingest
 
-        ctx = _make_mock_context()
-        # Make path_validator.validate return the path string (not a MagicMock)
-        ctx["path_validator"].validate = MagicMock(side_effect=lambda p: p)
-        mock_compressor = MagicMock()
-        mock_compressor.ingest_mixed_content.return_value = {"node_count": 3}
-        with patch(
-            "src.handlers.experimental_handlers._get_multimodal_compressor",
-            return_value=mock_compressor,
-        ):
-            with patch("os.path.exists", return_value=True):
-                result = await handle_multimodal_ingest(
-                    ctx,
-                    {
-                        "doc_id": "mixed1",
-                        "text_content": "hello",
-                        "code_content": "def f(): pass",
-                        "image_paths": ["/tmp/img.png"],
-                    },
-                )
-                parsed = json.loads(result)
-                assert "image" in parsed["content_types"]
+        with patch("src.handlers.experimental_handlers._get_multimodal_compressor") as get:
+            result = await handle_multimodal_ingest(
+                _make_mock_context(),
+                {"doc_id": "mixed1", "text_content": "hello", "image_paths": ["/tmp/img.png"]},
+            )
+
+        assert "does not support images" in json.loads(result)["error"]
+        get.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_multimodal_ingest_exception(self):
-        """Generic exception."""
         from src.handlers.experimental_handlers import handle_multimodal_ingest
 
         ctx = _make_mock_context()
@@ -179,7 +155,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_get_multimodal_compressor_lazy(self):
-        """Lazy import."""
         from src.handlers.experimental_handlers import _get_multimodal_compressor
 
         with patch(
@@ -193,7 +168,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_lazy_import_helpers(self):
-        """Lazy imports."""
         from src.handlers.experimental_handlers import _get_compression_verifier
 
         with patch("src.compression_verifier.CompressionVerifier", create=True) as mock_cv:
@@ -204,7 +178,6 @@ class TestExperimentalHandlers:
 
     @pytest.mark.asyncio
     async def test_evidence_stats_exception(self):
-        """Evidence stats exception."""
         from src.handlers.experimental_handlers import handle_get_evidence_stats
 
         ctx = _make_mock_context()

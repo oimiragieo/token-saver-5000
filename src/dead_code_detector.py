@@ -1,14 +1,17 @@
 """Find Python files that no other file in a directory imports.
 
-Imports are found with regular expressions, without parsing the code.
+Imports that are computed at run time, such as calls of ``importlib.import_module``, are not found.
+Check a reported file before you delete it.
 """
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 DEFAULT_ENTRY_PATTERNS = [
@@ -26,16 +29,17 @@ DEFAULT_ENTRY_PATTERNS = [
     "__main__.py",
 ]
 
-DEFAULT_NEVER_DEAD_PATTERNS = [
-    "test_",
-    "tests/",
-    "conftest",
-    "__init__",
-    "__main__",
+# Files that tools use without importing them. The patterns follow the rules of fnmatch.
+NEVER_DEAD_FILE_NAMES = (
+    "test_*.py",
+    "*_test.py",
+    "conftest.py",
+    "__init__.py",
+    "__main__.py",
     "setup.py",
     "manage.py",
-    "migrations/",
-]
+)
+NEVER_DEAD_DIRECTORIES = ("tests", "*_tests", "migrations")
 
 
 @dataclass
@@ -65,44 +69,64 @@ def _token_estimator():
     return _TOKEN_ESTIMATOR
 
 
-def _extract_imports(code: str) -> list[str]:
-    """Return the names of the modules that Python code imports."""
-    imports = []
-    for m in re.finditer(r"^[ \t]*from\s+([\w.]+)\s+import", code, re.MULTILINE):
-        imports.append(m.group(1))
-    for m in re.finditer(r"^[ \t]*import\s+([\w.]+)", code, re.MULTILINE):
-        imports.append(m.group(1))
-    return imports
+def _extract_imports(code: str, package: tuple[str, ...] = ()) -> set[str]:
+    """Return the names of the modules that Python code can import.
+
+    Args:
+        code: Source code. If it cannot be parsed, the imports are found with regular expressions.
+        package: Names of the directories from the root to the file, which relative imports need
+    """
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return _extract_imports_from_text(code)
+
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level > len(package) + 1:
+                continue  # The import leaves the directory.
+            base = list(package[: len(package) - node.level + 1]) if node.level else []
+            base += node.module.split(".") if node.module else []
+            if base:
+                modules.add(".".join(base))
+            # An imported name can be a module of the package.
+            modules.update(".".join([*base, alias.name]) for alias in node.names)
+    return modules
+
+
+def _extract_imports_from_text(code: str) -> set[str]:
+    """Return the modules in the import statements of code that cannot be parsed."""
+    modules: set[str] = set()
+    for match in re.finditer(r"^[ \t]*from\s+([\w.]+)\s+import\s+([\w, \t]+)", code, re.MULTILINE):
+        modules.add(match[1])
+        names = (name.split()[0] for name in match[2].split(",") if name.strip())
+        modules.update(f"{match[1]}.{name}" for name in names)
+    for match in re.finditer(r"^[ \t]*import\s+([\w.]+)", code, re.MULTILINE):
+        modules.add(match[1])
+    return modules
 
 
 def _module_name_to_possible_files(module_name: str, directory: str) -> list[str]:
     """Return the paths at which a module could be stored in the directory."""
-    parts = module_name.split(".")
-    possibilities = []
-    possibilities.append(os.path.join(directory, *parts) + ".py")
-    possibilities.append(os.path.join(directory, *parts, "__init__.py"))
-    if len(parts) > 0:
-        possibilities.append(os.path.join(directory, parts[0] + ".py"))
-    return possibilities
+    path = os.path.join(directory, *module_name.split("."))
+    return [path + ".py", os.path.join(path, "__init__.py")]
 
 
 def _is_entry_point(file_path: str, entry_patterns: list[str]) -> bool:
-    """Check whether a file matches one of the entry point patterns."""
-    name = os.path.basename(file_path)
-    for pattern in entry_patterns:
-        if name == pattern or pattern in file_path:
-            return True
-    return False
+    """Return whether the last parts of a path are one of the entry point patterns."""
+    path = "/" + file_path.replace("\\", "/")
+    return any(path.endswith("/" + pattern) for pattern in entry_patterns)
 
 
 def _is_never_dead(file_path: str) -> bool:
-    """Check whether a file is used by tools instead of imports, such as a test."""
-    name = os.path.basename(file_path)
-    path_lower = file_path.replace("\\", "/").lower()
-    for pattern in DEFAULT_NEVER_DEAD_PATTERNS:
-        if pattern in name or pattern in path_lower:
-            return True
-    return False
+    """Return whether tools use a file without importing it, such as a test."""
+    *directories, name = file_path.replace("\\", "/").lower().split("/")
+    return any(fnmatchcase(name, pattern) for pattern in NEVER_DEAD_FILE_NAMES) or any(
+        fnmatchcase(part, pattern) for part in directories for pattern in NEVER_DEAD_DIRECTORIES
+    )
 
 
 def detect_dead_files(
@@ -112,13 +136,14 @@ def detect_dead_files(
 ) -> DeadCodeReport:
     """Find files that no other file imports.
 
-    Entry points, tests and package files always count as live. A file counts
-    as live even if only dead files import it.
+    Entry points, tests and ``__init__.py`` files always count as live. A file also counts as live
+    if only dead files import it.
 
     Args:
         directory: Root directory that module names are resolved against
         files: Files to examine (default: all ``.py`` files in the directory)
-        entry_patterns: File names of entry points (default: DEFAULT_ENTRY_PATTERNS)
+        entry_patterns: Names of entry points, such as ``main.py`` or ``app/main.py`` (default:
+            DEFAULT_ENTRY_PATTERNS)
 
     Returns:
         Report with the live and dead files and the number of tokens in the dead files
@@ -163,7 +188,11 @@ def detect_dead_files(
         if content is None:
             continue
 
-        imports = _extract_imports(content)
+        try:
+            package = Path(fpath).resolve().relative_to(directory).parent.parts
+        except ValueError:  # The file is outside the directory.
+            package = ()
+        imports = _extract_imports(content, package)
         for module in imports:
             possible_files = _module_name_to_possible_files(module, directory)
             for possible in possible_files:
@@ -177,7 +206,9 @@ def detect_dead_files(
 
     always_live: set[str] = set()
     for fpath in files:
-        if _is_entry_point(fpath, entry_patterns) or _is_never_dead(fpath):
+        # The names of the directories above the root say nothing about a file.
+        relative = os.path.relpath(fpath, directory)
+        if _is_entry_point(relative, entry_patterns) or _is_never_dead(relative):
             always_live.add(fpath)
             report.entry_points.append(fpath)
 

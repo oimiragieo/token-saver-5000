@@ -12,8 +12,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # The image uses Python 3.12. Update only within this version.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # The requirements name minimum versions. Raise them only for security fixes.
+  # The requirements name minimum versions. Increase them only for security fixes.
   - package-ecosystem: pip
     directory: /
     schedule:

@@ -23,19 +23,19 @@ def _tool(name):
 
 
 class TestProxyPolicy:
-    def test_blacklist_wins_over_core_and_pinned_tools(self):
-        policy = RouterPolicy(blacklist={"bash", "my_tool"}, core_pinned_tools={"my_tool"})
+    def test_blocklist_wins_over_core_and_pinned_tools(self):
+        policy = RouterPolicy(blocklist={"bash", "my_tool"}, core_pinned_tools={"my_tool"})
         for name in ("bash", "fs:bash", "BASH", "my_tool"):
-            assert policy.is_blacklisted(name)
-        assert not policy.is_blacklisted("read_file")
+            assert policy.is_blocked(name)
+        assert not policy.is_blocked("read_file")
 
-    def test_whitelist_applies_to_core_and_pinned_tools(self):
-        policy = RouterPolicy(whitelist={"read_file"}, core_pinned_tools={"my_tool"})
-        assert policy.is_whitelisted("read_file")
-        assert not policy.is_whitelisted("bash")
-        assert not policy.is_whitelisted("my_tool")
+    def test_allowlist_applies_to_core_and_pinned_tools(self):
+        policy = RouterPolicy(allowlist={"read_file"}, core_pinned_tools={"my_tool"})
+        assert policy.is_allowed("read_file")
+        assert not policy.is_allowed("bash")
+        assert not policy.is_allowed("my_tool")
 
-    @pytest.mark.parametrize("options", [{"blacklist": {"bash"}}, {"whitelist": {"read_file"}}])
+    @pytest.mark.parametrize("options", [{"blocklist": {"bash"}}, {"allowlist": {"read_file"}}])
     def test_router_neither_lists_nor_runs_a_refused_core_tool(self, options):
         router = CacheRouter([_tool("bash"), _tool("read_file")], policy=RouterPolicy(**options))
         assert "bash" not in {tool["name"] for tool in router.get_resident_tools()}
@@ -44,11 +44,11 @@ class TestProxyPolicy:
         routed = router.route_internal_call({"action": "route", "tool_name": "bash"})
         assert routed["status"] == "error"
 
-    def test_proxy_refuses_a_blacklisted_core_tool(self):
-        config = ProxyConfig(upstream_command="x", blacklist=["bash"])
+    def test_proxy_refuses_a_blocked_core_tool(self):
+        config = ProxyConfig(upstream_command="x", blocklist=["bash"])
         proxy = ProxyServer(config)
         proxy.setup_schema_compression([_tool("bash"), _tool("read_file")])
-        assert proxy.validate_call("bash", {})["reason"] == "blacklisted"
+        assert proxy.validate_call("bash", {})["reason"] == "blocked"
 
 
 class TestReadablePaths:

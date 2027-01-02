@@ -1,4 +1,4 @@
-"""Tests for lifecycle-aware context block assembly."""
+"""Tests for the context block that describes a document."""
 
 from src.context_blocks import build_context_block
 

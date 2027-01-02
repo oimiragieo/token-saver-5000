@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-TOON output for structured tool results.
+"""TOON output for structured tool results.
 
 TOON (Token-Oriented Object Notation) writes a list of uniform records as one header and one
 line per record. The example serializes search results, a document inventory and document

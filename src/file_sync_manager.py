@@ -19,16 +19,16 @@ logger = logging.getLogger("file_sync")
 
 @dataclass
 class FileMetadata:
-    """Metadata about a cached file."""
+    """State of a document and its source file at the time of ingestion."""
 
-    file_path: Optional[str]  # Path to source file (None if text-only)
-    mtime: Optional[float]  # Last modification time
-    checksum: Optional[str]  # MD5 hash of content
-    ingestion_time: float  # When it was ingested
-    size_bytes: int  # Original file size
-    doc_id: str  # Document ID in MCP
+    file_path: Optional[str]  # None for a text without a file
+    mtime: Optional[float]  # Modification time of the file, None without a file
+    checksum: Optional[str]  # MD5 checksum of the content
+    ingestion_time: float  # Seconds since the Unix epoch
+    size_bytes: int  # Size of the file, or of the content without a file
+    doc_id: str
     source_type: str = "file"  # "file" or the type of a connector
-    source_id: Optional[str] = None  # Connector/source identifier
+    source_id: Optional[str] = None  # Identifier of the connector
 
 
 class FileSyncManager:
@@ -38,7 +38,7 @@ class FileSyncManager:
     ingested first is removed.
 
     Args:
-        max_entries: Maximum number of entries (0 = unlimited)
+            max_entries: Maximum number of entries. 0 means that the number is not limited
     """
 
     def __init__(self, max_entries: int = MAX_FILE_SYNC_ENTRIES):
@@ -63,12 +63,11 @@ class FileSyncManager:
         """Register the source file of an ingested document.
 
         Args:
-            doc_id: Document ID in MCP
+            doc_id: Identifier of the document
             file_path: Absolute path of the source file, or None for a text without a file
             content: The content that was ingested
-
-        Returns:
-            FileMetadata object
+            source_type: "file" or the type of the connector that supplied the content
+            source_id: Identifier of the connector
 
         Raises:
             ValueError: If file_path is not absolute
@@ -123,12 +122,9 @@ class FileSyncManager:
     def check_file_sync(self, doc_id: str) -> Dict[str, any]:
         """Compare a cached document with its source file.
 
-        Args:
-            doc_id: Document ID to check
-
         Returns:
-            Dictionary with ``in_sync``, ``reason`` and ``has_source_file``. If the content
-            differs, it also contains the cached and current checksum and modification time.
+            Dictionary with ``in_sync``, ``reason`` and ``has_source_file``. If the content differs,
+            it also contains the cached and current checksum and modification time.
         """
         with self._lock:
             if doc_id not in self.file_metadata:
@@ -191,7 +187,7 @@ class FileSyncManager:
                             self.file_metadata[doc_id].mtime = current_mtime
                     return {
                         "in_sync": True,
-                        "reason": "Content unchanged (mtime diff only)",
+                        "reason": "Content unchanged (only the modification time differs)",
                         "has_source_file": True,
                     }
             except Exception as e:
@@ -215,16 +211,13 @@ class FileSyncManager:
         """Return the differences between the cached content and the source file.
 
         Args:
-            doc_id: Document ID
-            context_lines: Number of context lines in diff
-            version_manager: VersionManager with the cached content. Without it, the method
-                returns a text that explains how to generate the differences.
+            doc_id: Identifier of the document
+            context_lines: Number of unchanged lines around each difference
+            version_manager: VersionManager with the cached content. Without it, the method returns
+                a text that explains how to generate the differences
 
         Returns:
             Unified diff, or None if the file does not exist or an error occurs
-
-        Example:
-            >>> diff = sync_manager.get_file_diff("my_doc", version_manager=version_manager)
         """
         with self._lock:
             if doc_id not in self.file_metadata:
@@ -242,18 +235,18 @@ class FileSyncManager:
                 return diff
 
             return (
-                "[WARN]  Diff requires VersionManager integration.\n\n"
-                "To generate diffs, use one of these approaches:\n\n"
-                "1. Pass version_manager parameter:\n"
+                "[WARN]  Generating a diff requires a version_manager argument.\n\n"
+                "Use one of these options:\n\n"
+                "1. Pass version_manager:\n"
                 f"   sync_manager.get_file_diff('{doc_id}', version_manager=vm)\n\n"
-                "2. Use version_manager directly:\n"
+                "2. Call the version manager directly:\n"
                 f"   version_manager.diff_with_current_file('{doc_id}')\n\n"
-                "3. Use the MCP tool:\n"
+                "3. Call the MCP tool:\n"
                 f"   diff_cached_file(file_id='{doc_id}')\n"
             )
 
         except Exception as e:
-            logger.error(f"Error generating diff for {doc_id}: {e}")
+            logger.error(f"Could not generate the diff for {doc_id}: {e}")
             return None
 
     def track_or_diff_reread(
@@ -328,14 +321,11 @@ class FileSyncManager:
         return self._calculate_checksum(content)
 
     def update_metadata(self, doc_id: str, file_path: str, content: str):
-        """Update the metadata after the document was ingested again.
-
-        Args:
-            doc_id: Document ID
-            file_path: Updated file path
-            content: Updated content
-        """
-        self.register_file(doc_id, file_path, content)
+        """Register a document again after its content was ingested again. The source is kept."""
+        with self._lock:
+            known = self.file_metadata.get(doc_id)
+        source = {"source_type": known.source_type, "source_id": known.source_id} if known else {}
+        self.register_file(doc_id, file_path, content, **source)
         logger.info(f"Updated metadata for {doc_id}")
 
     def remove_metadata(self, doc_id: str):
@@ -363,7 +353,7 @@ class FileSyncManager:
             }
 
     def import_metadata(self, metadata_dict: Dict[str, Dict]):
-        """Add metadata that export_metadata returned."""
+        """Add metadata that export_metadata returned. The entry limit is not applied."""
         with self._lock:
             for doc_id, meta_dict in metadata_dict.items():
                 self.file_metadata[doc_id] = FileMetadata(**meta_dict)

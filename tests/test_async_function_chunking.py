@@ -9,7 +9,7 @@ from src.code_compressor import CodeSemanticCompressor
 
 
 def _bare() -> CodeSemanticCompressor:
-    # chunk_python_code uses only its (code, file_id) args — no model/instance state.
+    # chunk_python_code uses only its arguments, so the constructor is not called.
     return object.__new__(CodeSemanticCompressor)
 
 

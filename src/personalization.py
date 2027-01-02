@@ -1,4 +1,4 @@
-"""User preference extraction and profile synthesis for explicit memory APIs."""
+"""User profiles that are calculated from stored memories."""
 
 from __future__ import annotations
 
@@ -9,9 +9,12 @@ from typing import Any
 _PREFERENCE_PATTERNS = (
     re.compile(r"\bprefer\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
     re.compile(r"\balways\s+use\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
-    re.compile(r"\bdo\s+not\s+use\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
-    re.compile(r"\bdon'?t\s+use\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
     re.compile(r"\blikes?\s+(?P<value>[^.!\n]+)", re.IGNORECASE),
+)
+
+_REJECTION_PATTERN = re.compile(
+    r"\b(?:never|(?:do|does)\s+not|(?:do|does)n['’]?t)\s+(?:use|prefer|like)\s+(?P<value>[^.!\n]+)",
+    re.IGNORECASE,
 )
 
 _WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_\-]+")
@@ -62,13 +65,12 @@ _STOPWORDS = {
 
 
 def _extract_preferences(text: str) -> list[str]:
-    preferences: list[str] = []
-    for pattern in _PREFERENCE_PATTERNS:
-        for match in pattern.finditer(text):
-            value = " ".join(match.group("value").strip().split())
-            if value:
-                preferences.append(value.rstrip("."))
-    return preferences
+    """Return what the text prefers. Things that it rejects start with "avoid"."""
+    accepted = _REJECTION_PATTERN.sub(" ", text)
+    found = [("", m) for pattern in _PREFERENCE_PATTERNS for m in pattern.finditer(accepted)]
+    found += [("avoid ", m) for m in _REJECTION_PATTERN.finditer(text)]
+    values = [(prefix, " ".join(match.group("value").split())) for prefix, match in found]
+    return [prefix + value for prefix, value in values if value]
 
 
 def _extract_topics(texts: list[str], limit: int = 5) -> list[str]:
@@ -82,7 +84,11 @@ def _extract_topics(texts: list[str], limit: int = 5) -> list[str]:
 
 
 def build_user_profile(memories: list[dict[str, Any]], user_id: str) -> dict[str, Any]:
-    """Build a deterministic user profile from explicit memory entries."""
+    """Return the preferences, frequent topics and first five memories of a user.
+
+    Preferences are found by phrases such as "prefer", "always use" and "do not use". No language
+    model is used.
+    """
     category_breakdown = Counter(memory.get("category", "general") for memory in memories)
 
     preferences: list[str] = []
@@ -125,7 +131,7 @@ def build_user_profile(memories: list[dict[str, Any]], user_id: str) -> dict[str
 
 
 def summarize_user_memories(memories: list[dict[str, Any]], user_id: str) -> dict[str, Any]:
-    """Create a lightweight summary view over a user's explicit memories."""
+    """Return the profile of a user without the list of memories."""
     profile = build_user_profile(memories, user_id)
     return {
         "user_id": user_id,

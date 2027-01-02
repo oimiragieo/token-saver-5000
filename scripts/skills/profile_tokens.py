@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Profile token counts for raw vs compressed context."""
+"""Measure the token counts of a text and its skeleton."""
 
 from __future__ import annotations
 
@@ -24,17 +24,22 @@ def _read_text(args: argparse.Namespace) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Profile token usage before/after compression.")
-    parser.add_argument("--text", type=str, default="", help="Inline text input.")
-    parser.add_argument("--file", type=Path, help="Path to UTF-8 text file.")
+    parser = argparse.ArgumentParser(
+        description="Measure the token counts of a text and its skeleton."
+    )
+    parser.add_argument("--text", type=str, default="", help="Text to process")
+    parser.add_argument("--file", type=Path, help="UTF-8 text file to process")
     parser.add_argument(
-        "--file-id", type=str, default="skill_profile_doc", help="Document identifier."
+        "--file-id",
+        type=str,
+        default="skill_profile_doc",
+        help="Identifier of the document in the result",
     )
     parser.add_argument(
         "--skeleton-ratio",
         type=float,
         default=0.2,
-        help="Skeleton ratio used by compressor.",
+        help="Share of the nodes shown in the skeleton",
     )
     return parser
 
@@ -44,7 +49,7 @@ def main() -> int:
     args = parser.parse_args()
     text = _read_text(args)
     if not text.strip():
-        print("No input text provided.", file=sys.stderr)
+        print("The input is empty. Pass --text or --file.", file=sys.stderr)
         return 2
 
     compressor = SemanticCompressor(skeleton_ratio=args.skeleton_ratio)

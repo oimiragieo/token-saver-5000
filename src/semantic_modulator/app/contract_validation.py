@@ -1,7 +1,7 @@
-"""Shared contract-validation utilities for the app layer.
+"""Checks that a dictionary has exactly the keys of its type.
 
-Provides keyset validation for typed request/context dicts so that
-payload drift is caught immediately instead of causing silent bugs.
+Python does not check a ``TypedDict`` at run time. The services use these functions, so that a
+missing or misspelled key raises an error where the dictionary is created.
 """
 
 from typing import Any
@@ -13,7 +13,7 @@ def contract_key_mismatch_message(
     missing: list[str],
     extra: list[str],
 ) -> str:
-    """Build canonical contract drift message."""
+    """Return the error message for missing and unexpected keys."""
     return f"{contract_name} keys mismatch: missing={missing} extra={extra}"
 
 
@@ -23,7 +23,7 @@ def validate_contract_keys(
     payload: dict[str, Any],
     expected_keys: frozenset[str],
 ) -> None:
-    """Fail fast when a payload keyset drifts from the expected contract."""
+    """Raise ValueError unless ``payload`` has exactly the expected keys."""
     actual_keys = set(payload.keys())
     missing = sorted(expected_keys - actual_keys)
     extra = sorted(actual_keys - expected_keys)

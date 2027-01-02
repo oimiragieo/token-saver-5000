@@ -1,4 +1,4 @@
-"""Full source identities survive readable-prefix normalization."""
+"""Different sources get different file IDs, even if the readable parts of the IDs are equal."""
 
 import pytest
 from src.connectors.web_connector import WebConnector

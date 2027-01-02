@@ -42,12 +42,12 @@ def test_check_then_register_race_over_admits_past_the_storage_limit():
     ok_a, err_a = manager.check_document_size("doc_a", int(6 * 1024 * 1024))
     ok_b, err_b = manager.check_document_size("doc_b", int(6 * 1024 * 1024))
     assert ok_a is True and err_a is None
-    assert ok_b is True and err_b is None  # <-- the race: should have been rejected
+    assert ok_b is True and err_b is None  # doc_a is not registered yet
 
     manager.register_document("doc_a", int(6 * 1024 * 1024))
     manager.register_document("doc_b", int(6 * 1024 * 1024))
 
-    # The limit is blown: 12MB registered against a 10MB cap.
+    # 12 MB are registered with a limit of 10 MB.
     assert sum(manager.document_sizes.values()) > manager.limits.max_total_storage_mb
 
 

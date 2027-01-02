@@ -205,7 +205,7 @@ async def _run_dns(function, *args):
     """
     slots = _DNS_SLOTS
     if not slots.acquire(blocking=False):
-        raise URLFetchError("DNS observation capacity is exhausted.", code="timeout")
+        raise URLFetchError("Too many DNS lookups are running. Try again later.", code="timeout")
     loop = asyncio.get_running_loop()
     future = loop.create_future()
 
@@ -306,8 +306,7 @@ async def _stream_response_body(
             raw_content = response._content
             if len(raw_content) > _MAX_BYTES:
                 raise URLFetchError(
-                    f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB "
-                    "limit (streaming abort).",
+                    f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB limit.",
                     code="too_large",
                 )
             body_bytes = raw_content
@@ -317,14 +316,13 @@ async def _stream_response_body(
             async for chunk in response.aiter_raw():
                 if time.monotonic() > deadline:
                     raise URLFetchError(
-                        f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                        f"Request to '{url}' exceeded the total time limit of {total_timeout_s}s.",
                         code="timeout",
                     )
                 total += len(chunk)
                 if total > _MAX_BYTES:
                     raise URLFetchError(
-                        f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB "
-                        "limit (streaming abort).",
+                        f"Response body exceeds the {_MAX_BYTES // (1024 * 1024)} MB limit.",
                         code="too_large",
                     )
                 chunks.append(chunk)
@@ -366,7 +364,7 @@ async def fetch_url(
         done, _ = await asyncio.wait({task}, timeout=total_timeout_s)
         if not done:
             raise URLFetchError(
-                f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                f"Request to '{url}' exceeded the total time limit of {total_timeout_s}s.",
                 code="timeout",
             )
         return await task
@@ -407,7 +405,7 @@ async def _fetch_url(
     host = parsed.hostname or ""
     if not host:
         raise URLFetchError(
-            "URL has no resolvable hostname.",
+            "The URL has no hostname.",
             code="invalid_url",
         )
 
@@ -473,7 +471,7 @@ async def _fetch_url(
             )
         except (TimeoutError, asyncio.TimeoutError) as exc:
             raise URLFetchError(
-                f"Request to '{url}' exceeded total fetch timeout of {total_timeout_s}s.",
+                f"Request to '{url}' exceeded the total time limit of {total_timeout_s}s.",
                 code="timeout",
             ) from exc
         except httpx.TimeoutException as exc:

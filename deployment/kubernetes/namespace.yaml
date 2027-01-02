@@ -5,6 +5,6 @@ metadata:
   labels:
     name: token-saver-5000
     app: token-saver-5000
-    environment: production  # Change to: staging, development, etc.
+    environment: production  # For example staging or development
   annotations:
     description: "Token Saver 5000 MCP server - document compression and retrieval"

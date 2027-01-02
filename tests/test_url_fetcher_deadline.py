@@ -210,7 +210,7 @@ async def test_cancelled_future_ignores_queued_publication(monkeypatch, lane, be
         slots.release()
     callback, args = queued[0]
     assert args == ({"8.8.8.8"}, None), "publication captures outcome as arguments"
-    callback(*args)  # Delivery after future cancellation must perform no invalid-state write.
+    callback(*args)  # The future is already cancelled, so the callback must not set a result.
 
 
 def test_closed_origin_loop_releases_slot(lane):

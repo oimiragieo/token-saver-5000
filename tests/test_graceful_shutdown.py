@@ -1,4 +1,4 @@
-"""The server must end when it is asked to, and save its state first."""
+"""The server saves its state and ends when it receives a stop signal."""
 
 from __future__ import annotations
 

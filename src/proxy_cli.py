@@ -1,4 +1,4 @@
-"""Entry point for token-saver-proxy CLI command."""
+"""Command ``token-saver-proxy``, which runs the MCP proxy."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from src.proxy.schema_compressor import tool_to_dict as _tool_to_dict
 
 
 def _dict_to_tool(tool_dict: dict, tool_cls):
-    """Preserve annotations, output schemas, and protocol extensions."""
+    """Create a tool object that keeps all fields of the dictionary."""
     return tool_cls(**tool_dict)
 
 
@@ -20,7 +20,10 @@ async def _dispatch_tool_call(
     tracker=None,
     verbose: bool = False,
 ):
-    """Dispatch a proxied tool call and preserve MCP ``CallToolResult`` semantics."""
+    """Check a tool call, send it to the upstream server and compress the result.
+
+    A refused call returns a result with ``isError`` and is not sent.
+    """
     import json
     import sys
 
@@ -90,12 +93,12 @@ def _build_parser():
             "other than --env and --timeout. Put -- before the command to pass on everything."
         ),
     )
-    parser.add_argument("command", help="Upstream MCP server command")
-    parser.add_argument("args", nargs=argparse.REMAINDER, help="Upstream server arguments")
+    parser.add_argument("command", help="Command that starts the upstream MCP server")
+    parser.add_argument("args", nargs=argparse.REMAINDER, help="Arguments of the upstream command")
     parser.add_argument(
         "--upstream-cwd",
         default=None,
-        help="Working directory for the upstream MCP server subprocess",
+        help="Working directory of the upstream server (default: directory of the proxy)",
     )
     parser.add_argument(
         "--env",
@@ -114,55 +117,64 @@ def _build_parser():
         help="Seconds to wait for an upstream response (default: 300, 0 waits without a limit)",
     )
     parser.add_argument(
-        "--provider", default="unknown", help="AI provider hint (anthropic, google, openai)"
+        "--provider",
+        default="unknown",
+        help="Label for the savings summary. It does not change the results (default: unknown)",
     )
     parser.add_argument(
-        "--schema-compression", action="store_true", help="Replace N tools with 3 meta-tools"
+        "--schema-compression",
+        action="store_true",
+        help="Replace the tool list with three tools. The same as --schema-level L2_LAZY",
     )
     parser.add_argument(
         "--schema-level",
         default=None,
         help=(
-            "Schema compression level: L0_LOSSLESS, L1_SUMMARY, L2_LAZY, "
-            "L3_ADAPTIVE_PINNED, or DUAL_PATH_ROUTER"
+            "Form of the tool list: L0_LOSSLESS, L1_SUMMARY, L2_LAZY, "
+            "L3_ADAPTIVE_PINNED or DUAL_PATH_ROUTER. Without it, all schemas stay complete"
         ),
     )
     parser.add_argument(
         "--max-schema-tokens",
         type=int,
         default=4000,
-        help="Maximum token budget for pinned/filtered tool schemas (default: 4000)",
+        help=(
+            "Token budget for the tool schemas of L3_ADAPTIVE_PINNED. Pinned tools are always "
+            "included (default: 4000)"
+        ),
     )
     parser.add_argument(
         "--pin-tools",
         default="",
-        help="Comma-separated tool names to pin in full schema (in addition to core tools)",
+        help="Comma-separated tools whose complete schema stays in the list, as for the core tools",
     )
     parser.add_argument(
-        "--blacklist",
+        "--blocklist",
+        "--blacklist",  # former name, still accepted
         default="",
-        help="Comma-separated tool names to refuse. Takes precedence over every other option",
+        help="Comma-separated tools to refuse. Takes precedence over all other options",
     )
     parser.add_argument(
-        "--whitelist",
+        "--allowlist",
+        "--whitelist",  # former name, still accepted
         default="",
-        help="Comma-separated tool names to allow. When set, every other tool is refused",
+        help="Comma-separated tools to allow. Every other tool is refused",
     )
     parser.add_argument(
         "--refiner-ratio",
         type=ratio,
         default=1.0,
         help=(
-            "Share of words to keep in prose results. Values below 1 remove filler words, "
+            "Share of words to keep in prose. Values below 1 remove filler words, "
             "including modal verbs, and can change the meaning (default: 1.0)"
         ),
     )
     parser.add_argument(
         "--no-meta-tokens", action="store_true", help="Disable the reversible phrase dictionary"
     )
-    parser.add_argument("--dry-run", action="store_true", help="Print config and exit")
+    parser.add_argument("--dry-run", action="store_true", help="Print the configuration and exit")
     parser.add_argument(
-        "--verbose", action="store_true", help="Log per-call compression stats to stderr"
+        "--verbose", action="store_true", help="Write the savings of each call to standard error"
     )
     return parser
 
@@ -177,18 +189,20 @@ def _upstream_environment(parser, entries: list[str]) -> dict[str, str] | None:
             parser.error(f"--env needs a variable name, got {entry!r}")
         if not assigned:
             if name not in os.environ:
-                parser.error(f"--env {name}: this variable is not set")
+                parser.error(
+                    f"--env {name}: the variable is not set in the environment of the proxy"
+                )
             value = os.environ[name]
         environment[name] = value
     return environment or None
 
 
-# The proxy has always accepted these after the upstream command as well.
+# These options of the proxy are also accepted after the upstream command.
 _TRAILING_OPTIONS = frozenset(
     "--upstream-cwd --provider --schema-compression --schema-level --max-schema-tokens "
-    "--pin-tools --blacklist --whitelist --refiner-ratio --no-meta-tokens --dry-run "
+    "--pin-tools --blocklist --allowlist --refiner-ratio --no-meta-tokens --dry-run "
     "--verbose".split()
-)
+) | {"--blacklist", "--whitelist"}
 
 
 def _split_trailing_options(parser, arguments: list[str]) -> tuple[list[str], list[str]]:
@@ -245,8 +259,8 @@ def parse_command_line(arguments: list[str]):
         schema_level=schema_level,
         max_schema_tokens=args.max_schema_tokens,
         pin_tools=names(args.pin_tools),
-        blacklist=names(args.blacklist),
-        whitelist=names(args.whitelist),
+        blocklist=names(args.blocklist),
+        allowlist=names(args.allowlist),
         refiner_ratio=args.refiner_ratio,
         enable_meta_tokens=not args.no_meta_tokens,
         # Word removal must not drop paths, error codes and symbols.
@@ -256,7 +270,7 @@ def parse_command_line(arguments: list[str]):
 
 
 def main() -> int:
-    """Run the Token Saver MCP Proxy."""
+    """Run the proxy and return its exit code."""
     import sys
 
     from src.proxy.proxy_server import ProxyServer
@@ -275,8 +289,8 @@ def main() -> int:
         print(f"  Schema level: {effective.value if effective else 'none'}")
         print(f"  Max schema tokens: {config.max_schema_tokens}")
         print(f"  Pinned tools: {','.join(config.pin_tools) or 'core-only'}")
-        print(f"  Blacklist: {','.join(config.blacklist) or 'none'}")
-        print(f"  Whitelist: {','.join(config.whitelist) or 'all'}")
+        print(f"  Blocklist: {','.join(config.blocklist) or 'none'}")
+        print(f"  Allowlist: {','.join(config.allowlist) or 'all'}")
         print(f"  Refiner ratio: {config.refiner_ratio}")
         print(f"  Meta-tokens: {config.enable_meta_tokens}")
         return 0
@@ -338,7 +352,7 @@ def main() -> int:
 
         asyncio.run(run_proxy())
     except ImportError as e:
-        print(f"MCP client not available: {e}", file=sys.stderr)
+        print(f"The MCP package could not be imported: {e}", file=sys.stderr)
         return 1
     except Exception as e:
         print(f"Proxy error: {e}", file=sys.stderr)
@@ -348,7 +362,7 @@ def main() -> int:
             report = tracker.get_report()
             m = proxy.metrics
             print(
-                f"\n--- Proxy Session Summary ---\n"
+                f"\nSummary of the proxy session\n"
                 f"  Calls:         {m.total_calls}\n"
                 f"  Tokens saved:  {m.total_tokens_saved:,}\n"
                 f"  Compression:   {m.savings_pct:.0f}% average\n"

@@ -50,14 +50,16 @@ _SENSITIVE_FIELD_NAMES = (
 
 
 def _validate_entry_id(entry_id: str) -> str:
-    """Validate tee entry_id against safe filename characters."""
+    """Return the ID, or raise ValueError if it cannot safely be part of a file name."""
     if not isinstance(entry_id, str) or not _ENTRY_ID_RE.fullmatch(entry_id):
-        raise ValueError(f"Invalid tee entry_id: {entry_id!r}")
+        raise ValueError(
+            f"Invalid entry_id {entry_id!r}. Use the ID that was returned with the output."
+        )
     return entry_id
 
 
 def _is_sensitive_key(key: Any) -> bool:
-    """Return True if a dict key normalizes to a sensitive field name."""
+    """Return whether a key contains the name of a secret, such as ``api_key``."""
     if not isinstance(key, str):
         return False
     normalized = key.strip().lower().replace("-", "_").replace(" ", "_")
@@ -65,7 +67,10 @@ def _is_sensitive_key(key: Any) -> bool:
 
 
 def _redact_value(value: Any, redactor: Callable[[str], str]) -> tuple[Any, bool]:
-    """Recursively redact secrets in strings, dicts, lists, and tuples."""
+    """Return the value without secrets and whether anything was removed.
+
+    Dictionaries, lists and tuples are processed recursively. A tuple becomes a list.
+    """
     if isinstance(value, str):
         redacted = redactor(value)
         return redacted, redacted != value
@@ -103,13 +108,13 @@ def _redact_value(value: Any, redactor: Callable[[str], str]) -> tuple[Any, bool
 
 @dataclass
 class TeeEntry:
-    """A single tee'd original content entry."""
+    """A saved original with its compressed text and its scope."""
 
     entry_id: str
     original_text: str
     compressed_text: str
     compression_pct: float
-    source: str  # "cli_optimizer", "proxy", "compression"
+    source: str  # Component that saved the entry, such as "cli_optimizer"
     command_hint: str = ""
     timestamp: float = field(default_factory=time.time)
     metadata: Dict[str, Any] = field(default_factory=dict)
@@ -146,15 +151,15 @@ class TeeEntry:
         }
 
 
-# Tee mode controls when originals are saved
-TEE_MODE_FAILURES = "failures"  # tee only on high compression (default)
-TEE_MODE_ALWAYS = "always"  # tee everything
-TEE_MODE_NEVER = "never"  # disable tee
+# Values of TEE_MODE, which selects the originals that are saved.
+TEE_MODE_FAILURES = "failures"  # Originals of which a large part was removed
+TEE_MODE_ALWAYS = "always"  # All originals
+TEE_MODE_NEVER = "never"  # No originals
 
-# Compression threshold for "failures" mode — only tee when compression exceeds this
+# In the mode "failures", an original is saved if at least this percentage was removed.
 DEFAULT_COMPRESSION_THRESHOLD = 80.0
 
-# Storage limits
+# Limits for the saved originals. The oldest ones are removed first.
 DEFAULT_MAX_ENTRIES = 50
 DEFAULT_MAX_SIZE_MB = 100.0
 
@@ -171,6 +176,16 @@ class TeeStore:
         persist_dir: Optional[str] = None,
         redactor: Optional[Callable[[str], str]] = None,
     ):
+        """Create a store.
+
+        Args:
+            mode: "failures", "always" or "never"
+            compression_threshold: Percentage that must be removed in the mode "failures"
+            max_entries: Maximum number of entries
+            max_size_mb: Maximum total size of the original texts
+            persist_dir: Directory for the files, or None to keep the entries in memory only
+            redactor: Function that removes secrets from a text before it is written to a file
+        """
         self.mode = mode
         self.compression_threshold = compression_threshold
         self.max_entries = max_entries
@@ -190,18 +205,17 @@ class TeeStore:
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> str:
-        """Generate a short deterministic ID from full content, source, and scope."""
+        """Return an ID of 12 hexadecimal digits that depends on the text, the source and the scope."""
         payload = json.dumps([workspace_id, session_id, source, text], ensure_ascii=False)
         digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
         return digest
 
     def should_tee(self, compression_pct: float) -> bool:
-        """Check whether content should be tee'd based on mode and compression."""
+        """Return whether to save the original of an output of which this percentage was removed."""
         if self.mode == TEE_MODE_NEVER:
             return False
         if self.mode == TEE_MODE_ALWAYS:
             return True
-        # "failures" mode: only tee when compression is aggressive
         return compression_pct >= self.compression_threshold
 
     def store(
@@ -216,10 +230,7 @@ class TeeStore:
         session_id: str = "default",
         visible: bool = True,
     ) -> Optional[str]:
-        """Store original content if tee conditions are met.
-
-        Returns the entry_id if stored, None if skipped.
-        """
+        """Save an original and return its ID, or return None if ``should_tee`` is False."""
         if not self.should_tee(compression_pct):
             return None
 
@@ -277,27 +288,34 @@ class TeeStore:
         workspace_id: Optional[str],
         session_id: Optional[str],
     ) -> None:
+        """Raise PermissionError if the entry belongs to another workspace or session."""
         if workspace_id is None:
             if entry.workspace_id not in _LEGACY_SCOPES:
-                raise PermissionError(f"Workspace scope required for tee entry '{entry.entry_id}'")
+                raise PermissionError(
+                    f"Pass the workspace_id of saved original '{entry.entry_id}'."
+                )
         elif entry.workspace_id != workspace_id:
-            raise PermissionError(f"Workspace scope mismatch for tee entry '{entry.entry_id}'")
+            raise PermissionError(
+                f"Saved original '{entry.entry_id}' belongs to another workspace_id."
+            )
 
         if session_id is None:
             if entry.session_id not in _LEGACY_SCOPES:
-                raise PermissionError(f"Session scope required for tee entry '{entry.entry_id}'")
+                raise PermissionError(f"Pass the session_id of saved original '{entry.entry_id}'.")
         elif entry.session_id != session_id:
-            raise PermissionError(f"Session scope mismatch for tee entry '{entry.entry_id}'")
+            raise PermissionError(
+                f"Saved original '{entry.entry_id}' belongs to another session_id."
+            )
 
     def _entry_path(self, entry_id: str) -> Path:
-        """Resolve and validate the on-disk JSON path for *entry_id*."""
+        """Return the path of the file for an entry, which must be inside ``persist_dir``."""
         _validate_entry_id(entry_id)
         if not self.persist_dir:
-            raise ValueError("persist_dir is not configured")
+            raise ValueError("The store has no persist_dir, so entries have no files.")
         tee_dir = Path(self.persist_dir).resolve()
         path = (tee_dir / f"{entry_id}.json").resolve()
         if not path.is_relative_to(tee_dir):
-            raise ValueError(f"Tee entry path escapes persist_dir: {entry_id!r}")
+            raise ValueError(f"The file of entry {entry_id!r} is outside persist_dir.")
         return path
 
     def get(
@@ -306,7 +324,12 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> Optional[TeeEntry]:
-        """Retrieve a tee'd entry by ID, enforcing optional scope isolation."""
+        """Return an entry, or None if it does not exist.
+
+        Raises:
+            ValueError: If the ID is not valid
+            PermissionError: If the entry belongs to another workspace or session
+        """
         _validate_entry_id(entry_id)
         self._sync()
         entry = self._entries.get(entry_id)
@@ -320,7 +343,7 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> Optional[str]:
-        """Retrieve only the original text for a tee'd entry."""
+        """Return the original text of an entry, or None. The errors are those of ``get``."""
         entry = self.get(entry_id, workspace_id=workspace_id, session_id=session_id)
         return entry.original_text if entry else None
 
@@ -331,10 +354,15 @@ class TeeStore:
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> TeeEntry:
-        """Update visibility flag for *entry_id* with strict scope isolation."""
+        """Set the field ``visible`` of an entry and return the entry.
+
+        Raises:
+            KeyError: If the entry does not exist
+            PermissionError: If the entry belongs to another workspace or session
+        """
         entry = self.get(entry_id, workspace_id=workspace_id, session_id=session_id)
         if entry is None:
-            raise KeyError(f"No tee entry found with id '{entry_id}'")
+            raise KeyError(f"No saved original found with id '{entry_id}'")
         prev_visible = entry.visible
         entry.visible = visible
         if self.persist_dir:
@@ -352,7 +380,10 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """List recent tee entries (newest first) within the caller's scope."""
+        """Return the entries of a workspace and session without their texts, newest first.
+
+        Without an ID, only entries that were saved without one are returned.
+        """
         self._sync()
         entries: List[Dict[str, Any]] = []
         for entry in reversed(self._entries.values()):
@@ -371,7 +402,7 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> bool:
-        """Delete a specific tee entry, enforcing scope isolation."""
+        """Delete an entry and return whether it existed. The errors are those of ``get``."""
         if self.get(entry_id, workspace_id=workspace_id, session_id=session_id) is None:
             return False
         self._remove(entry_id)
@@ -382,7 +413,7 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> int:
-        """Clear entries matching the caller's scope. Returns count removed."""
+        """Delete all entries of a workspace and session and return their number."""
         self._sync()
         to_remove = [
             entry_id
@@ -406,7 +437,7 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Get store statistics scoped to the caller's workspace/session."""
+        """Return the limits of the store and the statistics of a workspace and session."""
         self._sync()
         scoped_entries = [
             entry
@@ -429,10 +460,8 @@ class TeeStore:
         workspace_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Alias for :meth:`stats`."""
+        """Return the same result as ``stats``."""
         return self.stats(workspace_id=workspace_id, session_id=session_id)
-
-    # --- Internal methods ---
 
     def _sync(self) -> None:
         """Make the entries match the files, which other processes can add and delete."""
@@ -464,7 +493,7 @@ class TeeStore:
             self._remove(entry_id)
 
     def _persist_entry(self, entry: TeeEntry) -> None:
-        """Write entry to disk as JSON after running recursive secret redaction."""
+        """Remove the secrets from an entry and write it to its JSON file."""
         if not self.persist_dir:
             return
         path = self._entry_path(entry.entry_id)
@@ -494,7 +523,7 @@ class TeeStore:
         write_json(path, data, ensure_ascii=False)
 
     def _load_entry(self, entry_id: str) -> Optional[TeeEntry]:
-        """Load entry from disk if it exists."""
+        """Return the entry from its file, or None if the file is missing or not valid."""
         if not self.persist_dir:
             return None
         try:
@@ -519,7 +548,7 @@ class TeeStore:
 
 
 def get_default_tee_dir() -> str:
-    """Return the default tee storage directory (scoped per registry_account when active)."""
+    """Return the directory of the files. Each account of the HTTP server has its own."""
     from .account_registry import account_digest, registry_account
     from .data_dir import data_path
 
@@ -534,9 +563,11 @@ def create_tee_store(
     mode: Optional[str] = None,
     persist: bool = True,
 ) -> TeeStore:
-    """Factory function to create a TeeStore with sensible defaults.
+    """Create a store with the settings of the ``TEE_*`` environment variables.
 
-    Reads TEE_MODE from environment if not specified.
+    Args:
+        mode: Mode that replaces ``TEE_MODE``
+        persist: Whether to write the entries to files in the default directory
     """
     resolved_mode = mode or os.getenv("TEE_MODE", TEE_MODE_FAILURES)
     threshold = float(os.getenv("TEE_COMPRESSION_THRESHOLD", str(DEFAULT_COMPRESSION_THRESHOLD)))

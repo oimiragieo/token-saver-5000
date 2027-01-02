@@ -1,5 +1,4 @@
-"""
-Recommend a fidelity level for reading nodes of a compressed document.
+"""Recommend a fidelity level for reading nodes of a compressed document.
 
 The recommendation follows fixed rules. Each use case has a default level. The token budget, the
 query complexity and the model can change it.
@@ -30,15 +29,14 @@ class FidelityRecommendation:
     """A recommended level with its reasoning, token estimate and alternatives."""
 
     recommended_level: FidelityLevel
-    confidence: float  # 0.0-1.0
+    confidence: float  # 0.5 to 1.0
     reasoning: str
     token_estimate: int
-    alternatives: List[Dict[str, Any]]  # Alternative levels with trade-offs
+    alternatives: List[Dict[str, Any]]  # The next lower and the next higher level
 
 
 class FidelityAdvisor:
-    """
-    Recommend a fidelity level from the use case, token budget, query complexity and model.
+    """Recommend a fidelity level from the use case, token budget, query complexity and model.
 
     Example:
         >>> advisor = FidelityAdvisor()
@@ -81,28 +79,18 @@ class FidelityAdvisor:
         query_complexity: str = "medium",
         model: Optional[str] = None,
     ) -> FidelityRecommendation:
-        """
-        Recommend a fidelity level.
+        """Recommend a fidelity level.
+
+        If not even ABSTRACT fits the token budget, ABSTRACT is returned and the reasoning says so.
 
         Args:
             use_case: What the user wants to do with the content
             num_nodes: Number of nodes to read
             token_budget: Maximum number of tokens, or None for no limit
-            query_complexity: "simple", "medium" or "complex". "complex" raises the level by one
-                if the budget allows it
+            query_complexity: "simple", "medium" or "complex". "complex" raises the level by one if
+                the budget allows it
             model: Model name. Names with "opus" or "gpt-5.4" lower the level by one. Names with
-                "gemini" raise it by one for complex queries
-
-        Returns:
-            FidelityRecommendation with the level and the reasoning
-
-        Example:
-            >>> advisor = FidelityAdvisor()
-            >>> rec = advisor.recommend(
-            ...     use_case=UseCase.QUESTION_ANSWERING,
-            ...     num_nodes=3,
-            ...     token_budget=200
-            ... )
+                "gemini" raise it by one for complex queries if the budget allows it
         """
         default_level = self.USE_CASE_DEFAULTS.get(use_case, FidelityLevel.STRUCTURE)
 
@@ -126,18 +114,27 @@ class FidelityAdvisor:
                         f"Lowered from {default_level.name} to fit the budget of {token_budget} tokens"
                     )
                     break
+            else:
+                recommended_level = FidelityLevel.ABSTRACT
+                reasoning_parts.append(
+                    f"Even the lowest level, ABSTRACT, exceeds the budget of {token_budget} tokens"
+                )
         else:
             reasoning_parts.append(
                 f"The default level for '{use_case.value}' is {default_level.name}"
             )
 
-        if query_complexity == "complex" and recommended_level != FidelityLevel.RAW:
-            level_upgrade = self._upgrade_level(recommended_level)
-            if level_upgrade:
-                upgrade_tokens = self.TOKENS_PER_NODE[level_upgrade] * num_nodes
-                if not token_budget or upgrade_tokens <= token_budget:
-                    recommended_level = level_upgrade
-                    reasoning_parts.append("Raised by one level because the query is complex")
+        def next_level_within_budget() -> Optional[FidelityLevel]:
+            level = self._upgrade_level(recommended_level)
+            if level is None or not token_budget:
+                return level
+            return level if self.TOKENS_PER_NODE[level] * num_nodes <= token_budget else None
+
+        if query_complexity == "complex":
+            upgraded = next_level_within_budget()
+            if upgraded is not None:
+                recommended_level = upgraded
+                reasoning_parts.append("Raised by one level because the query is complex")
 
         if model:
             model_name = model.lower()
@@ -152,7 +149,7 @@ class FidelityAdvisor:
                         f"Lowered by one level because of the price of the model '{model}'"
                     )
             elif "gemini" in model_name and query_complexity == "complex":
-                upgraded = self._upgrade_level(recommended_level)
+                upgraded = next_level_within_budget()
                 if upgraded is not None:
                     recommended_level = upgraded
                     reasoning_parts.append(
@@ -265,20 +262,10 @@ class FidelityAdvisor:
         return alternatives
 
     def estimate_tokens(self, fidelity_level: FidelityLevel, num_nodes: int) -> int:
-        """
-        Estimate the tokens of a number of nodes at a fidelity level.
-
-        Args:
-            fidelity_level: The fidelity level to use
-            num_nodes: Number of nodes to read
-
-        Returns:
-            Estimated number of tokens
+        """Return the estimated number of tokens for nodes at a fidelity level.
 
         Example:
-            >>> advisor = FidelityAdvisor()
-            >>> tokens = advisor.estimate_tokens(FidelityLevel.DETAILED, 5)
-            >>> print(tokens)
+            >>> FidelityAdvisor().estimate_tokens(FidelityLevel.DETAILED, 5)
             500
         """
         return self.TOKENS_PER_NODE[fidelity_level] * num_nodes
@@ -290,8 +277,7 @@ def recommend_fidelity(
     token_budget: Optional[int] = None,
     query_complexity: str = "medium",
 ) -> Dict[str, Any]:
-    """
-    Recommend a fidelity level for the name of a use case.
+    """Recommend a fidelity level for the name of a use case.
 
     Args:
         use_case: Name of the use case, for example "question_answering". An unknown name is

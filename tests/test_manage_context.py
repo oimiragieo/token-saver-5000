@@ -179,7 +179,6 @@ class TestManageContextMCPTool:
         assert en_payload["enabled"] == ["tool_1"]
         assert en_payload["tokens_debited"] > 0
 
-        # ManageContextRequest direct dataclass check
         req = ManageContextRequest(
             enable=["tool_1"], disable=[], workspace_id="w1", session_id="s1"
         )
@@ -294,7 +293,7 @@ class TestScopesAndPersistence:
         mgr.register("shared_key", "beta payload " * 10, workspace_id="ws2", session_id="s1")
         mgr.register("k2", "gamma payload " * 10, workspace_id="ws1", session_id="s1")
 
-        # Disabling same key twice or with duplicates counts newly hidden tokens once
+        # A key that is listed twice, or is already disabled, adds its hidden tokens only once.
         res = mgr.disable(["shared_key", "shared_key"], workspace_id="ws1", session_id="s1")
         assert res["disabled"] == ["shared_key"]
         first_hidden = res["tokens_hidden"]
@@ -302,16 +301,16 @@ class TestScopesAndPersistence:
         assert (
             mgr.disable(["shared_key"], workspace_id="ws1", session_id="s1")["tokens_hidden"] == 0
         )
-        # Other scope untouched
+        # The same key in another scope stays visible.
         assert mgr.get_handle("shared_key", workspace_id="ws2", session_id="s1").visible is True
 
-        # Atomic rollback on batch failure in enable (missing second key)
+        # If one key is unknown, enable changes none of the keys.
         with pytest.raises(KeyError):
             mgr.enable(["shared_key", "nonexistent_key"], workspace_id="ws1", session_id="s1")
         assert mgr.get_handle("shared_key", workspace_id="ws1", session_id="s1").visible is False
         assert "s1" not in trackers
 
-        # Atomic rollback on manage() when enable fails after disable
+        # If enable fails, manage restores the keys that it has disabled.
         with pytest.raises(KeyError):
             mgr.manage(
                 ManageContextRequest(

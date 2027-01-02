@@ -1,5 +1,4 @@
-"""
-Handlers for the check_blind_spots and detect_hallucination tools.
+"""Handlers for the check_blind_spots and detect_hallucination tools.
 
 Both tools compare the embedding of an AI response with the nodes of a document.
 """
@@ -32,13 +31,7 @@ def _scoped_file_id(args: Dict[str, Any]) -> str:
 
 
 def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None = None) -> None:
-    """
-    Check that file_id is well formed and names a document in the scope of the caller.
-
-    Args:
-        file_id: Document identifier to validate
-        compressor: SemanticCompressor instance with the document graphs
-        args: Optional tool arguments with the scope fields
+    """Check that file_id is well formed and names a document in the scope of the caller.
 
     Raises:
         ValueError: If file_id is empty, contains a path traversal sequence or a null byte, or
@@ -94,19 +87,12 @@ def _validate_file_id(file_id: str, compressor: Any, args: Dict[str, Any] | None
 
 
 async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the check_blind_spots tool.
+    """Return a report of the relevant nodes that a response did not use.
 
-    Args:
-        context: Server context containing blind_spot_detector
-        args: Tool arguments with 'ai_response', 'file_id', and 'retrieved_nodes'
-
-    Returns:
-        Report of the relevant nodes that the response did not use, with the command that
-        retrieves the critical ones
+    The report contains the command that retrieves the critical nodes.
 
     Raises:
-        ValueError: If file_id is invalid or document not found
+        ValueError: If file_id is invalid or the document does not exist
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
@@ -139,20 +125,10 @@ async def handle_check_blind_spots(context: HandlerContext, args: Dict[str, Any]
 
 
 async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """
-    Handle the detect_hallucination tool.
-
-    A response that has a low similarity to every node of the document is flagged.
-
-    Args:
-        context: Server context containing halo_detector
-        args: Tool arguments with 'ai_response' and 'file_id'
-
-    Returns:
-        Warning with the reasons, or a confirmation
+    """Return a warning if a response has a low similarity to every node of the document.
 
     Raises:
-        ValueError: If file_id is invalid or document not found
+        ValueError: If file_id is invalid or the document does not exist
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
@@ -178,9 +154,9 @@ async def handle_detect_hallucination(context: HandlerContext, args: Dict[str, A
         result += "The response may contain fabricated information:\n"
         for warning in warnings:
             result += f"  -{warning}\n"
-        result += "\nRecommendation: Re-examine source material and regenerate response."
+        result += "\nRecommendation: Check the source document and write the response again."
     else:
-        result = "[OK] Response appears grounded in source material.\n"
+        result = "[OK] The response is similar to at least one node of the document.\n"
         result += "No hallucination detected."
 
     return result

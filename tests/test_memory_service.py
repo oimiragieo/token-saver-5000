@@ -1,5 +1,3 @@
-"""Tests for explicit memory service behavior."""
-
 from src.memory_api import MemoryAPI
 
 

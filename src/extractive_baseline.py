@@ -1,4 +1,7 @@
-"""Query-aware extractive compression baseline."""
+"""Compression that keeps whole sentences of a text.
+
+Sentences are ranked by position, length and, if a query is given, TF-IDF similarity to the query.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,11 @@ from .token_estimation import _get_shared_tiktoken_encoder, encode_document_text
 
 
 class ExtractiveCompressor:
-    """Simple extractive compressor with optional query-aware ranking."""
+    """Select sentences until a token budget is used and return them in their original order.
+
+    Without ``target_tokens`` the budget is 35 percent of the text, but at least 24 tokens. The
+    first sentence is kept even if it is longer than the budget.
+    """
 
     def __init__(self, *, cache: SegmentCompressionCache | None = None) -> None:
         self._cache = cache
@@ -46,14 +53,17 @@ class ExtractiveCompressor:
                 "selected_sentence_count": 1,
             }
 
-        corpus = list(sentences)
-        if query:
-            corpus.append(query)
         from sklearn.feature_extraction.text import TfidfVectorizer
 
-        matrix = TfidfVectorizer(stop_words="english").fit_transform(corpus)
-        sentence_vectors = matrix[: len(sentences)]
-        query_vector = matrix[-1] if query else None
+        query_vector = None
+        if query:
+            vectorizer = TfidfVectorizer(stop_words="english")
+            try:
+                matrix = vectorizer.fit_transform([*sentences, query])
+                sentence_vectors, query_vector = matrix[: len(sentences)], matrix[-1]
+            except ValueError:
+                # All words are stop words, so no sentence is closer to the query than another.
+                pass
 
         scores: list[tuple[int, float]] = []
         for index, sentence in enumerate(sentences):
@@ -106,7 +116,7 @@ class ExtractiveCompressor:
         target_tokens: int | None = None,
     ) -> dict[str, Any]:
         if not isinstance(text, str) or not text.strip():
-            raise ValueError("compress_text requires non-empty 'text'")
+            raise ValueError("text must be a non-empty string")
 
         def compute() -> dict[str, Any]:
             return self._compress_uncached(text=text, query=query, target_tokens=target_tokens)
@@ -118,4 +128,5 @@ class ExtractiveCompressor:
             method="extractive",
             query=query,
             compute=compute,
+            target_tokens=target_tokens,
         )

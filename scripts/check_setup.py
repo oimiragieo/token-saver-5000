@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Verify a source installation.
+"""Verify a source installation.
 
 Checks the Python version, the installed packages, the module imports, the embedding model and
 one compression round trip. The model is downloaded if it is not cached.
@@ -144,7 +143,7 @@ CHECKS: List[Tuple[str, Callable[[], bool]]] = [
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify a source installation")
-    parser.add_argument("--verbose", action="store_true", help="print the traceback of an error")
+    parser.add_argument("--verbose", action="store_true", help="Print the traceback of an error")
     args = parser.parse_args()
 
     results = []

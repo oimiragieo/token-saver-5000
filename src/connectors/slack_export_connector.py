@@ -1,4 +1,4 @@
-"""Slack export connector normalization."""
+"""Connector for the channels of a Slack export."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from .base import BaseConnector, ConnectorDocument, source_file_id
 
 class SlackExportConnector(BaseConnector):
     connector_type = "slack_export"
-    description = "Normalize Slack export channels/messages into channel transcript documents."
+    description = "Convert the channels of a Slack export into one transcript per channel."
 
     def validate_config(self, config: dict[str, Any]) -> None:
         channels = config.get("channels")
@@ -17,9 +17,14 @@ class SlackExportConnector(BaseConnector):
             raise ValueError("slack_export connector requires a non-empty 'channels' list")
         for channel in channels:
             if not isinstance(channel, dict):
-                raise ValueError("slack_export channels must be objects")
+                raise ValueError(
+                    "slack_export connector requires an object for every entry of 'channels'"
+                )
             if not isinstance(channel.get("name"), str) or not channel["name"].strip():
-                raise ValueError("slack_export channels require non-empty 'name'")
+                raise ValueError(
+                    "slack_export connector requires a non-empty 'name' for every entry of "
+                    "'channels'"
+                )
 
     def collect_documents(self, config: dict[str, Any]) -> list[ConnectorDocument]:
         self.validate_config(config)

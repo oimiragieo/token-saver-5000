@@ -1,9 +1,8 @@
 """read_skeleton uses the adaptive skeleton ratio unless the caller sets one.
 
-With a fixed ratio of 0.2 a document with up to five nodes shows a single node. The server
-therefore builds the compressor with ``"auto"``, which keeps 80% of the nodes of documents
-below 8k tokens. ``SemanticCompressor()`` itself still defaults to 0.2, which the public
-benchmark uses.
+With a fixed ratio of 0.2 a document with fewer than ten nodes shows a single node. The server
+therefore builds the compressor with ``"auto"``, which keeps 80% of the nodes of documents below
+8,000 tokens. ``SemanticCompressor()`` itself uses 0.2 by default, and so does the public benchmark.
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ from src.semantic_compressor import SemanticCompressor, compute_adaptive_ratio
 
 
 def _build_multi_node_doc() -> str:
-    """A document of about 1,400 tokens with six sections, one node each.
+    """A document with five sections, one node each.
 
     The headings define the nodes, so the number does not depend on the embedding model.
     """
@@ -33,7 +32,6 @@ def _build_multi_node_doc() -> str:
     return "# System Overview\n\n" + "\n\n".join(sections)
 
 
-# Resolved at import: a multi-node prose-like doc (~6 nodes, ~1.4k tokens).
 _FIVE_NODE_PROSE = _build_multi_node_doc()
 
 
@@ -49,7 +47,6 @@ class TestProductionReadSkeletonIsFaithful:
     """read_skeleton shows most nodes of a small document."""
 
     def test_production_factory_default_is_auto(self):
-        """code_adapter_config sets skeleton_ratio to "auto"."""
         from src.semantic_modulator.app.server_factory_service import (
             ServerFactoryService,
         )
@@ -70,7 +67,6 @@ class TestProductionReadSkeletonIsFaithful:
         total = skeleton.total_nodes
         anchors = _count_anchor_nodes(skeleton.skeleton_text)
 
-        # The doc must produce several nodes for this test to be meaningful.
         assert total >= 5, f"expected >= 5 nodes for the fixture, got {total}"
         # 80% of the nodes, rounded down, and at least 4.
         expected_min = max(4, int(total * 0.8))
@@ -80,7 +76,6 @@ class TestProductionReadSkeletonIsFaithful:
         )
 
     def test_fixed_ratio_shows_fewer_nodes(self):
-        """A ratio of 0.2 shows fewer nodes of the same document than "auto"."""
         aggressive = SemanticCompressor(skeleton_ratio=0.2)
         aggressive.ingest_file(_FIVE_NODE_PROSE, "aggressive_prose")
         aggr_skeleton = aggressive._generate_skeleton("aggressive_prose")
@@ -92,7 +87,7 @@ class TestProductionReadSkeletonIsFaithful:
         auto_skeleton = auto._generate_skeleton("auto_prose")
         auto_anchors = _count_anchor_nodes(auto_skeleton.skeleton_text)
 
-        # 0.2 floors to int(N*0.2) which is 1 for a 5-6 node doc.
+        # A share of 0.2 of five nodes is one node.
         assert aggr_anchors == max(
             1, int(aggr_total * 0.2)
         ), f"0.2 should floor to int(N*0.2) anchors; got {aggr_anchors}/{aggr_total}"
@@ -102,23 +97,20 @@ class TestProductionReadSkeletonIsFaithful:
 
 
 class TestExplicitAggressiveModePreserved:
-    """0.2 stays reachable as an explicit aggressive ratio (mode not lost)."""
+    """The fixed ratio of 0.2 can be selected instead of "auto"."""
 
     def test_explicit_0_2_still_floors_small_doc(self):
-        """Passing skeleton_ratio=0.2 explicitly yields the aggressive 1-node form."""
         compressor = SemanticCompressor(skeleton_ratio=0.2)
         assert compressor.skeleton_ratio == 0.2
         compressor.ingest_file(_FIVE_NODE_PROSE, "explicit_aggressive")
         skeleton = compressor._generate_skeleton("explicit_aggressive")
         total = skeleton.total_nodes
         anchors = _count_anchor_nodes(skeleton.skeleton_text)
-        # Aggressive: the doc floors to int(N*0.2) anchors (1 for a 5-6 node doc).
         assert anchors == max(1, int(total * 0.2)), (
             f"explicit 0.2 must remain the aggressive floored form; " f"got {anchors}/{total}"
         )
 
     def test_adapter_accepts_explicit_aggressive_ratio(self):
-        """CodeCompressionAdapter still accepts an explicit float ratio."""
         from src.code_compression_adapter import CodeCompressionAdapter
 
         adapter = CodeCompressionAdapter(skeleton_ratio=0.2)
@@ -127,11 +119,10 @@ class TestExplicitAggressiveModePreserved:
 
 
 class TestHiddenLineCarriesSummary:
-    """Hidden nodes render the already-computed summary (feature d)."""
+    """A hidden node is shown with its summary."""
 
     def test_hidden_line_includes_node_summary(self):
-        """A [HIDDEN] line surfaces a non-empty content summary, not just a pointer."""
-        # Aggressive ratio guarantees multiple HIDDEN nodes on a multi-node doc.
+        # With this ratio several nodes are hidden.
         compressor = SemanticCompressor(skeleton_ratio=0.2)
         compressor.ingest_file(_FIVE_NODE_PROSE, "hidden_summary_doc")
         skeleton = compressor._generate_skeleton("hidden_summary_doc")
@@ -153,7 +144,7 @@ class TestHiddenLineCarriesSummary:
         ), f"no hidden line contains a summary:\n{skeleton.skeleton_text}"
 
     def test_hidden_line_preserves_drilldown_pointer(self):
-        """The hidden line still references modulate_region for drill-down."""
+        """The skeleton names ``modulate_region``, which returns the text of a hidden node."""
         compressor = SemanticCompressor(skeleton_ratio=0.2)
         compressor.ingest_file(_FIVE_NODE_PROSE, "hidden_pointer_doc")
         skeleton = compressor._generate_skeleton("hidden_pointer_doc")
@@ -166,7 +157,7 @@ class TestHiddenLineCarriesSummary:
 
 
 class TestAdaptiveCurveHasNoCliff:
-    """The adaptive ratio decreases gradually with the size of the document."""
+    """The adaptive ratio decreases in steps as documents grow."""
 
     def test_curve_is_monotonically_non_increasing(self):
         """A larger document never keeps a higher share of its nodes."""

@@ -23,10 +23,6 @@ import re
 from dataclasses import dataclass, field
 from typing import FrozenSet, List, Optional
 
-# ---------------------------------------------------------------------------
-# Query classes
-# ---------------------------------------------------------------------------
-
 QUERY_CLASS_BARE_NUMERIC = "bare_numeric"
 QUERY_CLASS_IDENTIFIER = "identifier"
 QUERY_CLASS_QUOTED_PHRASE = "quoted_phrase"
@@ -46,9 +42,7 @@ ALL_QUERY_CLASSES = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Stopwords and word extraction for the overlap check of paraphrased queries
-# ---------------------------------------------------------------------------
+# Stopwords and word extraction for the overlap check of paraphrased queries.
 
 _STOPWORDS: FrozenSet[str] = frozenset(
     {
@@ -159,38 +153,32 @@ _STOPWORDS: FrozenSet[str] = frozenset(
 
 
 def content_words(text: str) -> FrozenSet[str]:
-    """Lowercase, punctuation-stripped, stopword-filtered token set."""
+    """Return the words of a text in lowercase, without punctuation and stopwords."""
     tokens = re.findall(r"[a-z0-9_]+", text.lower())
     return frozenset(t for t in tokens if t not in _STOPWORDS and len(t) > 1)
 
 
 def term_count(text: str, term: str) -> int:
-    """Number of occurrences of a term, ignoring case.
+    """Count the occurrences of a term, ignoring case.
 
-    The decoy section of a ``lexical_trap`` query contains the term more often than the section
-    with the answer.
+    The decoy section of a ``lexical_trap`` query contains the term more often than the section with
+    the answer.
     """
     return text.lower().count(term.lower())
 
 
-# ---------------------------------------------------------------------------
-# Fixture dataclasses
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class RetrievalQuery:
-    """One stratified query against a multi-node fixture."""
+    """A query of one class for a document with several nodes."""
 
     query_id: str
     query_class: str
     query_text: str
-    # Section marker(s) that hold the true answer. Exactly 1 for every
-    # class except QUERY_CLASS_MULTI_HOP, which names 2.
+    # Markers of the sections with the answer: two for QUERY_CLASS_MULTI_HOP, otherwise one.
     gold_markers: List[str]
     answer_spans: List[str]
     load_bearing_tokens: List[str] = field(default_factory=list)
-    # lexical_trap only: a term that is more frequent in the decoy section.
+    # Only for ``lexical_trap``: a term that is more frequent in the decoy section.
     trap_term: Optional[str] = None
     decoy_marker: Optional[str] = None
     note: str = ""
@@ -214,11 +202,11 @@ class RetrievalQuery:
 
 @dataclass(frozen=True)
 class MultiNodeFixture:
-    """A sealed, multi-section document + its stratified query set."""
+    """A document with several sections and its queries."""
 
     fixture_id: str
     doc_type: str  # "prose" | "code" | "config"
-    # marker -> text of the section without its heading, in document order
+    # Marker and text of each section without its heading, in document order.
     sections: "dict[str, str]"
     queries: List[RetrievalQuery]
 
@@ -228,7 +216,10 @@ class MultiNodeFixture:
 
     @property
     def source_text(self) -> str:
-        """The document, with a '## MARKER' heading per section, which gives one node each."""
+        """Return the document with a '## MARKER' heading for each section.
+
+        Each heading gives one node.
+        """
         return "\n\n".join(f"## {marker}\n\n{text}" for marker, text in self.sections.items())
 
     def section_text(self, marker: str) -> str:
@@ -362,10 +353,6 @@ ARCH_FIXTURE = MultiNodeFixture(
 )
 
 
-# ---------------------------------------------------------------------------
-# Document about code
-# ---------------------------------------------------------------------------
-
 _CODE_SECTIONS = {
     "ALPHA_AUTH_SECTION": (
         "def verify_api_key(key: str) -> bool: the function first checks that "
@@ -489,10 +476,6 @@ CODE_FIXTURE = MultiNodeFixture(
 )
 
 
-# ---------------------------------------------------------------------------
-# Configuration reference
-# ---------------------------------------------------------------------------
-
 _JSON_SECTIONS = {
     "ALPHA_SERVICE_SECTION": (
         'The default service block is { "service": "gotcontext-api", '
@@ -614,9 +597,7 @@ JSON_FIXTURE = MultiNodeFixture(
 )
 
 
-# ---------------------------------------------------------------------------
-# Prose documents whose sections cover distinct topics, with one query per class
-# ---------------------------------------------------------------------------
+# Prose documents whose sections cover distinct topics, with one query per class.
 
 _API_REF_SECTIONS = {
     "RATELIMIT_SECTION": (

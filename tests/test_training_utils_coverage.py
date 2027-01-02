@@ -6,6 +6,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from src.scar_compressor import SemanticAlignmentModule
 from src.training_utils import (
     AlignmentDataset,
     SCARTrainer,
@@ -29,20 +30,6 @@ class _TinyCompressor(nn.Module):
 
     def compute_preservation_loss(self, targets, reconstructed):
         return ((targets - reconstructed) ** 2).mean()
-
-
-class _TinyAlignment(nn.Module):
-    def __init__(self, dim: int = 8):
-        super().__init__()
-        self.proj = nn.Linear(dim, dim)
-
-    def forward(self, q, d, use_projection: bool = True):
-        if use_projection:
-            q = self.proj(q)
-            d = self.proj(d)
-        # per-sample distance for trainer's contrastive objective
-        loss = ((q - d) ** 2).mean(dim=1)
-        return loss, {"mean": loss.mean().item()}
 
 
 def _tiny_config(tmp_path: Path) -> TrainingConfig:
@@ -77,7 +64,7 @@ def test_dataset_contracts_and_synthetic_data_shapes():
     assert ev.shape == (4, 8)
 
 
-def test_trainer_compressor_train_eval_checkpoint(tmp_path: Path, monkeypatch):
+def test_trainer_compressor_train_eval_checkpoint(tmp_path: Path):
     np.random.seed(42)
     torch.manual_seed(42)
     config = _tiny_config(tmp_path)
@@ -94,14 +81,12 @@ def test_trainer_compressor_train_eval_checkpoint(tmp_path: Path, monkeypatch):
     trainer.save_checkpoint(str(ckpt))
     assert ckpt.exists()
 
-    real_torch_load = torch.load
-    monkeypatch.setattr(
-        "src.training_utils.torch.load",
-        lambda *args, **kwargs: real_torch_load(*args, **{**kwargs, "weights_only": False}),
-    )
-    trainer.load_checkpoint(str(ckpt))
-    assert trainer.global_step > 0
-    assert trainer.current_epoch == 0
+    restored = SCARTrainer(model=_TinyCompressor(dim=8), config=config, model_type="compressor")
+    restored.load_checkpoint(str(ckpt))
+    assert restored.global_step == trainer.global_step > 0
+    assert restored.best_loss == trainer.best_loss
+    for name, weights in trainer.model.state_dict().items():
+        assert torch.equal(restored.model.state_dict()[name], weights), name
 
 
 def test_trainer_alignment_train_eval(tmp_path: Path):
@@ -110,7 +95,7 @@ def test_trainer_alignment_train_eval(tmp_path: Path):
     config = _tiny_config(tmp_path)
     config.scheduler_type = "cosine"
 
-    model = _TinyAlignment(dim=8)
+    model = SemanticAlignmentModule(embedding_dim=8)
     trainer = SCARTrainer(model=model, config=config, model_type="alignment")
 
     q = np.random.randn(8, 8).astype(np.float32)

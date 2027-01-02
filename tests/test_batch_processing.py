@@ -3,6 +3,10 @@
 They cover progress, retries, limited concurrency and errors of single documents.
 """
 
+import asyncio
+from collections import Counter
+from unittest.mock import Mock
+
 import pytest
 from src.batch_manager import (
     BatchCompressionManager,
@@ -13,20 +17,14 @@ from src.batch_manager import (
 from src.semantic_compressor import SemanticCompressor
 from src.handlers import compression_handlers
 
-# ===========================
-# Fixtures
-# ===========================
-
 
 @pytest.fixture
 def compressor():
-    """Create a SemanticCompressor instance for testing."""
     return SemanticCompressor()
 
 
 @pytest.fixture
 def sample_documents():
-    """Create sample documents for batch testing."""
     return [
         BatchDocument(
             file_id="doc1",
@@ -48,7 +46,6 @@ def sample_documents():
 
 @pytest.fixture
 def handler_context(compressor):
-    """Create a handler context for MCP tool testing."""
     from src.resource_manager import ResourceManager
     from src.file_sync_manager import FileSyncManager
     from src.version_manager import VersionManager
@@ -66,27 +63,17 @@ def handler_context(compressor):
     }
 
 
-# ===========================
-# Basic Batch Ingestion Tests
-# ===========================
-
-
 class TestBasicBatchIngestion:
-    """Test basic batch ingestion functionality."""
-
     @pytest.mark.asyncio
     async def test_batch_ingest_three_documents(self, compressor, sample_documents):
-        """Test basic batch ingestion with 3 documents."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         results = await manager.compress_batch(sample_documents)
 
-        # Verify all documents succeeded
         assert len(results) == 3
         assert all(r.success for r in results)
         assert all(r.result is not None for r in results)
 
-        # Verify results have expected attributes
         for result in results:
             assert result.file_id in ["doc1", "doc2", "doc3"]
             assert result.processing_time > 0
@@ -94,7 +81,6 @@ class TestBasicBatchIngestion:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_empty_list(self, compressor):
-        """Test batch ingestion with empty document list."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         results = await manager.compress_batch([])
@@ -103,7 +89,6 @@ class TestBasicBatchIngestion:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_single_document(self, compressor):
-        """Test batch ingestion with a single document."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         documents = [
@@ -121,22 +106,13 @@ class TestBasicBatchIngestion:
         assert results[0].file_id == "single_doc"
 
 
-# ===========================
-# Concurrent Operations Tests
-# ===========================
-
-
 class TestConcurrentOperations:
-    """Test concurrent batch processing behavior."""
-
     @pytest.mark.asyncio
     async def test_concurrent_batch_execution(self, compressor):
-        """Test that documents are processed concurrently."""
         import time
 
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
-        # Create 10 documents
         documents = [
             BatchDocument(
                 file_id=f"doc_{i}",
@@ -150,30 +126,34 @@ class TestConcurrentOperations:
         results = await manager.compress_batch(documents)
         elapsed = time.time() - start_time
 
-        # Verify all succeeded
         assert len(results) == 10
         assert all(r.success for r in results)
 
-        # Concurrent execution should be faster than sequential
-        # (Though exact speedup depends on CPU and async scheduler)
-        assert elapsed < 30.0  # Should complete in reasonable time
+        assert elapsed < 30.0
 
     @pytest.mark.asyncio
-    async def test_max_concurrent_respected(self, compressor):
-        """Test that max_concurrent limit is respected."""
-        # Test with max_concurrent=1 (sequential)
-        manager_sequential = BatchCompressionManager(compressor, max_concurrent=1)
+    async def test_max_concurrent_respected(self):
+        """No more than max_concurrent documents are ingested at the same time."""
+        running, peak = 0, 0
 
-        documents = [BatchDocument(f"doc_{i}", f"Test document {i}.", {}) for i in range(3)]
+        async def ingest(*args, **kwargs):
+            nonlocal running, peak
+            running += 1
+            peak = max(peak, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+            return Mock(compression_ratio=2.0, total_nodes=1)
 
-        results = await manager_sequential.compress_batch(documents)
+        manager = BatchCompressionManager(Mock(ingest_file_async=ingest), max_concurrent=2)
+        documents = [BatchDocument(f"doc_{i}", f"Test document {i}.", {}) for i in range(6)]
 
-        assert len(results) == 3
-        assert all(r.success for r in results)
+        results = await manager.compress_batch(documents)
+
+        assert peak == 2
+        assert [r.success for r in results] == [True] * 6
 
     @pytest.mark.asyncio
     async def test_max_concurrent_8(self, compressor):
-        """Test batch processing with maximum concurrency (8)."""
         manager = BatchCompressionManager(compressor, max_concurrent=8)
 
         documents = [BatchDocument(f"doc_{i}", f"High concurrency test {i}.", {}) for i in range(8)]
@@ -184,24 +164,16 @@ class TestConcurrentOperations:
         assert all(r.success for r in results)
 
 
-# ===========================
-# Error Isolation Tests
-# ===========================
-
-
 class TestErrorIsolation:
-    """Test error isolation in batch processing."""
-
     @pytest.mark.asyncio
     async def test_mixed_success_failure(self, compressor):
-        """Test that failures don't block successful ingestions."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         documents = [
             BatchDocument("doc1", "Valid document 1", {}),
-            BatchDocument("doc2", "", {}),  # Invalid: empty text
+            BatchDocument("doc2", "", {}),
             BatchDocument("doc3", "Valid document 2", {}),
-            BatchDocument("doc4", "x", {}),  # Valid: single character accepted
+            BatchDocument("doc4", "x", {}),
             BatchDocument("doc5", "Valid document 3", {}),
         ]
 
@@ -209,25 +181,22 @@ class TestErrorIsolation:
 
         assert len(results) == 5
 
-        # Verify successful documents
         successful = [r for r in results if r.success]
         assert len(successful) == 4
         assert {r.file_id for r in successful} == {"doc1", "doc3", "doc4", "doc5"}
 
-        # Verify failed documents
         failed = [r for r in results if not r.success]
         assert len(failed) == 1
         assert all(r.error is not None for r in failed)
 
     @pytest.mark.asyncio
     async def test_all_failures(self, compressor):
-        """Test batch where all documents fail."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         documents = [
-            BatchDocument("doc1", "", {}),  # Empty
-            BatchDocument("doc2", "  ", {}),  # Whitespace
-            BatchDocument("doc3", "   ", {}),  # Whitespace
+            BatchDocument("doc1", "", {}),
+            BatchDocument("doc2", "  ", {}),
+            BatchDocument("doc3", "   ", {}),
         ]
 
         results = await manager.compress_batch(documents)
@@ -237,17 +206,9 @@ class TestErrorIsolation:
         assert all(r.error is not None for r in results)
 
 
-# ===========================
-# Progress Tracking Tests
-# ===========================
-
-
 class TestProgressTracking:
-    """Test progress tracking functionality."""
-
     @pytest.mark.asyncio
     async def test_progress_tracker_updates(self, compressor):
-        """Test that progress tracker updates correctly."""
         progress_updates = []
 
         def on_progress(progress):
@@ -259,28 +220,22 @@ class TestProgressTracking:
 
         results = await manager.compress_batch(documents, on_progress=on_progress)
 
-        # Verify progress updates
         assert len(progress_updates) == 5
         assert progress_updates == [1, 2, 3, 4, 5]
 
-        # Verify results
         assert len(results) == 5
 
     @pytest.mark.asyncio
     async def test_progress_percentage_calculation(self, compressor):
-        """Test progress percentage calculation."""
         tracker = BatchProgressTracker(total=10)
 
-        # Initial state
         assert tracker.progress.progress_percentage == 0.0
 
-        # After 5 completions
         for _ in range(5):
             tracker.update(success=True)
 
         assert tracker.progress.progress_percentage == 50.0
 
-        # After all completions
         for _ in range(5):
             tracker.update(success=True)
 
@@ -288,10 +243,8 @@ class TestProgressTracking:
 
     @pytest.mark.asyncio
     async def test_success_rate_calculation(self, compressor):
-        """Test success rate calculation."""
         tracker = BatchProgressTracker(total=10)
 
-        # 7 successes, 3 failures
         for _ in range(7):
             tracker.update(success=True)
         for _ in range(3):
@@ -300,44 +253,36 @@ class TestProgressTracking:
         assert tracker.progress.success_rate == 70.0
 
 
-# ===========================
-# Retry Functionality Tests
-# ===========================
-
-
 class TestRetryFunctionality:
-    """Test batch retry functionality."""
-
     @pytest.mark.asyncio
-    async def test_retry_on_failure(self, compressor):
-        """Test that failed documents are retried."""
-        manager = BatchCompressionManager(compressor, max_concurrent=4)
+    async def test_retry_on_failure(self):
+        """A document that fails once succeeds on the retry, one that always fails is returned."""
+        attempts = Counter()
 
-        # Mix of valid and invalid documents
-        documents = [
-            BatchDocument("doc1", "Valid document 1", {}),
-            BatchDocument("doc2", "", {}),  # Will fail
-        ]
+        async def ingest(*args, **kwargs):
+            file_id = kwargs.get("file_id", args[1] if len(args) > 1 else None)
+            attempts[file_id] += 1
+            if file_id == "broken" or (file_id == "flaky" and attempts[file_id] == 1):
+                raise RuntimeError("temporary error")
+            return Mock(compression_ratio=2.0, total_nodes=1)
 
-        results, failed_docs = await manager.compress_batch_with_retry(documents, max_retries=2)
+        manager = BatchCompressionManager(Mock(ingest_file_async=ingest), max_concurrent=4)
+        documents = [BatchDocument(name, "Text", {}) for name in ("good", "flaky", "broken")]
 
-        # doc1 should succeed, doc2 should fail even after retries
-        assert len(results) == 2
-        assert len(failed_docs) == 1
-        assert failed_docs[0].file_id == "doc2"
+        results, failed = await manager.compress_batch_with_retry(documents, max_retries=2)
 
-
-# ===========================
-# Utility Function Tests
-# ===========================
+        assert attempts == {"good": 1, "flaky": 2, "broken": 3}
+        assert {r.file_id: r.success for r in results} == {
+            "good": True,
+            "flaky": True,
+            "broken": False,
+        }
+        assert [doc.file_id for doc in failed] == ["broken"]
 
 
 class TestUtilityFunctions:
-    """Test batch processing utility functions."""
-
     @pytest.mark.asyncio
     async def test_batch_ingest_from_dict(self, compressor):
-        """Test batch_ingest_from_dict utility function."""
         documents_dict = {
             "doc1": "Quantum entanglement enables quantum communication.",
             "doc2": "Deep learning uses neural networks with multiple layers.",
@@ -352,7 +297,6 @@ class TestUtilityFunctions:
 
     @pytest.mark.asyncio
     async def test_batch_ingest_with_metadata(self, compressor):
-        """Test batch_ingest_from_dict with metadata."""
         documents_dict = {"doc1": "Test content"}
         metadata_dict = {"doc1": {"author": "Alice", "date": "2025-01-01"}}
 
@@ -362,17 +306,9 @@ class TestUtilityFunctions:
         assert results[0].success
 
 
-# ===========================
-# MCP Tool Integration Tests
-# ===========================
-
-
 class TestMCPToolIntegration:
-    """Test batch_ingest_documents MCP tool."""
-
     @pytest.mark.asyncio
     async def test_handle_batch_ingest_success(self, handler_context):
-        """Test handle_batch_ingest with valid documents."""
         args = {
             "documents": [
                 {"file_id": "doc1", "text": "Quantum physics document", "metadata": {}},
@@ -383,7 +319,6 @@ class TestMCPToolIntegration:
 
         result = await compression_handlers.handle_batch_ingest(handler_context, args)
 
-        # Verify JSON response
         import json
 
         response = json.loads(result)
@@ -393,9 +328,8 @@ class TestMCPToolIntegration:
 
     @pytest.mark.asyncio
     async def test_handle_batch_ingest_validation_error(self, handler_context):
-        """Test handle_batch_ingest with invalid arguments."""
         args = {
-            "documents": [],  # Empty list
+            "documents": [],
         }
 
         with pytest.raises(Exception) as exc_info:
@@ -405,10 +339,9 @@ class TestMCPToolIntegration:
 
     @pytest.mark.asyncio
     async def test_handle_batch_ingest_max_concurrent_validation(self, handler_context):
-        """Test max_concurrent validation."""
         args = {
             "documents": [{"file_id": "doc1", "text": "Test"}],
-            "max_concurrent": 10,  # Invalid: max is 8
+            "max_concurrent": 10,  # The maximum is 8.
         }
 
         with pytest.raises(ValueError) as exc_info:
@@ -418,11 +351,10 @@ class TestMCPToolIntegration:
 
     @pytest.mark.asyncio
     async def test_handle_batch_ingest_with_failures(self, handler_context):
-        """Test handle_batch_ingest with some failures."""
         args = {
             "documents": [
                 {"file_id": "doc1", "text": "Valid document"},
-                {"file_id": "doc2", "text": ""},  # Empty text - will fail
+                {"file_id": "doc2", "text": ""},
             ]
         }
 
@@ -456,17 +388,10 @@ class TestMCPToolIntegration:
         assert response["failed_file_ids"] == ["empty.py"]
 
 
-# ===========================
-# Performance Tests
-# ===========================
-
-
 class TestPerformanceCharacteristics:
-    """Test performance characteristics of batch processing."""
-
     @pytest.mark.asyncio
     async def test_batch_faster_than_sequential(self, compressor):
-        """Test that batch processing overlaps work rather than fully serializing."""
+        """The elapsed time is below the sum of the times of the documents, so the work overlaps."""
         import time
 
         documents = [
@@ -489,7 +414,6 @@ class TestPerformanceCharacteristics:
 
     @pytest.mark.asyncio
     async def test_processing_time_tracking(self, compressor):
-        """Test that processing times are tracked correctly."""
         manager = BatchCompressionManager(compressor, max_concurrent=4)
 
         documents = [BatchDocument("doc1", "Test document for timing.", {})]
@@ -498,4 +422,4 @@ class TestPerformanceCharacteristics:
 
         assert len(results) == 1
         assert results[0].processing_time > 0
-        assert results[0].processing_time < 10.0  # Should be reasonable
+        assert results[0].processing_time < 10.0

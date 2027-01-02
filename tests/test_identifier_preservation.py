@@ -23,7 +23,7 @@ class TestExtractCriticalIdentifiers:
             f"UPSTASH_REDIS_REST_URL not set"
         )
         toks = extract_critical_identifiers(text)
-        assert "src/api/auth.py:88" not in toks  # not that shape; the path+line pattern differs
+        assert "src/api/auth.py:88" not in toks  # the text has no "path:line" form
         assert "ECONNREFUSED" in toks
         assert _UUID in toks
         assert "UPSTASH_REDIS_REST_URL" in toks
@@ -43,19 +43,16 @@ class TestExtractCriticalIdentifiers:
             "engine v1.58.7 processed 42 rows in 3.14s, plain $1234.50, id 12."
         )
         toks = extract_critical_identifiers(text)
-        # Notable numerics preserved verbatim:
         assert "$1,234.50" in toks
         assert "-0.001%" in toks
         assert "1e-07" in toks
         assert "1.58.7" in toks
         assert "3.14" in toks
-        assert "$1234.50" in toks  # non-comma currency (the \d{1,3}-cap bug guard)
-        # Bare integers are not preserved.
+        assert "$1234.50" in toks  # an amount without thousands separators
         assert "42" not in toks
         assert "12" not in toks
 
     def test_currency_extracted_byte_identical(self):
-        """A currency figure survives byte-identical (no reformatting/splitting)."""
         toks = extract_critical_identifiers("Total: $12,345,678.90 refunded.")
         assert "$12,345,678.90" in toks
 
@@ -75,7 +72,7 @@ class TestApplyIdentifierGuard:
 
 class TestInterceptorIdentifierPreservation:
     def _blob(self) -> str:
-        # >100 chars, verbose + compressible, with a critical UUID + error code.
+        # More than 100 characters, with a UUID and an error code.
         return (
             "The background worker attempted to reconnect to the upstream cache "
             "service several times but the connection was refused every time. "
@@ -93,11 +90,9 @@ class TestInterceptorIdentifierPreservation:
     def test_preserve_false_never_adds_guard_footer(self):
         interceptor = ResponseInterceptor(preserve_identifiers=False)
         compressed, _stats = interceptor.intercept_text(self._blob())
-        # Backward-compat: the guard did not run, so no preservation footer.
         assert "[preserved identifiers:" not in compressed
 
     def test_default_is_preserve_false(self):
-        # Constructor default must stay off for backward compat.
         interceptor = ResponseInterceptor()
         compressed, _stats = interceptor.intercept_text(self._blob())
         assert "[preserved identifiers:" not in compressed
@@ -107,19 +102,19 @@ class TestBounds:
     """Limits on matching time and on the size of the footer."""
 
     def test_extract_bounded_on_pathological_slashy_input(self):
-        # A ~2 MB slash-heavy blob must return quickly (bounded scan window +
-        # segment-capped regex), not hang the engine on catastrophic backtracking.
+        # The scan window and the length of path segments are limited, so 2 MB of slashes cause no
+        # catastrophic backtracking.
         blob = ("a/" * 1_000_000) + "x"
-        toks = extract_critical_identifiers(blob)  # must return, not hang
+        toks = extract_critical_identifiers(blob)
         assert isinstance(toks, list)
 
     def test_numeric_pattern_bounded_on_pathological_digit_comma_blob(self):
         """A long run of digits and commas is matched in linear time."""
         import time as _time
 
-        blob = ("1," * 50_000) + "x"  # ~100k chars, no decimal anywhere
+        blob = ("1," * 50_000) + "x"  # about 100,000 characters without a decimal point
         t0 = _time.perf_counter()
-        toks = extract_critical_identifiers(blob)  # must return, not hang
+        toks = extract_critical_identifiers(blob)
         elapsed = _time.perf_counter() - t0
         assert isinstance(toks, list)
         assert elapsed < 2.0, f"numeric pattern backtracked catastrophically ({elapsed:.2f}s)"
@@ -132,7 +127,7 @@ class TestBounds:
     def test_guard_footer_is_byte_capped(self):
         long_tokens = ["TOKEN" + "x" * 200 + str(i) for i in range(200)]
         final, reinjected = apply_identifier_guard("c", long_tokens)
-        # Footer bounded well under a multi-MB blowup; count cap not reached.
+        # The limit on characters applies before the limit on items.
         assert len(final) < 6000
         assert len(reinjected) < 200
 
@@ -152,10 +147,8 @@ class TestIdentifierClassesShareTheFooter:
         assert tokens.index("1.58.7") < tokens.index("wordAlpha")
 
     def test_numeric_literal_survives_reinject_cap_despite_many_symbol_matches(self):
-        # 205 distinct generic "symbol"-shaped words + one dotted-version
-        # numeric literal. All are absent from the (empty-ish) compressed
-        # output, so every extracted token is "missing" and competes for
-        # the same _MAX_REINJECT=200 / _MAX_FOOTER_CHARS=4000 budget.
+        # The 205 words and the version number are missing from the compressed text, so they compete
+        # for the 200 items of the footer.
         words = " ".join(f"word{i}" for i in range(205))
         text = f"engine v1.58.7 processed the following symbols: {words}"
 
@@ -169,9 +162,8 @@ class TestIdentifierClassesShareTheFooter:
         assert "1.58.7" in reinjected
 
     def test_symbol_survives_reinject_cap_despite_many_numeric_literals(self):
-        """A symbol is kept although the document contains many numeric literals."""
-        # 205 distinct currency-shaped numeric literals + one meaningful
-        # symbol that appears exactly once, at the front of the text.
+        # The 205 amounts and the symbol are missing from the compressed text, so they compete for
+        # the 200 items of the footer.
         amounts = " ".join(f"${1000 + i}.50" for i in range(205))
         text = f"processedTransactionBatch handled the following amounts: {amounts}"
 
@@ -186,16 +178,13 @@ class TestIdentifierClassesShareTheFooter:
 
     def test_round_robin_interleaves_across_pattern_classes(self):
         """A class with few matches comes early in the order of extraction."""
-        # 1 uuid + 300 generic words -- the uuid must appear near the
-        # front of the returned list, not after all 300 words.
         words = " ".join(f"word{i}" for i in range(300))
         uuid = "550e8400-e29b-41d4-a716-446655440000"
         text = f"{words} request_id={uuid}"
 
         tokens = extract_critical_identifiers(text)
         assert uuid in tokens
-        # Round-robin places the single uuid within the first ~10 tokens
-        # (one per pattern class per round), never buried after 300 words.
+        # Each round takes one match of every class, so the UUID is among the first tokens.
         assert (
             tokens.index(uuid) < 10
         ), f"the uuid is at index {tokens.index(uuid)} and should come earlier"

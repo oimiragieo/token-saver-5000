@@ -1,4 +1,4 @@
-"""Tests for managed connector feed handlers."""
+"""Tests for the handlers of connector feeds."""
 
 import asyncio
 import json
@@ -97,7 +97,7 @@ async def test_sync_connector_feed_reservation_lifecycle(connector_context, fail
         },
     )
 
-    # Success path commits reservation
+    # A successful sync commits the reservation.
     synced = json.loads(
         await handle_sync_connector_feed(
             connector_context, {"name": "res-feed", "workspace_id": "acme"}
@@ -108,7 +108,7 @@ async def test_sync_connector_feed_reservation_lifecycle(connector_context, fail
     connector_context["resource_manager"].commit_document_async.assert_called_once()
     connector_context["resource_manager"].release_document_async.assert_not_called()
 
-    # Failure path releases reservation
+    # A failed sync releases the reservation.
     connector_context["resource_manager"].reserve_document_async.reset_mock()
     connector_context["resource_manager"].commit_document_async.reset_mock()
     connector_context["resource_manager"].release_document_async.reset_mock()

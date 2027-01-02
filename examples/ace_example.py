@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Playbooks that change with task outcomes.
+"""Playbooks that change with task outcomes.
 
 ``ACEFramework`` implements the generate, reflect and curate steps of Agentic Context
 Engineering (arXiv:2510.04618). The example:

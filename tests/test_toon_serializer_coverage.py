@@ -40,7 +40,7 @@ def test_serialize_domain_helpers_and_stats():
         }
     ]
     inv = serializer.serialize_document_inventory(docs)
-    assert "documents" not in inv  # inventory reuses search format
+    assert "documents" not in inv  # The inventory uses the format of search results.
     assert "results[1]" in inv
 
     afm = serializer.serialize_afm_context(

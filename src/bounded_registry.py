@@ -1,3 +1,5 @@
+"""Dictionary with a maximum number of entries."""
+
 from __future__ import annotations
 from collections import OrderedDict
 from src.structured_logging import get_logger

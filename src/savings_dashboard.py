@@ -1,10 +1,8 @@
-"""Cross-session savings dashboard for gotcontext.ai.
+"""Report of the tokens that compression saved in all sessions.
 
-Aggregates savings data from all SessionJournal SQLite files to produce
-cumulative reports: daily/weekly trends, per-tool breakdowns, cost estimates,
-and export in JSON/CSV formats.
-
-Entry point: ``token-saver-stats`` CLI command.
+The command ``gotcontext-stats``, also installed as ``token-saver-stats``, reads the journals of
+``SessionJournal``. It shows totals, values per day and per tool, and estimated costs, and can write
+JSON and CSV.
 """
 
 from __future__ import annotations
@@ -31,7 +29,7 @@ _SECONDS_PER_DAY = 86_400
 
 @dataclass
 class AggregatedReport:
-    """Cross-session aggregated savings report."""
+    """Totals of the savings in all sessions."""
 
     total_sessions: int = 0
     total_events: int = 0
@@ -51,7 +49,7 @@ class AggregatedReport:
 
 
 class SavingsDashboard:
-    """Reads all session journals and aggregates savings metrics."""
+    """Calculate savings from the journals of all sessions."""
 
     def __init__(
         self,
@@ -62,7 +60,7 @@ class SavingsDashboard:
         self._model = model
 
     def _iter_session_dbs(self) -> list[Path]:
-        """Find all session .db files."""
+        """Return the journal databases in the storage directory."""
         if not self._storage_dir.exists():
             return []
         return sorted(self._storage_dir.glob("*.db"))
@@ -93,7 +91,7 @@ class SavingsDashboard:
         if not isinstance(tool, str) or not math.isfinite(dollars):
             raise ValueError("Invalid journal values")
 
-        # Validate the date before modifying any totals.
+        # An invalid timestamp must raise an error before any total changes.
         day = time.strftime("%Y-%m-%d", time.localtime(ts))
         report.total_events += 1
         report.total_original_tokens += orig
@@ -113,10 +111,14 @@ class SavingsDashboard:
             group["dollars_saved"] = round(group["dollars_saved"] + dollars, 6)
 
     def aggregate(self, days: int | None = None) -> AggregatedReport:
-        """Aggregate savings across all sessions.
+        """Return the totals of all sessions.
+
+        Journals that cannot be read and invalid events are counted in ``unreadable_sessions`` and
+        ``skipped_events``.
 
         Args:
-            days: If set, only include events from the last N days.
+            days: Include only the events of this number of days before now. ``total_sessions``
+                always counts all journals.
         """
         report = AggregatedReport(model=self._model)
         cutoff = (time.time() - days * _SECONDS_PER_DAY) if days else 0.0
@@ -161,9 +163,9 @@ class SavingsDashboard:
 
 
 def format_summary(report: AggregatedReport) -> str:
-    """Human-readable summary."""
+    """Return the totals as text."""
     lines = [
-        "Token Saver — Savings Summary",
+        "Token Saver savings summary",
         "=" * 40,
         f"Sessions:      {report.total_sessions}",
         f"Operations:    {report.total_events:,}",
@@ -176,7 +178,7 @@ def format_summary(report: AggregatedReport) -> str:
     if report.first_event_time:
         first = time.strftime("%Y-%m-%d %H:%M", time.localtime(report.first_event_time))
         last = time.strftime("%Y-%m-%d %H:%M", time.localtime(report.last_event_time or 0))
-        lines.append(f"Period:        {first} → {last}")
+        lines.append(f"Period:        {first} to {last}")
 
     projection = project_month(
         report.total_dollars_saved, report.first_event_time, report.last_event_time
@@ -188,7 +190,7 @@ def format_summary(report: AggregatedReport) -> str:
 
 
 def format_daily(report: AggregatedReport) -> str:
-    """Day-by-day breakdown."""
+    """Return a text table with one row per day."""
     if not report.by_day:
         return "No daily data available."
     lines = ["Date         | Ops   | Tokens Saved | $ Saved", "-" * 50]
@@ -201,7 +203,7 @@ def format_daily(report: AggregatedReport) -> str:
 
 
 def format_by_tool(report: AggregatedReport) -> str:
-    """Per-tool breakdown."""
+    """Return a text table with one row per tool, largest savings first."""
     if not report.by_tool:
         return "No per-tool data available."
     lines = ["Tool                      | Ops   | Tokens Saved | $ Saved", "-" * 60]
@@ -214,7 +216,7 @@ def format_by_tool(report: AggregatedReport) -> str:
 
 
 def format_cost(report: AggregatedReport) -> str:
-    """Cost savings with model pricing."""
+    """Return the cost of the input tokens with and without compression as text."""
     rates = get_model_rates(report.model)
     lines = [
         f"Model: {report.model}",
@@ -232,7 +234,7 @@ def format_cost(report: AggregatedReport) -> str:
 
 
 def report_to_dict(report: AggregatedReport) -> dict[str, Any]:
-    """Convert report to a JSON-serializable dict."""
+    """Return the report as a dictionary for JSON output."""
     return {
         "total_sessions": report.total_sessions,
         "unreadable_sessions": report.unreadable_sessions,
@@ -253,7 +255,7 @@ def report_to_dict(report: AggregatedReport) -> dict[str, Any]:
 
 
 def report_to_csv(report: AggregatedReport) -> str:
-    """Export daily data as CSV."""
+    """Return the values per day as CSV."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["date", "operations", "tokens_saved", "dollars_saved"])
@@ -265,36 +267,40 @@ def report_to_csv(report: AggregatedReport) -> str:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Token Saver savings dashboard — view cross-session metrics."
+        description="Show the tokens and costs that Token Saver saved in all sessions."
     )
-    parser.add_argument("--daily", action="store_true", help="Day-by-day breakdown")
-    parser.add_argument("--weekly", action="store_true", help="Last 7 days only")
-    parser.add_argument("--by-tool", action="store_true", help="Per-tool breakdown")
-    parser.add_argument("--cost", action="store_true", help="Cost savings with model pricing")
-    parser.add_argument("--json", action="store_true", help="Machine-readable JSON output")
-    parser.add_argument("--csv", action="store_true", help="CSV export (daily data)")
+    parser.add_argument("--daily", action="store_true", help="Add a table with the values per day")
+    parser.add_argument("--weekly", action="store_true", help="Include only the last 7 days")
+    parser.add_argument(
+        "--by-tool", action="store_true", help="Add a table with the values per tool"
+    )
+    parser.add_argument(
+        "--cost", action="store_true", help="Add the cost with and without compression"
+    )
+    parser.add_argument("--json", action="store_true", help="Write the report as JSON")
+    parser.add_argument("--csv", action="store_true", help="Write the values per day as CSV")
     parser.add_argument(
         "--model",
         default="claude-sonnet-4-6",
-        help="Model for cost calculations (default: claude-sonnet-4-6)",
+        help="Model whose input price is used (default: claude-sonnet-4-6)",
     )
     parser.add_argument(
         "--days",
         type=int,
         default=None,
-        help="Only include events from the last N days",
+        help="Include only the last N days. --weekly overrides this value",
     )
     parser.add_argument(
         "--storage-dir",
         type=Path,
         default=None,
-        help="Override session journal storage directory",
+        help="Directory of the session journals (default: sessions in the data directory)",
     )
     return parser
 
 
 def main() -> None:
-    """Entry point for token-saver-stats CLI."""
+    """Run the ``gotcontext-stats`` command."""
     args = build_arg_parser().parse_args()
     dashboard = SavingsDashboard(storage_dir=args.storage_dir, model=args.model)
     days = args.days

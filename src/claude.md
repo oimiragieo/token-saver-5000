@@ -14,7 +14,7 @@ _No top-level classes or functions._
 
 #### `__main__.py`
 
-Allow running as `python -m src`.
+Run the MCP server with ``python -m src``.
 
 _No top-level classes or functions._
 
@@ -94,7 +94,7 @@ Adaptive focus memory (AFM) for dialogues.
 
 #### `atomic_io.py`
 
-Crash-safe replacement of state files.
+Replace files without leaving partial content after a failure.
 
 | Kind | Name |
 |------|------|
@@ -127,7 +127,7 @@ Ingest several documents at the same time.
 
 #### `bearer_auth.py`
 
-Checking a shared bearer token on HTTP requests.
+Check of the shared bearer token in HTTP requests.
 
 | Kind | Name |
 |------|------|
@@ -135,7 +135,7 @@ Checking a shared bearer token on HTTP requests.
 
 #### `benchmark_guard.py`
 
-Benchmark regression guard utilities.
+Compare benchmark reports with the stored limits.
 
 | Kind | Name |
 |------|------|
@@ -160,7 +160,9 @@ Measure the compression of fixed test documents and write a JSON report.
 | `def` | `_f1` |
 | `def` | `_quality_overlap_metrics` |
 | `def` | `run_benchmark_cases_detailed` |
+| `def` | `_mean` |
 | `def` | `run_benchmark_cases` |
+| `def` | `summarize_details` |
 | `def` | `filter_cases` |
 | `def` | `summary_to_dict` |
 | `def` | `write_summary` |
@@ -168,7 +170,7 @@ Measure the compression of fixed test documents and write a JSON report.
 
 #### `blind_spot_detector.py`
 
-Detection of relevant passages that an AI response did not take into account.
+Find relevant passages that an AI response did not take into account.
 
 | Kind | Name |
 |------|------|
@@ -193,7 +195,7 @@ BM25 keyword scores, and the test for queries that benefit from them.
 
 #### `bounded_registry.py`
 
-(No module docstring.)
+Dictionary with a maximum number of entries.
 
 | Kind | Name |
 |------|------|
@@ -212,7 +214,7 @@ Compare the token usage with limits for the session, the day and the month.
 
 #### `bundle_distiller.py`
 
-Creation of handoff bundles, which pass the compressed state of a document to another agent.
+Create handoff bundles, which pass the compressed state of a document to another agent.
 
 | Kind | Name |
 |------|------|
@@ -233,7 +235,7 @@ Advice on prompt caching for a combination of model and client.
 
 #### `cache_diagnostics.py`
 
-Root-cause diagnostics for prompt cache misses.
+Find the cause of a prompt cache miss by comparing the expected prefix with the sent prefix.
 
 | Kind | Name |
 |------|------|
@@ -257,6 +259,7 @@ Calculate the cost of prompts with the prices that providers charge for prompt c
 | Kind | Name |
 |------|------|
 | `class` | `ProviderCacheProfile` |
+| `def` | `_profile_for_model` |
 | `def` | `get_provider_cache_profile` |
 | `class` | `ExplainAnalyzeTrace` |
 | `def` | `_get_encoder` |
@@ -269,12 +272,14 @@ Calculate the cost of prompts with the prices that providers charge for prompt c
 
 #### `cache_strategy_advisor.py`
 
-Provider-aware cache strategy advisor.
+Advice on prompt caching for the provider of a model.
 
 | Kind | Name |
 |------|------|
 | `class` | `CacheStrategy` |
+| `def` | `_gemini_caches_automatically` |
 | `def` | `advise_cache_strategy` |
+| `def` | `_provider_strategy` |
 
 #### `cli_generic_cleanup.py`
 
@@ -322,7 +327,7 @@ Compression settings that depend on the context window of a model.
 
 #### `code_budget_knapsack.py`
 
-LongCodeZip two-stage adaptive code compression via exact 0/1 knapsack.
+Select the parts of a source file that are worth the most within a token budget.
 
 | Kind | Name |
 |------|------|
@@ -337,6 +342,9 @@ LongCodeZip two-stage adaptive code compression via exact 0/1 knapsack.
 | `def` | `_slice_lines` |
 | `def` | `_collect_block` |
 | `def` | `_finalize_blocks` |
+| `def` | `_first_line` |
+| `def` | `_collect_signature` |
+| `def` | `_shares_line_with_signature` |
 | `def` | `_partition_function` |
 | `def` | `partition_ast_blocks` |
 | `def` | `compress_code_with_knapsack` |
@@ -347,6 +355,7 @@ Common interface of the text compressor and the code compressor.
 
 | Kind | Name |
 |------|------|
+| `def` | `_excerpt` |
 | `class` | `AdapterNode` |
 | `class` | `CodeCompressionAdapter` |
 
@@ -367,7 +376,7 @@ Semantic compression of source code.
 
 #### `code_flow_graph.py`
 
-FlowPlan per-function CFG/DFG summary and delta verifier.
+Summarize the control flow and data flow of Python functions, and compare two versions of code.
 
 | Kind | Name |
 |------|------|
@@ -419,7 +428,7 @@ Named compression settings for common tasks.
 
 #### `compression_profiles.py`
 
-Named compression profile presets for Semantic Modulator.
+Named compression profiles.
 
 | Kind | Name |
 |------|------|
@@ -472,7 +481,7 @@ Check the input and output of a compression against a contract.
 
 #### `connector_registry.py`
 
-Registry for managed connector feeds and available connector types.
+Registry of connector types and of the feeds that use them.
 
 | Kind | Name |
 |------|------|
@@ -492,7 +501,7 @@ Default values and limits. Many can be changed with environment variables.
 
 #### `context_advisor.py`
 
-Recommend a model and documents to remove, based on the token count of all documents.
+Recommend models, documents to remove and a strategy from the token counts of all documents.
 
 | Kind | Name |
 |------|------|
@@ -500,7 +509,7 @@ Recommend a model and documents to remove, based on the token count of all docum
 
 #### `context_blocks.py`
 
-Context block synthesis from temporal facts and recent access history.
+Combine the facts, the history and the skeleton of a document in one block.
 
 | Kind | Name |
 |------|------|
@@ -537,7 +546,7 @@ Cross-encoder that scores the relevance of documents to a query, for reranking.
 
 #### `data_dir.py`
 
-Where the engine keeps its state: one directory shared by every store.
+Location of the data directory that all stores use.
 
 | Kind | Name |
 |------|------|
@@ -546,7 +555,7 @@ Where the engine keeps its state: one directory shared by every store.
 
 #### `dataset_registry.py`
 
-Named dataset registry for experiment runs.
+Registry of the named datasets for experiment runs.
 
 | Kind | Name |
 |------|------|
@@ -564,6 +573,7 @@ Find Python files that no other file in a directory imports.
 | `class` | `DeadCodeReport` |
 | `def` | `_token_estimator` |
 | `def` | `_extract_imports` |
+| `def` | `_extract_imports_from_text` |
 | `def` | `_module_name_to_possible_files` |
 | `def` | `_is_entry_point` |
 | `def` | `_is_never_dead` |
@@ -571,7 +581,7 @@ Find Python files that no other file in a directory imports.
 
 #### `diff_reread.py`
 
-Session-scoped diff-on-reread tracker for avoiding redundant full-file reloads.
+Return only the changes when a session reads a file again.
 
 | Kind | Name |
 |------|------|
@@ -581,7 +591,7 @@ Session-scoped diff-on-reread tracker for avoiding redundant full-file reloads.
 
 #### `document_codec.py`
 
-Document chunk conversion for JSON persistence.
+Convert the nodes of a document to and from data that can be saved as JSON.
 
 | Kind | Name |
 |------|------|
@@ -634,7 +644,7 @@ TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
 
 #### `error_helpers.py`
 
-Error messages with suggestions.
+Error messages that suggest similar values.
 
 | Kind | Name |
 |------|------|
@@ -669,7 +679,7 @@ Records of compression operations.
 
 #### `evidence_types.py`
 
-Shared contract checks and quality metrics for evidence bundles.
+Contract checks and quality metrics of evidence bundles.
 
 | Kind | Name |
 |------|------|
@@ -692,7 +702,7 @@ Generate documents, dialogues and playbooks that test unusual input.
 
 #### `experiment_tracker.py`
 
-Tracked experiment runs over benchmark and evaluation datasets.
+Runs of benchmark datasets with their verification and reward scores.
 
 | Kind | Name |
 |------|------|
@@ -702,7 +712,7 @@ Tracked experiment runs over benchmark and evaluation datasets.
 
 #### `export_paths.py`
 
-Confined destinations for files that MCP tools write on a caller's behalf.
+Destinations for the files that MCP tools write on behalf of a caller.
 
 | Kind | Name |
 |------|------|
@@ -711,7 +721,7 @@ Confined destinations for files that MCP tools write on a caller's behalf.
 
 #### `extractive_baseline.py`
 
-Query-aware extractive compression baseline.
+Compression that keeps whole sentences of a text.
 
 | Kind | Name |
 |------|------|
@@ -762,7 +772,7 @@ Detect when a cached document differs from its source file on disk.
 
 #### `filter_rules.py`
 
-Custom filter rules engine with TOML DSL.
+Rules from TOML files that filter the output of commands.
 
 | Kind | Name |
 |------|------|
@@ -803,7 +813,7 @@ Health checks for the HTTP server.
 
 #### `history_compaction.py`
 
-Shorten old turns of a conversation and keep its beginning and its recent turns unchanged.
+Shorten the old turns of a conversation to fit a token budget.
 
 | Kind | Name |
 |------|------|
@@ -822,7 +832,7 @@ Convert the HTML of a documentation page to Markdown with the standard library.
 
 #### `http_server.py`
 
-HTTP Server for Health Checks and Metrics Endpoints
+Optional HTTP server for health checks and Prometheus metrics.
 
 | Kind | Name |
 |------|------|
@@ -847,7 +857,7 @@ Keep identifiers in compressed tool output.
 
 #### `identity_scope.py`
 
-Helpers for tenant-aware document identity and filtering.
+Document identifiers that contain the scope of a tenant.
 
 | Kind | Name |
 |------|------|
@@ -876,12 +886,13 @@ Detection of passages in a document that say nearly the same.
 
 #### `knowledge_compiler.py`
 
-Knowledge compiler — periodic consolidation of flat memories into
+Compile stored memories into Markdown articles and an index.
 
 | Kind | Name |
 |------|------|
 | `def` | `_tokenize` |
 | `def` | `_normalize` |
+| `def` | `_file_name` |
 | `def` | `_utc_now_iso` |
 | `class` | `ConceptArticle` |
 | `class` | `CompilationResult` |
@@ -889,7 +900,7 @@ Knowledge compiler — periodic consolidation of flat memories into
 
 #### `knowledge_lint.py`
 
-Knowledge lint — quality checks on stored memories and compiled articles.
+Checks of stored memories and ACE bullets for quality problems.
 
 | Kind | Name |
 |------|------|
@@ -913,7 +924,7 @@ MCP over Streamable HTTP, for clients that cannot start the server themselves.
 
 #### `mcp_install.py`
 
-Install or render Token Saver 5000 MCP configuration.
+Add the MCP server to the configuration of a client, remove it or print the configuration.
 
 | Kind | Name |
 |------|------|
@@ -957,7 +968,7 @@ Install or render Token Saver 5000 MCP configuration.
 
 #### `media_metadata.py`
 
-Helpers for multimodal media metadata inspection and normalization.
+Media types by file extension, and the sizes of files and payloads.
 
 | Kind | Name |
 |------|------|
@@ -967,7 +978,7 @@ Helpers for multimodal media metadata inspection and normalization.
 
 #### `memory_api.py`
 
-Scoped explicit memory service for add/search/list/delete/profile flows.
+Memories that a client stores, searches and deletes explicitly.
 
 | Kind | Name |
 |------|------|
@@ -980,7 +991,7 @@ Scoped explicit memory service for add/search/list/delete/profile flows.
 
 #### `memory_classifier.py`
 
-Memory classification system for auto-categorizing insights.
+Assign a category to an insight by keywords.
 
 | Kind | Name |
 |------|------|
@@ -1012,7 +1023,7 @@ Prometheus metrics of the server.
 
 #### `model_optimizer.py`
 
-Model-aware optimization recommendations for cost, fidelity, and prompt shaping.
+Recommendations for a model: fidelity level, output format, prompt caching and input cost.
 
 | Kind | Name |
 |------|------|
@@ -1055,7 +1066,7 @@ Ingest and search documents with text, code, images and transcripts.
 
 #### `node_identity.py`
 
-Node identity helpers shared across server and handlers.
+Relations between node IDs and the documents that contain the nodes.
 
 | Kind | Name |
 |------|------|
@@ -1076,7 +1087,7 @@ Tracing with OpenTelemetry.
 
 #### `outbound_address_policy.py`
 
-Stdlib-only public-unicast address policy for outbound fetch adapters.
+Check that outbound requests go only to public unicast addresses.
 
 | Kind | Name |
 |------|------|
@@ -1085,7 +1096,7 @@ Stdlib-only public-unicast address policy for outbound fetch adapters.
 
 #### `pagerank_numpy.py`
 
-NumPy PageRank for environments without SciPy (Docker ONNX-only image).
+PageRank with NumPy for installations without SciPy.
 
 | Kind | Name |
 |------|------|
@@ -1115,7 +1126,7 @@ Checks that a path from a client is inside an allowed directory (CWE-22).
 
 #### `persistence.py`
 
-Persistent storage for documents, AFM conversations and file sync metadata.
+Storage of documents, AFM conversations and file sync metadata.
 
 | Kind | Name |
 |------|------|
@@ -1148,7 +1159,7 @@ Serialization of the message records used by AFM history.
 
 #### `personalization.py`
 
-User preference extraction and profile synthesis for explicit memory APIs.
+User profiles that are calculated from stored memories.
 
 | Kind | Name |
 |------|------|
@@ -1159,7 +1170,7 @@ User preference extraction and profile synthesis for explicit memory APIs.
 
 #### `prompt_cache_audit.py`
 
-Prompt cacheability auditing helpers for stable-prefix prompt design.
+Checks whether the sections of a prompt allow providers to cache its beginning.
 
 | Kind | Name |
 |------|------|
@@ -1169,7 +1180,7 @@ Prompt cacheability auditing helpers for stable-prefix prompt design.
 
 #### `prompt_cache_middleware.py`
 
-Bridge rendered prompt expectations to provider cache telemetry validation.
+Comparison of rendered prompts with the cache use that a provider reports.
 
 | Kind | Name |
 |------|------|
@@ -1182,7 +1193,7 @@ Bridge rendered prompt expectations to provider cache telemetry validation.
 
 #### `prompt_cache_stability_guard.py`
 
-Preventive stable-prefix guard for cache-friendly prompt assembly.
+Arrangement and checks of prompt sections that keep the stable prefix cacheable.
 
 | Kind | Name |
 |------|------|
@@ -1192,7 +1203,7 @@ Preventive stable-prefix guard for cache-friendly prompt assembly.
 
 #### `prompt_registry.py`
 
-Versioned prompt template registry with deployment labels.
+Registry of prompt templates with versions and deployment labels.
 
 | Kind | Name |
 |------|------|
@@ -1207,7 +1218,7 @@ Versioned prompt template registry with deployment labels.
 
 #### `provider_profiles.py`
 
-Provider/model profile registry for cost and cache-aware optimization.
+Prices, context sizes and prompt cache rules of the supported models.
 
 | Kind | Name |
 |------|------|
@@ -1217,7 +1228,7 @@ Provider/model profile registry for cost and cache-aware optimization.
 
 #### `provider_telemetry_normalizer.py`
 
-Canonical cache telemetry normalization for observability surfaces.
+Conversion of the cache telemetry of different providers to the same fields.
 
 | Kind | Name |
 |------|------|
@@ -1225,7 +1236,7 @@ Canonical cache telemetry normalization for observability surfaces.
 
 #### `proxy_cli.py`
 
-Entry point for token-saver-proxy CLI command.
+Command ``token-saver-proxy``, which runs the MCP proxy.
 
 | Kind | Name |
 |------|------|
@@ -1266,7 +1277,7 @@ Estimate the quality of a compression (0.0 to 1.0) without running it.
 
 #### `query_adaptive.py`
 
-Query-adaptive compression ratios.
+Compression ratios of document sections that depend on a query.
 
 | Kind | Name |
 |------|------|
@@ -1326,7 +1337,7 @@ Limits for stored documents and batches, and the monitoring of memory use.
 
 #### `response_formatter.py`
 
-Response formatter for MCP tool results.
+Limits the size of tool results and adds token estimates to them.
 
 | Kind | Name |
 |------|------|
@@ -1348,7 +1359,7 @@ Checks of identifiers that callers supply.
 
 #### `savings_dashboard.py`
 
-Cross-session savings dashboard for gotcontext.ai.
+Report of the tokens that compression saved in all sessions.
 
 | Kind | Name |
 |------|------|
@@ -1365,7 +1376,7 @@ Cross-session savings dashboard for gotcontext.ai.
 
 #### `savings_discover.py`
 
-Discover missed token savings opportunities.
+Estimate how many tokens compression would save for files or texts.
 
 | Kind | Name |
 |------|------|
@@ -1403,13 +1414,14 @@ Search for the files that match a query, then compress only those files.
 | Kind | Name |
 |------|------|
 | `class` | `SearchCompressResult` |
+| `def` | `_source_files` |
 | `def` | `_glob_search` |
 | `def` | `_count_tokens` |
 | `def` | `search_then_compress` |
 
 #### `segment_compression_cache.py`
 
-Reusable cache for segment-level compression artifacts.
+Cache for the results of compressing text segments.
 
 | Kind | Name |
 |------|------|
@@ -1471,7 +1483,7 @@ Types, constants and helpers shared by the parts of the semantic compressor.
 
 #### `server.py`
 
-Semantic Modulator MCP Server
+MCP server that compresses documents and returns them at a requested level of detail.
 
 | Kind | Name |
 |------|------|
@@ -1505,7 +1517,7 @@ Command that configures MCP clients for Token Saver.
 
 #### `similarity.py`
 
-Pairwise cosine similarity without a hard sklearn dependency.
+Cosine similarity between the rows of matrices.
 
 | Kind | Name |
 |------|------|
@@ -1515,7 +1527,7 @@ Pairwise cosine similarity without a hard sklearn dependency.
 
 #### `structural_summary.py`
 
-Structural summary generator inspired by repowise.
+Outline of a source file with its imports, classes and function signatures.
 
 | Kind | Name |
 |------|------|
@@ -1525,13 +1537,14 @@ Structural summary generator inspired by repowise.
 | `def` | `_summarize_python` |
 | `def` | `_summarize_class` |
 | `def` | `_function_signature` |
+| `def` | `_parameter_str` |
 | `def` | `_annotation_str` |
 | `def` | `_name_str` |
 | `def` | `_summarize_generic` |
 
 #### `structured_bundles.py`
 
-Scoped registry of handoff bundles.
+In-memory registry of handoff bundles.
 
 | Kind | Name |
 |------|------|
@@ -1566,7 +1579,7 @@ Structured logs as JSON or as text for people.
 
 #### `team_export.py`
 
-Team dashboard data export.
+Export of the savings of several team members as JSON, CSV or Prometheus metrics.
 
 | Kind | Name |
 |------|------|
@@ -1591,7 +1604,7 @@ Store of original output, so that text removed by compression can be recovered.
 
 #### `temporal_graph.py`
 
-Temporal fact graph for lifecycle-aware retrieval and invalidation.
+History of the facts in documents, with the time at which each version became valid or invalid.
 
 | Kind | Name |
 |------|------|
@@ -1625,7 +1638,7 @@ Optional use of the tensor-grep command line tool (``tg``) for code search.
 
 #### `token_estimation.py`
 
-Token estimation utilities for Semantic Modulator.
+Number of tokens in a text, counted with tiktoken or estimated from the number of characters.
 
 | Kind | Name |
 |------|------|

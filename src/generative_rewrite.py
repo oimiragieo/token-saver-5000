@@ -1,12 +1,13 @@
 """Create prompts with which a client can ask its language model to rewrite a text.
 
-The server itself does not call a language model."""
+The server itself does not call a language model.
+"""
 
 from typing import List, Optional
 
 
 def _estimate_tokens(text: str) -> int:
-    """Rough token estimate (~4 chars per token)."""
+    """Estimate the number of tokens as one token for four characters."""
     return max(0, len(text) // 4)
 
 
@@ -15,27 +16,23 @@ def generate_rewrite_prompt(
     target_ratio: float = 0.5,
     preserve_keywords: Optional[List[str]] = None,
 ) -> dict:
-    """Generate a structured rewrite prompt for client-side LLM compression.
+    """Return a system instruction and a user prompt that ask a model to shorten a text.
 
     Args:
-        original_text: The text to be rewritten/compressed
-        target_ratio: Target compression ratio (0.0-1.0)
-        preserve_keywords: Keywords that must be preserved in rewrite
-
-    Returns:
-        Dict with system_instruction, user_prompt, token counts
+        original_text: The text to shorten
+        target_ratio: Desired length as a fraction of the original length, from 0 to 1
+        preserve_keywords: Words that the model must keep unchanged
     """
     original_tokens = _estimate_tokens(original_text)
     target_tokens = int(original_tokens * target_ratio)
 
-    # Build system instruction
     keyword_instruction = ""
     if preserve_keywords:
         kw_list = ", ".join(preserve_keywords)
-        keyword_instruction = f"\n- You MUST preserve these keywords exactly: {kw_list}"
+        keyword_instruction = f"\n- Preserve these keywords exactly: {kw_list}"
 
     system_instruction = (
-        "You are a precision text compressor. Rewrite the following text to be more concise "
+        "You compress text. Rewrite the following text to be more concise "
         "while preserving all key information, relationships, and technical accuracy.\n"
         "Rules:\n"
         f"- Target approximately {target_tokens} tokens (currently {original_tokens} tokens)\n"

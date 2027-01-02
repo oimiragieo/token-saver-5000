@@ -1,4 +1,4 @@
-"""Unit tests for skill-level composable compression pipeline."""
+"""Order, asynchronous stages and errors of the compression pipeline of the skill."""
 
 from __future__ import annotations
 
@@ -72,5 +72,5 @@ def test_pipeline_error_contains_stage_name():
     def boom(state):
         raise ValueError("nope")
 
-    with pytest.raises(PipelineExecutionError, match="stage='boom'"):
+    with pytest.raises(PipelineExecutionError, match="step 'boom' failed: nope"):
         run_pipeline({"ok": True}, [PipelineStage(name="boom", fn=boom)])

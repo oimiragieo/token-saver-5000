@@ -1,4 +1,4 @@
-"""Tests for temporal fact lifecycle tracking."""
+"""Facts are recorded, become invalid and can be searched in the timeline."""
 
 from src.temporal_graph import TemporalGraph
 

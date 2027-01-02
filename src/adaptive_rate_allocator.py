@@ -1,7 +1,8 @@
 """Choose how much of a document the skeleton shows, based on the free context window.
 
-With PyTorch, an untrained network with random sampling chooses the skeleton ratio, so equal
-inputs can give different ratios. Without PyTorch, a fixed formula chooses it.
+``ContextWindowAdapter`` chooses the skeleton ratio with a fixed formula, so equal inputs give equal
+ratios. ``AdaptiveRateAllocator`` is an untrained PyTorch network for the same purpose. The server
+does not use it.
 
 The ideas are adapted from JSCCM (arXiv:2511.15699v1).
 """
@@ -43,10 +44,11 @@ def _load_torch():
 
 
 class _NumpyRateAllocator:
-    """Chooses a skeleton ratio with a fixed formula when torch is not installed.
+    """Chooses a skeleton ratio with a fixed formula.
 
     The ratio is higher for dense graphs, for more free context and for a higher query priority.
-    Equal inputs give equal ratios. The levels are the same as those of AdaptiveRateAllocator.
+    The levels are the same as those of AdaptiveRateAllocator, which this class also replaces when
+    PyTorch is not installed.
     """
 
     def __init__(self, num_rate_levels: int = 5, temperature: float = 1.0):
@@ -91,8 +93,8 @@ class _NumpyRateAllocator:
             "skeleton_ratio": skeleton_ratio,
             "allocator": "numpy_deterministic",
             "note": (
-                "PyTorch is not installed, so a fixed formula selected the ratio. With PyTorch, "
-                "an untrained network with random sampling selects it."
+                "A fixed formula selected the ratio from the density of the graph, the free share "
+                "of the context window and the query priority."
             ),
         }
 
@@ -119,10 +121,12 @@ def _build_adaptive_rate_allocator_cls():
             num_rate_levels: int = 5,
             temperature: float = 1.5,
         ):
-            """
+            """Create a network with random weights.
+
             Args:
-                num_rate_levels: Number of discrete skeleton ratios to choose from
-                temperature: Gumbel-Softmax temperature for smooth approximation
+                num_rate_levels: Number of skeleton ratios between 0.10 and 0.30
+                temperature: Gumbel-Softmax temperature. A lower value gives probabilities that
+                    are closer to a choice of one level.
             """
             super().__init__()
 
@@ -264,8 +268,7 @@ class ContextWindowAdapter:
         max_tokens: int = 100000,
         query_priority: float = 0.5,
     ) -> str:
-        """
-        Return a skeleton whose size depends on the free context window.
+        """Return a skeleton whose size depends on the free context window.
 
         The ratio grows with the free share of the window, the priority of the query and the
         density of the document graph. It is then lowered until the skeleton fits into

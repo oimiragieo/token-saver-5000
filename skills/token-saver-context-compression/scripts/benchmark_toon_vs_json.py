@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark TOON vs JSON for token delta, round-trip, and retrieval accuracy."""
+"""Compare TOON with JSON: token counts, lossless conversion and retrieval accuracy."""
 
 from __future__ import annotations
 
@@ -125,9 +125,9 @@ def benchmark_mixed() -> BenchmarkSummary:
     json_tokens = count_tokens(json_text)
     _, auto_selected_format, _ = render_output(data, "auto", auto_min_rows=8)
 
-    # Mixed data isn't a TOON sweet spot. We record this explicitly.
+    # TOON has no advantage for nested data, so the result contains a token count for JSON only.
     toon_tokens = None
-    if is_uniform_object_array(data):  # always false, retained for completeness
+    if is_uniform_object_array(data):
         toon_tokens = count_tokens(encode_table("items", data))  # type: ignore[arg-type]
 
     return BenchmarkSummary(
@@ -143,10 +143,8 @@ def benchmark_mixed() -> BenchmarkSummary:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Benchmark TOON vs JSON within portable skill package."
-    )
-    parser.add_argument("--indent", type=int, default=2, help="JSON indent for benchmark output.")
+    parser = argparse.ArgumentParser(description="Compare TOON with JSON for sample data.")
+    parser.add_argument("--indent", type=int, default=2, help="Indentation of the result")
     args = parser.parse_args()
 
     results = [benchmark_uniform().to_dict(), benchmark_mixed().to_dict()]
@@ -161,7 +159,6 @@ def main() -> int:
         },
     }
 
-    # Apply simple guard checks.
     uniform = results[0]
     mixed = results[1]
     passes = (

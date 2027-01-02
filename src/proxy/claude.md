@@ -8,13 +8,13 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `__init__.py`
 
-Token Saver MCP Proxy: transparent compression for any MCP server.
+Proxy that compresses the tool list and the tool results of another MCP server.
 
 _No top-level classes or functions._
 
 #### `cache_router.py`
 
-Dual-Path CacheRouter with 4-stage filtering, ISO/BM25 relevance, and state gating.
+Access to all tools of a server through a tool list that stays the same during a session.
 
 | Kind | Name |
 |------|------|
@@ -68,7 +68,7 @@ Shorten the tool schemas of upstream MCP servers and validate tool arguments.
 
 #### `schema_levels.py`
 
-Schema compression levels and routing policy contracts for the MCP proxy.
+Schema compression levels and the tool rules of the MCP proxy.
 
 | Kind | Name |
 |------|------|
@@ -79,7 +79,7 @@ Schema compression levels and routing policy contracts for the MCP proxy.
 
 #### `upstream_client.py`
 
-Upstream MCP server client: connects to any MCP server as a child process.
+Client for an MCP server that runs as a child process.
 
 | Kind | Name |
 |------|------|

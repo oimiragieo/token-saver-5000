@@ -1,4 +1,4 @@
-"""Web URL and sitemap style connector normalization."""
+"""Connector for the text of web pages."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from .base import BaseConnector, ConnectorDocument, require_content, source_file
 
 class WebConnector(BaseConnector):
     connector_type = "web"
-    description = "Normalize web pages or sitemap exports into ingestible documents."
+    description = "Convert the text of web pages into documents."
 
     def validate_config(self, config: dict[str, Any]) -> None:
         pages = config.get("pages")
@@ -18,13 +18,15 @@ class WebConnector(BaseConnector):
             raise ValueError("web connector requires a non-empty 'pages' list")
         for page in pages:
             if not isinstance(page, dict):
-                raise ValueError("web connector pages must be objects")
+                raise ValueError("web connector requires an object for every entry of 'pages'")
             url = page.get("url")
             if not isinstance(url, str) or not url.strip():
-                raise ValueError("web connector page requires non-empty 'url'")
+                raise ValueError(
+                    "web connector requires a non-empty 'url' for every entry of 'pages'"
+                )
             parsed = urlparse(url)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-                raise ValueError(f"Invalid web URL: {url}")
+                raise ValueError(f"web connector requires an http or https URL in 'url', got {url}")
             require_content(page, "web", page["url"])
 
     def collect_documents(self, config: dict[str, Any]) -> list[ConnectorDocument]:

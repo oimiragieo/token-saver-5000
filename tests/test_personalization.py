@@ -1,4 +1,6 @@
-"""Tests for personalization synthesis from explicit memories."""
+"""User profiles that are built from stored memories."""
+
+import pytest
 
 from src.personalization import build_user_profile, summarize_user_memories
 
@@ -42,3 +44,18 @@ def test_summarize_user_memories_returns_compact_summary_view():
     assert summary["user_id"] == "alice"
     assert summary["memory_count"] == 1
     assert "explicit memories" in summary["summary"].lower()
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Do not use tabs.", ["avoid tabs"]),
+        ("Never use global state", ["avoid global state"]),
+        ("I don't like long functions.", ["avoid long functions"]),
+        ("Always use black. Don't use yapf.", ["avoid yapf", "black"]),
+        ("She likes short names", ["short names"]),
+    ],
+)
+def test_rejected_things_are_not_listed_as_preferred(text, expected):
+    memory = {"memory_id": "m", "text": text, "category": "pattern", "created_at": ""}
+    assert sorted(build_user_profile([memory], "alice")["preferences"]) == expected

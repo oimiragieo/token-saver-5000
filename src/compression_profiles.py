@@ -1,8 +1,6 @@
-"""
-Named compression profile presets for Semantic Modulator.
+"""Named compression profiles.
 
-Profiles bundle skeleton_ratio, fidelity level, and chunk size into a single
-named choice. Explicit per-call parameters always override profile defaults.
+A profile sets the skeleton ratio and the fidelity level. Parameters of a call take precedence.
 """
 
 from __future__ import annotations
@@ -18,14 +16,14 @@ from src.constants import COMPRESSION_PROFILES, DEFAULT_COMPRESSION_PROFILE, MAX
 
 @dataclass
 class CompressionProfile:
-    """A named preset bundling compression parameters.
+    """Compression parameters of a profile.
 
     Attributes:
-        name: Profile identifier (e.g. "balanced").
-        skeleton_ratio: Fraction of graph nodes to retain.
-        fidelity: Fidelity level string (e.g. "STRUCTURE").
-        chunk_size: Maximum tokens per semantic chunk.
-        description: Human-readable description of the profile's use-case.
+        name: Name of the profile, for example "balanced"
+        skeleton_ratio: Fraction of the nodes that the skeleton keeps
+        fidelity: Fidelity level, for example "STRUCTURE"
+        chunk_size: Chunk size in tokens. It is reported, but chunking does not use it.
+        description: Purpose of the profile
     """
 
     name: str
@@ -36,14 +34,7 @@ class CompressionProfile:
 
 
 def _build_profile(name: str) -> CompressionProfile:
-    """Construct a CompressionProfile from the constants registry.
-
-    Args:
-        name: Profile name key in COMPRESSION_PROFILES.
-
-    Returns:
-        CompressionProfile instance.
-    """
+    """Return the profile with the given key in COMPRESSION_PROFILES."""
     spec = COMPRESSION_PROFILES[name]
     return CompressionProfile(
         name=name,
@@ -55,17 +46,10 @@ def _build_profile(name: str) -> CompressionProfile:
 
 
 def get_profile(name: str) -> CompressionProfile:
-    """Return the CompressionProfile for *name*.
-
-    Args:
-        name: Profile name (e.g. "minimal", "balanced", "full").
-
-    Returns:
-        Matching CompressionProfile.
+    """Return the profile with the given name.
 
     Raises:
-        ValueError: If *name* is not a known profile, with a message listing
-            valid names.
+        ValueError: If there is no profile with this name
     """
     if name not in COMPRESSION_PROFILES:
         valid = sorted(COMPRESSION_PROFILES.keys())
@@ -76,85 +60,61 @@ def get_profile(name: str) -> CompressionProfile:
 
 
 def get_default_profile() -> CompressionProfile:
-    """Return the default compression profile (balanced).
-
-    Returns:
-        CompressionProfile for DEFAULT_COMPRESSION_PROFILE.
-    """
+    """Return the profile that DEFAULT_COMPRESSION_PROFILE names."""
     return _build_profile(DEFAULT_COMPRESSION_PROFILE)
 
 
 def list_profiles() -> list[str]:
-    """Return a sorted list of all available profile names.
-
-    Returns:
-        Sorted list of profile name strings.
-    """
+    """Return the names of all profiles in alphabetical order."""
     return sorted(COMPRESSION_PROFILES.keys())
 
 
 class ProfileManager:
-    """Dict-backed store mapping session IDs to compression profile names.
-
-    Each instance maintains its own isolated state. Unknown sessions fall back
-    to the default profile rather than raising an error.
-    """
+    """Stores the selected profile of each session, separately for each account."""
 
     def __init__(self) -> None:
         self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
     def set_profile(self, session_id: str, profile_name: str) -> None:
-        """Associate *profile_name* with *session_id*.
-
-        Args:
-            session_id: Unique session identifier.
-            profile_name: Name of the compression profile to use.
+        """Set the profile of a session.
 
         Raises:
-            ValueError: If *profile_name* is not a known profile.
+            ValueError: If there is no profile with this name
         """
-        # Validate — will raise ValueError for unknown names
         get_profile(profile_name)
         self._store[session_id] = profile_name
 
     def get_profile(self, session_id: str) -> CompressionProfile:
-        """Return the compression profile for *session_id*.
-
-        Args:
-            session_id: Unique session identifier.
-
-        Returns:
-            Stored CompressionProfile or the default profile if not set.
-        """
+        """Return the profile of a session, or the default profile if none is set."""
         return self.selected_profile(session_id) or get_default_profile()
 
     def selected_profile(self, session_id: str) -> Optional[CompressionProfile]:
-        """Return the profile that was set for *session_id*, or None."""
+        """Return the profile that was set for a session, or None."""
         name = self._store.get(session_id)
         return None if name is None else get_profile(name)
 
 
 _FIDELITY_COMPACTNESS_ORDER = ["RAW", "DETAILED", "STRUCTURE", "OUTLINE", "ABSTRACT"]
-"""Fidelity levels ordered from least to most compact (index 0 = least compressed)."""
+"""Fidelity levels, from the least compact to the most compact."""
 
 
 def apply_urgency(params: dict, urgency: str) -> dict:
-    """Apply urgency overrides to compression parameters.
+    """Return a copy of the compression parameters, changed for the given urgency.
 
     Args:
-        params: Existing parameters (not mutated).
-        urgency: "normal" (no change), "compact" (cap ratio at 0.15, fidelity at OUTLINE),
-                 "emergency" (force ratio 0.05, fidelity ABSTRACT).
-
-    Returns:
-        New dict with urgency applied.
+        params: Compression parameters
+        urgency: "normal" changes nothing. "compact" limits the skeleton ratio to 0.15 and uses
+            OUTLINE for less compact fidelity levels. "emergency" sets the skeleton ratio to 0.05,
+            the fidelity to ABSTRACT and the chunk size to 256.
 
     Raises:
-        ValueError: If urgency is not one of normal/compact/emergency.
+        ValueError: If the urgency has another value
     """
     valid = {"normal", "compact", "emergency"}
     if urgency not in valid:
-        raise ValueError(f"Invalid urgency {urgency!r}. Valid values: {', '.join(sorted(valid))}")
+        raise ValueError(
+            f"Unknown urgency {urgency!r}. Available values: {', '.join(sorted(valid))}"
+        )
 
     result = dict(params)
 
@@ -167,7 +127,6 @@ def apply_urgency(params: dict, urgency: str) -> dict:
         result["chunk_size"] = 256
         return result
 
-    # urgency == "compact"
     current_ratio = result.get("skeleton_ratio", 1.0)
     result["skeleton_ratio"] = min(current_ratio, 0.15)
 
@@ -175,7 +134,6 @@ def apply_urgency(params: dict, urgency: str) -> dict:
     try:
         current_idx = _FIDELITY_COMPACTNESS_ORDER.index(current_fidelity)
         outline_idx = _FIDELITY_COMPACTNESS_ORDER.index("OUTLINE")
-        # Only change if current fidelity is less compact than OUTLINE
         if current_idx < outline_idx:
             result["fidelity"] = "OUTLINE"
     except ValueError:
@@ -185,18 +143,9 @@ def apply_urgency(params: dict, urgency: str) -> dict:
 
 
 def apply_profile(params: dict, profile: CompressionProfile) -> dict:
-    """Fill missing keys in *params* from *profile*, returning a new dict.
+    """Return a copy of *params* in which the profile supplies missing values.
 
-    Explicit values in *params* are never overridden. Only the three core
-    parameters (skeleton_ratio, fidelity, chunk_size) are filled from the
-    profile.
-
-    Args:
-        params: Caller-supplied parameter overrides (not mutated).
-        profile: Profile supplying default values.
-
-    Returns:
-        New dict combining explicit params with profile defaults.
+    The profile supplies ``skeleton_ratio``, ``fidelity`` and ``chunk_size``.
     """
     result = dict(params)
     if "skeleton_ratio" not in result:
@@ -213,26 +162,21 @@ def auto_select_profile(
     quality_floor: float = 0.7,
     query: Optional[str] = None,
 ) -> str:
-    """Select the most compressed profile that meets *quality_floor*.
-
-    Simulates compression for each profile (ordered from most to least
-    compressed) and returns the first one whose predicted quality meets
-    *quality_floor*.  Falls back to ``'full'`` when nothing qualifies.
+    """Return the name of the most compressed profile whose predicted quality is sufficient.
 
     Args:
-        text: Original text to evaluate.
-        quality_floor: Minimum acceptable quality score (0.0–1.0).
-        query: Optional query for relevance-aware quality prediction.
+        text: Original text
+        quality_floor: Minimum predicted quality, from 0.0 to 1.0
+        query: Query whose relevance the prediction takes into account
 
     Returns:
-        Profile name string (e.g. ``'minimal'``, ``'balanced'``, ``'full'``).
+        Name of the profile, or ``'full'`` if no profile reaches ``quality_floor``
     """
-    # Import here to avoid circular dependency
     from src.quality_predictor import QualityPredictor
 
     predictor = QualityPredictor()
 
-    # Order from most compressed to least — return first that meets floor
+    # Ordered from the most compressed to the least compressed profile.
     ordered = ["minimal", "summary", "balanced", "detailed", "full"]
 
     for profile_name in ordered:
@@ -243,5 +187,4 @@ def auto_select_profile(
         if score >= quality_floor:
             return profile_name
 
-    # If nothing meets the floor, return the least-compressed option
     return ordered[-1]

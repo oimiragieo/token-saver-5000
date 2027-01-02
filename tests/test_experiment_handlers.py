@@ -1,5 +1,3 @@
-"""Tests for dataset and experiment MCP handlers."""
-
 import json
 
 import pytest

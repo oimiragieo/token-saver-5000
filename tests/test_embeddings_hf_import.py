@@ -12,7 +12,6 @@ from src import embeddings
 
 
 def _make_fake_hf_tqdm(enable_fn=None):
-    """Build a minimal fake huggingface_hub.utils.tqdm module."""
     tqdm_mod = types.ModuleType("huggingface_hub.utils.tqdm")
     if enable_fn is None:
         enable_fn = MagicMock()
@@ -21,8 +20,7 @@ def _make_fake_hf_tqdm(enable_fn=None):
 
 
 def test_enable_progress_bars_imported_from_tqdm_submodule():
-    """Reloading the module calls the function of the tqdm submodule."""
-    # Build a fake huggingface_hub hierarchy
+    """The function of the tqdm submodule is called when the module body runs."""
     hf_mod = types.ModuleType("huggingface_hub")
     hf_utils = types.ModuleType("huggingface_hub.utils")
     hf_tqdm = _make_fake_hf_tqdm()
@@ -35,7 +33,7 @@ def test_enable_progress_bars_imported_from_tqdm_submodule():
             "huggingface_hub.utils.tqdm": hf_tqdm,
         },
     ):
-        # Run a fresh module body without replacing the application's model singleton.
+        # Run the module body again without replacing the application's model singleton.
         runpy.run_path(embeddings.__file__, run_name="src._embeddings_probe")
 
         assert (
@@ -44,11 +42,7 @@ def test_enable_progress_bars_imported_from_tqdm_submodule():
 
 
 def test_enable_progress_bars_import_failure_is_swallowed():
-    """
-    The ImportError fallback must not crash the module load when
-    huggingface_hub is not installed at all.
-    """
-    # Hide huggingface_hub entirely
+    """The module loads when huggingface_hub is not installed."""
     with patch.dict(
         sys.modules,
         {

@@ -1,7 +1,8 @@
-"""Keep code ingestion from writing to stdout.
+"""Code ingestion writes nothing to stdout.
 
-CodeCompressionAdapter invokes CodeSemanticCompressor.ingest_code_file for
-code files. A print in that path would corrupt the MCP stdio JSON-RPC stream."""
+CodeCompressionAdapter calls CodeSemanticCompressor.ingest_code_file, and output from print() would
+corrupt the JSON-RPC stream that an MCP server sends over stdout.
+"""
 
 from unittest.mock import patch
 
@@ -28,8 +29,6 @@ class Greeter:
 
 @patch("src.code_compressor.EmbeddingManager")
 class TestIngestCodeFileNeverPrintsToStdout:
-    """Ingesting a file writes nothing to stdout, which carries the MCP protocol."""
-
     def _make_compressor(self, mock_embedding_manager_class):
         mock_model = type(
             "MockModel",
@@ -62,8 +61,7 @@ class TestIngestCodeFileNeverPrintsToStdout:
     def test_unknown_language_ingest_writes_nothing_to_stdout(
         self, mock_embedding_manager_class, capsys
     ):
-        """The line-based fallback path (unknown/no filepath) is a separate
-        branch through the same function — cover it too."""
+        """A file without a known language is chunked by line in another branch of the function."""
         compressor = self._make_compressor(mock_embedding_manager_class)
 
         compressor.ingest_code_file(
@@ -77,10 +75,6 @@ class TestIngestCodeFileNeverPrintsToStdout:
 
 
 def test_no_bare_print_calls_left_in_ingest_code_file():
-    """Static guard: no bare ``print(`` token inside ``ingest_code_file``'s body.
-
-    Cheap source-level backstop alongside the capsys behavioral test above.
-    """
     import inspect
 
     from src.code_compressor import CodeSemanticCompressor

@@ -84,7 +84,6 @@ def compressor():
 
 
 def test_header_section_surfaces_at_top_with_matching_query(compressor):
-    """A query about one section finds that section."""
     file_id = "handover_doc"
     compressor.ingest_file(_STRUCTURED_DOC, file_id)
 
@@ -138,7 +137,6 @@ def test_header_section_surfaces_at_top_with_matching_query(compressor):
 
 
 def test_structured_gate_triggers_on_headings_without_list_items(compressor):
-    """Two H2 headings without list items give one chunk per section."""
     chunks = compressor._chunk_text(_MINIMAL_STRUCTURED_DOC, max_chunk_size=512)
 
     assert len(chunks) >= 2, (
@@ -154,11 +152,10 @@ def test_structured_gate_triggers_on_headings_without_list_items(compressor):
 
 
 def test_oversized_section_retains_heading_prefix(compressor):
-    """Every part of a split section starts with the heading of the section."""
     heading = "## Large Section With Much Content"
-    # More than 1.5 times max_chunk_size
-    body_para_a = " ".join(["word"] * 40)  # ~40 tokens
-    body_para_b = " ".join(["thing"] * 40)  # ~40 tokens
+    # The section is longer than 1.5 times max_chunk_size.
+    body_para_a = " ".join(["word"] * 40)  # about 40 tokens
+    body_para_b = " ".join(["thing"] * 40)  # about 40 tokens
     section = f"{heading}\n\n{body_para_a}\n\n{body_para_b}"
 
     sub_chunks = compressor._split_oversized_section(section, max_chunk_size=50)
@@ -173,7 +170,6 @@ def test_oversized_section_retains_heading_prefix(compressor):
 
 
 def test_list_structured_doc_still_splits(compressor):
-    """A document with headings and list items is split by section as well."""
     chunks = compressor._chunk_text(_LIST_PLUS_HEADING_DOC, max_chunk_size=512)
 
     assert len(chunks) >= 2, (
@@ -183,7 +179,6 @@ def test_list_structured_doc_still_splits(compressor):
 
 
 def test_heading_metadata_stored_on_nodes(compressor):
-    """Nodes that start with a heading store its level and its text."""
     file_id = "metadata_doc"
     compressor.ingest_file(_STRUCTURED_DOC, file_id)
 

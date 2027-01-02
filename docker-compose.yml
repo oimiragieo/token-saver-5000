@@ -3,19 +3,14 @@ services:
     build: .
     container_name: token-saver-mcp
 
-    # Persist data across restarts
     volumes:
+      # Documents and settings. The volume is kept when the container is replaced.
       - token-saver-data:/data
+      # Project files that the tools may read. Also uncomment GOTCONTEXT_ALLOWED_DIRS below.
+      # - /path/to/your/projects:/projects:ro
+      # Source files from this checkout, for development. Restart the container after a change.
+      # - ./src:/app/src
 
-    # Optional: Mount your project files for analysis
-    # Uncomment to give MCP access to local projects:
-    # - /path/to/your/projects:/projects:ro
-
-    # For development: hot-reload code changes
-    # volumes:
-    #   - ./src:/app/src
-
-    # Resource limits (optional)
     deploy:
       resources:
         limits:
@@ -25,38 +20,30 @@ services:
           memory: 1G
           cpus: '0.5'
 
-    # Environment variables
+    # .env.example describes all settings.
     environment:
       - GOTCONTEXT_DATA_DIR=/data
+      # - GOTCONTEXT_ALLOWED_DIRS=/projects
       # MCP over HTTP instead of stdin and stdout; also uncomment port 8000 below.
       # Create the token with: export MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
       # - MCP_TRANSPORT=http
       # - MCP_HTTP_TOKEN
-      # HTTP server for health checks and metrics (disabled by default)
-      # Uncomment for production monitoring:
+      # Health checks and metrics. Also uncomment port 8080 below.
       # - HTTP_ENABLED=true
       # - HTTP_HOST=0.0.0.0
       # - HTTP_PORT=8080
 
-    # MCP (if MCP_TRANSPORT=http), and health checks and metrics (if HTTP_ENABLED=true)
+    # Port 8000 serves MCP if MCP_TRANSPORT=http. Port 8080 serves health checks and metrics if
+    # HTTP_ENABLED=true.
     # ports:
     #   - "127.0.0.1:8000:8000"
     #   - "127.0.0.1:8080:8080"
 
-    # Restart policy
     restart: unless-stopped
 
-    # stdin/stdout must stay open for MCP protocol
+    # The MCP client communicates with the server over stdin and stdout.
     stdin_open: true
     tty: false
-
-    # Health check (requires HTTP_ENABLED=true)
-    # healthcheck:
-    #   test: ["CMD", "curl", "-f", "http://localhost:8080/health/liveness"]
-    #   interval: 30s
-    #   timeout: 5s
-    #   retries: 3
-    #   start_period: 10s
 
 volumes:
   token-saver-data:

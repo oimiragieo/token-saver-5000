@@ -8,7 +8,7 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `base.py`
 
-Base types for managed connector feeds.
+Base class and shared functions of the connectors.
 
 | Kind | Name |
 |------|------|
@@ -20,7 +20,7 @@ Base types for managed connector feeds.
 
 #### `github_connector.py`
 
-GitHub export connector normalization.
+Connector for files that were exported from a GitHub repository.
 
 | Kind | Name |
 |------|------|
@@ -28,7 +28,7 @@ GitHub export connector normalization.
 
 #### `s3_connector.py`
 
-S3 export connector normalization.
+Connector for objects that were exported from an S3 bucket.
 
 | Kind | Name |
 |------|------|
@@ -36,7 +36,7 @@ S3 export connector normalization.
 
 #### `slack_export_connector.py`
 
-Slack export connector normalization.
+Connector for the channels of a Slack export.
 
 | Kind | Name |
 |------|------|
@@ -44,7 +44,7 @@ Slack export connector normalization.
 
 #### `web_connector.py`
 
-Web URL and sitemap style connector normalization.
+Connector for the text of web pages.
 
 | Kind | Name |
 |------|------|

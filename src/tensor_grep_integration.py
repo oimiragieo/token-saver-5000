@@ -3,11 +3,13 @@
 Without the tool, the functions return an empty result with ``available=False``. When the tool
 fails, they return an empty result with ``available=True``. Version 1.8.0 or later is required.
 
-  * ``tg map``              → :func:`get_repo_map`
-  * ``tg <pattern>``        → :func:`code_search`
-  * ``tg run``              → :func:`ast_search`
-  * ``tg context-render``   → :func:`get_context_render`
-  * ``tg scan``             → :func:`scan_ruleset`
+These functions run the commands of the tool:
+
+* :func:`get_repo_map`: ``tg map``
+* :func:`code_search`: ``tg <pattern>``
+* :func:`ast_search`: ``tg run``
+* :func:`get_context_render`: ``tg context-render``
+* :func:`scan_ruleset`: ``tg scan``
 """
 
 from __future__ import annotations
@@ -24,8 +26,8 @@ from pathlib import Path
 from typing import IO, Any
 
 _TG_ARG_MAX_LEN = 512
-_MAX_STREAM_BYTES = 10 * 1024 * 1024  # Output of the tool that is read at most
-_MAX_STREAM_MATCHES = 5000  # Matches that are returned at most
+_MAX_STREAM_BYTES = 10 * 1024 * 1024  # Largest output of the tool that is read, in bytes
+_MAX_STREAM_MATCHES = 5000  # Largest number of matches that is returned
 
 
 class TgInputError(ValueError):
@@ -131,9 +133,7 @@ def is_available() -> bool:
 
 
 def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
-    """
-    Return the files and symbols of a directory (``tg map --json``).
-    """
+    """Return the files and symbols of a directory (``tg map --json``)."""
     if not is_available():
         return RepoMapResult(path=str(directory), available=False)
 
@@ -195,8 +195,7 @@ def code_search(
     max_bytes: int = _MAX_STREAM_BYTES,
     max_matches: int = _MAX_STREAM_MATCHES,
 ) -> CodeSearchResult:
-    """
-    Search for *pattern* under *directory* (``tg <pattern> --ndjson``).
+    """Search for *pattern* under *directory* (``tg <pattern> --ndjson``).
 
     A pattern of several words matches lines with any of them. The output is read while the
     tool runs, because a large output would otherwise block it. ``overflow`` is True when the
@@ -282,8 +281,7 @@ def ast_search(
     timeout: float = 30.0,
     max_bytes: int = _MAX_STREAM_BYTES,
 ) -> ASTSearchResult:
-    """
-    Search for a syntax pattern (``tg run <pattern> <directory> --json``).
+    """Search for a syntax pattern (``tg run <pattern> <directory> --json``).
 
     ``overflow`` is True, and the matches are empty, when the output exceeds ``max_bytes``.
     """
@@ -339,32 +337,22 @@ def get_context_render(
     optimize_context: bool = True,
     timeout: float = 60.0,
 ) -> ContextRenderResult:
-    """
-    Return the files that are most relevant to a query, and text for a prompt
-    (``tg context-render --json``).
+    """Return the most relevant files for a query and a text for a prompt.
 
-    Parameters
-    ----------
-    directory:
-        Root of the repository (or sub-tree) to analyse.
-    query:
-        Search query.
-    max_files:
-        Maximum number of files.
-    max_sources:
-        Maximum number of source snippets per file, or ``None`` for the default of the tool.
-    max_symbols_per_file:
-        Maximum number of symbols per file.
-    max_render_chars:
-        Maximum number of characters in the text.
-    max_tokens:
-        Maximum number of tokens, as estimated by the tool.
-    render_profile:
-        One of ``full``, ``compact``, or ``llm`` (default: ``"llm"``).
-    optimize_context:
-        Whether the tool shortens the context.
-    timeout:
-        Maximum run time in seconds.
+    The function runs ``tg context-render --json``. The limits that are ``None`` are not passed, so
+    the defaults of the tool apply.
+
+    Args:
+        directory: Root of the repository, or one of its directories.
+        query: Search query.
+        max_files: Maximum number of files.
+        max_sources: Maximum number of source snippets per file.
+        max_symbols_per_file: Maximum number of symbols per file.
+        max_render_chars: Maximum number of characters in the text.
+        max_tokens: Maximum number of tokens, as estimated by the tool.
+        render_profile: ``"full"``, ``"compact"`` or ``"llm"``.
+        optimize_context: Whether the tool shortens the context.
+        timeout: Maximum run time in seconds.
     """
     if not is_available():
         return ContextRenderResult(query=query, available=False)
@@ -425,23 +413,15 @@ def scan_ruleset(
     baseline: str | Path | None = None,
     timeout: float = 60.0,
 ) -> ScanResult:
-    """
-    Check files against a set of rules (``tg scan --json --ruleset <ruleset>``).
+    """Check files against a set of rules (``tg scan --json --ruleset <ruleset>``).
 
-    Parameters
-    ----------
-    path:
-        File or directory to scan.
-    ruleset:
-        Name of a built-in set such as ``"secrets"``, or path of a ``.toml`` file.
-    language:
-        Check only files in this language.
-    include_evidence:
-        Include the code of each finding.
-    baseline:
-        File with known findings, which are left out of the result.
-    timeout:
-        Maximum run time in seconds.
+    Args:
+        path: File or directory to scan.
+        ruleset: Name of a built-in set such as ``"secrets"``, or path of a ``.toml`` file.
+        language: Check only files in this language.
+        include_evidence: Whether to include the code of each finding.
+        baseline: File with known findings, which are left out of the result.
+        timeout: Maximum run time in seconds.
     """
     if not is_available():
         return ScanResult(path=str(path), ruleset=ruleset, available=False)

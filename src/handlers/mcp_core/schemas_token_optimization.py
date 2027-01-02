@@ -35,7 +35,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
             "properties": {
                 "model_id": {
                     "type": "string",
-                    "description": "Model identifier (e.g. claude-opus-4-6, gpt-4o, gemini-2.0-pro)",
+                    "description": "Model ID, for example claude-opus-4-6, gpt-4o or gemini-2.0-pro",
                 },
                 "context_window_tokens": {
                     "type": "integer",
@@ -112,7 +112,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 },
                 "max_entries": {
                     "type": "integer",
-                    "description": "Maximum dictionary entries (default: 50)",
+                    "description": "Maximum number of dictionary entries (default: 50)",
                     "default": 50,
                 },
                 **SCOPE_PROPERTIES,
@@ -231,7 +231,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 "model_id": {
                     "type": "string",
                     "description": (
-                        "Model identifier (e.g., claude-4-sonnet, gpt-4.1, gemini-2.5-flash)"
+                        "Model ID, for example claude-sonnet-4-6, gpt-4.1 or gemini-2.5-flash"
                     ),
                 },
                 **SCOPE_PROPERTIES,

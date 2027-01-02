@@ -1,4 +1,4 @@
-"""``_validate_ingest`` accepts file ids such as ``src/auth.py`` and ``doc-auth-layer``."""
+"""Identifiers such as ``src/auth.py`` and ``doc-auth-layer`` are valid document identifiers."""
 
 from __future__ import annotations
 
@@ -6,10 +6,7 @@ from src.validation_hooks import validate_tool_input
 
 
 class TestIngestFileIdCharacterClass:
-    """The relaxed character class for ``file_id``: alphanumeric, ``_-./``.
-
-    No whitespace, no shell metacharacters, no ``..`` parent references.
-    """
+    """A ``file_id`` can contain letters, digits, ``_``, ``-``, ``.`` and ``/``."""
 
     def test_simple_alphanumeric_accepted(self):
         assert validate_tool_input("ingest_context", {"text": "hi", "file_id": "abc123"}) == []
@@ -18,17 +15,16 @@ class TestIngestFileIdCharacterClass:
         assert validate_tool_input("ingest_context", {"text": "hi", "file_id": "my_doc_1"}) == []
 
     def test_hyphen_accepted(self):
-        """Hyphen is the most common missing character — doc-123 is idiomatic."""
         assert (
             validate_tool_input("ingest_context", {"text": "hi", "file_id": "doc-auth-layer"}) == []
         )
 
     def test_dot_accepted(self):
-        """File extensions are common in file_ids — ``report.md``, ``auth.py``."""
+        """Document identifiers are often file names, such as ``auth.py``."""
         assert validate_tool_input("ingest_context", {"text": "hi", "file_id": "auth.py"}) == []
 
     def test_forward_slash_accepted(self):
-        """Repo-relative paths are the most natural file_id source."""
+        """Document identifiers are often paths relative to a repository."""
         assert validate_tool_input("ingest_context", {"text": "hi", "file_id": "src/auth.py"}) == []
 
     def test_combined_punctuation_accepted(self):
@@ -40,25 +36,24 @@ class TestIngestFileIdCharacterClass:
         )
 
     def test_space_rejected(self):
-        """Spaces break shell tooling; still rejected."""
+        """Identifiers with spaces would need quotation marks in a shell."""
         errors = validate_tool_input("ingest_context", {"text": "hi", "file_id": "my file"})
         assert errors, f"expected rejection, got: {errors}"
 
     def test_backslash_rejected(self):
-        """Windows-style separators could confuse PathValidator; rejected."""
         errors = validate_tool_input("ingest_context", {"text": "hi", "file_id": "a\\b"})
         assert errors, f"expected rejection, got: {errors}"
 
     def test_dotdot_parent_rejected(self):
-        """Parent-directory tokens are a path-traversal footgun; rejected."""
+        """A reference to the parent directory could lead outside the storage directory."""
         errors = validate_tool_input("ingest_context", {"text": "hi", "file_id": "../secret"})
         assert errors, f"expected rejection, got: {errors}"
 
     def test_shell_metacharacters_rejected(self):
-        """Shell metacharacters have no business in an identifier."""
+        """Characters with a special meaning in a shell are rejected."""
         for bad in ("$abc", "a;b", "a|b", "a&b", "a`b`", "a$(b)"):
             assert validate_tool_input("ingest_context", {"text": "hi", "file_id": bad}), bad
 
     def test_empty_file_id_accepted(self):
-        """file_id is optional — empty string is treated as "not provided"."""
+        """The argument is optional, and an empty value counts as missing."""
         assert validate_tool_input("ingest_context", {"text": "hi", "file_id": ""}) == []

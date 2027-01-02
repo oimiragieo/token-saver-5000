@@ -7,7 +7,7 @@
 - Go and Rust signatures with generics are never split within a line.
 - JSON leaf types survive splitting, and blank text is not detected as structured.
 
-No test loads an embedding model.
+Only the last two tests load an embedding model.
 """
 
 from __future__ import annotations
@@ -22,32 +22,26 @@ from src.semantic_compressor import SemanticCompressor
 from src.semantic_compressor_types import CompressorState
 from src.structured_content import detect_structured_content, split_json_records
 
-# ---------------------------------------------------------------------------
-# Long CJK text without spaces is split into several chunks
-# ---------------------------------------------------------------------------
-
 _CJK_SENTENCE = "这是一个关于人工智能系统设计与实现的详细技术说明文档。"
-_CJK_CORE = _CJK_SENTENCE[:-1]  # strip the trailing full-width period for substring counting
+_CJK_CORE = _CJK_SENTENCE[:-1]  # Without the full-width period at the end
 
 
 def _bare_semantic_compressor() -> SemanticCompressor:
     c = object.__new__(SemanticCompressor)
     CompressorState.__init__(c)
-    # Deterministic, whitespace-independent token proxy (CJK has no spaces, so
-    # the real _count_tokens's word-count fallback would misreport a single
-    # dense blob as "1 token" -- character count scales correctly instead).
+    # Count characters, because the fallback counts words and CJK text has no spaces.
     c._count_tokens = lambda t: len(t)
     return c
 
 
 def test_dense_cjk_oversized_paragraph_splits_into_multiple_chunks():
     c = _bare_semantic_compressor()
-    text = _CJK_SENTENCE * 40  # one dense "paragraph": no \n\n, no ASCII punctuation
+    text = _CJK_SENTENCE * 40  # One paragraph without line breaks and ASCII punctuation
     chunks = c._chunk_text(text, max_chunk_size=200, strategy="fixed")
     assert len(chunks) > 1, "dense CJK oversized paragraph collapsed into one mega-chunk"
     joined = "".join(chunks)
-    assert "�" not in joined  # zero U+FFFD replacement chars (no corruption)
-    assert joined.count(_CJK_CORE) == 40  # every repetition survives intact
+    assert "�" not in joined  # U+FFFD would show a broken character.
+    assert joined.count(_CJK_CORE) == 40
 
 
 def test_dense_cjk_semantic_strategy_also_splits():
@@ -81,11 +75,6 @@ def test_ascii_oversized_paragraph_splits_at_sentences():
     assert len(chunks) > 1
     joined = " ".join(chunks)
     assert joined.count("staging cluster") == 40
-
-
-# ---------------------------------------------------------------------------
-# Duplicates within a document
-# ---------------------------------------------------------------------------
 
 
 def test_find_intra_duplicates_respects_max_nodes_cap():
@@ -122,16 +111,11 @@ def test_intra_dedup_bounded_time_on_large_near_duplicate_corpus():
     assert len(collapsed) >= 1
 
 
-# ---------------------------------------------------------------------------
-# Minified JavaScript in a single line with many functions
-# ---------------------------------------------------------------------------
-
-
 def test_minified_single_line_js_multiple_functions_bounded():
     cc = object.__new__(CodeSemanticCompressor)
     n_funcs = 500
     funcs = [f"function f{i}(a,b){{if(a){{return a+b}}return b-a}}" for i in range(n_funcs)]
-    code = "".join(funcs)  # single line, zero whitespace between functions
+    code = "".join(funcs)  # A single line without whitespace between the functions
     assert "\n" not in code
     assert len(code) > 20_000
 
@@ -147,22 +131,17 @@ def test_minified_single_line_js_multiple_functions_bounded():
         assert ch.code.count("{") == ch.code.count("}"), f"unbalanced/truncated: {ch.code!r}"
 
 
-# ---------------------------------------------------------------------------
-# Generics in Rust and Go. Both languages are chunked by line.
-# ---------------------------------------------------------------------------
-
-
 def test_rust_generic_signature_never_bisected_mid_line():
     sig_line = "fn foo<T: Clone + Send>(x: T) -> T { x }"
     lines = [f"// line {i}" for i in range(49)] + [sig_line] + [f"// tail {i}" for i in range(10)]
-    code = "\n".join(lines)  # sig_line is the last line of the first chunk of 50 lines
+    code = "\n".join(lines)  # The signature is the last line of the first chunk of 50 lines.
 
     cc = object.__new__(CodeSemanticCompressor)
     chunks = cc._chunk_by_lines(code, "f.rs", lines_per_chunk=50)
     assert len(chunks) >= 2
 
     reconstructed = "\n".join(ch.code for ch in chunks)
-    assert reconstructed == code  # byte-identical round trip
+    assert reconstructed == code
 
     hits = [ch for ch in chunks if sig_line in ch.code]
     assert len(hits) == 1, "generic signature line split across chunk boundary"
@@ -183,10 +162,8 @@ def test_go_generic_signature_never_bisected_mid_line():
     assert hits[0].code.count("[T, U any]") == 1
 
 
-# ---------------------------------------------------------------------------
-# Case #5 -- JSON leaf-type ambiguity ("007" string vs bare 7, null, 1e10)
-# must survive byte-identical (span-preserving split, never reserialized).
-# ---------------------------------------------------------------------------
+# The values keep their exact spelling, because records are cut out of the text and not serialized
+# again.
 
 
 def test_split_json_records_preserves_ambiguous_leaf_types_byte_identical():
@@ -196,25 +173,15 @@ def test_split_json_records_preserves_ambiguous_leaf_types_byte_identical():
         '{"code": "007", "n": 7, "id": null, "big": 1e10, "flag": true}',
         '{"code": "008"}',
     ]
-    assert '"007"' in out[0]  # string leaf stays quoted (not coerced to int 7)
-    assert '"n": 7' in out[0]  # numeric leaf stays bare
+    assert '"007"' in out[0]  # The string stays quoted.
+    assert '"n": 7' in out[0]  # The number stays unquoted.
     assert '"id": null' in out[0]
-    assert '"big": 1e10' in out[0]  # scientific notation not reformatted
-
-
-# ---------------------------------------------------------------------------
-# Blank text in the detector for structured content
-# ---------------------------------------------------------------------------
+    assert '"big": 1e10' in out[0]  # The notation of the number does not change.
 
 
 def test_detect_structured_content_whitespace_variants_return_none():
     for blob in ("", "   ", "\n\n\t  \n", "\r\n \r\n", "\t\t\t"):
         assert detect_structured_content(blob) is None
-
-
-# ---------------------------------------------------------------------------
-# Checks with a real embedding model
-# ---------------------------------------------------------------------------
 
 
 def test_needle_in_long_table_survives_at_any_position():
@@ -249,7 +216,7 @@ def test_needle_in_long_table_survives_at_any_position():
 
 
 def test_fact_in_the_middle_ranks_first():
-    """A fact in the middle of a document of 15,000 to 20,000 tokens ranks first."""
+    """A fact in the middle or near the end of a long document ranks first."""
     from src.semantic_compressor import SemanticCompressor
 
     def _doc(fact_at_fraction: float, n_sections: int = 40) -> str:

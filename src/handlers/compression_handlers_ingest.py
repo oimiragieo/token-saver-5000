@@ -48,14 +48,14 @@ from .ingest_tracking import record_ingest_history, record_ingest_savings
 
 
 async def _ingest_source(args: Dict[str, Any]) -> tuple[str, str | None]:
-    """Return the text to ingest and the address it was fetched from."""
+    """Return the text to ingest, and the URL if the text was fetched from one."""
     text: str | None = args.get("text")
     file_url: str | None = args.get("file_url")
 
     if text is not None and file_url is not None:
         raise ValueError(
-            "'text' and 'file_url' are mutually exclusive. Provide only one.\n"
-            "Tip: Use 'text' for inline content or 'file_url' to fetch from a remote HTTPS URL."
+            "'text' and 'file_url' are mutually exclusive.\n"
+            "Tip: Use 'text' for the content itself or 'file_url' for the HTTPS URL of a file."
         )
     if file_url is not None:
         try:
@@ -64,12 +64,11 @@ async def _ingest_source(args: Dict[str, Any]) -> tuple[str, str | None]:
             raise ValueError(
                 f"Failed to fetch file_url '{file_url}': {exc}\nError code: {exc.code}"
             ) from exc
-        logger.info(f"Fetched {len(text):,} chars from {file_url}")
+        logger.info(f"Fetched {len(text):,} characters from {file_url}")
     if text is None:
         raise ValueError(
             "Either 'text' or 'file_url' is required.\n"
-            "Tip: Provide inline document content via 'text', "
-            "or a remote HTTPS URL via 'file_url'."
+            "Tip: Use 'text' for the content itself or 'file_url' for the HTTPS URL of a file."
         )
     return text, file_url
 
@@ -84,7 +83,7 @@ def _requested_ratio(context: HandlerContext, args: Dict[str, Any]) -> Any:
     if ratio != "auto" and not (is_number and 0.0 < ratio <= 1.0):
         raise ValueError(
             f"Invalid skeleton_ratio: {ratio!r}\n"
-            "Tip: skeleton_ratio must be a number in (0.0, 1.0], or the string 'auto'."
+            "Tip: skeleton_ratio must be 'auto' or a number above 0.0 and up to 1.0."
         )
     return ratio
 
@@ -94,12 +93,12 @@ def _check_text_size(text: str) -> None:
     if text_bytes > MAX_TEXT_LENGTH_BYTES:
         raise ValueError(
             f"Text content too large: {text_bytes:,} bytes (max: {MAX_TEXT_LENGTH_BYTES:,})\n"
-            "Tip: Split large documents into smaller chunks before ingestion."
+            "Tip: Split the document, or raise MAX_TEXT_LENGTH_BYTES on the server."
         )
 
 
 def _validated_source_path(context: HandlerContext, file_path: str) -> str:
-    """Check the path. An unchecked path would allow access to other directories (CWE-22)."""
+    """Return the resolved path. Raise ValueError if it is outside the allowed directories (CWE-22)."""
     try:
         return context["path_validator"].validate(file_path)
     except ValueError as e:
@@ -110,14 +109,10 @@ def _validated_source_path(context: HandlerContext, file_path: str) -> str:
 
 def _check_text_content(text: str) -> None:
     if not text.strip():
-        raise ValueError(
-            "text cannot be empty\n"
-            "Tip: Provide document content to ingest (minimum ~20 characters recommended)"
-        )
+        raise ValueError("text cannot be empty\n" "Tip: Provide at least 20 characters.")
     if len(text) < 20:
         raise ValueError(
-            f"text is too short ({len(text)} chars)\n"
-            "Tip: Provide at least 20 characters for meaningful semantic analysis"
+            f"text is too short ({len(text)} characters)\n" "Tip: Provide at least 20 characters."
         )
 
 
@@ -172,16 +167,15 @@ def _ingest_response(
         "persisted": persisted,
         "sync_persisted": sync_persisted,
         "chunking_strategy_used": chunking_strategy_used,
-        "message": f"Document ingested successfully with {skeleton.total_nodes} semantic nodes",
+        "message": f"Document ingested with {skeleton.total_nodes} semantic nodes",
     }
     if not persisted:
         response["persistence_warning"] = (
-            "Document was ingested in memory, but persistent storage save was not confirmed; "
-            "state may be lost on restart."
+            "The document is in memory only, because saving it failed. It will be lost on restart."
         )
     if not sync_persisted:
         response["sync_warning"] = (
-            "Document was ingested, but file sync metadata persistence was not confirmed."
+            "The document was ingested, but saving its file sync metadata failed."
         )
     return response
 
@@ -189,7 +183,7 @@ def _ingest_response(
 def _query_skeleton(
     compressor: Any, scoped_file_id: str, args: Dict[str, Any]
 ) -> Dict[str, Any] | None:
-    """Return a skeleton for the optional ``query`` of ``ingest_context``."""
+    """Return a skeleton for the ``query`` of ``ingest_context``, or None if it fails."""
     try:
         payload = run_read_skeleton_pipeline(
             compressor=compressor,
@@ -224,24 +218,27 @@ def _query_skeleton(
 
 
 async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle ingest_context tool call.
+    """Ingest a document, save it and return its compression statistics.
+
+    A failure to save the document does not fail the call. The response then contains
+    ``persistence_warning``.
 
     Args:
-        context: Server context dict with compressor, persistence, resource_manager, etc.
-        args: Tool arguments containing file_id, either text or file_url, and optional file_path
-            and metadata
-
-    Returns:
-        JSON string with ingestion results including compression stats
+        context: Server context
+        args: Tool arguments ``file_id``, either ``text`` or ``file_url``, and optionally
+            ``file_path``, ``metadata``, ``skeleton_ratio``, ``chunking_strategy`` and ``query``
 
     Raises:
-        ValueError: If validation fails or the rate limit is exceeded
-        RuntimeError: If ingestion fails
+        ValueError: If an argument is invalid or a limit is exceeded
+        RuntimeError: If the ingestion fails
     """
     try:
         await RATE_LIMITERS["ingest"].acquire(blocking=True)
     except RateLimitExceededError:
-        raise ValueError("Rate limit exceeded for document ingestion. Please retry in a moment.")
+        raise ValueError(
+            "Rate limit exceeded for document ingestion. Retry in a moment.\n"
+            "RATE_LIMIT_INGEST sets the number of operations per second."
+        )
 
     text, source_url = await _ingest_source(args)
     file_id = args["file_id"]
@@ -256,7 +253,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     _check_text_content(text)
     validate_file_id(scoped_file_id, context, must_exist=False)
 
-    logger.info(f"Ingesting document: {scoped_file_id} ({len(text)} chars)")
+    logger.info(f"Ingesting document: {scoped_file_id} ({len(text)} characters)")
 
     # Estimate with the ratio that the engine will use.
     estimate = CompressionAdvisor().estimate_compression(
@@ -281,11 +278,10 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
         await commit_capacity(context, reservation_token, scoped_file_id, text)
     except BaseException as e:
         await release_capacity(context, reservation_token)
-        if not isinstance(e, Exception):  # a cancelled request is not a failed ingest
+        if not isinstance(e, Exception):  # A cancelled request is not a failed ingestion.
             raise
         raise RuntimeError(
-            f"Failed to ingest document: {str(e)}\n"
-            "Tip: Check that text is valid and file_id contains only alphanumeric and underscores"
+            f"Failed to ingest document: {str(e)}\n" "Tip: The server log contains the details."
         ) from e
 
     doc_persisted = await save_document(context, scoped_file_id)
@@ -321,15 +317,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
 
 
 async def handle_get_stats(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle get_stats tool call.
-
-    Args:
-        context: Server context dict
-        args: Tool arguments containing optional file_id
-
-    Returns:
-        Formatted statistics
-    """
+    """Report the statistics of one document, or the totals if ``file_id`` is not set."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(file_id, args) if file_id else None
 
@@ -356,7 +344,7 @@ Original tokens: {stats['total_tokens']:,}
 Skeleton tokens: {stats['skeleton_tokens']:,}
 Compression ratio: {stats['compression_ratio']:.1f}x
 
-Token savings: {stats['total_tokens'] - stats['skeleton_tokens']:,} ({(1 - stats['skeleton_tokens'] / stats['total_tokens']) * 100:.1f}%)
+Token savings: {stats['total_tokens'] - stats['skeleton_tokens']:,} ({(1 - stats['skeleton_tokens'] / max(1, stats['total_tokens'])) * 100:.1f}%)
 
 Metadata: {json.dumps(stats['metadata'], indent=2)}
 """
@@ -389,16 +377,8 @@ Files: {files_output}
 
 
 async def handle_list_documents(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle list_documents tool call.
-
-    Args:
-        context: Server context dict
-        args: Tool arguments (none required)
-
-    Returns:
-        Formatted document inventory
-    """
-    logger.info("Listing all ingested documents")
+    """List the documents in the scope of the caller with their size and compression ratio."""
+    logger.info("Listing the ingested documents")
 
     # The chunk keys cover both text and code node formats.
     file_ids = sorted(
@@ -457,25 +437,28 @@ Tip: Use ingest_context(text, file_id) to add documents.
         result_lines.append("")
 
     result_lines.append("Next steps:")
-    result_lines.append("  - read_skeleton(file_id) - View compressed structure")
-    result_lines.append("  - search_semantic(query) - Find relevant content")
-    result_lines.append("  - get_stats(file_id) - Detailed statistics")
+    result_lines.append("  - read_skeleton(file_id) returns the compressed structure.")
+    result_lines.append("  - search_semantic(query) finds relevant content.")
+    result_lines.append("  - get_stats(file_id) returns detailed statistics.")
 
     return "\n".join(result_lines)
 
 
 async def handle_delete_document(context: HandlerContext, args: Dict[str, Any]) -> str:
-    """Handle delete_document tool call.
+    """Delete a document from storage and memory, or ask for confirmation.
 
     Args:
-        context: Server context dict
-        args: Tool arguments containing file_id and confirm flag
+        context: Server context
+        args: Tool arguments ``file_id`` and ``confirm``
 
     Returns:
-        Confirmation prompt, deletion summary or retryable storage error
+        A request for confirmation if ``confirm`` is not set, a summary of the deletion, or an
+        error message if the saved document could not be deleted. After such an error the document
+        stays in memory, so that the deletion can be repeated.
 
     Raises:
-        RuntimeError: If in-memory cleanup fails
+        ValueError: If the document does not exist
+        RuntimeError: If the document could not be removed from memory
     """
     file_id = args["file_id"]
     scoped_file_id = _scoped_file_id(file_id, args)
@@ -491,13 +474,15 @@ You are about to delete document: {file_id}
 
 This will:
   - Remove all {len(chunks_for_file(context['compressor'].chunks, scoped_file_id))} semantic nodes from memory
-  - Delete persistent storage (cannot be undone)
-  - Clear retrieval history for this document
+  - Delete the saved document, its version history and its handoff bundles
+  - Clear the retrieval history of this document
+
+The deletion cannot be undone.
 
 To proceed, call again with confirm=true:
   delete_document(file_id="{file_id}", confirm=true)
 
-Tip: Use list_documents() to see all available documents first
+Tip: Use list_documents() to see all documents.
 """
 
     logger.info(f"Deleting document: {scoped_file_id}")
@@ -516,10 +501,10 @@ Tip: Use list_documents() to see all available documents first
         ):
             raise OSError("Document remains in persistent storage")
         else:
-            logger.warning(f"Persistent storage deletion was not confirmed for {file_id}")
+            logger.warning(f"No saved copy of {file_id} was deleted from persistent storage")
     except Exception as exc:
         logger.error(f"Failed to delete {file_id} from storage: {exc}")
-        return "[ERROR] DELETE failed in persistent storage. Please retry the deletion."
+        return "[ERROR] DELETE failed in persistent storage. Retry the deletion."
 
     # CodeCompressionAdapter exposes chunks, graphs and file_metadata as copies, so deleting
     # from them has no effect. Use delete_document_from_memory where it exists, and change
@@ -584,7 +569,7 @@ Tip: Use list_documents() to see all available documents first
             logger.info(f"Cleaned up file sync metadata for {file_id}")
         else:
             logger.warning(
-                f"Removed sync metadata in memory for {file_id}, but persisting updated sync metadata failed"
+                f"Removed the sync metadata of {file_id} in memory, but saving the change failed"
             )
     except Exception as e:
         logger.warning(f"Failed to clean up file sync data for {file_id}: {e}")
@@ -603,12 +588,12 @@ Tip: Use list_documents() to see all available documents first
         cleared_items.append("  -Persistent storage (ChromaDB/JSON)")
     else:
         warnings.append(
-            "Warning: Persistent storage deletion was not confirmed; document may reappear on restart."
+            "Warning: Persistent storage deletion was not confirmed. The document may reappear after a restart."
         )
     if resource_unregistered:
         cleared_items.append("  -Resource manager")
     else:
-        warnings.append("Warning: Resource manager unregistration was not confirmed.")
+        warnings.append("Warning: Removal from the resource manager was not confirmed.")
     if versions_deleted:
         cleared_items.append("  -Version history")
     else:
@@ -616,9 +601,13 @@ Tip: Use list_documents() to see all available documents first
     if sync_saved:
         cleared_items.append("  -File sync metadata")
     else:
-        warnings.append("Warning: File sync metadata persistence after deletion was not confirmed.")
+        warnings.append("Warning: File sync metadata deletion was not confirmed.")
 
     storage_summary = "Cleared from:\n" + "\n".join(cleared_items)
+    # The number of documents in other scopes is not the business of the caller.
+    remaining = _scope_filtered_file_ids(
+        list(collect_file_ids(context["compressor"].chunks.keys())), args
+    )
     if warnings:
         storage_summary += "\n" + "\n".join(warnings)
 
@@ -627,10 +616,9 @@ Tip: Use list_documents() to see all available documents first
 
 File ID: {file_id}
 Nodes removed: {node_count}
-Memory freed: ~{node_count * 2}KB (estimated)
 
 {storage_summary}
 
-Remaining documents: {len(collect_file_ids(context["compressor"].chunks.keys()))}
+Remaining documents: {len(remaining)}
 Tip: Use list_documents() to see them.
 """

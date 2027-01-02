@@ -30,7 +30,7 @@ Select the tools of a profile.
 
 #### `dispatch.py`
 
-Dispatch MCP calls through the typed engine tool registry.
+Call the handler of an MCP tool.
 
 | Kind | Name |
 |------|------|
@@ -51,7 +51,7 @@ Registry of the MCP tools.
 
 #### `schemas_ace.py`
 
-Definitions of the tools for ACE playbooks.
+Schemas of the tools for ACE playbooks.
 
 _No top-level classes or functions._
 
@@ -93,13 +93,13 @@ _No top-level classes or functions._
 
 #### `schemas_filesync_bundle.py`
 
-Definitions of the tools for file changes, versions and handoff bundles.
+Schemas of the tools for file changes, versions and handoff bundles.
 
 _No top-level classes or functions._
 
 #### `schemas_memory.py`
 
-Definitions of the tools for memories.
+Schemas of the tools for memories.
 
 _No top-level classes or functions._
 
@@ -123,7 +123,7 @@ _No top-level classes or functions._
 
 #### `schemas_prompts_ace.py`
 
-Definitions of the tools for prompt templates.
+Schemas of the tools for prompt templates.
 
 _No top-level classes or functions._
 
@@ -135,7 +135,7 @@ _No top-level classes or functions._
 
 #### `setup.py`
 
-MCP schema setup generated from the typed engine tool registry.
+Schemas that the server returns for the MCP request ``tools/list``.
 
 | Kind | Name |
 |------|------|
@@ -143,7 +143,7 @@ MCP schema setup generated from the typed engine tool registry.
 
 #### `tool_effects.py`
 
-Whether a tool reads or changes data.
+Names of the tools that read, change or delete data.
 
 _No top-level classes or functions._
 

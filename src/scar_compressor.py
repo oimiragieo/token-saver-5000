@@ -29,7 +29,7 @@ class CompressionStats:
     compressed_dim: int
     compression_ratio: float
     reconstruction_loss: float
-    semantic_preservation: float  # 0-1, higher is better
+    semantic_preservation: float  # From 0 to 1. A higher value is better.
 
 
 class LearnableSemanticCompressor(nn.Module):
@@ -138,15 +138,15 @@ class SemanticAlignmentModule(nn.Module):
         target_embedding: torch.Tensor,
         use_projection: bool = True,
     ) -> Tuple[torch.Tensor, Dict[str, float]]:
-        """Return the alignment loss and metrics for two embeddings.
+        """Return the alignment loss and metrics for two embeddings or two batches of them.
 
         Args:
-            source_embedding: Embedding of a node [embedding_dim]
-            target_embedding: Embedding of the query [embedding_dim]
+            source_embedding: Embedding of a node [embedding_dim] or a batch [N, embedding_dim]
+            target_embedding: Embedding of the query, or a batch, in the same shape
             use_projection: Whether to apply the projection
 
         Returns:
-            Mean squared difference, and a dictionary with similarities and distances
+            Mean squared difference, and a dictionary with the mean similarities and distance
         """
         if use_projection:
             source_projected = self.alignment_projection(source_embedding)
@@ -156,18 +156,18 @@ class SemanticAlignmentModule(nn.Module):
         alignment_loss = F.mse_loss(source_projected, target_embedding)
 
         with torch.no_grad():
-            cosine_sim_original = F.cosine_similarity(
-                source_embedding.unsqueeze(0), target_embedding.unsqueeze(0)
-            ).item()
+            cosine_sim_original = (
+                F.cosine_similarity(source_embedding, target_embedding, dim=-1).mean().item()
+            )
 
             if use_projection:
-                cosine_sim_projected = F.cosine_similarity(
-                    source_projected.unsqueeze(0), target_embedding.unsqueeze(0)
-                ).item()
+                cosine_sim_projected = (
+                    F.cosine_similarity(source_projected, target_embedding, dim=-1).mean().item()
+                )
             else:
                 cosine_sim_projected = cosine_sim_original
 
-            l2_distance = torch.norm(source_projected - target_embedding).item()
+            l2_distance = torch.norm(source_projected - target_embedding, dim=-1).mean().item()
 
         metrics = {
             "cosine_similarity_original": cosine_sim_original,
@@ -220,6 +220,7 @@ class SCAREnhancedCompressor:
         use_learnable_compression: bool = True,
         use_alignment_guidance: bool = True,
         compression_ratio: float = 4.0,
+        compressed_dim: Optional[int] = None,
     ):
         """Create the networks for the embedding dimension of the compressor.
 
@@ -228,13 +229,23 @@ class SCAREnhancedCompressor:
             use_learnable_compression: Whether to create the compression network
             use_alignment_guidance: Whether to create the alignment network
             compression_ratio: Factor by which the dimension of the embeddings is reduced
+            compressed_dim: Dimension of the compressed embeddings, used instead of the factor
+
+        Raises:
+            ValueError: If ``compressed_dim`` is not between 1 and the embedding dimension
         """
         self.base_compressor = base_compressor
         self.use_learnable_compression = use_learnable_compression
         self.use_alignment_guidance = use_alignment_guidance
 
         embedding_dim = embedding_dimension(base_compressor.model)
-        compressed_dim = int(embedding_dim / compression_ratio)
+        if compressed_dim is None:
+            compressed_dim = int(embedding_dim / compression_ratio)
+        elif not 1 <= compressed_dim <= embedding_dim:
+            raise ValueError(
+                f"The compressed dimension must be between 1 and {embedding_dim}, "
+                f"got {compressed_dim}"
+            )
 
         if use_learnable_compression:
             self.learnable_compressor = LearnableSemanticCompressor(

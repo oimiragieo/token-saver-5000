@@ -68,7 +68,7 @@ class ImportanceLevel(enum.Enum):
 
 @dataclass
 class Message:
-    """A single dialogue turn with metadata."""
+    """A message of the dialogue with its cached summary, embedding and token count."""
 
     role: str  # "user", "assistant", "system"
     content: str
@@ -145,10 +145,12 @@ class TokenCounter:
                 self.encoding = tiktoken.get_encoding("cl100k_base")
             except Exception:
                 self.encoding = None
-                logger.warning("tiktoken not available, using word count fallback")
+                logger.warning(
+                    "tiktoken is not available. Token counts are estimated from the number of words"
+                )
 
     def count(self, text: str) -> int:
-        """Count tokens in text"""
+        """Return the number of tokens in the text."""
         if self.encoding:
             return len(encode_document_text(self.encoding, text))
         else:
@@ -157,19 +159,10 @@ class TokenCounter:
 
 
 class Compressor:
-    """Base class for message compressors"""
+    """Base class for message compressors."""
 
     def compress(self, content: str, target_tokens: int) -> str:
-        """
-        Compress message content to approximately target_tokens
-
-        Args:
-            content: Original message content
-            target_tokens: Target token count
-
-        Returns:
-            Compressed summary
-        """
+        """Return a summary of the content with about ``target_tokens`` tokens."""
         raise NotImplementedError
 
 
@@ -274,19 +267,19 @@ class LLMCompressor(Compressor):
 
 
 class Embedder:
-    """Base class for embedding models"""
+    """Base class for embedding models."""
 
     def encode(self, texts: List[str]) -> np.ndarray:
-        """Encode texts to embeddings"""
+        """Return one embedding per text as an array of shape (len(texts), dimensions)."""
         raise NotImplementedError
 
 
 class SentenceTransformerEmbedder(Embedder):
-    """Use sentence-transformers for embeddings"""
+    """Embedder that uses a model of the sentence-transformers package."""
 
     def __init__(self, model_name: str = DEFAULT_TEXT_MODEL):
         if not SENTENCE_TRANSFORMERS_AVAILABLE:
-            raise ImportError("sentence-transformers not available")
+            raise ImportError("sentence-transformers is not installed")
         if "SentenceTransformer" not in globals():
             from sentence_transformers import SentenceTransformer as _ST  # noqa: F401
         embedding_manager = EmbeddingManager()
@@ -390,7 +383,7 @@ class ImportanceClassifier:
         self.api_key = api_key
         if use_llm and not api_key:
             logger.warning(
-                "LLM importance classification requested but no API key, using heuristic"
+                "use_llm_for_importance has no effect. Messages are classified with keywords"
             )
             self.use_llm = False
 
@@ -478,7 +471,7 @@ class FocusManager:
                 self.embedder = SentenceTransformerEmbedder(self.config.embedding_model_name)
             except (ImportError, OSError, RuntimeError) as exc:
                 logger.warning(
-                    "SentenceTransformer unavailable (%s); falling back to HashingEmbedder",
+                    "SentenceTransformer is not available (%s). Using HashingEmbedder",
                     exc,
                 )
                 self.embedder = HashingEmbedder()
@@ -521,7 +514,6 @@ class FocusManager:
         self,
         role: str,
         content: str,
-        metadata: Optional[Dict] = None,
         tool_key: Optional[str] = None,
         workspace_id: str = "default",
         session_id: str = "default",
@@ -529,12 +521,14 @@ class FocusManager:
         """Add a message to the dialogue history. The method is thread-safe.
 
         Args:
-            role: "user", "assistant", or "system"
-            content: Message content
-            metadata: Optional metadata dict
+            role: "user", "assistant" or "system"
+            content: Text of the message
+            tool_key: Key of a tool output whose visibility the context manager controls
+            workspace_id: Workspace that tool_key belongs to
+            session_id: Session that tool_key belongs to
 
-        Returns:
-            Created Message object
+        Raises:
+            ValueError: If the content is empty or the role is unknown
         """
         if not content or not content.strip():
             raise ValueError("Message content cannot be empty or whitespace-only")
@@ -577,7 +571,7 @@ class FocusManager:
     def _calculate_similarity(
         self, msg_embedding: np.ndarray, query_embedding: np.ndarray
     ) -> float:
-        """Calculate cosine similarity between embeddings"""
+        """Return the cosine similarity of two embeddings."""
         sim = cosine_similarity([msg_embedding], [query_embedding])[0][0]
         return float(sim)
 
@@ -604,16 +598,9 @@ class FocusManager:
             score = 0.4 * uniqueness + 0.3 * query similarity + 0.3 * recency
 
         Uniqueness is the cosine distance from the mean of all messages. Recency halves every
-        ``config.half_life`` turns. Critical messages always score 1.0.
-
-        Args:
-            message: Message to score
-            query_embedding: Embedding of current query
-            current_turn: Current turn index
-            centroid: Mean of all message embeddings, computed if it is not passed
-
-        Returns:
-            Relevance score in [0, 1]
+        ``config.half_life`` turns. The score is between 0 and 1, and critical messages always
+        score 1.0. ``centroid`` is the mean of all message embeddings. It is calculated if it is
+        not passed.
         """
         if message.importance == ImportanceLevel.CRITICAL:
             return 1.0
@@ -689,22 +676,13 @@ class FocusManager:
         budget_left: int,
         packed: List[Tuple[str, str]],
     ) -> int:
-        """Add the system preamble to the packed messages if it fits.
-
-        Args:
-            preamble: System preamble text
-            budget_left: Remaining token budget
-            packed: List of packed messages (modified in-place)
-
-        Returns:
-            Remaining budget
-        """
+        """Append the system preamble to ``packed`` if it fits, and return the remaining budget."""
         preamble_tokens = self.token_counter.count(preamble)
         if preamble_tokens <= budget_left:
             packed.append(("system", preamble))
             return budget_left - preamble_tokens
         else:
-            logger.warning("System preamble exceeds budget, skipping")
+            logger.warning("The system preamble exceeds the token budget and is left out")
             return budget_left
 
     def _hidden_handle(self, message: Message) -> Optional[str]:
@@ -726,16 +704,10 @@ class FocusManager:
         fidelity: FidelityLevel,
         budget_left: int,
     ) -> Tuple[Optional[Tuple[str, str]], int]:
-        """Pack a message at the given level of detail if it fits.
-
-        Args:
-            message: Message to pack
-            fidelity: Fidelity level to attempt (FULL, COMPRESSED, or PLACEHOLDER)
-            budget_left: Remaining token budget
+        """Render a message at the given level of detail.
 
         Returns:
-            (packed_message, tokens_used), or (None, 0) if the message does not fit.
-            packed_message is a (role, content) tuple.
+            ((role, content), number of tokens), or (None, 0) if the message exceeds the budget
         """
         content = self._hidden_handle(message)
         if content is None:
@@ -762,20 +734,7 @@ class FocusManager:
         placeholder_count: int,
         dropped_count: int,
     ) -> PackingStats:
-        """Create the PackingStats from the counters.
-
-        Args:
-            messages_with_scores: Original list of (Message, score) tuples
-            budget_tokens: Original token budget
-            budget_left: Remaining token budget after packing
-            full_count: Number of messages packed at FULL fidelity
-            compressed_count: Number of messages packed at COMPRESSED fidelity
-            placeholder_count: Number of messages packed at PLACEHOLDER fidelity
-            dropped_count: Number of messages dropped
-
-        Returns:
-            PackingStats with all values
-        """
+        """Return the statistics. ``compression_ratio`` is the used share of the token budget."""
         total_tokens_used = budget_tokens - budget_left
         compression_ratio = total_tokens_used / budget_tokens if budget_tokens > 0 else 0.0
 
@@ -796,22 +755,12 @@ class FocusManager:
         budget_tokens: int,
         system_preamble: Optional[str] = None,
     ) -> Tuple[List[Tuple[str, str]], PackingStats]:
-        """Pack messages under the token budget and return them in dialogue order.
+        """Return the messages that fit the token budget in dialogue order, and the statistics.
 
         The budget goes to the system preamble, then the latest message, then critical
         messages, then the others by score (the newer one first when scores are equal).
         A message that does not fit at its intended level is tried at the lower levels. It is
-        dropped when even the placeholder does not fit.
-
-        Args:
-            messages_with_scores: List of (Message, score) tuples
-            budget_tokens: Maximum token budget
-            system_preamble: Optional system message to include first
-
-        Returns:
-            (packed_messages, stats)
-            packed_messages: List of (role, content) tuples
-            stats: PackingStats with metrics
+        dropped if the placeholder does not fit either.
         """
         preamble: List[Tuple[str, str]] = []
         budget_left = budget_tokens
@@ -845,9 +794,7 @@ class FocusManager:
                     break
             else:
                 dropped_count += 1
-                logger.debug(
-                    f"Dropped message {message.message_id} (no space even for placeholder)"
-                )
+                logger.debug(f"Dropped message {message.message_id} (the placeholder does not fit)")
         placed.sort(key=lambda item: item[0])
         packed = preamble + [packed_msg for _, packed_msg in placed]
 
@@ -869,14 +816,16 @@ class FocusManager:
         """Build the context for a query within a token budget. The method is thread-safe.
 
         Args:
-            current_query: The current user query
-            budget_tokens: Maximum tokens allowed in context
-            system_preamble: Optional system message to include first
+            current_query: Query that the scores of the messages refer to
+            budget_tokens: Maximum number of tokens in the context
+            system_preamble: Optional system message at the start. It is left out if it exceeds
+                the budget.
 
         Returns:
-            (context_messages, stats)
-            context_messages: List of (role, content) tuples
-            stats: PackingStats
+            The messages as (role, content) tuples and the statistics
+
+        Raises:
+            ValueError: If the token budget is not positive
         """
         if budget_tokens <= 0:
             raise ValueError("Token budget must be positive")
@@ -913,7 +862,7 @@ class FocusManager:
             )
 
         logger.info(
-            f"Context built: {stats.total_messages} messages → "
+            f"Context built: {stats.total_messages} messages, "
             f"{stats.full_count} full, {stats.compressed_count} compressed, "
             f"{stats.placeholder_count} placeholder, {stats.dropped_count} dropped | "
             f"Tokens: {stats.total_tokens}/{stats.budget_tokens} "
@@ -923,14 +872,14 @@ class FocusManager:
         return context, stats
 
     def clear_history(self):
-        """Delete all messages of the dialogue. The method is thread-safe."""
+        """Delete all messages and reset the turn counter. The method is thread-safe."""
         with self._lock:
             self.messages.clear()
             self.turn_counter = 0
         logger.info("Dialogue history cleared")
 
     def get_stats(self) -> Dict[str, Any]:
-        """Return statistics of the dialogue. The method is thread-safe."""
+        """Return the number of messages, in total and by importance. The method is thread-safe."""
         with self._lock:
             return {
                 "total_messages": len(self.messages),

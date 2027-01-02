@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import timeit
 from pathlib import Path
 from typing import Any
 
@@ -105,8 +106,8 @@ def check_cache_economics(work_dir: Path) -> dict[str, Any]:
         "rag_context",
         "user_query",
         "constraints",
-    ], f"Unexpected aligned order: {aligned_names}"
-    assert len(aligned["cache_breakpoints"]) >= 1, "Expected at least one cache breakpoint"
+    ], f"The sections are in the wrong order: {aligned_names}"
+    assert len(aligned["cache_breakpoints"]) >= 1, "The sections contain no cache breakpoint"
 
     journal_dir = work_dir / "cache_journal"
     journal_dir.mkdir(parents=True, exist_ok=True)
@@ -400,7 +401,7 @@ def check_context_recovery(work_dir: Path) -> dict[str, Any]:
 
     # The pruner must fall back when the model server does not answer.
     def _offline_loopback_transport(url: str, payload: dict[str, Any], timeout: float) -> str:
-        raise ConnectionRefusedError(f"Loopback server offline at {url}")
+        raise ConnectionRefusedError(f"No server is listening at {url}")
 
     adapter = ExtractiveLoRAAdapter(
         config=ExtractivePrunerConfig(base_url="http://127.0.0.1:59999", timeout_s=0.1),
@@ -488,9 +489,11 @@ def check_code_budget() -> dict[str, Any]:
         "    return 0.0\n"
         "    unreachable_after_return = 42\n"
     )
-    t0 = time.perf_counter()
     delta = verify_code_flow_delta(base_code, mutated_code)
-    flow_ms = (time.perf_counter() - t0) * 1000.0
+    # The shortest time counts, because other processes can delay a single run.
+    flow_ms = 1000.0 * min(
+        timeit.repeat(lambda: verify_code_flow_delta(base_code, mutated_code), number=1, repeat=10)
+    )
     assert flow_ms < 5.0, f"verify_code_flow_delta took {flow_ms:.3f}ms >= 5.0ms"
     assert "missing_branch:validate_and_score" in delta.missing_expected_changes
     assert len(delta.unreached_edits) == 1
@@ -852,7 +855,7 @@ def run_feature_checks(
             raise ValueError("Live mode requires a positive --budget-usd")
         raise RuntimeError("Live mode is not implemented. Use --mode offline.")
     else:
-        raise ValueError(f"Unsupported mode: {mode}")
+        raise ValueError(f"Unknown mode: {mode}")
 
     with tempfile.TemporaryDirectory(prefix="feature-checks-") as tmp_str:
         tmp_path = Path(tmp_str)
@@ -890,29 +893,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["offline", "live"],
         default="offline",
-        help="Execution mode. Only offline is implemented (default: offline).",
+        help="Only the mode offline is implemented (default: offline)",
     )
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Alias for --mode live (requires --budget-usd > 0).",
+        help="Same as --mode live. Requires a positive --budget-usd",
     )
     parser.add_argument(
         "--budget-usd",
         type=float,
         default=0.0,
-        help="Spending limit for live mode. Must be 0 in offline mode.",
+        help="Spending limit for live mode. Must be 0 in offline mode",
     )
     parser.add_argument(
         "--out",
         type=Path,
         default=None,
-        help="Write the JSON report to this path.",
+        help="Write the JSON report to this path",
     )
     parser.add_argument(
         "--wheel-check",
         action="store_true",
-        help="Also build the wheel and test it in a new virtual environment.",
+        help="Also build the wheel and test it in a new virtual environment",
     )
     return parser
 

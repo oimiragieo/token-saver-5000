@@ -1,12 +1,11 @@
 """Types of the dictionaries that are passed to the handlers of the tools."""
 
 from typing import TypedDict, Callable, Any, TYPE_CHECKING
-from typing_extensions import NotRequired, ReadOnly  # For read-only fields (Python 3.13+)
+from typing_extensions import NotRequired, ReadOnly
 
-# Import types for type annotations
 from src.semantic_compressor import SemanticCompressor
 from src.blind_spot_detector import BlindSpotDetector, HaloEffectDetector
-from src.afm import FocusManager  # AFM dialogue manager
+from src.afm import FocusManager
 from src.adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder
 from src.persistence import PersistenceManager
 from src.resource_manager import ResourceManager
@@ -15,7 +14,7 @@ from src.version_manager import VersionManager
 from src.ace_framework import ACEFramework
 from src.path_validator import PathValidator
 
-# Avoid circular import: server.py imports HandlerContext from this module
+# server.py imports this module, so an import at run time would be circular.
 if TYPE_CHECKING:
     from src.memory_api import MemoryAPI
     from src.prompt_registry import PromptRegistry
@@ -23,35 +22,36 @@ if TYPE_CHECKING:
 
 
 class HandlerContext(TypedDict, total=True):
-    """
-    Context dictionary passed to all MCP tool handlers.
+    """Objects and functions that the server passes to each tool handler.
 
-    This TypedDict defines the complete structure of the context dictionary
-    that is built in SemanticModulatorServer._build_context() and passed
-    to every handler via route_tool_call().
+    ``ServerContextService.build_context`` creates the dictionary.
 
     Attributes:
-        compressor: Main semantic compression engine
-        blind_spot_detector: Detects missing context in responses
-        halo_detector: Detects hallucinations in responses
+        compressor: Compression engine with the documents in memory
+        blind_spot_detector: Search for relevant passages that a response did not use
+        halo_detector: Check whether a response is similar to the document
         context_window_adapter: Skeletons for a limited number of tokens
         multilevel_encoder: Skeletons with nodes grouped by importance
-        focus_manager: AFM (Adaptive Focus Memory) dialogue manager
-        persistence: Document persistence (ChromaDB + JSON fallback)
-        resource_manager: Resource limits enforcement (100MB/doc, 1GB total)
-        sync_manager: File sync staleness detection (mtime + MD5)
-        version_manager: Version history with diffs
-        path_validator: Path validation (prevents CWE-22 path traversal)
-        ace_framework: ACE (Agentic Context Engineering) framework
-        ace_contexts: ACE context manager with LRU eviction
-        validate_file_id: Validation helper for file IDs
-        validate_node_ids: Validation helper for node IDs
-        validate_token_count: Validation helper for token counts
-        save_file_sync_metadata: Helper to save file sync metadata
-        retrieval_history: Node IDs expanded so far, per document (mutable, server lifetime)
+        focus_manager: Dialogue history with Adaptive Focus Memory (AFM)
+        persistence: Storage of the documents, in ChromaDB or in JSON files
+        resource_manager: Limits for the size of the documents
+        sync_manager: Detection of source files that changed after the ingestion
+        version_manager: Version history of the documents
+        path_validator: Check that a path is in an allowed directory
+        ace_framework: Playbooks of Agentic Context Engineering (ACE)
+        ace_contexts: ACE contexts of each account
+        validate_file_id: Check of a document identifier
+        validate_node_ids: Check of a list of node IDs
+        validate_token_count: Check of a number of tokens
+        save_file_sync_metadata: Function that saves the metadata of the sync manager
+        tool_profile: Name of the active tool profile
+        enabled_tool_names: Names of the tools in the active profile
+        retrieval_history: Expanded node IDs by document identifier with scope. The handlers change
+            the lists, which are kept until the server stops.
+        memory_api: Storage for memories that replaces the one of the process
+        prompt_registry: Registry for prompt templates that replaces the one of the process
     """
 
-    # Core compression components
     compressor: ReadOnly[SemanticCompressor]
     blind_spot_detector: ReadOnly[BlindSpotDetector]
     halo_detector: ReadOnly[HaloEffectDetector]
@@ -59,53 +59,33 @@ class HandlerContext(TypedDict, total=True):
     context_window_adapter: ReadOnly[ContextWindowAdapter]
     multilevel_encoder: ReadOnly[MultiLevelSemanticEncoder]
 
-    # AFM component
     focus_manager: ReadOnly[FocusManager]
 
-    # Persistence and resources
     persistence: ReadOnly[PersistenceManager]
     resource_manager: ReadOnly[ResourceManager]
 
-    # File sync and versioning
     sync_manager: ReadOnly[FileSyncManager]
     version_manager: ReadOnly[VersionManager]
-    path_validator: ReadOnly[PathValidator]  # Security: Prevents path traversal attacks
+    path_validator: ReadOnly[PathValidator]
 
-    # ACE Framework
     ace_framework: ReadOnly[ACEFramework]
-    ace_contexts: ReadOnly["ACEContextManager"]  # From src.server (TYPE_CHECKING import)
+    ace_contexts: ReadOnly["ACEContextManager"]
 
-    # Validation helpers (callables from server)
     validate_file_id: ReadOnly[Callable[[str, bool], None]]
     validate_node_ids: ReadOnly[Callable[[list[str]], None]]
-    validate_token_count: ReadOnly[Callable[[int, str], None]]
-    save_file_sync_metadata: ReadOnly[Callable[[str, str | None], None]]
+    validate_token_count: ReadOnly[Callable[[int, int | None], None]]
+    save_file_sync_metadata: ReadOnly[Callable[[], None]]
 
-    # Node IDs expanded so far, keyed by scoped file ID; handlers mutate it in place
+    tool_profile: ReadOnly[str]
+    enabled_tool_names: ReadOnly[list[str]]
     retrieval_history: ReadOnly[dict[str, list[str]]]
     memory_api: NotRequired[ReadOnly["MemoryAPI"]]
     prompt_registry: NotRequired[ReadOnly["PromptRegistry"]]
 
 
 class ToolArguments(TypedDict, total=False):
-    """
-    Common tool arguments dictionary.
+    """Arguments that several tools have in common. The tool schemas describe them in detail."""
 
-    This is a base TypedDict for common arguments passed to tools.
-    Individual tools can extend this or define their own specific TypedDict.
-
-    Attributes:
-        text: Document text content
-        file_id: Document identifier
-        file_path: Optional file path for sync tracking
-        metadata: Optional metadata dictionary
-        node_ids: List of node IDs to retrieve
-        fidelity: Fidelity level (RAW, DETAILED, STRUCTURE, OUTLINE, ABSTRACT)
-        query: Search query string
-        top_k: Number of results to return
-    """
-
-    # Document ingestion
     text: str
     file_id: str
     file_path: str | None
@@ -115,37 +95,30 @@ class ToolArguments(TypedDict, total=False):
     agent_id: str
     session_id: str
 
-    # Node retrieval
     node_ids: list[str]
     fidelity: str
 
-    # Search
     query: str
     top_k: int
 
-    # Context window adaptation
     target_tokens: int
     query_priority: float
     metadata_priority: float
 
-    # AFM
     user_message: str
     system_preamble: str | None
     context_budget: int
     include_preamble: bool
 
-    # ACE Framework
     context_id: str
     bullet_points: list[str]
     playbook_topic: str
 
 
-# Type aliases for clarity
 FileID = str
 NodeID = str
 ChunkID = str
 ContextID = str
 MessageID = str
 
-# Handler function type
 HandlerFunction = Callable[[dict[str, Any], HandlerContext], str]

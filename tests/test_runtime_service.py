@@ -1,4 +1,4 @@
-"""Contract tests for app-layer runtime execution service."""
+"""RuntimeService runs the server on the stdio streams and validates its run request."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""
-Token estimation utilities for Semantic Modulator.
-
-Provides dual-mode estimation: accurate (tiktoken) and fast (byte-based).
-Falls back gracefully when tiktoken is not installed.
-"""
+"""Number of tokens in a text, counted with tiktoken or estimated from the number of characters."""
 
 from __future__ import annotations
 
@@ -28,7 +23,7 @@ _ENCODER_COUNT_CACHES: WeakKeyDictionary[Any, OrderedDict[tuple[bytes, int], int
 
 
 def _load_tiktoken_encoder():
-    """Try to load tiktoken cl100k_base encoder. Returns encoder or None."""
+    """Return the cl100k_base encoder of tiktoken, or None if it cannot be loaded."""
     try:
         import tiktoken  # type: ignore
 
@@ -43,7 +38,11 @@ _DEFAULT_LOAD_TIKTOKEN_ENCODER = _load_tiktoken_encoder
 
 
 def _get_shared_tiktoken_encoder():
-    """Return cached default tiktoken encoder while honoring test monkeypatches."""
+    """Return the encoder that all estimators share, and load it on the first call.
+
+    The encoder is loaded again when a test replaces ``_load_tiktoken_encoder`` or the tiktoken
+    module.
+    """
     global _SHARED_ENCODER, _SHARED_ENCODER_LOADED, _SHARED_ENCODER_TIKTOKEN_MOD
 
     if _load_tiktoken_encoder is not _DEFAULT_LOAD_TIKTOKEN_ENCODER:
@@ -64,7 +63,7 @@ def _get_shared_tiktoken_encoder():
 
 
 def encode_document_text(encoder: Any, text: str) -> list[int]:
-    """Treat literal tokenizer markers as text. Other encoders may only implement encode()."""
+    """Return the tokens of a text. Special tokens such as ``<|endoftext|>`` are encoded as text."""
     if hasattr(type(encoder), "encode_ordinary"):
         return encoder.encode_ordinary(text)
     return encoder.encode(text)
@@ -80,6 +79,11 @@ def _count_tokens_with_encoder(
     text: str,
     fallback_cache: OrderedDict[tuple[bytes, int], int] | None = None,
 ) -> int:
+    """Return the number of tokens and store it in the cache of the encoder.
+
+    ``fallback_cache`` is used for an encoder that does not support weak references. Texts above
+    ``_TOKEN_CACHE_MAX_CHARS`` are not stored.
+    """
     if len(text) > _TOKEN_CACHE_MAX_CHARS:
         return len(encode_document_text(enc, text))
 
@@ -118,11 +122,7 @@ def _count_tokens_with_encoder(
 
 
 class TokenEstimator:
-    """Estimates token counts for text using tiktoken or fast byte-based fallbacks.
-
-    Args:
-        None. The tiktoken encoder is loaded lazily on first instantiation.
-    """
+    """Count tokens with tiktoken, or estimate their number from the characters."""
 
     def __init__(self) -> None:
         self._encoder = _get_shared_tiktoken_encoder()
@@ -130,13 +130,10 @@ class TokenEstimator:
         self._nonweakref_encoder_ref: Any = self._encoder
 
     def count_tokens(self, text: str) -> int:
-        """Accurate token count using tiktoken cl100k_base, falling back to len//4.
+        """Return the number of tokens in the encoding cl100k_base.
 
-        Args:
-            text: Input text to count tokens for.
-
-        Returns:
-            Estimated or exact token count.
+        The encoding is an approximation for models that use another one. Without tiktoken, the
+        result is that of ``estimate_fast``.
         """
         if not text:
             return 0
@@ -153,48 +150,22 @@ class TokenEstimator:
         return len(text) // 4
 
     def estimate_fast(self, text: str) -> int:
-        """Fast estimate: len(text) // 4.
-
-        Args:
-            text: Input text.
-
-        Returns:
-            Integer token estimate.
-        """
+        """Return an estimate of one token per four characters."""
         return len(text) // 4
 
     def estimate_json(self, text: str) -> int:
-        """JSON-density estimate: len(text) // 2 (JSON is token-dense).
-
-        Args:
-            text: Input text (typically JSON serialized).
-
-        Returns:
-            Integer token estimate.
-        """
+        """Return an estimate of one token per two characters, for JSON with many short values."""
         return len(text) // 2
 
     def count_bytes(self, text: str) -> int:
-        """Exact UTF-8 byte count.
-
-        Args:
-            text: Input text.
-
-        Returns:
-            Number of bytes in the UTF-8 encoding.
-        """
+        """Return the number of bytes in the UTF-8 encoding."""
         return len(text.encode("utf-8"))
 
     def estimate_gemini(self, text: str) -> int:
-        """Gemini-compatible estimate: 0.25 tok/ASCII char, 1.3 tok/non-ASCII char.
+        """Return an estimate for Gemini models.
 
-        Falls back to len(text)//4 for text > 100,000 chars (matching Gemini CLI behavior).
-
-        Args:
-            text: Input text to estimate.
-
-        Returns:
-            Integer token estimate compatible with Gemini CLI token counting.
+        An ASCII character counts as 0.25 tokens and any other character as 1.3 tokens. Above
+        100,000 characters, every character counts as 0.25 tokens.
         """
         if not text:
             return 0
@@ -205,8 +176,8 @@ class TokenEstimator:
         n_ascii = len(text.encode("ascii", "ignore"))
         n_non_ascii = len(text) - n_ascii
         est = n_ascii * 0.25 + n_non_ascii * 1.3
-        # For N <= 100_000, max sequential float64 rounding drift is < 1.5e-6;
-        # only values within 1e-5 of an integer can cross floor() differently.
+        # The product and a sum over the characters can differ by a rounding error below 1.5e-6.
+        # Close to an integer, the difference could change the result, so use the sum there.
         if abs(est - round(est)) > 1e-5:
             return int(est)
         tokens = 0.0
@@ -215,13 +186,10 @@ class TokenEstimator:
         return int(tokens)
 
     def estimate_all(self, text: str) -> dict:
-        """Compute all estimation strategies in one call.
+        """Return the results of all methods.
 
-        Args:
-            text: Input text to estimate.
-
-        Returns:
-            Dict with keys: accurate, estimated, json_estimated, bytes, gemini_estimated.
+        The keys are ``accurate``, ``estimated``, ``json_estimated``, ``bytes`` and
+        ``gemini_estimated``.
         """
         return {
             "accurate": self.count_tokens(text),

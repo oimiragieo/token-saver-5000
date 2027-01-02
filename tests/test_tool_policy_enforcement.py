@@ -50,17 +50,17 @@ def _sample_tools() -> list[dict]:
 
 
 class TestSymmetricPolicyNormalization:
-    def test_namespaced_blacklist_and_whitelist_are_symmetric(self) -> None:
-        policy = RouterPolicy(blacklist={"mcp:danger"}, whitelist={"mcp:safe"})
-        assert policy.is_blacklisted("mcp:danger") is True
-        assert policy.is_blacklisted("danger") is True
-        assert policy.is_blacklisted("other:danger") is True
-        assert policy.is_blacklisted("safe") is False
+    def test_namespaced_blocklist_and_allowlist_are_symmetric(self) -> None:
+        policy = RouterPolicy(blocklist={"mcp:danger"}, allowlist={"mcp:safe"})
+        assert policy.is_blocked("mcp:danger") is True
+        assert policy.is_blocked("danger") is True
+        assert policy.is_blocked("other:danger") is True
+        assert policy.is_blocked("safe") is False
 
-        assert policy.is_whitelisted("mcp:safe") is True
-        assert policy.is_whitelisted("safe") is True
-        assert policy.is_whitelisted("other:safe") is True
-        assert policy.is_whitelisted("extra_tool") is False
+        assert policy.is_allowed("mcp:safe") is True
+        assert policy.is_allowed("safe") is True
+        assert policy.is_allowed("other:safe") is True
+        assert policy.is_allowed("extra_tool") is False
 
     @pytest.mark.parametrize(
         "level",
@@ -71,7 +71,7 @@ class TestSymmetricPolicyNormalization:
         ],
     )
     def test_policy_enforced_uniformly_across_l0_l1_l3(self, level: SchemaCompressionLevel) -> None:
-        policy = RouterPolicy(blacklist={"mcp:danger"}, whitelist={"mcp:safe"})
+        policy = RouterPolicy(blocklist={"mcp:danger"}, allowlist={"mcp:safe"})
         comp = SchemaCompressor(_sample_tools(), level=level, policy=policy)
         names = {t["name"] for t in comp.get_tools()}
         assert "danger" not in names
@@ -84,8 +84,8 @@ class TestSymmetricPolicyNormalization:
         config = ProxyConfig(
             upstream_command="echo",
             schema_level=SchemaCompressionLevel.L2_LAZY,
-            blacklist=["mcp:danger"],
-            whitelist=["mcp:safe"],
+            blocklist=["mcp:danger"],
+            allowlist=["mcp:safe"],
         )
         proxy = ProxyServer(config)
         proxy.setup_schema_compression(_sample_tools())
@@ -97,23 +97,23 @@ class TestSymmetricPolicyNormalization:
         assert "extra_tool" not in found
         assert "safe" in found
 
-        assert proxy.validate_call("danger", {})["reason"] == "blacklisted"
-        assert proxy.validate_call("other:danger", {})["reason"] == "blacklisted"
-        assert proxy.validate_call("extra_tool", {})["reason"] == "not_whitelisted"
+        assert proxy.validate_call("danger", {})["reason"] == "blocked"
+        assert proxy.validate_call("other:danger", {})["reason"] == "blocked"
+        assert proxy.validate_call("extra_tool", {})["reason"] == "not_allowed"
 
         invoke_blocked = json.loads(
             proxy.handle_meta_tool_call("invoke_tool", {"tool_name": "danger", "arguments": {}})
             or "{}"
         )
         assert invoke_blocked["status"] == "error"
-        assert invoke_blocked["reason"] == "blacklisted"
+        assert invoke_blocked["reason"] == "blocked"
 
         invoke_unlisted = json.loads(
             proxy.handle_meta_tool_call("invoke_tool", {"tool_name": "extra_tool", "arguments": {}})
             or "{}"
         )
         assert invoke_unlisted["status"] == "error"
-        assert invoke_unlisted["reason"] == "not_whitelisted"
+        assert invoke_unlisted["reason"] == "not_allowed"
 
 
 class TestSearchToolsTopKBounds:

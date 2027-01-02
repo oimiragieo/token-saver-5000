@@ -1,4 +1,4 @@
-"""Prompt cacheability auditing helpers for stable-prefix prompt design."""
+"""Checks whether the sections of a prompt allow providers to cache its beginning."""
 
 from __future__ import annotations
 
@@ -23,19 +23,19 @@ _VOLATILE_PATTERNS = [
         re.compile(
             r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b"
         ),
-        "UUID-like identifiers in stable prompt sections usually destroy provider prefix cache reuse.",
+        "UUIDs in stable prompt sections usually prevent providers from reusing the cached prefix.",
     ),
     (
         "iso_timestamp",
         re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\b"),
-        "Timestamps should stay in metadata or user-query tails, not the stable prefix.",
+        "Put timestamps in the metadata or user_query section, not in the stable prefix.",
     ),
     (
         "volatile_key_name",
         re.compile(
             r"\b(?:request_id|session_id|trace_id|timestamp|current_time|uuid)\b", re.IGNORECASE
         ),
-        "Volatile runtime identifiers belong at the tail of the prompt, not the cached prefix.",
+        "Put identifiers of a request or session at the end of the prompt, not in the stable prefix.",
     ),
 ]
 
@@ -69,6 +69,15 @@ def _render_sections(sections: list[dict[str, str]]) -> str:
 
 
 def audit_prompt_cacheability(sections: list[dict[str, Any]]) -> dict[str, Any]:
+    """Rate how well providers can cache the beginning of a prompt.
+
+    The score starts at 100. It decreases by 25 if the sections are not in the recommended order,
+    and by 20 for each stable section that contains a UUID, a timestamp or the name of a runtime
+    identifier.
+
+    Raises:
+        ValueError: If a section is unknown, repeated or empty
+    """
     normalized = _normalize_sections(sections)
     issues: list[dict[str, str]] = []
     score = 100
@@ -79,8 +88,8 @@ def audit_prompt_cacheability(sections: list[dict[str, Any]]) -> dict[str, Any]:
             {
                 "code": "section_order_violation",
                 "message": (
-                    "Prompt sections are out of cache-friendly order. Keep tool defs, system instructions, "
-                    "docs, and examples ahead of chat history, metadata, and the immediate query."
+                    "The prompt sections are not in the recommended order. Put tool definitions, system "
+                    "instructions, documents and examples before the chat history, metadata and user query."
                 ),
             }
         )
@@ -94,7 +103,7 @@ def audit_prompt_cacheability(sections: list[dict[str, Any]]) -> dict[str, Any]:
                 issues.append(
                     {
                         "code": "volatile_content_in_stable_section",
-                        "message": f"{message} Found in '{item['name']}' via {code}.",
+                        "message": f"{message} Section '{item['name']}' matches the pattern {code}.",
                     }
                 )
                 score -= 20

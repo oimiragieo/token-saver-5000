@@ -23,12 +23,19 @@ from .mcp_install import (
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
+    """Return the parser for the command line."""
     agent_names = [k for k in AGENT_CONFIGS.keys() if k not in ("claude-desktop", "claude-project")]
     parser = argparse.ArgumentParser(
         description="Show and apply the recommended MCP configuration for Token Saver."
     )
-    parser.add_argument("--auto", action="store_true", help="Apply the recommended setup target.")
-    parser.add_argument("--desktop", action="store_true", help="Install Claude Desktop config.")
+    parser.add_argument(
+        "--auto", action="store_true", help="Add the server to the recommended configuration file."
+    )
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Add the server to the configuration of Claude Desktop.",
+    )
     parser.add_argument(
         "--project",
         action="store_true",
@@ -42,22 +49,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--agent",
         choices=agent_names,
-        help=f"Install config for a specific agent: {', '.join(agent_names)}",
+        help=f"Add the server to the configuration of a client: {', '.join(agent_names)}",
     )
     parser.add_argument(
         "--project-root",
         type=Path,
-        help="Override the workspace root used for project-oriented setup modes.",
+        help="Project root for the configuration files (default: current directory).",
     )
     parser.add_argument(
         "--uninstall",
         action="store_true",
-        help="Remove the selected Token Saver MCP config entry instead of installing it.",
+        help="Remove the server from the selected configuration file instead of adding it.",
     )
     parser.add_argument(
         "--uninstall-all",
         action="store_true",
-        help="Remove Token Saver from both Claude Desktop and the current project config.",
+        help="Remove the server from the configuration of Claude Desktop and from .mcp.json.",
     )
     return parser
 
@@ -108,6 +115,7 @@ def _remove_target(target: str, project_root: Path) -> str:
 
 
 def main() -> None:
+    """Run the command. Without options, it only shows the status and a recommendation."""
     try:
         _run(build_arg_parser().parse_args())
     except (OSError, RuntimeError, ValueError) as exc:

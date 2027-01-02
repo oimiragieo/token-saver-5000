@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""
-Regenerate per-folder claude.md guides and fail if git working tree differs.
+"""Check that the ``claude.md`` index of each code directory is up to date.
 
-Use in CI and pre-commit so guides cannot drift from the generator. Only
-`claude.md` files under src/, tests/, and scripts/ are compared (other local
-edits do not affect the exit code). The generator writes UTF-8 with LF newlines
-only; `.gitattributes` enforces `eol=lf` for `**/claude.md`.
+Generates the indexes again and compares them with the Git index. Other local changes do not
+affect the result. The exit code is 1 if an index differs.
 
-Usage (from repo root):
-  python scripts/check_claude_folder_guides_sync.py
+Usage:
+    python scripts/check_claude_folder_guides_sync.py
 """
 
 from __future__ import annotations
@@ -41,7 +38,7 @@ def main() -> int:
 
     paths = [p.relative_to(REPO_ROOT).as_posix() for p in iter_guide_paths()]
     if not paths:
-        print("check_claude_folder_guides_sync: no claude.md guides found", file=sys.stderr)
+        print("No claude.md files found.", file=sys.stderr)
         return 1
 
     diff = subprocess.run(
@@ -50,9 +47,8 @@ def main() -> int:
     )
     if diff.returncode != 0:
         print(
-            "\nPer-folder claude.md guides are out of date.\n"
-            "Run: python scripts/generate_claude_folder_guides.py\n"
-            "Then commit the updated claude.md files.\n",
+            "\nThe claude.md indexes are out of date.\n"
+            "Run python scripts/generate_claude_folder_guides.py and commit the changed files.\n",
             file=sys.stderr,
         )
         return 1

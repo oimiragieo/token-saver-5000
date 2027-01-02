@@ -1,22 +1,19 @@
-"""
-HTTP Server for Health Checks and Metrics Endpoints
+"""Optional HTTP server for health checks and Prometheus metrics.
 
-Optional HTTP endpoints for production monitoring (Kubernetes, Docker).
-Activated via HTTP_ENABLED=true environment variable.
+The server starts with the MCP server when ``HTTP_ENABLED`` is ``true``.
 
 Routes:
-- GET /health/liveness   — always 200 if process is alive
-- GET /health/readiness  — 200 if components ready, 503 if unhealthy
-- GET /health/diagnostics — performance metrics, resource usage
-- GET /metrics           — Prometheus text format
+- ``GET /health/liveness`` returns 200 while the process runs.
+- ``GET /health/readiness`` returns 503 if a component is unhealthy and 200 otherwise.
+- ``GET /health/diagnostics`` returns readiness, latencies, error rates and resource usage.
+- ``GET /metrics`` returns the metrics in the Prometheus text format.
+- ``GET /`` returns the same result as ``/health/readiness``.
 
-Configuration:
-- HTTP_ENABLED       (bool, default: false)
-- HTTP_HOST          (str,  default: "127.0.0.1")
-- HTTP_PORT          (int,  default: 8080)
-- HTTP_METRICS_TOKEN (str,  optional; when non-empty, /metrics requires Authorization: Bearer <token>)
-
-Wired into the server via bootstrap.async_main() when HTTP_ENABLED=true.
+Environment variables:
+- ``HTTP_ENABLED``: ``true`` starts the server. The default is ``false``.
+- ``HTTP_HOST``: address to listen on. The default is ``127.0.0.1``.
+- ``HTTP_PORT``: port to listen on. The default is 8080.
+- ``HTTP_METRICS_TOKEN``: if set, ``/metrics`` requires ``Authorization: Bearer <token>``.
 """
 
 import asyncio
@@ -32,21 +29,20 @@ from src.metrics import get_metrics
 
 logger = logging.getLogger(__name__)
 
-# Environment variable configuration with defaults
 HTTP_ENABLED = os.getenv("HTTP_ENABLED", "false").lower() == "true"
 HTTP_HOST = os.getenv("HTTP_HOST", "127.0.0.1")
 HTTP_PORT = int(os.getenv("HTTP_PORT", "8080"))
 
 
 async def handle_liveness(request: web.Request) -> web.Response:
-    """Liveness probe. Returns 200 if the process is alive."""
+    """Return 200 and the status "healthy". A response shows that the process runs."""
     health = get_health()
     result = health.check_liveness()
     return web.json_response(result, status=200)
 
 
 async def handle_readiness(request: web.Request) -> web.Response:
-    """Readiness probe. Returns 200 if components are ready, 503 if unhealthy."""
+    """Return the component checks with 503 if a component is unhealthy, and 200 otherwise."""
     health = get_health()
     result = health.check_readiness()
     status = 503 if result["status"] == "unhealthy" else 200
@@ -54,14 +50,14 @@ async def handle_readiness(request: web.Request) -> web.Response:
 
 
 async def handle_diagnostics(request: web.Request) -> web.Response:
-    """Detailed diagnostics: component health, latency percentiles, resource usage."""
+    """Return the component checks, latency percentiles, error rates and resource usage."""
     health = get_health()
     result = health.get_diagnostics()
     return web.json_response(result, status=200)
 
 
 async def handle_metrics(request: web.Request) -> web.Response:
-    """Prometheus metrics in text exposition format."""
+    """Return the metrics in the Prometheus text format. Check the bearer token if one is set."""
     expected_token = os.getenv("HTTP_METRICS_TOKEN", "")
     if expected_token:
         auth_header = request.headers.get("Authorization", "")
@@ -77,12 +73,12 @@ async def handle_metrics(request: web.Request) -> web.Response:
 
 
 async def handle_root(request: web.Request) -> web.Response:
-    """Root handler — delegates to readiness probe."""
+    """Return the readiness result."""
     return await handle_readiness(request)
 
 
 async def create_app() -> web.Application:
-    """Create and configure the aiohttp application with all routes."""
+    """Create the aiohttp application with all routes."""
     app = web.Application()
     app.router.add_get("/health/liveness", handle_liveness)
     app.router.add_get("/health/readiness", handle_readiness)
@@ -93,11 +89,7 @@ async def create_app() -> web.Application:
 
 
 async def start_http_server(host: str = HTTP_HOST, port: int = HTTP_PORT) -> None:
-    """Start HTTP health/metrics server as a background task.
-
-    Runs indefinitely until the task is cancelled. Called by bootstrap.async_main()
-    when HTTP_ENABLED=true.
-    """
+    """Run the HTTP server until the task is cancelled."""
     app = await create_app()
 
     runner = web.AppRunner(app)
@@ -115,18 +107,18 @@ async def start_http_server(host: str = HTTP_HOST, port: int = HTTP_PORT) -> Non
         await runner.cleanup()
         raise
     except Exception as e:
-        logger.error(f"HTTP server error: {e}")
+        logger.error(f"The HTTP server stopped with an error: {e}")
         await runner.cleanup()
         raise
 
 
 def is_http_enabled() -> bool:
-    """Return True if HTTP_ENABLED=true in the environment."""
+    """Tell whether ``HTTP_ENABLED`` was ``true`` when this module was imported."""
     return HTTP_ENABLED
 
 
 def get_http_config() -> Dict[str, Any]:
-    """Return current HTTP server configuration."""
+    """Return the settings that were read when this module was imported."""
     return {
         "enabled": HTTP_ENABLED,
         "host": HTTP_HOST,

@@ -74,7 +74,7 @@ def _describe_profile(profile: CompressionProfile) -> Dict[str, Any]:
 
 
 async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle estimate_tokens tool call. Returns the estimates of several methods."""
+    """Return the token count of a text, estimated with several methods."""
     text = args.get("text", "")
     if not isinstance(text, str):
         return json.dumps({"error": "text must be a string"})
@@ -96,7 +96,7 @@ async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) 
 
 
 async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle configure_for_client tool call. Stores the model that the session uses."""
+    """Store the model that the session uses and recommend settings for it."""
     model_id = args.get("model_id", "default")
     context_window_tokens = args.get("context_window_tokens")
     session_id = args.get("session_id", "default")
@@ -144,7 +144,7 @@ async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, A
 
 
 async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle set_compression_profile tool call. Stores the profile of the session."""
+    """Set the compression profile of the session."""
     profile_name = args.get("profile_name")
     session_id = args.get("session_id", "default")
 
@@ -181,7 +181,7 @@ async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str
 
 
 async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_compression_profile tool call. Returns the profile of the session, or null."""
+    """Return the compression profile of the session, or null if none is set."""
     profile = selected_profile(context, args)
 
     return json.dumps(
@@ -200,10 +200,7 @@ async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str
 
 
 async def handle_compress_meta_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle compress_meta_tokens tool call.
-
-    Replaces repeated phrases with symbols (§1, §2, …) and adds a dictionary to the text.
-    """
+    """Replace repeated phrases with symbols (§1, §2, …) and add a dictionary to the text."""
     text = args.get("text", "")
     if not isinstance(text, str):
         return json.dumps({"error": "text must be a string"})
@@ -242,10 +239,9 @@ async def handle_compress_meta_tokens(context: Dict[str, Any], args: Dict[str, A
 
 
 async def handle_recommend_compression(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle recommend_compression tool call.
+    """Recommend the most compressed profile whose predicted quality meets the quality floor.
 
-    Predicts the quality of each compression profile for the text and recommends the smallest one
-    that meets the quality floor.
+    The least compressed profile is returned if no profile meets the floor.
     """
     text = args.get("text", "")
     if not isinstance(text, str):
@@ -267,18 +263,18 @@ async def handle_recommend_compression(context: Dict[str, Any], args: Dict[str, 
                 name: round(score, 4) for name, score in sorted(profile_scores.items())
             },
             "message": (
-                f"Profile '{recommended}' is the most compressed option "
-                f"meeting quality floor {quality_floor:.0%}."
+                f"Profile '{recommended}' is recommended for a quality floor of "
+                f"{quality_floor:.0%}. Compare its value in profile_scores with the floor, because the least compressed "
+                "profile is returned if no profile meets it."
             ),
         }
     )
 
 
 async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle recover_session tool call.
+    """Return the ingested files, settings and tool calls of a session.
 
-    Returns the ingested files, settings and tool calls of a session, so that a new conversation can
-    continue it.
+    A new conversation can use them to continue the session.
     """
     session_id = args.get("session_id", "default")
     with account_scope(context):
@@ -299,10 +295,9 @@ async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) 
 
 
 async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle filter_cli_output tool call.
+    """Detect the type of a command and shorten its output.
 
-    Detects the type of the command and shortens its output. The original output is saved for
-    get_original_output.
+    The original output is saved for get_original_output.
     """
     from ..cli_output_optimizer import CLIOutputOptimizer
 
@@ -383,9 +378,6 @@ async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]
     return json.dumps(payload)
 
 
-# --- Savings ---
-
-
 def _get_tracker(session_id: str, model: str | None = None) -> SavingsTracker:
     """Return the SavingsTracker for *session_id*, creating it on first access."""
     if session_id not in _savings_trackers:
@@ -397,7 +389,7 @@ def _get_tracker(session_id: str, model: str | None = None) -> SavingsTracker:
 
 
 async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_savings_report tool call. Returns the token savings of the session."""
+    """Return the token savings of the session."""
     session_id = args.get("session_id", "default")
     model = args.get("model")
     with account_scope(context):
@@ -433,7 +425,7 @@ async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any
 
 
 async def handle_advise_cache_strategy(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle advise_cache_strategy tool call. Returns advice on prompt caching for a model."""
+    """Return advice on prompt caching for a model."""
     from ..cache_strategy_advisor import advise_cache_strategy
 
     model_id = args.get("model_id", "default")
@@ -455,10 +447,7 @@ async def handle_advise_cache_strategy(context: Dict[str, Any], args: Dict[str, 
 
 
 async def handle_generate_structural_summary(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle generate_structural_summary tool call.
-
-    Returns the imports, classes and function signatures of source code without the bodies.
-    """
+    """Return the imports, classes and function signatures of source code without the bodies."""
     from ..structural_summary import generate_structural_summary
 
     text = args.get("text", "")
@@ -482,7 +471,7 @@ async def handle_generate_structural_summary(context: Dict[str, Any], args: Dict
 
 
 async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle detect_dead_code tool call. Lists Python files that no other file imports."""
+    """List the Python files of a directory that no other file imports."""
     from ..dead_code_detector import detect_dead_files
 
     directory = args.get("directory", ".")
@@ -515,7 +504,7 @@ async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any])
 
 
 async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_savings_inline tool call. Returns the savings of the session in one line."""
+    """Return the token savings of the session in one line."""
     session_id = args.get("session_id", "default")
     with account_scope(context):
         config = _session_config_store.get_config(session_id)
@@ -548,7 +537,7 @@ def _get_tee_store() -> Any:
 
 
 async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle get_original_output tool call. Returns a saved original."""
+    """Return a saved original by its ID."""
     entry_id = args.get("entry_id", "")
     if not entry_id:
         return json.dumps({"status": "error", "error": "entry_id is required"})
@@ -597,7 +586,7 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
 
 
 async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle list_tee_entries tool call. Lists the saved originals without their text."""
+    """List the saved originals without their text."""
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     limit = args.get("limit", 20)
@@ -619,7 +608,7 @@ async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any])
 
 
 async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle tee_store_stats tool call. Returns statistics about the saved originals."""
+    """Return statistics about the saved originals."""
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
     with account_scope(context):
@@ -630,10 +619,7 @@ async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) 
 
 
 async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle discover_savings tool call.
-
-    Estimates how much compression would save for a directory or a list of texts.
-    """
+    """Estimate how much compression saves for a directory or a list of texts."""
     from ..savings_discover import ContextAnalyzer, format_report
 
     analyzer = ContextAnalyzer()
@@ -643,11 +629,17 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
 
     if directory:
         path_validator = context.get("path_validator")
-        if path_validator:
-            try:
-                directory = path_validator.validate(directory)
-            except Exception as e:
-                return json.dumps({"status": "error", "error": str(e)})
+        if path_validator is None:
+            logger.warning(
+                "path_validator missing from server context. The directory was not read (CWE-22)."
+            )
+            return json.dumps(
+                {"status": "error", "error": "path_validator missing from server context"}
+            )
+        try:
+            directory = path_validator.validate(directory)
+        except Exception as e:
+            return json.dumps({"status": "error", "error": str(e)})
 
         max_files = args.get("max_files", 500)
         report = analyzer.scan_directory(directory, max_files=max_files)
@@ -659,7 +651,7 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
         return json.dumps(
             {
                 "status": "error",
-                "error": "Provide either 'directory' (path) or 'items' (list of texts)",
+                "error": "discover_savings requires a 'directory' or a list of texts in 'items'",
             }
         )
 
@@ -672,7 +664,7 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
     )
 
 
-# Share of tokens that the ROI estimate assumes compression removes, unless the caller supplies it
+# Share of tokens that the ROI estimate assumes compression removes, unless the caller supplies it.
 _DEFAULT_COMPRESSION_RATIO = 0.85
 
 
@@ -752,10 +744,7 @@ _budget_monitors: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVING
 
 
 async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle check_budget tool call.
-
-    Returns the token usage compared with the session, daily and monthly limits.
-    """
+    """Compare the token usage with the session, daily and monthly limits."""
     from ..budget_monitor import create_budget_monitor
 
     for key in ("record_tokens", "session_limit", "daily_limit", "monthly_limit"):
@@ -785,10 +774,7 @@ async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> 
 
 
 async def handle_export_team_data(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle export_team_data tool call.
-
-    Returns the combined savings of several team members as JSON, CSV or Prometheus metrics.
-    """
+    """Return the combined savings of several team members as JSON, CSV or Prometheus metrics."""
     from ..team_export import TeamExporter
 
     exporter = TeamExporter()
@@ -847,13 +833,13 @@ def _validate_manage_context_keys(value: Any, field_name: str) -> list[str]:
     if not isinstance(value, list):
         raise ValueError(f"{field_name} must be a list of non-empty strings")
     if len(value) > 100:
-        raise ValueError(f"{field_name} length must be <= 100")
+        raise ValueError(f"{field_name} must contain at most 100 keys")
     out: list[str] = []
     for item in value:
         if not isinstance(item, str) or not item.strip():
             raise ValueError(f"{field_name} items must be non-empty strings")
         if len(item) > 256:
-            raise ValueError(f"{field_name} key exceeds max length of 256")
+            raise ValueError(f"{field_name} keys must have at most 256 characters")
         out.append(item)
     return list(dict.fromkeys(out))
 
@@ -864,7 +850,7 @@ def _validate_scope_id(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field_name} must be a non-empty string")
     if len(value) > 256:
-        raise ValueError(f"{field_name} exceeds max length of 256")
+        raise ValueError(f"{field_name} must have at most 256 characters")
     return value
 
 
@@ -872,7 +858,7 @@ _ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", "workspace_id", "
 
 
 async def handle_manage_context(context: Dict[str, Any], args: Dict[str, Any]) -> str:
-    """Handle manage_context tool call. Hides or restores tool outputs."""
+    """Hide or restore tool outputs."""
     from ..context_visibility import ManageContextRequest
 
     try:
@@ -902,6 +888,6 @@ async def handle_manage_context(context: Dict[str, Any], args: Dict[str, Any]) -
     try:
         result = manager.manage(req)
     except (PermissionError, KeyError, ValueError) as exc:
-        return json.dumps({"status": "error", "error": str(exc)})
+        return json.dumps({"status": "error", "error": str(exc.args[0]) if exc.args else str(exc)})
 
     return json.dumps({"status": "success", **result})

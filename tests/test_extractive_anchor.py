@@ -13,7 +13,7 @@ from src.semantic_compressor_types import CompressorState
 def _bare() -> SemanticCompressor:
     svc = object.__new__(SemanticCompressor)
     CompressorState.__init__(svc)
-    svc.use_tiktoken = False  # force _count_tokens' word-count fallback (model-free)
+    svc.use_tiktoken = False  # count words, which needs no model
     svc.tokenizer = None
     return svc
 
@@ -29,7 +29,6 @@ def test_keeps_multiple_sentences_up_to_budget():
     svc = _bare()
     text = "First sentence here. Second sentence follows. Third one too. Fourth extra."
     out = svc._extractive_anchor_content(text, 100)
-    # More than one sentence if the budget allows it.
     assert "First sentence here." in out
     assert "Second sentence follows." in out
     assert out.count(".") >= 2
@@ -38,8 +37,8 @@ def test_keeps_multiple_sentences_up_to_budget():
 def test_at_least_one_sentence_even_if_over_budget():
     svc = _bare()
     text = "This single sentence has many words that clearly exceed a tiny budget."
-    out = svc._extractive_anchor_content(text, 1)  # tiny budget
-    assert out  # non-empty: at least one sentence is always kept
+    out = svc._extractive_anchor_content(text, 1)
+    assert out  # the first sentence is kept even if it exceeds the budget
     assert out.startswith("This single sentence")
 
 
@@ -50,13 +49,13 @@ def test_strips_markdown_noise():
     assert "##" not in out
     assert "http://x.test" not in out
     assert "`" not in out
-    assert "the docs" in out  # link text preserved, url dropped
+    assert "the docs" in out
 
 
 def test_budget_truncates_before_second_sentence():
     svc = _bare()
-    # Each sentence = 4 words = int(4 * 1.3) = 5 tokens. Budget 6: first fits (5),
-    # second (5 more -> 10 > 6) is dropped.
+    # Each sentence has 4 words, which count as int(4 * 1.3) = 5 tokens. With a budget of 6, the
+    # first sentence fits and the second does not.
     text = "Aaa bbb ccc ddd. Eee fff ggg hhh. Iii jjj kkk lll."
     out = svc._extractive_anchor_content(text, 6)
     assert "Aaa bbb ccc ddd." in out
@@ -77,8 +76,8 @@ def test_strips_bold_italic_emphasis():
     out = svc._extractive_anchor_content(text, 100)
     assert "**" not in out
     assert "*" not in out
-    assert "token-bucket" in out  # inner text preserved
+    assert "token-bucket" in out
     assert "async" in out
-    # snake_case identifiers must survive (underscores are not emphasis)
+    # Underscores are not treated as emphasis.
     out2 = svc._extractive_anchor_content("The gc_kb_query tool is fast here.", 100)
     assert "gc_kb_query" in out2

@@ -101,12 +101,11 @@ class TestProxyServerOptions:
         assert "search_logs" in names
         assert "internal_router" in names
 
-        # Pre-binding validation rejects missing required field
+        # `query` is missing and `limit` has the wrong type.
         bad_gate = proxy.validate_call("search_logs", {"limit": "not-int"})
         assert bad_gate["allowed"] is False
         assert bad_gate["reason"] == "invalid_arguments"
 
-        # internal_router routes valid call
         routed = json.loads(
             proxy.handle_meta_tool_call(
                 "internal_router",
@@ -120,7 +119,6 @@ class TestProxyServerOptions:
         )
         assert routed["_invoke_upstream"] is True
 
-        # Byte-exact read guard enforced through ProxyServer
         out, stats = proxy.process_tool_result("read_file", LONG_SOURCE)
         assert out == LONG_SOURCE
         assert stats["pipeline_stages"] == ["passthrough:read_guard"]
@@ -149,7 +147,7 @@ class TestProxyCliOptions:
         assert "Max schema tokens: 2048" in out
         assert "Pinned tools: read_file,bash" in out
 
-    def test_cli_dry_run_accepts_blacklist_and_whitelist(self, capsys, monkeypatch) -> None:
+    def test_cli_dry_run_accepts_blocklist_and_allowlist(self, capsys, monkeypatch) -> None:
         monkeypatch.setattr(
             "sys.argv",
             [
@@ -158,17 +156,17 @@ class TestProxyCliOptions:
                 "--dry-run",
                 "--schema-level",
                 "DUAL_PATH_ROUTER",
-                "--blacklist",
+                "--blocklist",
                 "danger_tool,drop_db",
-                "--whitelist",
+                "--allowlist",
                 "safe_tool",
             ],
         )
         rc = main()
         assert rc == 0
         out = capsys.readouterr().out
-        assert "Blacklist: danger_tool,drop_db" in out
-        assert "Whitelist: safe_tool" in out
+        assert "Blocklist: danger_tool,drop_db" in out
+        assert "Allowlist: safe_tool" in out
 
 
 class TestDualPathBoundaryAndCallToolResult:
@@ -202,17 +200,15 @@ class TestDualPathBoundaryAndCallToolResult:
         proxy = ProxyServer(config)
         proxy.setup_schema_compression(tools)
 
-        # Direct call to non-resident long-tail tool is rejected
+        # A tool outside the resident set can be called only through `internal_router`.
         direct_gate = proxy.validate_call("auth_login", {"token": "abc"})
         assert direct_gate["allowed"] is False
         assert direct_gate["reason"] == "non_resident_tool"
         assert "internal_router" in direct_gate["error_message"]
 
-        # Resident tool + internal_router allowed directly
         assert proxy.validate_call("read_file", {"path": "x"})["allowed"] is True
         assert proxy.validate_call("internal_router", {})["allowed"] is True
 
-        # Route via internal_router with validate_arguments=False
         routed = json.loads(
             proxy.handle_meta_tool_call(
                 "internal_router",
@@ -224,7 +220,7 @@ class TestDualPathBoundaryAndCallToolResult:
         assert proxy.validate_call("auth_login", {}, via_internal_router=True)["allowed"] is True
         assert "authenticated" not in proxy._cache_router.state
 
-        # Error result does not commit state effects; success result does
+        # Only a successful result applies the effects of a tool.
         proxy.process_tool_result("auth_login", "failed", is_error=True)
         assert "authenticated" not in proxy._cache_router.state
         proxy.process_tool_result("auth_login", "ok", is_error=False)

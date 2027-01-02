@@ -1,6 +1,4 @@
-"""Tests for health checks and diagnostics."""
-
-import os
+import numpy as np
 import pytest
 import time
 from datetime import datetime, timedelta, timezone
@@ -8,37 +6,32 @@ from unittest.mock import Mock, patch
 
 from src.health import (
     ComponentHealth,
+    HealthChecker,
     HealthStatus,
     get_health,
 )
 
 
 class TestBasicHealthChecks:
-    """Test basic health check functionality."""
-
     def test_health_singleton(self):
-        """Test singleton pattern."""
         health1 = get_health()
         health2 = get_health()
         assert health1 is health2
 
     def test_liveness_check(self):
-        """Test liveness check always returns healthy."""
         health = get_health()
-        health.reset_metrics()  # Clear any cached data
+        health.reset_metrics()
 
         result = health.check_liveness()
 
         assert result["status"] == HealthStatus.HEALTHY.value
         assert "timestamp" in result
-        # Verify timestamp format
         assert result["timestamp"].endswith("Z")
-        assert "+" not in result["timestamp"]  # One time zone only
+        assert "+" not in result["timestamp"]  # no second time zone
 
     def test_readiness_check(self):
-        """Test readiness check validates components."""
         health = get_health()
-        health.reset_metrics()  # Clear any cached data
+        health.reset_metrics()
 
         result = health.check_readiness()
 
@@ -55,33 +48,26 @@ class TestBasicHealthChecks:
         assert "cache" in result["components"]
         assert "disk_space" in result["components"]
 
-        # Verify component structure
         for component_name, component_data in result["components"].items():
             assert "status" in component_data
             assert "message" in component_data
             assert "details" in component_data
 
     def test_check_component_specific(self):
-        """Test checking specific component."""
         health = get_health()
         health.reset_metrics()
 
-        # Check embedding manager specifically
         component = health.check_component("embedding_manager")
         assert component is not None
         assert component.name == "embedding_manager"
         assert isinstance(component.status, HealthStatus)
 
-        # Check invalid component
         invalid = health.check_component("nonexistent")
         assert invalid is None
 
 
 class TestComponentHealth:
-    """Test individual component health checks."""
-
     def test_check_embedding_manager(self):
-        """Test embedding manager health check."""
         health = get_health()
         health.reset_metrics()
 
@@ -92,13 +78,11 @@ class TestComponentHealth:
         assert component.message
         assert isinstance(component.last_check, datetime)
 
-        # If healthy, should have embedding_dim in details
         if component.status == HealthStatus.HEALTHY:
             assert "embedding_dim" in component.details
             assert component.details["embedding_dim"] > 0
 
     def test_check_embedding_manager_failure(self):
-        """Test embedding manager health check with import failure."""
         health = get_health()
         health.reset_metrics()
 
@@ -110,27 +94,18 @@ class TestComponentHealth:
             assert "unavailable" in component.message.lower()
             assert "error" in component.details
 
-    def test_check_persistence(self):
-        """Test persistence layer health check."""
-        health = get_health()
-        health.reset_metrics()
+    def test_check_persistence(self, tmp_path, monkeypatch):
+        """The check writes to the data directory and removes its file."""
+        monkeypatch.setenv("GOTCONTEXT_DATA_DIR", str(tmp_path / "data"))
 
-        component = health._check_persistence()
+        component = get_health()._check_persistence()
 
         assert component.name == "persistence"
-        assert component.status in [
-            HealthStatus.HEALTHY,
-            HealthStatus.DEGRADED,
-            HealthStatus.UNHEALTHY,
-        ]
+        assert component.status is HealthStatus.HEALTHY
         assert isinstance(component.last_check, datetime)
-
-        # If healthy, test file should have been cleaned up
-        test_file = ".semantic_modulator_data/health_check.tmp"
-        assert not os.path.exists(test_file)
+        assert list((tmp_path / "data").iterdir()) == []
 
     def test_check_persistence_failure(self):
-        """Test persistence health check with write failure."""
         health = get_health()
         health.reset_metrics()
 
@@ -152,7 +127,7 @@ class TestComponentHealth:
         ],
     )
     def test_check_cache(self, monkeypatch, inserts, expected, message):
-        """Use the serving cache. Normal LRU evictions must never take a server offline."""
+        """A full cache is degraded and not unhealthy, because evictions are normal operation."""
         import numpy as np
 
         from src.embedding_cache import LRUEmbeddingCache
@@ -185,7 +160,6 @@ class TestComponentHealth:
         }
 
     def test_check_disk_space(self):
-        """Test disk space health check."""
         health = get_health()
         health.reset_metrics()
 
@@ -199,20 +173,17 @@ class TestComponentHealth:
         ]
         assert isinstance(component.last_check, datetime)
 
-        # Should have disk metrics
         if component.status != HealthStatus.DEGRADED or "error" not in component.details:
             assert "free_gb" in component.details
             assert "used_gb" in component.details
             assert "total_gb" in component.details
 
     def test_check_disk_space_low(self):
-        """Test disk space health with low space."""
         health = get_health()
         health.reset_metrics()
 
-        # Mock disk usage to show low space
         mock_usage = Mock()
-        mock_usage.free = int(0.5 * 1024**3)  # 0.5GB free
+        mock_usage.free = int(0.5 * 1024**3)
         mock_usage.used = int(99.5 * 1024**3)
         mock_usage.total = int(100 * 1024**3)
 
@@ -223,13 +194,11 @@ class TestComponentHealth:
             assert "low disk space" in component.message.lower()
 
     def test_check_disk_space_critical(self):
-        """Test disk space health with critical space."""
         health = get_health()
         health.reset_metrics()
 
-        # Mock disk usage to show critical space
         mock_usage = Mock()
-        mock_usage.free = int(0.05 * 1024**3)  # 0.05GB free
+        mock_usage.free = int(0.05 * 1024**3)
         mock_usage.used = int(99.95 * 1024**3)
         mock_usage.total = int(100 * 1024**3)
 
@@ -241,10 +210,7 @@ class TestComponentHealth:
 
 
 class TestHealthStatus:
-    """Test overall health status determination."""
-
     def test_overall_status_healthy(self):
-        """Test all components healthy -> overall healthy."""
         health = get_health()
         health.reset_metrics()
 
@@ -255,7 +221,6 @@ class TestHealthStatus:
             patch.object(health, "_check_disk_space") as mock_disk,
         ):
 
-            # All components healthy
             for mock in [mock_emb, mock_pers, mock_cache, mock_disk]:
                 mock.return_value = ComponentHealth(
                     name="test",
@@ -269,7 +234,6 @@ class TestHealthStatus:
             assert result["status"] == HealthStatus.HEALTHY.value
 
     def test_overall_status_degraded(self):
-        """Test some degraded -> overall degraded."""
         health = get_health()
         health.reset_metrics()
 
@@ -280,7 +244,6 @@ class TestHealthStatus:
             patch.object(health, "_check_disk_space") as mock_disk,
         ):
 
-            # Some degraded
             mock_emb.return_value = ComponentHealth(
                 name="test",
                 status=HealthStatus.HEALTHY,
@@ -314,7 +277,6 @@ class TestHealthStatus:
             assert result["status"] == HealthStatus.DEGRADED.value
 
     def test_overall_status_unhealthy(self):
-        """Test any unhealthy -> overall unhealthy."""
         health = get_health()
         health.reset_metrics()
 
@@ -325,7 +287,6 @@ class TestHealthStatus:
             patch.object(health, "_check_disk_space") as mock_disk,
         ):
 
-            # One unhealthy
             mock_emb.return_value = ComponentHealth(
                 name="test",
                 status=HealthStatus.UNHEALTHY,
@@ -359,7 +320,6 @@ class TestHealthStatus:
             assert result["status"] == HealthStatus.UNHEALTHY.value
 
     def test_overall_status_mixed_degraded(self):
-        """Test multiple degraded -> overall degraded (no unhealthy)."""
         health = get_health()
         health.reset_metrics()
 
@@ -370,7 +330,6 @@ class TestHealthStatus:
             patch.object(health, "_check_disk_space") as mock_disk,
         ):
 
-            # Multiple degraded
             mock_emb.return_value = ComponentHealth(
                 name="test",
                 status=HealthStatus.DEGRADED,
@@ -405,32 +364,25 @@ class TestHealthStatus:
 
 
 class TestCaching:
-    """Test health check caching."""
-
     def test_readiness_caching(self):
-        """Test readiness results cached for 10 seconds."""
+        """Results are cached for 10 seconds."""
         health = get_health()
-        health.reset_metrics()  # Clear cache
+        health.reset_metrics()
 
-        # First call should execute checks
         result1 = health.check_readiness()
         timestamp1 = result1["timestamp"]
 
-        # Immediate second call should return cached result
-        time.sleep(0.1)  # Small delay
+        time.sleep(0.1)
         result2 = health.check_readiness()
         timestamp2 = result2["timestamp"]
 
-        # Timestamps should be identical (cached)
         assert timestamp1 == timestamp2
         assert result1 == result2
 
     def test_readiness_cache_expiry(self):
-        """Test readiness cache expires after 10 seconds."""
         health = get_health()
         health.reset_metrics()
 
-        # Override cache duration for testing
         original_duration = health.cache_duration
         health.cache_duration = timedelta(milliseconds=100)
 
@@ -438,21 +390,18 @@ class TestCaching:
             result1 = health.check_readiness()
             timestamp1 = result1["timestamp"]
 
-            # Wait for cache to expire
             time.sleep(0.15)
 
             result2 = health.check_readiness()
             timestamp2 = result2["timestamp"]
 
-            # Timestamps should be different (cache expired)
             assert timestamp1 != timestamp2
         finally:
             health.cache_duration = original_duration
 
     def test_diagnostics_caching(self):
-        """Test diagnostics results cached for 10 seconds."""
         health = get_health()
-        health.reset_metrics()  # Clear cache
+        health.reset_metrics()
 
         result1 = health.get_diagnostics()
         timestamp1 = result1["timestamp"]
@@ -461,15 +410,12 @@ class TestCaching:
         result2 = health.get_diagnostics()
         timestamp2 = result2["timestamp"]
 
-        # Should return same cached result (within cache window)
         assert timestamp1 == timestamp2
 
     def test_diagnostics_cache_expiry(self):
-        """Test diagnostics cache expires after 10 seconds."""
         health = get_health()
         health.reset_metrics()
 
-        # Override cache duration for testing
         original_duration = health.cache_duration
         health.cache_duration = timedelta(milliseconds=100)
 
@@ -477,29 +423,24 @@ class TestCaching:
             result1 = health.get_diagnostics()
             timestamp1 = result1["timestamp"]
 
-            # Wait for cache to expire
             time.sleep(0.15)
 
             result2 = health.get_diagnostics()
             timestamp2 = result2["timestamp"]
 
-            # Timestamps should be different (cache expired)
             assert timestamp1 != timestamp2
         finally:
             health.cache_duration = original_duration
 
     def test_reset_metrics_clears_cache(self):
-        """Test reset_metrics clears cache."""
         health = get_health()
 
-        # Populate cache
         health.check_readiness()
         health.get_diagnostics()
 
         assert health._cached_readiness is not None
         assert health._cached_diagnostics is not None
 
-        # Reset should clear cache
         health.reset_metrics()
 
         assert health._cached_readiness is None
@@ -507,12 +448,9 @@ class TestCaching:
 
 
 class TestPerformanceMetrics:
-    """Test performance metrics tracking."""
-
     def test_record_operation_latency(self):
-        """Test latency recording."""
         health = get_health()
-        health.reset_metrics()  # Clear metrics
+        health.reset_metrics()
 
         health.record_operation_latency("compress", 0.123)
         health.record_operation_latency("compress", 0.456)
@@ -523,11 +461,9 @@ class TestPerformanceMetrics:
         assert percentiles["compress"]["count"] == 3
 
     def test_calculate_latency_percentiles(self):
-        """Test p50/p95/p99 calculation."""
         health = get_health()
         health.reset_metrics()
 
-        # Record 100 latencies
         for i in range(100):
             health.record_operation_latency("test", i / 1000.0)
 
@@ -538,17 +474,14 @@ class TestPerformanceMetrics:
         assert "p99" in percentiles["test"]
         assert percentiles["test"]["count"] == 100
 
-        # Verify percentiles are in expected range
         assert 0.04 <= percentiles["test"]["p50"] <= 0.06
         assert 0.09 <= percentiles["test"]["p95"] <= 0.10
         assert 0.098 <= percentiles["test"]["p99"] <= 0.10
 
     def test_latency_percentiles_edge_cases(self):
-        """Test latency percentiles with edge cases."""
         health = get_health()
         health.reset_metrics()
 
-        # Single value
         health.record_operation_latency("single", 0.5)
         percentiles = health._calculate_latency_percentiles()
         assert percentiles["single"]["p50"] == 0.5
@@ -556,7 +489,6 @@ class TestPerformanceMetrics:
         assert percentiles["single"]["p99"] == 0.5
 
     def test_record_operation_success(self):
-        """Test recording successful operations."""
         health = get_health()
         health.reset_metrics()
 
@@ -571,7 +503,6 @@ class TestPerformanceMetrics:
         assert error_rates["compress"]["error_rate"] == 0.0
 
     def test_record_operation_error(self):
-        """Test recording failed operations."""
         health = get_health()
         health.reset_metrics()
 
@@ -587,16 +518,13 @@ class TestPerformanceMetrics:
         assert error_rates["compress"]["error_rate"] == pytest.approx(0.3333, abs=0.01)
 
     def test_calculate_error_rates_multiple_operations(self):
-        """Test error rate calculation across multiple operations."""
         health = get_health()
         health.reset_metrics()
 
-        # Operation 1: High success rate
         for _ in range(9):
             health.record_operation_success("compress")
         health.record_operation_error("compress")
 
-        # Operation 2: High error rate
         for _ in range(7):
             health.record_operation_error("expand")
         for _ in range(3):
@@ -608,27 +536,21 @@ class TestPerformanceMetrics:
         assert error_rates["expand"]["error_rate"] == 0.7
 
     def test_latency_pruning(self):
-        """Test latency list pruning to last 1000 measurements."""
+        """Only the last 1000 measurements of an operation are kept."""
         health = get_health()
         health.reset_metrics()
 
-        # Record 1500 latencies
         for i in range(1500):
             health.record_operation_latency("test", i / 10000.0)
 
-        # Should only keep last 1000
         assert len(health._operation_latencies["test"]) == 1000
 
-        # Should have pruned the oldest ones (0-499)
         percentiles = health._calculate_latency_percentiles()
         assert percentiles["test"]["count"] == 1000
 
 
 class TestDiagnostics:
-    """Test full diagnostics."""
-
     def test_get_diagnostics(self):
-        """Test full diagnostics output."""
         health = get_health()
         health.reset_metrics()
 
@@ -641,11 +563,9 @@ class TestDiagnostics:
         assert "resources" in diagnostics
 
     def test_diagnostics_performance_section(self):
-        """Test diagnostics performance metrics."""
         health = get_health()
         health.reset_metrics()
 
-        # Record some metrics
         health.record_operation_latency("compress", 0.123)
         health.record_operation_success("compress")
 
@@ -655,7 +575,6 @@ class TestDiagnostics:
         assert "error_rates" in diagnostics["performance"]
 
     def test_diagnostics_resources_section(self):
-        """Test diagnostics resource metrics."""
         health = get_health()
         health.reset_metrics()
 
@@ -666,26 +585,22 @@ class TestDiagnostics:
         assert "cache" in diagnostics["resources"]
 
     def test_diagnostics_memory_usage(self):
-        """Test memory usage metrics."""
         health = get_health()
         health.reset_metrics()
 
         memory = health._get_memory_usage()
 
         assert "available" in memory
-        # If psutil available, check for detailed metrics
         if memory["available"]:
             assert "rss_mb" in memory
             assert "vms_mb" in memory
 
     def test_diagnostics_disk_usage(self):
-        """Test disk usage metrics."""
         health = get_health()
         health.reset_metrics()
 
         disk = health._get_disk_usage()
 
-        # Should have disk metrics or error
         if "available" in disk and not disk["available"]:
             assert "error" in disk
         else:
@@ -705,10 +620,7 @@ class TestDiagnostics:
 
 
 class TestComponentHealthDataclass:
-    """Test ComponentHealth dataclass."""
-
     def test_component_health_creation(self):
-        """Test creating ComponentHealth objects."""
         component = ComponentHealth(
             name="test_component",
             status=HealthStatus.HEALTHY,
@@ -724,7 +636,6 @@ class TestComponentHealthDataclass:
         assert component.details == {"key": "value"}
 
     def test_component_health_default_details(self):
-        """Test ComponentHealth with default empty details."""
         component = ComponentHealth(
             name="test",
             status=HealthStatus.DEGRADED,
@@ -736,69 +647,62 @@ class TestComponentHealthDataclass:
 
 
 class TestHealthStatusEnum:
-    """Test HealthStatus enum."""
-
     def test_health_status_values(self):
-        """Test HealthStatus enum values."""
         assert HealthStatus.HEALTHY.value == "healthy"
         assert HealthStatus.DEGRADED.value == "degraded"
         assert HealthStatus.UNHEALTHY.value == "unhealthy"
 
     def test_health_status_string_comparison(self):
-        """Test comparing HealthStatus with strings."""
         status = HealthStatus.HEALTHY
         assert status.value == "healthy"
         assert status == HealthStatus.HEALTHY
 
 
 class TestEdgeCases:
-    """Test edge cases and error handling."""
-
     def test_empty_metrics(self):
-        """Test diagnostics with no recorded metrics."""
         health = get_health()
         health.reset_metrics()
 
         diagnostics = health.get_diagnostics()
 
-        # Should handle empty metrics gracefully
         assert diagnostics["performance"]["latencies"] == {}
         assert diagnostics["performance"]["error_rates"] == {}
 
     def test_concurrent_metric_recording(self):
-        """Test recording metrics doesn't interfere with health checks."""
         health = get_health()
         health.reset_metrics()
 
-        # Record metrics while checking health
         health.record_operation_latency("compress", 0.1)
         result1 = health.check_readiness()
         health.record_operation_success("compress")
         result2 = health.check_readiness()
 
-        # Both should succeed
         assert "status" in result1
         assert "status" in result2
 
     def test_health_check_during_cache_expiry(self):
-        """Test health check during cache expiry window."""
         health = get_health()
         health.reset_metrics()
 
-        # Override cache duration
         original_duration = health.cache_duration
         health.cache_duration = timedelta(milliseconds=50)
 
         try:
             result1 = health.check_readiness()
 
-            # Sleep exactly at cache boundary
+            # The pause equals the cache duration.
             time.sleep(0.05)
 
             result2 = health.check_readiness()
 
-            # Should handle boundary condition gracefully
             assert "status" in result1
             assert "status" in result2
         finally:
             health.cache_duration = original_duration
+
+
+def test_embedding_check_reports_the_dimension():
+    manager = Mock(encode=Mock(return_value=np.ones((1, 384))))
+    with patch("src.embeddings.EmbeddingManager", return_value=manager):
+        health = HealthChecker().check_component("embedding_manager")
+    assert health.details == {"embedding_dim": 384}

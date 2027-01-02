@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Core workflow of the compression engine.
+"""Core workflow of the compression engine.
 
 The example ingests a technical specification and then:
 

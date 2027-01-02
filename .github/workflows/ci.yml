@@ -6,20 +6,21 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
-  # Build and Publish call this workflow so nothing ships untested.
+  # Build and Publish call this workflow, so that only tested code is released.
   workflow_call:
     inputs:
       ref:
-        description: "Git ref to validate. Empty = the ref that triggered the caller."
+        description: "Git ref to check. Empty: the ref that started the calling workflow."
         type: string
         default: ""
       release_tag:
-        description: "When publishing, require the artifact version to match this tag."
+        description: "Release tag that the version of the package must match. Empty: no check."
         type: string
         default: ""
 
 concurrency:
-  # github.workflow is the CALLER's name when reused, so runs do not cancel each other.
+  # If another workflow calls this one, github.workflow is the name of the caller. The runs
+  # therefore do not cancel each other.
   group: ${{ github.workflow }}-ci-${{ github.ref }}
   cancel-in-progress: true
 
@@ -62,12 +63,16 @@ jobs:
         run: |
           python -m ruff check src tests scripts
 
+      - name: Writing standard
+        run: |
+          python scripts/check_language.py
+
       - name: Workflow and packaging contracts
         run: |
           pytest -q -o addopts="" tests/test_ci_workflows.py tests/test_claude_folder_guides.py tests/test_mcp_packaging.py
 
-  # Deliberately not a dependency of any other job: stale generated docs must fail CI
-  # without hiding what the tests would have said.
+  # No other job depends on this one, so that outdated documentation fails CI without skipping the
+  # tests.
   doc-sync:
     name: Doc Sync
     runs-on: ubuntu-latest
@@ -183,8 +188,8 @@ jobs:
           python -c "import json, pathlib; cfg = json.loads(pathlib.Path('generated-mcp-config.json').read_text()); assert 'mcpServers' in cfg and 'token-saver' in cfg['mcpServers']"
 
       - name: Clean-environment install completes an MCP session
-        # Only a fresh environment resolves the dependencies as they resolve for a user.
-        # CPU torch keeps the download small.
+        # A new environment installs the same dependencies as a user gets. PyTorch for the CPU is a
+        # smaller download.
         run: |
           python -m venv "$RUNNER_TEMP/wheel-env"
           WHEEL_BIN="$RUNNER_TEMP/wheel-env/bin"
@@ -233,8 +238,8 @@ jobs:
           pip install -e .
 
       - name: Download the ONNX embedding model
-        # Tests of the torch-free path are skipped if this model is not cached. The step fails
-        # when the download does, so that the tests cannot be skipped unnoticed.
+        # Tests of ONNX Runtime are skipped if this model is not stored locally. If the download
+        # fails, this step fails, so that the tests are never skipped unnoticed.
         run: |
           python -c "
           import sys
@@ -261,9 +266,9 @@ jobs:
           "
 
       - name: Download the cross-encoder model
-        # The reranking tests look for these files in the standard Hugging Face cache, not in a
-        # local directory. They need the quantized default and the FP32 model: the quantized
-        # graph is sensitive to batch padding, so batches are compared on FP32.
+        # The reranking tests read these files from the standard Hugging Face cache. They need the
+        # quantized default model and the FP32 model. Padding changes the scores of the quantized
+        # model, so the tests compare batches with the FP32 model.
         run: |
           python -c "
           import sys, pathlib
@@ -292,7 +297,7 @@ jobs:
           "
 
       - name: Run full test suite with coverage
-        # A test that hangs fails by name instead of using up the time limit of the job. The
-        # thread method also interrupts C extensions, which the signal method cannot.
+        # The time limit names the test that hangs. The thread method also interrupts C extensions,
+        # which the signal method cannot.
         run: |
           python -m pytest tests/ -q --cov=src --cov-report=term --cov-fail-under=70 --ignore=tests/test_performance.py --timeout=600 --timeout-method=thread

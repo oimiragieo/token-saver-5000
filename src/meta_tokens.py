@@ -160,7 +160,8 @@ class MetaTokenCompressor:
 
         ranked = self.rank_by_savings(self.find_repeated_subsequences(self._phrase_words(text)))
 
-        # Replace greedily. A later phrase may contain the symbol of an earlier one.
+        # A replacement can remove occurrences of the phrases that follow, so each phrase is counted
+        # again.
         entries: list[MetaTokenEntry] = []
         body = text
         for seq, _freq, _savings in ranked[: self.max_entries]:

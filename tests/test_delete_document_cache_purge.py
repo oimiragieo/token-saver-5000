@@ -4,7 +4,7 @@ from src.code_compression_adapter import CodeCompressionAdapter
 
 
 def test_semantic_compressor_purge_document_caches():
-    """Verify purge_document_caches clears baseline skeletons, stats, and pagerank caches."""
+    """Only the cached values of the given document are removed."""
     compressor = object.__new__(SemanticCompressor)
     CompressorState.__init__(compressor)
     compressor._baseline_skeleton_cache = {"doc_1": "skeleton_1", "doc_2": "skeleton_2"}
@@ -18,7 +18,6 @@ def test_semantic_compressor_purge_document_caches():
         "pagerank_doc_2_def456": {"node2": 0.8},
     }
 
-    # Call purge_document_caches
     assert hasattr(
         compressor, "purge_document_caches"
     ), "purge_document_caches missing on SemanticCompressor"
@@ -29,14 +28,13 @@ def test_semantic_compressor_purge_document_caches():
     assert "pagerank_doc_1_abc123" not in compressor._pagerank_cache
     assert "pagerank_doc_1_old_abc123" in compressor._pagerank_cache
 
-    # doc_2 preserved
     assert "doc_2" in compressor._baseline_skeleton_cache
     assert "doc_2" in compressor._baseline_skeleton_stats
     assert "pagerank_doc_2_def456" in compressor._pagerank_cache
 
 
 def test_code_compression_adapter_deletes_document_caches():
-    """Verify delete_document_from_memory on CodeCompressionAdapter purges underlying caches."""
+    """Deleting a document also removes its cached skeleton, statistics and PageRank values."""
     tc = object.__new__(SemanticCompressor)
     CompressorState.__init__(tc)
     tc.chunks = {}

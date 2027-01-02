@@ -1,4 +1,4 @@
-"""GitHub export connector normalization."""
+"""Connector for files that were exported from a GitHub repository."""
 
 from __future__ import annotations
 
@@ -12,20 +12,22 @@ _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 class GitHubConnector(BaseConnector):
     connector_type = "github"
-    description = "Normalize exported GitHub repo files into ingestible documents."
+    description = "Convert exported files of a GitHub repository into documents."
 
     def validate_config(self, config: dict[str, Any]) -> None:
         repo = config.get("repo")
         files = config.get("files")
         if not isinstance(repo, str) or not _REPO_RE.match(repo.strip()):
-            raise ValueError("github connector requires repo in 'owner/repo' format")
+            raise ValueError("github connector requires 'repo' in the form 'owner/repo'")
         if not isinstance(files, list) or not files:
             raise ValueError("github connector requires a non-empty 'files' list")
         for file_entry in files:
             if not isinstance(file_entry, dict):
-                raise ValueError("github connector files must be objects")
+                raise ValueError("github connector requires an object for every entry of 'files'")
             if not isinstance(file_entry.get("path"), str) or not file_entry["path"].strip():
-                raise ValueError("github connector files require non-empty 'path'")
+                raise ValueError(
+                    "github connector requires a non-empty 'path' for every entry of 'files'"
+                )
             require_content(file_entry, "github", file_entry["path"])
 
     def collect_documents(self, config: dict[str, Any]) -> list[ConnectorDocument]:

@@ -1,4 +1,4 @@
-"""Contract tests for MCP tool profile behavior."""
+"""Content of the tool profiles core_stable and full."""
 
 from src.handlers import mcp_core
 

@@ -8,7 +8,7 @@ Modules and top-level symbols. Repository guide: [`CLAUDE.md`](../../CLAUDE.md).
 
 #### `__init__.py`
 
-Enterprise package namespace for Semantic Modulator.
+Application services and MCP interface of the server.
 
 _No top-level classes or functions._
 

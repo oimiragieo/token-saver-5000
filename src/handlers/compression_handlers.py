@@ -1,4 +1,4 @@
-"""Compression MCP handlers (re-export facade)."""
+"""Handlers of the compression tools, imported from the modules that define them."""
 
 from .compression_handlers_common import *  # noqa: F403
 from .compression_handlers_ingest import *  # noqa: F403

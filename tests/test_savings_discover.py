@@ -1,4 +1,4 @@
-"""Tests for the savings discovery module."""
+"""Estimation of possible savings for texts, files, directories and lists of items."""
 
 from __future__ import annotations
 
@@ -15,10 +15,6 @@ from src.savings_discover import (
     SavingsOpportunity,
     format_report,
 )
-
-# ---------------------------------------------------------------------------
-# SavingsOpportunity
-# ---------------------------------------------------------------------------
 
 
 class TestSavingsOpportunity:
@@ -49,11 +45,6 @@ class TestSavingsOpportunity:
         assert d["recommendation"] == "compress"
 
 
-# ---------------------------------------------------------------------------
-# DiscoveryReport
-# ---------------------------------------------------------------------------
-
-
 class TestDiscoveryReport:
     def test_empty_report_to_dict(self):
         report = DiscoveryReport()
@@ -77,30 +68,22 @@ class TestDiscoveryReport:
         assert len(d["opportunities"]) == 1
 
 
-# ---------------------------------------------------------------------------
-# ContextAnalyzer - text analysis
-# ---------------------------------------------------------------------------
-
-
 class TestAnalyzeText:
     def test_small_text_skipped(self):
         analyzer = ContextAnalyzer()
-        # ~10 tokens
         opp = analyzer.analyze_text("hello world", label="tiny")
         assert opp.recommendation == "skip"
         assert opp.estimated_savings_pct == 0.0
 
     def test_medium_text_direct_read(self):
         analyzer = ContextAnalyzer()
-        # 100-500 tokens: about 400-2000 chars
-        text = "word " * 120  # ~120 tokens
+        text = "word " * 120
         opp = analyzer.analyze_text(text, label="medium")
         assert opp.recommendation == "direct_read"
 
     def test_large_text_compress(self):
         analyzer = ContextAnalyzer()
-        # >500 tokens: about 2000+ chars
-        text = "word " * 600  # ~600 tokens
+        text = "word " * 600  # More than the 500 tokens from which compression is recommended
         opp = analyzer.analyze_text(text, label="large")
         assert opp.recommendation == "compress"
         assert opp.estimated_savings_pct > 0
@@ -111,7 +94,6 @@ class TestAnalyzeText:
         text = "x " * 600
         py_opp = analyzer.analyze_text(text, label="f.py", file_ext=".py")
         json_opp = analyzer.analyze_text(text, label="f.json", file_ext=".json")
-        # JSON should have higher compression ratio
         assert json_opp.estimated_savings_pct > py_opp.estimated_savings_pct
 
     def test_unknown_ext_uses_default(self):
@@ -119,13 +101,7 @@ class TestAnalyzeText:
         text = "x " * 600
         opp = analyzer.analyze_text(text, label="f.xyz", file_ext=".xyz")
         assert opp.recommendation == "compress"
-        # Should use DEFAULT_COMPRESSION_RATIO
         assert opp.estimated_savings_pct > 0
-
-
-# ---------------------------------------------------------------------------
-# ContextAnalyzer - file analysis
-# ---------------------------------------------------------------------------
 
 
 class TestAnalyzeFile:
@@ -134,7 +110,7 @@ class TestAnalyzeFile:
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".py", delete=False, encoding="utf-8"
         ) as f:
-            f.write("x = 1\n" * 200)  # ~200 tokens
+            f.write("x = 1\n" * 200)
             f.flush()
             path = f.name
 
@@ -162,11 +138,6 @@ class TestAnalyzeFile:
             os.unlink(path)
 
 
-# ---------------------------------------------------------------------------
-# ContextAnalyzer - directory scan
-# ---------------------------------------------------------------------------
-
-
 class TestScanDirectory:
     def test_scan_empty_dir(self):
         analyzer = ContextAnalyzer()
@@ -178,7 +149,6 @@ class TestScanDirectory:
     def test_scan_dir_with_large_files(self):
         analyzer = ContextAnalyzer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            # Create a large .py file
             path = os.path.join(tmpdir, "big.py")
             with open(path, "w", encoding="utf-8") as f:
                 f.write("def foo():\n    pass\n" * 200)
@@ -225,10 +195,8 @@ class TestScanDirectory:
     def test_scan_sorted_by_savings(self):
         analyzer = ContextAnalyzer()
         with tempfile.TemporaryDirectory() as tmpdir:
-            # Small file
             with open(os.path.join(tmpdir, "small.py"), "w", encoding="utf-8") as f:
                 f.write("x = 1\n" * 200)
-            # Large file
             with open(os.path.join(tmpdir, "large.py"), "w", encoding="utf-8") as f:
                 f.write("def func():\n    return True\n" * 500)
 
@@ -240,11 +208,6 @@ class TestScanDirectory:
         analyzer = ContextAnalyzer()
         report = analyzer.scan_directory("/nonexistent/dir")
         assert report.files_scanned == 0
-
-
-# ---------------------------------------------------------------------------
-# ContextAnalyzer - analyze_items
-# ---------------------------------------------------------------------------
 
 
 class TestAnalyzeItems:
@@ -262,11 +225,6 @@ class TestAnalyzeItems:
         analyzer = ContextAnalyzer()
         report = analyzer.analyze_items([])
         assert report.files_scanned == 0
-
-
-# ---------------------------------------------------------------------------
-# format_report
-# ---------------------------------------------------------------------------
 
 
 class TestFormatReport:
@@ -303,11 +261,6 @@ class TestFormatReport:
         assert "Top 3" in text
 
 
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
-
-
 class TestConstants:
     def test_compression_estimates_has_common_extensions(self):
         for ext in [".py", ".js", ".json", ".md", ".yaml"]:
@@ -318,3 +271,15 @@ class TestConstants:
 
     def test_default_ratio_is_reasonable(self):
         assert 0.5 < DEFAULT_COMPRESSION_RATIO < 1.0
+
+
+def test_skipped_directories_are_relative_to_the_scanned_directory(tmp_path):
+    root = tmp_path / "build" / "project"
+    text = "A sentence that explains the project in detail. " * 200
+    for folder in ("docs", "dist", "project.egg-info"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "notes.md").write_text(text)
+
+    report = ContextAnalyzer().scan_directory(str(root))
+
+    assert report.files_scanned == 1

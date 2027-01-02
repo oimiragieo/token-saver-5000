@@ -5,8 +5,6 @@ import os
 
 from . import __version__
 
-# --- Embedding models ---
-
 DEFAULT_TEXT_MODEL = os.environ.get("DEFAULT_TEXT_MODEL", "BAAI/bge-small-en-v1.5")
 """
 Embedding model for text, with 384 dimensions.
@@ -40,18 +38,10 @@ _DEFAULT_SEMANTIC_CHUNK_BOUNDARY_THRESHOLD = 0.62
 
 
 def get_semantic_chunk_boundary_threshold(model_name: str | None = None) -> float:
-    """Resolve the semantic-chunking boundary threshold for ``model_name``.
+    """Return the similarity below which semantic chunking starts a new chunk.
 
-    Resolution order:
-      1. the ``SEMANTIC_CHUNK_BOUNDARY_THRESHOLD`` environment variable
-      2. the value for the model in ``_SEMANTIC_CHUNK_BOUNDARY_THRESHOLDS``
-      3. ``_DEFAULT_SEMANTIC_CHUNK_BOUNDARY_THRESHOLD``
-
-    Args:
-        model_name: Active text embedding model id (e.g. ``DEFAULT_TEXT_MODEL``).
-
-    Returns:
-        Boundary similarity threshold in ``[0.0, 1.0]``.
+    The ``SEMANTIC_CHUNK_BOUNDARY_THRESHOLD`` environment variable takes precedence, unless it is
+    not a number. Otherwise the value depends on the text embedding model.
     """
     env_override = os.environ.get("SEMANTIC_CHUNK_BOUNDARY_THRESHOLD")
     if env_override is not None:
@@ -64,8 +54,9 @@ def get_semantic_chunk_boundary_threshold(model_name: str | None = None) -> floa
     return _DEFAULT_SEMANTIC_CHUNK_BOUNDARY_THRESHOLD
 
 
-# Measured with the documents and questions in tests/fixtures: the best similarity
-# of a question to the document that answers it, and to documents on other subjects.
+# Derived from two ranges that were measured with the documents and questions in tests/fixtures: the
+# best similarity of a question to the document that answers it, and to documents on other
+# subjects.
 #   all-MiniLM-L6-v2:  answered 0.34-0.69, unrelated -0.02-0.12  -> 0.35
 #   bge-small-en-v1.5: answered 0.64-0.84, unrelated  0.37-0.50  -> 0.60
 _EVIDENCE_SIMILARITY_THRESHOLDS = {
@@ -82,16 +73,13 @@ def get_evidence_similarity_threshold(model_name: str | None = None) -> float:
     )
 
 
-# --- Semantic compression parameters ---
-
 DEFAULT_CHUNK_SIZE = 512
 """
-Maximum number of tokens in one chunk.
+Target number of tokens in one chunk.
 
-512 tokens hold a few paragraphs and match the input length of common embedding models.
+A chunk can be longer, for example when it contains a long sentence. 512 tokens hold a few
+paragraphs and match the input length of common embedding models.
 """
-
-# --- Resource limits ---
 
 MAX_TEXT_LENGTH_BYTES = int(os.getenv("MAX_TEXT_LENGTH_BYTES", str(1_000_000)))
 """
@@ -102,9 +90,7 @@ variable changes it.
 """
 
 if MAX_TEXT_LENGTH_BYTES < 1000:
-    raise ValueError("MAX_TEXT_LENGTH_BYTES must be >= 1000")
-
-# --- Context window management ---
+    raise ValueError("MAX_TEXT_LENGTH_BYTES must be at least 1000")
 
 MAX_CONTEXT_TOKENS = 100_000
 """
@@ -113,8 +99,6 @@ Default context window in tokens.
 The value is below the window of most current models, so that output fits when the model is
 unknown.
 """
-
-# --- File sync & versioning ---
 
 DEFAULT_VERSION_RETENTION = 10
 """
@@ -140,56 +124,52 @@ limit. The MAX_ACE_CONTEXTS environment variable changes the limit.
 """
 
 if MAX_ACE_CONTEXTS < 1:
-    raise ValueError("MAX_ACE_CONTEXTS must be >= 1")
+    raise ValueError("MAX_ACE_CONTEXTS must be at least 1")
 
 # Limits for the in-memory registries. Each registry evicts its oldest entry when it is full,
 # so a long-running server does not grow without a limit.
 
 MAX_MEMORY_ENTRIES = int(os.getenv("MAX_MEMORY_ENTRIES", "1000"))
 if MAX_MEMORY_ENTRIES < 1:
-    raise ValueError("MAX_MEMORY_ENTRIES must be >= 1")
+    raise ValueError("MAX_MEMORY_ENTRIES must be at least 1")
 
 MAX_PROMPT_TEMPLATES = int(os.getenv("MAX_PROMPT_TEMPLATES", "500"))
 if MAX_PROMPT_TEMPLATES < 1:
-    raise ValueError("MAX_PROMPT_TEMPLATES must be >= 1")
+    raise ValueError("MAX_PROMPT_TEMPLATES must be at least 1")
 
 MAX_CONNECTOR_FEEDS = int(os.getenv("MAX_CONNECTOR_FEEDS", "200"))
 if MAX_CONNECTOR_FEEDS < 1:
-    raise ValueError("MAX_CONNECTOR_FEEDS must be >= 1")
+    raise ValueError("MAX_CONNECTOR_FEEDS must be at least 1")
 
 MAX_DATASETS = int(os.getenv("MAX_DATASETS", "200"))
 if MAX_DATASETS < 1:
-    raise ValueError("MAX_DATASETS must be >= 1")
+    raise ValueError("MAX_DATASETS must be at least 1")
 
 MAX_EXPERIMENT_RUNS = int(os.getenv("MAX_EXPERIMENT_RUNS", "1000"))
 if MAX_EXPERIMENT_RUNS < 1:
-    raise ValueError("MAX_EXPERIMENT_RUNS must be >= 1")
+    raise ValueError("MAX_EXPERIMENT_RUNS must be at least 1")
 
 MAX_SAVINGS_TRACKERS = int(os.getenv("MAX_SAVINGS_TRACKERS", "500"))
 if MAX_SAVINGS_TRACKERS < 1:
-    raise ValueError("MAX_SAVINGS_TRACKERS must be >= 1")
+    raise ValueError("MAX_SAVINGS_TRACKERS must be at least 1")
 
 # Limits for the evidence, handoff and replay stores, which also evict the oldest entry. The
 # evidence store is a hash chain. Each bundle refers only to the bundle before it, so the remaining
 # chain stays verifiable.
 MAX_EVIDENCE_BUNDLES = int(os.getenv("MAX_EVIDENCE_BUNDLES", "1000"))
 if MAX_EVIDENCE_BUNDLES < 1:
-    raise ValueError("MAX_EVIDENCE_BUNDLES must be >= 1")
+    raise ValueError("MAX_EVIDENCE_BUNDLES must be at least 1")
 
 MAX_HANDOFF_BUNDLES = int(os.getenv("MAX_HANDOFF_BUNDLES", "500"))
 if MAX_HANDOFF_BUNDLES < 1:
-    raise ValueError("MAX_HANDOFF_BUNDLES must be >= 1")
+    raise ValueError("MAX_HANDOFF_BUNDLES must be at least 1")
 
 MAX_REPLAY_LOG_ENTRIES = int(os.getenv("MAX_REPLAY_LOG_ENTRIES", "1000"))
 if MAX_REPLAY_LOG_ENTRIES < 1:
-    raise ValueError("MAX_REPLAY_LOG_ENTRIES must be >= 1")
-
-# --- Version information ---
+    raise ValueError("MAX_REPLAY_LOG_ENTRIES must be at least 1")
 
 VERSION = __version__
 """Installed version of the package."""
-
-# --- Tool result formatting ---
 
 TOOL_RESULT_SOFT_LIMIT_CHARS = int(os.getenv("TOOL_RESULT_SOFT_LIMIT", "40000"))
 """
@@ -213,8 +193,6 @@ Number of characters shown in the preview of a paginated result.
 
 The TOOL_RESULT_PREVIEW environment variable changes the number.
 """
-
-# --- Known model context windows ---
 
 KNOWN_MODEL_CONTEXT_WINDOWS = {
     # Anthropic, standard context
@@ -326,38 +304,36 @@ Clients that compact early receive a lower recommended skeleton ratio.
 DEFAULT_COMPRESSION_PROFILE = "balanced"
 """Profile that applies when a session has not selected one."""
 
-# --- Compression profiles ---
-
 COMPRESSION_PROFILES = {
     "minimal": {
         "skeleton_ratio": 0.05,
         "fidelity": "ABSTRACT",
         "chunk_size": 256,
-        "description": "Maximum compression, navigation only",
+        "description": "Highest compression, for navigation in a document",
     },
     "summary": {
         "skeleton_ratio": 0.15,
         "fidelity": "OUTLINE",
         "chunk_size": 512,
-        "description": "Quick overview, fits in compacted context",
+        "description": "Short overview of a document",
     },
     "balanced": {
         "skeleton_ratio": 0.20,
         "fidelity": "STRUCTURE",
         "chunk_size": 512,
-        "description": "Default, good for most tasks",
+        "description": "Default profile for general use",
     },
     "detailed": {
         "skeleton_ratio": 0.50,
         "fidelity": "DETAILED",
         "chunk_size": 1024,
-        "description": "Code review, deep analysis",
+        "description": "For code review and detailed analysis",
     },
     "full": {
         "skeleton_ratio": 0.80,
         "fidelity": "RAW",
         "chunk_size": 2048,
-        "description": "Near-original, minimal compression",
+        "description": "Lowest compression, with most of the original text",
     },
 }
 """
@@ -366,8 +342,6 @@ Named presets of the skeleton ratio and the fidelity level. ``chunk_size`` is no
 Explicit arguments take precedence over the values of a profile.
 """
 
-# --- MIG scoring parameters ---
-
 MIG_DEFAULT_LAMBDA = float(os.getenv("MIG_DEFAULT_LAMBDA", "0.5"))
 """
 Weight (0.0 to 1.0) of the redundancy penalty in Marginal Information Gain scoring.
@@ -375,8 +349,6 @@ Weight (0.0 to 1.0) of the redundancy penalty in Marginal Information Gain scori
 0.5 gives relevance and redundancy the same weight, as in the COMI paper (arXiv 2602.01719). The
 MIG_DEFAULT_LAMBDA environment variable changes the weight.
 """
-
-# --- Quality predictor weights ---
 
 QUALITY_ENTITY_WEIGHT = float(os.getenv("QUALITY_ENTITY_WEIGHT", "0.4"))
 """
@@ -417,11 +389,11 @@ SEARCH_RANKINGS = frozenset({"vector", "hybrid", "auto"})
 
 
 def search_ranking_from_env() -> str:
-    """Return the configured ranking, or dense ranking when the value is unknown."""
+    """Return the configured ranking method, or "vector" if the value is unknown."""
     ranking = os.getenv("GOTCONTEXT_SEARCH_RANKING", "vector").lower().strip() or "vector"
     if ranking not in SEARCH_RANKINGS:
         logging.getLogger(__name__).warning(
-            "GOTCONTEXT_SEARCH_RANKING=%r is not one of %s; using 'vector'",
+            "GOTCONTEXT_SEARCH_RANKING=%r is not one of %s. Using 'vector'.",
             ranking,
             sorted(SEARCH_RANKINGS),
         )
@@ -436,6 +408,6 @@ Ranking method for semantic search, read from the GOTCONTEXT_SEARCH_RANKING envi
 - "vector" (default): cosine similarity of the embeddings.
 - "hybrid": embedding and BM25 rankings combined with Reciprocal Rank Fusion. Common words can pull
   in unrelated passages, so "vector" can suit paraphrased questions better.
-- "auto" (experimental): like "hybrid" when the query contains a number, an identifier or a quoted phrase,
-  otherwise like "vector".
+- "auto" (experimental): like "hybrid" when the query contains a number, an identifier or a quoted
+  phrase, otherwise like "vector".
 """

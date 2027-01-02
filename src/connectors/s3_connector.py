@@ -1,4 +1,4 @@
-"""S3 export connector normalization."""
+"""Connector for objects that were exported from an S3 bucket."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 
 class S3Connector(BaseConnector):
     connector_type = "s3"
-    description = "Normalize exported S3 objects under a bucket/prefix into documents."
+    description = "Convert exported objects of an S3 bucket into documents."
 
     def validate_config(self, config: dict[str, Any]) -> None:
         bucket = config.get("bucket")
@@ -22,15 +22,17 @@ class S3Connector(BaseConnector):
             or not _BUCKET_RE.match(bucket.strip())
             or ".." in bucket.strip()
         ):
-            raise ValueError("s3 connector requires a valid 'bucket'")
+            raise ValueError("s3 connector requires a valid 'bucket' name")
         if not isinstance(objects, list) or not objects:
             raise ValueError("s3 connector requires a non-empty 'objects' list")
         for obj in objects:
             if not isinstance(obj, dict):
-                raise ValueError("s3 connector objects must be objects")
+                raise ValueError("s3 connector requires an object for every entry of 'objects'")
             key = obj.get("key")
             if not isinstance(key, str) or not key.strip():
-                raise ValueError("s3 connector objects require non-empty 'key'")
+                raise ValueError(
+                    "s3 connector requires a non-empty 'key' for every entry of 'objects'"
+                )
             require_content(obj, "s3", obj["key"])
 
     def collect_documents(self, config: dict[str, Any]) -> list[ConnectorDocument]:

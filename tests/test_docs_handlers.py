@@ -110,7 +110,7 @@ async def test_read_doc_unindexed_slug_returns_suggestions_not_noisy_blob():
     the whole page.
     """
     unindexed = "mcp-server-configuration-deep-dive"
-    assert unindexed not in dh._DOC_BY_SLUG  # precondition: truly unindexed
+    assert unindexed not in dh._DOC_BY_SLUG  # The slug belongs to a section, not to a document.
     response = await dh.handle_gc_read_doc({}, {"url_or_slug": unindexed})
     data = json.loads(response)
 
@@ -163,7 +163,7 @@ def test_docs_root_returns_none_when_local_path_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(
         dh,
         "_docs_root",
-        lambda: None,  # simulate "not found"
+        lambda: None,  # No local file
     )
     assert dh._docs_root() is None
 
@@ -191,7 +191,6 @@ def test_read_llms_txt_falls_back_to_live_url_when_local_missing(monkeypatch):
     import urllib.request
 
     def fake_urlopen(req, timeout=5):
-        # Verify it actually constructed the request against our URL
         assert "example.invalid" in req.full_url
         return _FakeResp(fake_content)
 
@@ -215,10 +214,6 @@ def test_read_llms_txt_returns_empty_on_url_fetch_failure(monkeypatch):
     assert dh._read_llms_txt() == ""
 
 
-# A page with long lines can be much longer in characters than in tokens, so gc_read_doc also
-# limits the number of characters (MAX_DOC_CHARS).
-
-
 # Search matches words that share a long prefix, so "authentication" finds "authenticate".
 
 
@@ -240,16 +235,14 @@ async def test_search_short_query_requires_exact_match():
     args = {"query": "auth", "top_k": 5, "session_id": "stem-2"}
     response = await dh.handle_gc_search_docs({}, args)
     data = json.loads(response)
-    # 'auth' is 4 chars — exact-match only. With the fixture's content
-    # this might find zero or one chunk; the assertion is on behavior
-    # not result count.
+    # Words of the documents can equal 'auth', so only the type of the result is checked.
     assert isinstance(data["results"], list)
 
 
 def test_term_freq_with_stemming_short_term_exact_only():
     """Terms shorter than the prefix length match exactly."""
     doc = ["authenticate", "authorization", "auth", "config"]
-    # 'auth' is 4 chars -> exact only -> 1 match
+    # 'auth' has 4 characters, so only the equal word counts.
     assert dh._term_freq_with_stemming("auth", doc) == 1
 
 
@@ -265,12 +258,11 @@ def test_term_freq_with_stemming_long_term_prefix_match():
 def test_term_freq_with_stemming_python_does_not_match_pythonic():
     """'python' has fewer than 8 characters, so it does not match 'pythonic'."""
     doc = ["pythonic", "pythonista", "configure", "important"]
-    # 'python' (6 chars) < 8-char threshold -> exact match only -> 0 matches.
     assert dh._term_freq_with_stemming("python", doc) == 0
-    # 'config' (6) must not prefix-match 'configure'; 'import' (6) not 'important'.
+    # 'config' and 'import' are too short for a prefix match as well.
     assert dh._term_freq_with_stemming("config", doc) == 0
     assert dh._term_freq_with_stemming("import", doc) == 0
-    # Exact tokens still count.
+    # Equal words still match.
     assert dh._term_freq_with_stemming("pythonic", ["pythonic", "configure"]) == 1
 
 
@@ -296,7 +288,7 @@ async def test_read_doc_enforces_character_cap_on_pathological_output(monkeypatc
     assert "truncated" in data["markdown"].lower()
 
 
-# --- Blocked addresses (SSRF) ---
+# Blocked addresses (server-side request forgery)
 
 
 @pytest.mark.asyncio
@@ -310,7 +302,7 @@ async def test_fetch_url_markdown_rejects_metadata_host():
 
 @pytest.mark.asyncio
 async def test_fetch_url_markdown_rejects_private_https_host():
-    """An internal HTTPS host that resolves to a private IP is refused (SSRF)."""
+    """An internal HTTPS host that resolves to a private address is refused."""
     from src.url_fetcher import URLFetchError
 
     with pytest.raises(URLFetchError):

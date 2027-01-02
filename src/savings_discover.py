@@ -1,25 +1,25 @@
-"""Discover missed token savings opportunities.
+"""Estimate how many tokens compression would save for files or texts.
 
-Scans files or text blobs to estimate what COULD be compressed,
-using the same heuristics as the compression pipeline. Reports
-ranked opportunities with estimated savings.
+The estimate multiplies the token count of a text with a fixed ratio for its file type. No text is
+compressed, so the actual savings can differ.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .token_estimation import TokenEstimator
 
-# Files below this token count are not worth compressing
+# Texts with fewer tokens get the recommendation "skip".
 MIN_COMPRESSIBLE_TOKENS = 100
 
-# Files at or above this token count benefit most from compression
+# Texts with at least this number of tokens get the recommendation "compress".
 RECOMMENDED_THRESHOLD = 500
 
-# Estimated compression ratios by file type (conservative)
+# Assumed share of the tokens that compression removes, by file extension.
 COMPRESSION_ESTIMATES: Dict[str, float] = {
     ".py": 0.85,
     ".js": 0.83,
@@ -48,7 +48,7 @@ COMPRESSION_ESTIMATES: Dict[str, float] = {
 
 DEFAULT_COMPRESSION_RATIO = 0.85
 
-# Skip these directories when scanning
+# Directories that scan_directory does not read.
 SKIP_DIRS = {
     ".git",
     ".hg",
@@ -69,7 +69,7 @@ SKIP_DIRS = {
     "*.egg-info",
 }
 
-# Skip binary/large file extensions
+# File extensions that are not analyzed, mostly of binary files.
 SKIP_EXTENSIONS = {
     ".pyc",
     ".pyo",
@@ -107,7 +107,7 @@ SKIP_EXTENSIONS = {
 
 @dataclass
 class SavingsOpportunity:
-    """A single file or text blob that could benefit from compression."""
+    """Estimated savings for one file or text."""
 
     path: str
     token_count: int
@@ -132,7 +132,7 @@ class SavingsOpportunity:
 
 @dataclass
 class DiscoveryReport:
-    """Aggregated report of all savings opportunities."""
+    """Estimated savings for all analyzed files or texts."""
 
     opportunities: List[SavingsOpportunity] = field(default_factory=list)
     total_tokens_scanned: int = 0
@@ -158,7 +158,7 @@ class DiscoveryReport:
 
 
 class ContextAnalyzer:
-    """Analyzes files and text to discover compression opportunities."""
+    """Estimate the savings for texts, files and directories."""
 
     def __init__(self, estimator: Optional[TokenEstimator] = None):
         self._estimator = estimator or TokenEstimator()
@@ -169,7 +169,10 @@ class ContextAnalyzer:
         label: str = "<text>",
         file_ext: str = "",
     ) -> SavingsOpportunity:
-        """Analyze a single text blob for compression potential."""
+        """Estimate the savings for a text.
+
+        The estimate is 0 unless the recommendation is "compress".
+        """
         token_count = self._estimator.count_tokens(text)
         ratio = COMPRESSION_ESTIMATES.get(file_ext, DEFAULT_COMPRESSION_RATIO)
 
@@ -203,7 +206,7 @@ class ContextAnalyzer:
         )
 
     def analyze_file(self, file_path: str) -> Optional[SavingsOpportunity]:
-        """Analyze a single file for compression potential."""
+        """Estimate the savings for a file, or return None if it is skipped or cannot be read."""
         path = Path(file_path)
         if not path.exists() or not path.is_file():
             return None
@@ -224,9 +227,10 @@ class ContextAnalyzer:
         directory: str,
         max_files: int = 500,
     ) -> DiscoveryReport:
-        """Scan a directory recursively for compression opportunities.
+        """Estimate the savings for the files in a directory and its subdirectories.
 
-        Returns a DiscoveryReport with ranked opportunities (highest savings first).
+        The report lists only files with the recommendation "compress", largest savings first. The
+        scan stops after ``max_files`` files. A directory that does not exist gives an empty report.
         """
         report = DiscoveryReport()
         root = Path(directory)
@@ -239,8 +243,8 @@ class ContextAnalyzer:
             if file_count >= max_files:
                 break
 
-            # Skip directories in SKIP_DIRS
-            if any(skip in path.parts for skip in SKIP_DIRS):
+            parts = path.relative_to(root).parts
+            if any(fnmatch(part, skip) for part in parts for skip in SKIP_DIRS):
                 continue
 
             if not path.is_file():
@@ -263,7 +267,6 @@ class ContextAnalyzer:
                 report.files_compressible += 1
                 report.total_potential_savings += opportunity.tokens_saved
 
-        # Sort by tokens_saved descending (biggest wins first)
         report.opportunities.sort(key=lambda o: o.tokens_saved, reverse=True)
         return report
 
@@ -271,9 +274,9 @@ class ContextAnalyzer:
         self,
         items: List[Dict[str, str]],
     ) -> DiscoveryReport:
-        """Analyze a list of text items for compression potential.
+        """Estimate the savings for a list of texts.
 
-        Each item should have 'text' and optionally 'label' and 'file_ext' keys.
+        Each item has the key "text" and optionally "label" and "file_ext", such as ".py".
         """
         report = DiscoveryReport()
 
@@ -296,9 +299,9 @@ class ContextAnalyzer:
 
 
 def format_report(report: DiscoveryReport, top_n: int = 20) -> str:
-    """Format a DiscoveryReport as human-readable text."""
+    """Return the report as text, with at most ``top_n`` files."""
     lines = []
-    lines.append("=== Token Savings Discovery Report ===")
+    lines.append("=== Estimated token savings ===")
     lines.append(f"Files scanned: {report.files_scanned}")
     lines.append(f"Files worth compressing: {report.files_compressible}")
     lines.append(f"Total tokens scanned: {report.total_tokens_scanned:,}")
@@ -314,7 +317,7 @@ def format_report(report: DiscoveryReport, top_n: int = 20) -> str:
         for opp in report.opportunities[:top_n]:
             lines.append(
                 f"  {opp.path}: ~{opp.token_count:,} tokens "
-                f"→ ~{opp.estimated_compressed:,} compressed "
+                f"before and ~{opp.estimated_compressed:,} after compression "
                 f"({opp.estimated_savings_pct:.0f}% savings)"
             )
 
