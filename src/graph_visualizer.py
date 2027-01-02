@@ -3,7 +3,6 @@
 import json
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 import networkx as nx
 
@@ -31,7 +30,7 @@ class GraphVisualizer:
         self.compressor = compressor
         self.config = VisualizationConfig()
 
-    def render_ascii(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
+    def render_ascii(self, file_id: str, config: VisualizationConfig | None = None) -> str:
         """Return the most important nodes and their edges as text.
 
         At most 20 edges are listed. They belong to the ten most important nodes.
@@ -99,7 +98,7 @@ class GraphVisualizer:
 
         return "\n".join(lines)
 
-    def export_json(self, file_id: str, config: Optional[VisualizationConfig] = None) -> str:
+    def export_json(self, file_id: str, config: VisualizationConfig | None = None) -> str:
         """Return the graph as JSON.
 
         The statistics describe the exported nodes and edges, not the whole graph.
@@ -228,7 +227,7 @@ class GraphVisualizer:
         return f"Exported graph to {output_path} ({len(annotated_graph.nodes)} nodes, {len(annotated_graph.edges)} edges)"
 
     def visualize_html(
-        self, file_id: str, output_path: str, config: Optional[VisualizationConfig] = None
+        self, file_id: str, output_path: str, config: VisualizationConfig | None = None
     ) -> str:
         """Write an interactive HTML page with the graph. This needs the pyvis package.
 
@@ -240,10 +239,10 @@ class GraphVisualizer:
         """
         try:
             from pyvis.network import Network
-        except ImportError:
+        except ImportError as error:
             raise ImportError(
                 "pyvis is required for HTML visualization. Install it with: pip install pyvis"
-            )
+            ) from error
 
         config = config or self.config
 

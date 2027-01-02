@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 
 def _hash_value(value: str) -> str:

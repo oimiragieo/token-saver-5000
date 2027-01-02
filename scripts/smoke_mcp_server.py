@@ -25,7 +25,8 @@ import tempfile
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from functools import partial
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Sequence
+from typing import Any
+from collections.abc import AsyncIterator, Callable, Sequence
 
 import httpx
 from mcp import ClientSession, StdioServerParameters

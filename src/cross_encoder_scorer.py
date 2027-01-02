@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from typing import Any
 from pathlib import Path
-from typing import Sequence
+from collections.abc import Sequence
+
+from .constants import get_model_revision
 
 # Defaults of the constructor arguments.
 DEFAULT_RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
@@ -26,8 +29,8 @@ class _LoadedState:
     therefore never see a partly loaded scorer.
     """
 
-    tokenizer: object
-    model: object
+    tokenizer: Any
+    model: Any
     session_input_names: frozenset
     raw_ort: bool
 
@@ -84,13 +87,14 @@ class CrossEncoderScorer:
         except ImportError:
             return None
 
+        revision = get_model_revision(self._model_id)
         onnx_rel = (
             f"{self._onnx_subfolder}/{self._onnx_file_name}"
             if self._onnx_subfolder
             else self._onnx_file_name
         )
-        onnx_path = try_to_load_from_cache(self._model_id, onnx_rel)
-        tok_path = try_to_load_from_cache(self._model_id, "tokenizer.json")
+        onnx_path = try_to_load_from_cache(self._model_id, onnx_rel, revision=revision)
+        tok_path = try_to_load_from_cache(self._model_id, "tokenizer.json", revision=revision)
         # For a file that the repository does not have, the cache lookup returns a marker object
         # instead of a path.
         if not isinstance(onnx_path, str) or not isinstance(tok_path, str):
@@ -111,8 +115,8 @@ class CrossEncoderScorer:
 
             # If loading fails, the state stays empty and the next call tries again.
             raw_ort: bool
-            tokenizer_local = None
-            model_local = None
+            tokenizer_local: Any
+            model_local: Any
             session_input_names: frozenset = frozenset()
 
             # onnxruntime and tokenizers do not import torch, which optimum and transformers do.
@@ -136,9 +140,11 @@ class CrossEncoderScorer:
                 from optimum.onnxruntime import ORTModelForSequenceClassification
                 from transformers import AutoTokenizer
 
-                tokenizer_local = AutoTokenizer.from_pretrained(self._model_id)
+                revision = get_model_revision(self._model_id)
+                tokenizer_local = AutoTokenizer.from_pretrained(self._model_id, revision=revision)
                 model_local = ORTModelForSequenceClassification.from_pretrained(
                     self._model_id,
+                    revision=revision,
                     subfolder=self._onnx_subfolder,
                     file_name=self._onnx_file_name,
                 )

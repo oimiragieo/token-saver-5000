@@ -216,7 +216,7 @@ def bill_prefix_turn(
     enough for caching. All other tokens are charged as cache writes.
     """
     prefix_segments = 0
-    for prev_seg, curr_seg in zip(prev_segments, curr_segments):
+    for prev_seg, curr_seg in zip(prev_segments, curr_segments, strict=False):
         if prev_seg == curr_seg:
             prefix_segments += 1
         else:
@@ -244,7 +244,7 @@ def bill_prefix_turn(
         curr_rem.extend(encode_document_text(enc, seg))
 
     total_tokens += len(curr_rem)
-    for p_tok, c_tok in zip(prev_rem, curr_rem):
+    for p_tok, c_tok in zip(prev_rem, curr_rem, strict=False):
         if p_tok == c_tok:
             lcp_tokens += 1
         else:

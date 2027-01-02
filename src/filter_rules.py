@@ -20,17 +20,15 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-try:
+if sys.version_info >= (3, 11):
     import tomllib
-except ImportError:
-    try:
-        import tomli as tomllib  # type: ignore[no-redef]
-    except ImportError:
-        tomllib = None  # type: ignore[assignment]
+else:
+    import tomli as tomllib
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +45,8 @@ class FilterRule:
     match_command: str = ""
 
     strip_ansi: bool = False
-    strip_lines_matching: List[str] = field(default_factory=list)
-    keep_lines_matching: List[str] = field(default_factory=list)
+    strip_lines_matching: list[str] = field(default_factory=list)
+    keep_lines_matching: list[str] = field(default_factory=list)
     truncate_lines_at: int = 0
     head_lines: int = 0
     tail_lines: int = 0
@@ -129,11 +127,11 @@ class InlineTest:
 class FilterRuleSet:
     """The rules and tests of one TOML file."""
 
-    rules: Dict[str, FilterRule] = field(default_factory=dict)
-    tests: List[InlineTest] = field(default_factory=list)
+    rules: dict[str, FilterRule] = field(default_factory=dict)
+    tests: list[InlineTest] = field(default_factory=list)
     source_file: str = ""
 
-    def find_matching_rule(self, command_hint: str) -> Optional[FilterRule]:
+    def find_matching_rule(self, command_hint: str) -> FilterRule | None:
         """Return the first rule that applies to the command, or None."""
         for rule in self.rules.values():
             if rule.matches(command_hint):
@@ -145,8 +143,8 @@ class FilterRuleEngine:
     """Loads the filter rules of a project and a user and applies them."""
 
     def __init__(self) -> None:
-        self._project_rules: Optional[FilterRuleSet] = None
-        self._user_rules: Optional[FilterRuleSet] = None
+        self._project_rules: FilterRuleSet | None = None
+        self._user_rules: FilterRuleSet | None = None
 
     def load_project_rules(self, project_dir: str) -> FilterRuleSet:
         """Load ``.gotcontext.toml`` from a directory.
@@ -165,7 +163,7 @@ class FilterRuleEngine:
         self._user_rules = self._load_file(str(path)) if path.exists() else FilterRuleSet()
         return self._user_rules
 
-    def find_rule(self, command_hint: str) -> Optional[FilterRule]:
+    def find_rule(self, command_hint: str) -> FilterRule | None:
         """Return the first rule that applies to the command. Project rules take precedence."""
         if self._project_rules:
             rule = self._project_rules.find_matching_rule(command_hint)
@@ -177,14 +175,14 @@ class FilterRuleEngine:
                 return rule
         return None
 
-    def apply(self, text: str, command_hint: str) -> Optional[str]:
+    def apply(self, text: str, command_hint: str) -> str | None:
         """Return the filtered text, or None if no rule applies to the command."""
         rule = self.find_rule(command_hint)
         if rule is None:
             return None
         return rule.apply(text)
 
-    def verify_tests(self, rule_set: Optional[FilterRuleSet] = None) -> List[Dict[str, Any]]:
+    def verify_tests(self, rule_set: FilterRuleSet | None = None) -> list[dict[str, Any]]:
         """Run the tests of a rule set, or of all loaded rule sets, and return their results."""
         results = []
         sets = [rule_set] if rule_set else [self._project_rules, self._user_rules]
@@ -207,7 +205,7 @@ class FilterRuleEngine:
 
                 actual = rule.apply(test.input_text)
                 passed = actual.strip() == test.expected.strip()
-                result: Dict[str, Any] = {
+                result: dict[str, Any] = {
                     "name": test.name,
                     "rule": test.rule_name,
                     "passed": passed,
@@ -222,9 +220,6 @@ class FilterRuleEngine:
     @staticmethod
     def _load_file(path: str) -> FilterRuleSet:
         """Read a TOML file. Rules with a value of the wrong type are logged and left out."""
-        if tomllib is None:
-            return FilterRuleSet(source_file=path)
-
         file_path = Path(path)
         if not file_path.exists():
             return FilterRuleSet(source_file=path)

@@ -6,6 +6,7 @@ These tests use the context that the server creates.
 
 import ast
 import asyncio
+import inspect
 import os
 import socket
 import sys
@@ -36,7 +37,7 @@ def test_handlers_only_subscript_context_keys_the_server_supplies():
     missing = {
         key: sorted(files)
         for key, files in used.items()
-        if key not in ServerContextService.CONTEXT_MAP_KEYS
+        if key not in inspect.signature(ServerContextService.build_context).parameters
     }
     assert used, "found no context lookups"
     assert not missing, f"handlers require context keys the server never builds: {missing}"

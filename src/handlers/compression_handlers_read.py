@@ -2,11 +2,12 @@
 
 import asyncio
 import json
-from typing import Any, Dict
+from typing import Any
 
 from .compression_handlers_common import (
     FidelityLevel,
     HandlerContext,
+    analysis_tool,
     chunks_for_file,
     coerce_timestamp,
     display_file_id,
@@ -40,7 +41,7 @@ def _search_ranking() -> str:
     return SEARCH_RANKING
 
 
-async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the skeleton of a document.
 
     Args:
@@ -234,7 +235,7 @@ async def handle_read_skeleton(context: HandlerContext, args: Dict[str, Any]) ->
         ) from e
 
 
-async def handle_modulate_region(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_modulate_region(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the content of nodes at a fidelity level.
 
     Args:
@@ -293,7 +294,7 @@ The cached version is used.
 
     try:
         fidelity = FidelityLevel[fidelity_str]
-    except KeyError:
+    except KeyError as error:
         valid_levels = [level.name for level in FidelityLevel]
         raise ValueError(
             f"Invalid fidelity_level: '{fidelity_str}'\n"
@@ -303,7 +304,7 @@ The cached version is used.
             f"   STRUCTURE: ~50 tokens (summary, entities, token count and importance)\n"
             f"   DETAILED: ~100 tokens (summary, entities and the first sentences)\n"
             f"   RAW: original text"
-        )
+        ) from error
 
     logger.info(f"Modulating {len(node_ids)} nodes at {fidelity_str} fidelity")
 
@@ -346,7 +347,7 @@ The cached version is used.
         ) from e
 
 
-async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_search_semantic(context: HandlerContext, args: dict[str, Any]) -> str:
     """Search one document or all documents in the scope of the caller for a query.
 
     Each result has two scores:
@@ -506,7 +507,7 @@ async def handle_search_semantic(context: HandlerContext, args: Dict[str, Any]) 
     return json.dumps(response, indent=2)
 
 
-async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_adapt_to_context_window(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a skeleton that fits the free part of the context window.
 
     Args:
@@ -538,7 +539,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
     )
 
     try:
-        result = context["context_window_adapter"].adapt_to_context_window(
+        result = analysis_tool(context, "context_window_adapter").adapt_to_context_window(
             file_id=scoped_file_id,
             available_tokens=available_tokens,
             max_tokens=max_tokens,
@@ -552,7 +553,7 @@ async def handle_adapt_to_context_window(context: HandlerContext, args: Dict[str
         ) from e
 
 
-async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_multilevel_encode(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a skeleton that adds less important nodes while enough tokens remain.
 
     Args:
@@ -575,7 +576,7 @@ async def handle_multilevel_encode(context: HandlerContext, args: Dict[str, Any]
     )
 
     try:
-        result = context["multilevel_encoder"].generate_adaptive_skeleton(
+        result = analysis_tool(context, "multilevel_encoder").generate_adaptive_skeleton(
             scoped_file_id, available_tokens
         )
         return result

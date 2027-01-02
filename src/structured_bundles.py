@@ -16,9 +16,10 @@ if sys.version_info >= (3, 11):
 else:
     UTC = timezone.utc
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
 from uuid import uuid4
 
+from .account_registry import AccountObjects
 from .bounded_registry import BoundedDict
 from .constants import MAX_HANDOFF_BUNDLES
 from .evidence_bundle import EvidenceBundle
@@ -69,7 +70,7 @@ class HandoffBundleRegistry:
     server stops.
     """
 
-    _instance: Optional["HandoffBundleRegistry"] = None
+    _instances: AccountObjects[HandoffBundleRegistry]
 
     def __init__(self, max_bundles: int = MAX_HANDOFF_BUNDLES):
         self._lock = RLock()
@@ -77,16 +78,14 @@ class HandoffBundleRegistry:
         self._serializer = TOONSerializer()
 
     @classmethod
-    def get_registry(cls) -> "HandoffBundleRegistry":
-        """Return the registry of the process, and create it on the first call."""
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+    def get_registry(cls) -> HandoffBundleRegistry:
+        """Return the registry of the current account, and create it on the first call."""
+        return cls._instances.get()
 
     @classmethod
     def reset_singleton(cls) -> None:
-        """Discard the registry of the process. The next ``get_registry`` call creates a new one."""
-        cls._instance = None
+        """Discard the registries of all accounts. ``get_registry`` then creates new ones."""
+        cls._instances.clear()
 
     def create_bundle(
         self,
@@ -95,9 +94,9 @@ class HandoffBundleRegistry:
         artifact: dict[str, Any],
         replay_text: str,
         evidence_bundle: EvidenceBundle,
-        metadata: Optional[dict[str, Any]] = None,
-        bundle_id: Optional[str] = None,
-        created_at: Optional[str] = None,
+        metadata: dict[str, Any] | None = None,
+        bundle_id: str | None = None,
+        created_at: str | None = None,
     ) -> dict[str, Any]:
         """Store a bundle and return it. The same ``bundle_id`` replaces a bundle of the document.
 
@@ -228,3 +227,6 @@ class HandoffBundleRegistry:
             "artifact_toon": record["artifact_toon"],
             "audit": deepcopy(record["audit"]),
         }
+
+
+HandoffBundleRegistry._instances = AccountObjects(HandoffBundleRegistry)

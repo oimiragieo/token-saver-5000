@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 from .constants import (
     DEFAULT_TEXT_MODEL,
     DEFAULT_CODE_MODEL,
+    get_model_revision,
     DEFAULT_IMAGE_MODEL,
 )
 
@@ -94,9 +95,9 @@ class _EmbeddingManagerAdapter:
     tier.
     """
 
-    def __init__(self, manager: "EmbeddingManager"):
+    def __init__(self, manager: EmbeddingManager):
         self._manager = manager
-        self._cached_dim: Optional[int] = None
+        self._cached_dim: int | None = None
 
     def get_sentence_embedding_dimension(self) -> int:
         """Return the width of the vectors. It is measured once by encoding a short text."""
@@ -160,15 +161,15 @@ class EmbeddingManager:
         >>> embeddings2 = manager.encode(["hello world"])  # Cache hit
     """
 
-    _instance: Optional["EmbeddingManager"] = None
+    _instance: EmbeddingManager | None = None
     _lock: threading.Lock = threading.Lock()
-    _model_cache: Dict[str, SentenceTransformer]
+    _model_cache: dict[str, SentenceTransformer]
     _cache_lock: threading.Lock
     _tier: EmbeddingTier
     _enable_cache: bool
-    _onnx_manager: Optional[ONNXEmbeddingManager]
-    _tfidf_manager: Optional[TFIDFEmbeddingManager]
-    _lru_cache: Optional[LRUEmbeddingCache]
+    _onnx_manager: ONNXEmbeddingManager | None
+    _tfidf_manager: TFIDFEmbeddingManager | None
+    _lru_cache: LRUEmbeddingCache | None
 
     def __new__(cls, tier: EmbeddingTier | None = None, enable_cache: bool = True):
         """Return the shared instance and create it on the first call.
@@ -235,8 +236,8 @@ class EmbeddingManager:
 
     def encode(
         self,
-        texts: Union[str, List[str]],
-        tier: Optional[EmbeddingTier] = None,
+        texts: str | list[str],
+        tier: EmbeddingTier | None = None,
         normalize: bool = True,
     ) -> np.ndarray:
         """Return the embeddings of one or more texts.
@@ -261,13 +262,13 @@ class EmbeddingManager:
             [texts] if isinstance(texts, str) else texts, tier or self._tier, normalize
         )
 
-    def encode_for_ingest(self, texts: List[str], model_name: str, model) -> np.ndarray:
+    def encode_for_ingest(self, texts: list[str], model_name: str, model) -> np.ndarray:
         """Encode texts with the given model. Its errors are raised, and no other tier is used."""
         return self._encode_batch(texts, EmbeddingTier.STANDARD, False, model_name, model)
 
     def _encode_batch(
         self,
-        texts: List[str],
+        texts: list[str],
         tier: EmbeddingTier,
         normalize: bool,
         model_name: str = "",
@@ -283,6 +284,9 @@ class EmbeddingManager:
             namespace = f"ingest:{len(model_name)}:{model_name}"
         else:
             namespace = f"{tier.value}:{int(normalize)}"
+        keys: list[str] = []
+        cached: list[np.ndarray | None] = []
+        misses: list[int] = []
         if cache is not None:
             keys = [f"{namespace}:{text}" for text in texts]
             cached, misses = cache.get_batch(keys)
@@ -319,16 +323,16 @@ class EmbeddingManager:
         if np.isfinite(missing_embeddings).all():
             # The rows are copied, because a view would keep the whole batch in memory.
             cache.put_batch([keys[i] for i in misses], [row.copy() for row in missing_embeddings])
-        for i, vector in zip(misses, missing_embeddings):
+        for i, vector in zip(misses, missing_embeddings, strict=True):
             cached[i] = vector
         return np.asarray(cached)
 
-    def _encode_standard(self, texts: List[str], normalize: bool) -> np.ndarray:
+    def _encode_standard(self, texts: list[str], normalize: bool) -> np.ndarray:
         """Encode with the SentenceTransformer model."""
         model = self._get_or_create_model(DEFAULT_TEXT_MODEL, "text")
         return model.encode(texts, normalize_embeddings=normalize)
 
-    def _encode_onnx(self, texts: List[str], normalize: bool) -> np.ndarray:
+    def _encode_onnx(self, texts: list[str], normalize: bool) -> np.ndarray:
         """Encode with the ONNX model."""
         if not ONNX_AVAILABLE:
             raise ImportError("The ONNX tier is not available. Install gotcontext-server[onnx].")
@@ -338,7 +342,7 @@ class EmbeddingManager:
 
         return self._onnx_manager.encode(texts, normalize=normalize)
 
-    def _encode_tfidf(self, texts: List[str], normalize: bool) -> np.ndarray:
+    def _encode_tfidf(self, texts: list[str], normalize: bool) -> np.ndarray:
         """Encode with TF-IDF."""
         if not TFIDF_AVAILABLE:
             raise ImportError("The TF-IDF tier is not available. Install scikit-learn.")
@@ -356,7 +360,7 @@ class EmbeddingManager:
         return self._tfidf_manager.encode(texts, normalize=normalize)
 
     def _encode_with_fallback(
-        self, texts: List[str], tier: EmbeddingTier, normalize: bool
+        self, texts: list[str], tier: EmbeddingTier, normalize: bool
     ) -> np.ndarray:
         """Encode with another tier after the requested one failed.
 
@@ -366,7 +370,7 @@ class EmbeddingManager:
         Raises:
             RuntimeError: If no suitable tier can encode the texts
         """
-        last_exc: Optional[Exception] = None
+        last_exc: Exception | None = None
 
         # Without sentence-transformers, _encode_standard would return to the ONNX tier through
         # _EmbeddingManagerAdapter and never end.
@@ -473,7 +477,7 @@ class EmbeddingManager:
                 f"Loading {model_type} embedding model: {model_name} "
                 f"(downloaded if it is not in the local cache)"
             )
-            model = _st_cls(model_name)
+            model = _st_cls(model_name, revision=get_model_revision(model_name))
 
             self._model_cache[model_name] = model
             logger.info(
@@ -509,7 +513,7 @@ class EmbeddingManager:
         """Return the current embedding tier."""
         return self._tier
 
-    def get_cache_stats(self) -> Dict[str, Any]:
+    def get_cache_stats(self) -> dict[str, Any]:
         """Return statistics about the loaded models and the caches.
 
         Returns:
@@ -521,7 +525,7 @@ class EmbeddingManager:
             - lru_cache: Statistics of the cache, if it exists
             - onnx_manager, tfidf_manager: Memory use, if the tier has been used
         """
-        stats: Dict[str, Any] = {
+        stats: dict[str, Any] = {
             "tier": self._tier.value,
             "cache_enabled": self._enable_cache,
         }

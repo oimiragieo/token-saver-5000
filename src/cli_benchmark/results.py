@@ -51,8 +51,8 @@ class ComparisonResult:
             saved = self.baseline.input_tokens - self.compressed.input_tokens
             self.input_token_savings_pct = round(saved / self.baseline.input_tokens * 100, 1)
         if self.baseline.total_cost_usd > 0:
-            saved = self.baseline.total_cost_usd - self.compressed.total_cost_usd
-            self.cost_savings_pct = round(saved / self.baseline.total_cost_usd * 100, 1)
+            saved_usd = self.baseline.total_cost_usd - self.compressed.total_cost_usd
+            self.cost_savings_pct = round(saved_usd / self.baseline.total_cost_usd * 100, 1)
         if self.document_original_tokens > 0:
             doc_saved = self.document_original_tokens - self.document_compressed_tokens
             self.document_savings_pct = round(doc_saved / self.document_original_tokens * 100, 1)
@@ -140,7 +140,7 @@ class BenchmarkReport:
         sep = "-" * len(header)
         rows = [sep, header, sep]
 
-        for key, r, agg in display_rows:
+        for _key, r, agg in display_rows:
             n = agg["n"]
             run_label = f"({n} runs)" if n > 1 else "(1 run)"
 

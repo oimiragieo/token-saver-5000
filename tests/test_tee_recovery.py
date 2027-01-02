@@ -27,7 +27,7 @@ class TestTeeEntry:
             compression_pct=55.0,
             source="test",
         )
-        assert entry.size_bytes == len("hello world".encode("utf-8"))
+        assert entry.size_bytes == len(b"hello world")
 
     def test_entry_to_dict_has_required_keys(self):
         entry = TeeEntry(
@@ -133,7 +133,7 @@ class TestTeeStoreOperations:
     def test_total_size_bytes(self):
         store = TeeStore(mode=TEE_MODE_ALWAYS)
         store.store("hello", "h", 80.0, "test")
-        assert store.total_size_bytes == len("hello".encode("utf-8"))
+        assert store.total_size_bytes == len(b"hello")
 
     def test_duplicate_id_updates_entry(self):
         store = TeeStore(mode=TEE_MODE_ALWAYS)

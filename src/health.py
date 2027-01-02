@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 from .data_dir import data_disk_path, data_path
 
@@ -48,7 +48,7 @@ class ComponentHealth:
     status: HealthStatus
     message: str
     last_check: datetime
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 class HealthChecker:
@@ -63,14 +63,14 @@ class HealthChecker:
     def __init__(self):
         """Start without recorded metrics or stored results."""
         self.cache_duration = timedelta(seconds=10)
-        self._cached_readiness: Optional[Dict[str, Any]] = None
-        self._cached_diagnostics: Optional[Dict[str, Any]] = None
-        self._last_readiness_check: Optional[datetime] = None
-        self._last_diagnostics_check: Optional[datetime] = None
+        self._cached_readiness: dict[str, Any] | None = None
+        self._cached_diagnostics: dict[str, Any] | None = None
+        self._last_readiness_check: datetime | None = None
+        self._last_diagnostics_check: datetime | None = None
 
-        self._operation_latencies: Dict[str, List[float]] = {}
-        self._operation_errors: Dict[str, int] = {}
-        self._operation_successes: Dict[str, int] = {}
+        self._operation_latencies: dict[str, list[float]] = {}
+        self._operation_errors: dict[str, int] = {}
+        self._operation_successes: dict[str, int] = {}
 
         logger.debug("HealthChecker initialized with 10s cache duration")
 
@@ -81,21 +81,25 @@ class HealthChecker:
             cls._instance = cls()
         return cls._instance
 
-    def check_liveness(self) -> Dict[str, Any]:
+    def check_liveness(self) -> dict[str, Any]:
         """Return the status "healthy" and the current time, without checking any component."""
         return {
             "status": HealthStatus.HEALTHY.value,
             "timestamp": _format_time(datetime.now(timezone.utc)),
         }
 
-    def check_readiness(self) -> Dict[str, Any]:
+    def check_readiness(self) -> dict[str, Any]:
         """Check the embedding model, storage, cache and disk space.
 
         The overall status is "unhealthy" when one component is unhealthy, and "degraded" when one
         is degraded.
         """
         now = datetime.now(timezone.utc)
-        if self._last_readiness_check and (now - self._last_readiness_check) < self.cache_duration:
+        if (
+            self._cached_readiness is not None
+            and self._last_readiness_check is not None
+            and (now - self._last_readiness_check) < self.cache_duration
+        ):
             logger.debug("Returning cached readiness check")
             return self._cached_readiness
 
@@ -134,7 +138,7 @@ class HealthChecker:
         logger.debug(f"Readiness check complete: {overall_status.value}")
         return result
 
-    def get_diagnostics(self) -> Dict[str, Any]:
+    def get_diagnostics(self) -> dict[str, Any]:
         """Return the readiness result with the keys ``performance`` and ``resources``.
 
         ``performance`` contains latencies and error rates, ``resources`` the memory, disk and cache
@@ -142,7 +146,8 @@ class HealthChecker:
         """
         now = datetime.now(timezone.utc)
         if (
-            self._last_diagnostics_check
+            self._cached_diagnostics is not None
+            and self._last_diagnostics_check is not None
             and (now - self._last_diagnostics_check) < self.cache_duration
         ):
             logger.debug("Returning cached diagnostics")
@@ -170,7 +175,7 @@ class HealthChecker:
         logger.debug("Diagnostics check complete")
         return diagnostics
 
-    def check_component(self, component_name: str) -> Optional[ComponentHealth]:
+    def check_component(self, component_name: str) -> ComponentHealth | None:
         """Check one component.
 
         Args:
@@ -264,7 +269,7 @@ class HealthChecker:
             with open(test_file, "w") as f:
                 f.write(test_data)
 
-            with open(test_file, "r") as f:
+            with open(test_file) as f:
                 read_data = f.read()
 
             os.remove(test_file)
@@ -368,7 +373,7 @@ class HealthChecker:
                 details={"error": str(e)[:200]},
             )
 
-    def _calculate_latency_percentiles(self) -> Dict[str, Dict[str, float]]:
+    def _calculate_latency_percentiles(self) -> dict[str, dict[str, float]]:
         """Return the p50, p95 and p99 latency of each operation in seconds."""
         percentiles = {}
         for operation, latencies in self._operation_latencies.items():
@@ -383,7 +388,7 @@ class HealthChecker:
                 }
         return percentiles
 
-    def _calculate_error_rates(self) -> Dict[str, Dict[str, Any]]:
+    def _calculate_error_rates(self) -> dict[str, dict[str, Any]]:
         """Return the share of failed calls of each operation."""
         error_rates = {}
 
@@ -405,7 +410,7 @@ class HealthChecker:
 
         return error_rates
 
-    def _get_memory_usage(self) -> Dict[str, Any]:
+    def _get_memory_usage(self) -> dict[str, Any]:
         """Return the memory usage of this process."""
         if PSUTIL_AVAILABLE:
             try:
@@ -423,7 +428,7 @@ class HealthChecker:
         else:
             return {"available": False, "reason": "psutil not installed"}
 
-    def _get_disk_usage(self) -> Dict[str, Any]:
+    def _get_disk_usage(self) -> dict[str, Any]:
         """Return the disk usage for the data directory."""
         try:
             usage = shutil.disk_usage(data_disk_path())
@@ -437,7 +442,7 @@ class HealthChecker:
             logger.warning(f"Disk usage check failed: {e}")
             return {"available": False, "error": str(e)[:100]}
 
-    def _get_cache_usage(self) -> Dict[str, Any]:
+    def _get_cache_usage(self) -> dict[str, Any]:
         """Return the size and hit rate of the embedding cache."""
         try:
             from .embeddings import EmbeddingManager

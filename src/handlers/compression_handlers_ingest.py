@@ -1,7 +1,7 @@
 """Handlers that ingest, list and delete documents."""
 
 import json
-from typing import Any, Dict
+from typing import Any
 
 from ..account_registry import account_scope
 from ..structured_bundles import HandoffBundleRegistry
@@ -47,7 +47,7 @@ from .ingest_state import (
 from .ingest_tracking import record_ingest_history, record_ingest_savings
 
 
-async def _ingest_source(args: Dict[str, Any]) -> tuple[str, str | None]:
+async def _ingest_source(args: dict[str, Any]) -> tuple[str, str | None]:
     """Return the text to ingest, and the URL if the text was fetched from one."""
     text: str | None = args.get("text")
     file_url: str | None = args.get("file_url")
@@ -73,7 +73,7 @@ async def _ingest_source(args: Dict[str, Any]) -> tuple[str, str | None]:
     return text, file_url
 
 
-def _requested_ratio(context: HandlerContext, args: Dict[str, Any]) -> Any:
+def _requested_ratio(context: HandlerContext, args: dict[str, Any]) -> Any:
     """Return the ratio from the arguments or from the profile of the session."""
     ratio = args.get("skeleton_ratio")
     if ratio is None:
@@ -116,8 +116,8 @@ def _check_text_content(text: str) -> None:
         )
 
 
-def _estimate_for_response(estimate: Any, actual_ratio: float) -> Dict[str, Any]:
-    result: Dict[str, Any] = {
+def _estimate_for_response(estimate: Any, actual_ratio: float) -> dict[str, Any]:
+    result: dict[str, Any] = {
         "estimated_ratio": estimate.compression_ratio,
         "accuracy": classify_estimate_accuracy(
             actual=actual_ratio, estimated=estimate.compression_ratio
@@ -139,7 +139,7 @@ def _ingest_response(
     *,
     persisted: bool,
     sync_persisted: bool,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Return the fields that every successful ingestion reports."""
     savings_percent = (
         round((1 - skeleton.skeleton_tokens / skeleton.total_tokens) * 100, 1)
@@ -181,8 +181,8 @@ def _ingest_response(
 
 
 def _query_skeleton(
-    compressor: Any, scoped_file_id: str, args: Dict[str, Any]
-) -> Dict[str, Any] | None:
+    compressor: Any, scoped_file_id: str, args: dict[str, Any]
+) -> dict[str, Any] | None:
     """Return a skeleton for the ``query`` of ``ingest_context``, or None if it fails."""
     try:
         payload = run_read_skeleton_pipeline(
@@ -217,7 +217,7 @@ def _query_skeleton(
         return None
 
 
-async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     """Ingest a document, save it and return its compression statistics.
 
     A failure to save the document does not fail the call. The response then contains
@@ -234,11 +234,11 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     """
     try:
         await RATE_LIMITERS["ingest"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for document ingestion. Retry in a moment.\n"
             "RATE_LIMIT_INGEST sets the number of operations per second."
-        )
+        ) from error
 
     text, source_url = await _ingest_source(args)
     file_id = args["file_id"]
@@ -316,7 +316,7 @@ async def handle_ingest(context: HandlerContext, args: Dict[str, Any]) -> str:
     return json.dumps(response, indent=2)
 
 
-async def handle_get_stats(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_get_stats(context: HandlerContext, args: dict[str, Any]) -> str:
     """Report the statistics of one document, or the totals if ``file_id`` is not set."""
     file_id = args.get("file_id")
     scoped_file_id = _scoped_file_id(file_id, args) if file_id else None
@@ -324,19 +324,14 @@ async def handle_get_stats(context: HandlerContext, args: Dict[str, Any]) -> str
     stats = (
         context["compressor"].get_stats(scoped_file_id)
         if scoped_file_id
-        else (
-            _scoped_global_stats(context, args)
-            if _has_scope_args(args)
-            else context["compressor"].get_stats()
-        )
+        else _scoped_global_stats(context, args)
     )
 
     if file_id:
-        display_stats_file_id = file_id or display_file_id(scoped_file_id)
         scope_label = _scope_label(scoped_file_id or file_id)
         scope_line = f"Scope: {scope_label}\n\n" if scope_label else ""
         result = f"""
-[STATS] Document Statistics: {display_stats_file_id}
+[STATS] Document Statistics: {file_id}
 
 {scope_line}Total nodes: {stats['total_nodes']}
 Total edges: {stats['total_edges']}
@@ -349,18 +344,11 @@ Token savings: {stats['total_tokens'] - stats['skeleton_tokens']:,} ({(1 - stats
 Metadata: {json.dumps(stats['metadata'], indent=2)}
 """
     else:
-        scope_lines = (
-            [
-                (
-                    f"  - {display_file_id(fid)} ({label})"
-                    if (label := _scope_label(fid))
-                    else f"  - {display_file_id(fid)}"
-                )
-                for fid in _scope_filtered_file_ids(list(context["compressor"].graphs.keys()), args)
-            ]
+        scope_lines = [
+            f"  - {display_file_id(fid)} ({_scope_label(fid)})"
+            for fid in _scope_filtered_file_ids(list(context["compressor"].graphs.keys()), args)
             if _has_scope_args(args)
-            else None
-        )
+        ]
         files_output = (
             chr(10).join(scope_lines) if scope_lines else ", ".join(stats.get("files", []))
         )
@@ -376,7 +364,7 @@ Files: {files_output}
     return result
 
 
-async def handle_list_documents(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_list_documents(context: HandlerContext, args: dict[str, Any]) -> str:
     """List the documents in the scope of the caller with their size and compression ratio."""
     logger.info("Listing the ingested documents")
 
@@ -444,7 +432,7 @@ Tip: Use ingest_context(text, file_id) to add documents.
     return "\n".join(result_lines)
 
 
-async def handle_delete_document(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_delete_document(context: HandlerContext, args: dict[str, Any]) -> str:
     """Delete a document from storage and memory, or ask for confirmation.
 
     Args:
@@ -527,7 +515,8 @@ Tip: Use list_documents() to see all documents.
                 compressor.purge_document_caches(scoped_file_id)
 
         context["retrieval_history"].pop(scoped_file_id, None)
-        bundles = context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
+        with account_scope(context):
+            bundles = context.get("handoff_bundle_registry") or HandoffBundleRegistry.get_registry()
         bundles_deleted = bundles.forget_document(scoped_file_id)
         with account_scope(context):
             for store in ("_temporal_graph", "_access_tracker", "_compression_replay"):

@@ -232,5 +232,5 @@ class MetaTokenCompressor:
             expansions.append((symbol, expansion))
 
         for symbol, expansion in reversed(expansions):
-            body = re.sub(rf"{re.escape(symbol)}(?!\d)", lambda _: expansion, body)
+            body = re.sub(rf"{re.escape(symbol)}(?!\d)", expansion.replace("\\", r"\\"), body)
         return body

@@ -299,7 +299,7 @@ class TestHandleRefreshDocument:
 
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
-        with open(temp_file, "r", encoding="utf-8") as f:
+        with open(temp_file, encoding="utf-8") as f:
             content = f.read()
         sync_manager.register_file(file_id, temp_file, content)
 
@@ -406,7 +406,7 @@ class TestHandleRefreshDocument:
 
         file_id = "test_doc"
         sync_manager = mock_context["sync_manager"]
-        with open(temp_file, "r", encoding="utf-8") as f:
+        with open(temp_file, encoding="utf-8") as f:
             content = f.read()
         sync_manager.register_file(file_id, temp_file, content)
 
@@ -425,7 +425,7 @@ class TestHandleRefreshDocument:
         """The document is read, ingested and versioned under its scoped ID."""
         scoped_file_id = compose_scoped_file_id("test_doc", workspace_id="acme")
         sync_manager = mock_context["sync_manager"]
-        with open(temp_file, "r", encoding="utf-8") as f:
+        with open(temp_file, encoding="utf-8") as f:
             content = f.read()
         sync_manager.register_file(scoped_file_id, temp_file, content)
 
@@ -649,7 +649,7 @@ class TestFileSyncHandlersIntegration:
 
         file_id = "integration_test"
 
-        with open(temp_file, "r", encoding="utf-8") as f:
+        with open(temp_file, encoding="utf-8") as f:
             content = f.read()
 
         await integrated_context["compressor"].ingest_file_async(content, file_id)

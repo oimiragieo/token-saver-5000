@@ -48,7 +48,7 @@ class TestBasicHealthChecks:
         assert "cache" in result["components"]
         assert "disk_space" in result["components"]
 
-        for component_name, component_data in result["components"].items():
+        for _component_name, component_data in result["components"].items():
             assert "status" in component_data
             assert "message" in component_data
             assert "details" in component_data

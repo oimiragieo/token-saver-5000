@@ -59,6 +59,7 @@ Handlers for handoff bundles.
 | `def` | `_scope_kwargs` |
 | `def` | `_scoped_file_id` |
 | `def` | `_registry` |
+| `def` | `evidence_store` |
 | `def` | `get_bundle_output_fields` |
 | `async def` | `handle_create_handoff_bundle` |
 | `async def` | `handle_list_handoff_bundles` |
@@ -103,6 +104,7 @@ Helpers, response templates and argument checks shared by the compression tool h
 | `def` | `_is_structured_markdown` |
 | `def` | `_resolve_chunking_strategy` |
 | `def` | `_scope_kwargs` |
+| `def` | `analysis_tool` |
 | `def` | `_scoped_file_id` |
 | `def` | `_scope_filtered_results` |
 | `def` | `_scope_filtered_file_ids` |
@@ -287,7 +289,6 @@ Handlers for the experimental tools.
 | `async def` | `handle_multimodal_ingest` |
 | `def` | `_get_compression_verifier` |
 | `def` | `_get_reward_calculator` |
-| `def` | `_get_evidence_store` |
 | `def` | `_get_experience_synthesizer` |
 | `async def` | `handle_verify_compression` |
 | `async def` | `handle_calculate_reward` |
@@ -463,6 +464,9 @@ Handlers for the tools check_resource_health, check_environment and should_compr
 | `def` | `is_binary_content` |
 | `async def` | `handle_check_resource_health` |
 | `def` | `create_progress_bar` |
+| `def` | `_model_states` |
+| `def` | `_stale_documents` |
+| `def` | `_visible_count` |
 | `async def` | `handle_check_environment` |
 | `def` | `_assessment_error` |
 | `def` | `_binary_file_assessment` |

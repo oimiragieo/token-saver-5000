@@ -55,7 +55,7 @@ class ExtractiveCompressor:
 
         from sklearn.feature_extraction.text import TfidfVectorizer
 
-        query_vector = None
+        sentence_vectors = query_vector = None
         if query:
             vectorizer = TfidfVectorizer(stop_words="english")
             try:
@@ -71,7 +71,7 @@ class ExtractiveCompressor:
             sentence_tokens = self._count_tokens(sentence)
             if 6 <= sentence_tokens <= 40:
                 score += 0.2
-            if query_vector is not None:
+            if sentence_vectors is not None:
                 similarity = float(sentence_vectors[index].multiply(query_vector).sum())
                 score += similarity * 2.0
             scores.append((index, score))

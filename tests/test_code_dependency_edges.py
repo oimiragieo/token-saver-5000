@@ -5,12 +5,11 @@
 
 from __future__ import annotations
 
-from typing import List
 
 from src.code_compressor import CodeChunk, CodeSemanticCompressor
 
 
-def _chunk(chunk_id: str, name: str, deps: List[str]) -> CodeChunk:
+def _chunk(chunk_id: str, name: str, deps: list[str]) -> CodeChunk:
     return CodeChunk(
         chunk_id=chunk_id,
         chunk_type="function",
@@ -23,7 +22,7 @@ def _chunk(chunk_id: str, name: str, deps: List[str]) -> CodeChunk:
     )
 
 
-def _naive_reference_edges(chunks: List[CodeChunk]) -> set:
+def _naive_reference_edges(chunks: list[CodeChunk]) -> set:
     """Nested loops that return the same edges, as a reference."""
     edges = set()
     for chunk in chunks:

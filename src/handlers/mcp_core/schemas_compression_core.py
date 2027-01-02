@@ -1,6 +1,6 @@
 """Schemas of the tools that ingest, read, search and delete documents."""
 
-from mcp.types import Tool, ToolAnnotations
+from mcp.types import Tool
 
 from ._constants import SCOPE_PROPERTIES
 
@@ -83,8 +83,6 @@ COMPRESSION_CORE_TOOLS: list = [
     ),
     Tool(
         name="read_skeleton",
-        # Clients can run read-only tools in parallel.
-        annotations=ToolAnnotations(readOnlyHint=True),
         description=(
             "Return the skeleton of an ingested document: summaries of the most important sections "
             "(anchors) and a list of the other sections. Read it first, then expand sections with "
@@ -185,7 +183,6 @@ COMPRESSION_CORE_TOOLS: list = [
     ),
     Tool(
         name="search_semantic",
-        annotations=ToolAnnotations(readOnlyHint=True),
         description=(
             "Search the ingested documents by meaning. Finds sections that are similar to the "
             "query, even if they use other words, and returns their node IDs, best first. Set "

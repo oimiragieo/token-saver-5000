@@ -109,7 +109,7 @@ class _FakeModel:
 
 def _make_nodes(embeddings, importances, prefix="n"):
     nodes = []
-    for i, (emb, imp) in enumerate(zip(embeddings, importances)):
+    for i, (emb, imp) in enumerate(zip(embeddings, importances, strict=True)):
         nid = f"{prefix}{i}"
         nodes.append(
             (

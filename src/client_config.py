@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
 
-from src.account_registry import AccountMapping
+from src.account_registry import AccountMapping, group_scope, without_scope
 from src.bounded_registry import BoundedDict
 from src.constants import (
     KNOWN_MODEL_COMPRESSION_TRIGGERS,
     KNOWN_MODEL_CONTEXT_WINDOWS,
     MAX_SAVINGS_TRACKERS,
 )
+from src.provider_profiles import get_provider_profile
 
 
 def _detect_provider(model_id: str) -> str:
@@ -56,6 +56,16 @@ def get_recommended_ratio(context_window_tokens: int, compression_trigger: float
     return round(max(0.01, min(0.90, ratio)), 4)
 
 
+def _context_window(model_id: str) -> int:
+    """Return the context window of a client's model, or the default for an unknown model."""
+    if model_id in KNOWN_MODEL_CONTEXT_WINDOWS:
+        return KNOWN_MODEL_CONTEXT_WINDOWS[model_id]
+    try:
+        return get_provider_profile(model_id).context_window
+    except ValueError:
+        return KNOWN_MODEL_CONTEXT_WINDOWS["default"]
+
+
 @dataclass
 class ClientConfig:
     """Settings for a model.
@@ -84,8 +94,8 @@ class ClientConfig:
     def from_model(
         cls,
         model_id: str,
-        context_window_tokens: Optional[int] = None,
-    ) -> "ClientConfig":
+        context_window_tokens: int | None = None,
+    ) -> ClientConfig:
         """Return the settings for a model.
 
         Args:
@@ -101,9 +111,7 @@ class ClientConfig:
                 raise ValueError(f"context_window_tokens must be > 0, got {context_window_tokens}")
             window = context_window_tokens
         else:
-            window = KNOWN_MODEL_CONTEXT_WINDOWS.get(
-                model_id, KNOWN_MODEL_CONTEXT_WINDOWS["default"]
-            )
+            window = _context_window(model_id)
 
         trigger = KNOWN_MODEL_COMPRESSION_TRIGGERS.get(
             model_id, KNOWN_MODEL_COMPRESSION_TRIGGERS["default"]
@@ -142,10 +150,16 @@ class ClientConfig:
 
 
 class SessionConfigStore:
-    """Settings of each session, separate for each account. The number of sessions is limited."""
+    """Settings of each session, separate for each account and scope.
+
+    Settings that a session has without a scope also apply to its calls with a scope, unless the
+    scope has its own. The number of sessions is limited.
+    """
 
     def __init__(self) -> None:
-        self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+        self._store: AccountMapping = AccountMapping(
+            lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+        )
 
     def set_config(self, session_id: str, config: ClientConfig) -> None:
         """Store the settings of a session."""
@@ -153,6 +167,8 @@ class SessionConfigStore:
 
     def get_config(self, session_id: str) -> ClientConfig:
         """Return the settings of a session, or default settings for an unknown session."""
-        if session_id in self._store:
-            return self._store[session_id]
-        return ClientConfig.from_model("default")
+        config = self._store.get(session_id)
+        if config is None:
+            with without_scope():
+                config = self._store.get(session_id)
+        return config or ClientConfig.from_model("default")

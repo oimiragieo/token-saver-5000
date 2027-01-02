@@ -1,6 +1,6 @@
 """Help texts of the tools for memories, facts, connectors, experiments and bundles."""
 
-from typing import Any, Dict
+from typing import Any
 
 from .bundle_handlers import get_bundle_output_fields
 from .connector_handlers import get_connector_output_fields
@@ -9,7 +9,7 @@ from .memory_handlers import get_memory_output_fields, get_user_profile_output_f
 from .multimodal_handlers import get_multimodal_output_fields
 from .temporal_handlers import get_temporal_output_fields
 
-HELP_TEXTS: Dict[str, Dict[str, Any]] = {
+HELP_TEXTS: dict[str, dict[str, Any]] = {
     "ingest_multimodal": {
         "category": "Multimodal",
         "description": "Ingest text, code, images, transcripts and documents with images.",

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from ..account_registry import account_scope
 from ..memory_api import MemoryAPI
 from ..path_validator import default_path_validator
 from ..knowledge_compiler import KnowledgeCompiler
@@ -16,10 +17,11 @@ from ..observability import get_observability
 
 
 def _memory_api(context: dict[str, Any]) -> MemoryAPI:
-    return context.get("memory_api") or MemoryAPI.get_api()
+    with account_scope(context):
+        return context.get("memory_api") or MemoryAPI.get_api()
 
 
-def _scope_args(args: dict[str, Any]) -> dict[str, str | None]:
+def _scope_args(args: dict[str, Any]) -> dict[str, Any]:
     return {
         "workspace_id": args.get("workspace_id"),
         "user_id": args.get("user_id"),
@@ -297,10 +299,8 @@ async def handle_lint_knowledge(context: dict[str, Any], args: dict[str, Any]) -
 
     with observe.trace("knowledge.lint", stale_days=stale_days, **_scope_args(args)):
         linter = KnowledgeLinter(stale_days=stale_days)
-        report = linter.lint_from_api(
-            memory_api=_memory_api(context),
-            **_scope_args(args),
-        )
+        memories = _memory_api(context).list_memories(**_scope_args(args))
+        report = linter.lint(memories)
 
     return json.dumps(
         {

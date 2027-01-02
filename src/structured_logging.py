@@ -20,21 +20,19 @@ import traceback
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, Generator, Optional
+from typing import Any, Optional
+from collections.abc import Generator
 
 from .constants import VERSION
 from .redaction import redact_fields, redact_secrets
 
 # Context variables, because asynchronous tasks inherit them.
-_trace_context: contextvars.ContextVar[Dict[str, Any]] = contextvars.ContextVar(
-    "trace_context", default={}
-)
-_operation_stack: contextvars.ContextVar[list] = contextvars.ContextVar(
-    "operation_stack", default=[]
+_operation_stack: contextvars.ContextVar[tuple[dict[str, Any], ...]] = contextvars.ContextVar(
+    "operation_stack", default=()
 )
 
 
-def _redact_context(context: Dict[str, Any]) -> Dict[str, Any]:
+def _redact_context(context: dict[str, Any]) -> dict[str, Any]:
     """Remove private fields and credentials before a context is logged."""
     return redact_fields(context) if context else context
 
@@ -50,7 +48,7 @@ class JSONFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Return the record as JSON."""
-        log_data = {
+        log_data: dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname,
             "message": redact_secrets(record.getMessage()),
@@ -60,7 +58,7 @@ class JSONFormatter(logging.Formatter):
             "logger": record.name,
         }
 
-        if record.exc_info:
+        if record.exc_info and record.exc_info[0]:
             log_data["exception"] = {
                 "type": record.exc_info[0].__name__,
                 "message": redact_secrets(str(record.exc_info[1])),
@@ -158,6 +156,7 @@ class StructuredLogger:
 
         # The stdio transport uses stdout for protocol messages, so logs go to stderr.
         handler = logging.StreamHandler(sys.stderr)
+        formatter: logging.Formatter
         if format == "json":
             formatter = JSONFormatter(service, version, environment)
         else:
@@ -183,7 +182,7 @@ class StructuredLogger:
             cls._instance = cls(name=name, **config)
         return cls._instance
 
-    def _get_trace_context(self) -> Dict[str, str]:
+    def _get_trace_context(self) -> dict[str, str]:
         """Return trace_id and span_id of the current span, or an empty dict without OpenTelemetry."""
         try:
             from opentelemetry import trace
@@ -195,36 +194,21 @@ class StructuredLogger:
                     "trace_id": format(span_context.trace_id, "032x"),
                     "span_id": format(span_context.span_id, "016x"),
                 }
-        except ImportError:
-            pass
         except Exception:
-            # A failure of the tracing library must not prevent the log entry.
-            pass
+            # Without the tracing library, or if it fails, the entry is logged without these IDs.
+            return {}
 
         return {}
 
-    def _get_current_context(self) -> Dict[str, Any]:
+    def _get_current_context(self) -> dict[str, Any]:
         """Return the fields of the surrounding operations. Inner operations override outer ones."""
         context = {}
 
-        try:
-            trace_ctx = _trace_context.get()
-            if trace_ctx:
-                context.update(trace_ctx)
-        except LookupError:
-            pass
-
-        try:
-            op_stack = _operation_stack.get()
-            if op_stack:
-                for op_ctx in op_stack:
-                    context.update(op_ctx)
-        except LookupError:
-            pass
-
+        for operation in _operation_stack.get():
+            context.update(operation)
         return context
 
-    def _format_context(self, **context) -> Dict[str, Any]:
+    def _format_context(self, **context) -> dict[str, Any]:
         """Merge all context fields of a log entry and remove private data.
 
         The fields of the call override those of the operation, which override the trace fields.
@@ -285,7 +269,7 @@ class StructuredLogger:
         ctx = self._format_context(**context)
         self.logger.warning(message, extra={"_context": ctx})
 
-    def error(self, message: str, /, error: Optional[Exception] = None, **context):
+    def error(self, message: str, /, error: Exception | None = None, **context):
         """Log an ERROR message.
 
         Args:
@@ -310,7 +294,7 @@ class StructuredLogger:
         )
         self.logger.error(message, extra={"_context": ctx}, exc_info=exc_info)
 
-    def critical(self, message: str, /, error: Optional[Exception] = None, **context):
+    def critical(self, message: str, /, error: Exception | None = None, **context):
         """Log a CRITICAL message.
 
         Args:
@@ -347,13 +331,7 @@ class StructuredLogger:
         if "request_id" not in op_context:
             op_context["request_id"] = str(uuid.uuid4())
 
-        try:
-            stack = _operation_stack.get().copy()
-        except LookupError:
-            stack = []
-
-        stack.append(op_context)
-        token = _operation_stack.set(stack)
+        token = _operation_stack.set((*_operation_stack.get(), op_context))
 
         try:
             yield
@@ -366,7 +344,7 @@ def configure_structlog(
     format: str = "json",
     service: str = "token-saver-5000",
     version: str = VERSION,
-    environment: Optional[str] = None,
+    environment: str | None = None,
     debug_sample_rate: float = 0.01,
 ):
     """Replace the logger of the process with a new configuration.

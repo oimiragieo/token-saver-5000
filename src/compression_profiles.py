@@ -7,9 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from typing import Optional
 
-from src.account_registry import AccountMapping
+from src.account_registry import AccountMapping, group_scope, without_scope
 from src.bounded_registry import BoundedDict
 from src.constants import COMPRESSION_PROFILES, DEFAULT_COMPRESSION_PROFILE, MAX_SAVINGS_TRACKERS
 
@@ -70,10 +69,16 @@ def list_profiles() -> list[str]:
 
 
 class ProfileManager:
-    """Stores the selected profile of each session, separately for each account."""
+    """Stores the selected profile of each session, separately for each account and scope.
+
+    A profile that a session has without a scope also applies to its calls with a scope, unless the
+    scope has its own.
+    """
 
     def __init__(self) -> None:
-        self._store: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+        self._store: AccountMapping = AccountMapping(
+            lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+        )
 
     def set_profile(self, session_id: str, profile_name: str) -> None:
         """Set the profile of a session.
@@ -88,9 +93,12 @@ class ProfileManager:
         """Return the profile of a session, or the default profile if none is set."""
         return self.selected_profile(session_id) or get_default_profile()
 
-    def selected_profile(self, session_id: str) -> Optional[CompressionProfile]:
+    def selected_profile(self, session_id: str) -> CompressionProfile | None:
         """Return the profile that was set for a session, or None."""
         name = self._store.get(session_id)
+        if name is None:
+            with without_scope():
+                name = self._store.get(session_id)
         return None if name is None else get_profile(name)
 
 
@@ -160,7 +168,7 @@ def apply_profile(params: dict, profile: CompressionProfile) -> dict:
 def auto_select_profile(
     text: str,
     quality_floor: float = 0.7,
-    query: Optional[str] = None,
+    query: str | None = None,
 ) -> str:
     """Return the name of the most compressed profile whose predicted quality is sufficient.
 

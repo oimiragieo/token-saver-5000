@@ -640,7 +640,7 @@ class TestCodeSearch:
 
         results = compressor.search_code("data preprocessing", file_id="file1", top_k=5)
 
-        for chunk_id, score in results:
+        for chunk_id, _score in results:
             assert chunk_id.startswith("file1::")
 
     def test_search_code_returns_sorted_results(self, mock_embedding_manager_class):

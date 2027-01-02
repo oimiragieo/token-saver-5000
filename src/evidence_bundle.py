@@ -28,8 +28,9 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
+from src.account_registry import AccountObjects
 from src.atomic_io import write_json
 from src.constants import MAX_EVIDENCE_BUNDLES
 from src.evidence_types import (
@@ -71,14 +72,14 @@ class EvidenceBundle:
     input_token_count: int
     output_hash: str
     output_token_count: int
-    parameters: Dict[str, Any]
+    parameters: dict[str, Any]
     quality_metrics: QualityMetrics
     preconditions: ContractResult
     postconditions: ContractResult
     verifier_version: str = "1.0.0"
-    previous_bundle_hash: Optional[str] = None
-    bundle_hash: Optional[str] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    previous_bundle_hash: str | None = None
+    bundle_hash: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         """Calculate the hash unless the caller provided one."""
@@ -110,7 +111,7 @@ class EvidenceBundle:
         expected = self._compute_hash()
         return self.bundle_hash == expected
 
-    def audit_summary(self) -> Dict[str, Any]:
+    def audit_summary(self) -> dict[str, Any]:
         """Return the identifiers, hash and results that a client needs to refer to the bundle."""
         return {
             "bundle_id": self.bundle_id,
@@ -137,17 +138,17 @@ class EvidenceBundle:
     def create(
         cls,
         operation: str,
-        input_data: Union[str, bytes],
-        output_data: Union[str, bytes],
+        input_data: str | bytes,
+        output_data: str | bytes,
         input_token_count: int,
         output_token_count: int,
-        parameters: Dict[str, Any],
-        quality_metrics: Optional[QualityMetrics] = None,
-        preconditions: Optional[ContractResult] = None,
-        postconditions: Optional[ContractResult] = None,
-        previous_bundle_hash: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> "EvidenceBundle":
+        parameters: dict[str, Any],
+        quality_metrics: QualityMetrics | None = None,
+        preconditions: ContractResult | None = None,
+        postconditions: ContractResult | None = None,
+        previous_bundle_hash: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> EvidenceBundle:
         """Create a bundle for an operation that finished.
 
         The bundle stores the hashes of ``input_data`` and ``output_data``, not the data. Leave
@@ -177,7 +178,7 @@ class EvidenceBundle:
             metadata=metadata or {},
         )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Return the bundle as a dictionary that can be written as JSON."""
         return {
             "bundle_id": self.bundle_id,
@@ -198,7 +199,7 @@ class EvidenceBundle:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "EvidenceBundle":
+    def from_dict(cls, data: dict[str, Any]) -> EvidenceBundle:
         """Create a bundle from the result of ``to_dict``. The stored hash is not checked."""
         return cls(
             bundle_id=data["bundle_id"],
@@ -225,7 +226,7 @@ class EvidenceStore:
     The store keeps the latest ``MAX_EVIDENCE_BUNDLES`` bundles.
     """
 
-    def __init__(self, storage_path: Optional[Path] = None):
+    def __init__(self, storage_path: Path | None = None):
         """Create a store and load the bundles of an earlier session.
 
         Args:
@@ -233,7 +234,7 @@ class EvidenceStore:
         """
         # The oldest bundles are removed when the limit is reached. The chain stays valid,
         # because each bundle refers only to its predecessor.
-        self._bundles: "deque[EvidenceBundle]" = deque(maxlen=MAX_EVIDENCE_BUNDLES)
+        self._bundles: deque[EvidenceBundle] = deque(maxlen=MAX_EVIDENCE_BUNDLES)
         self._storage_path = storage_path
         self._chain_valid = True
 
@@ -276,7 +277,7 @@ class EvidenceStore:
         if self._storage_path:
             self._save()
 
-    def verify_chain(self) -> Tuple[bool, List[str]]:
+    def verify_chain(self) -> tuple[bool, list[str]]:
         """Check the hash of every bundle and its link to the previous one.
 
         Returns:
@@ -289,32 +290,33 @@ class EvidenceStore:
                 errors.append(f"Bundle {i} ({bundle.bundle_id}): hash mismatch")
 
             if i > 0:
-                expected_prev = self._bundles[i - 1].bundle_hash
-                if bundle.previous_bundle_hash != expected_prev:
+                expected = str(self._bundles[i - 1].bundle_hash)
+                actual = str(bundle.previous_bundle_hash)
+                if actual != expected:
                     errors.append(
                         f"Bundle {i} ({bundle.bundle_id}): chain link broken "
-                        f"(expected {expected_prev[:16]}..., got {bundle.previous_bundle_hash[:16] if bundle.previous_bundle_hash else 'None'}...)"
+                        f"(expected {expected[:16]}..., got {actual[:16]}...)"
                     )
 
         self._chain_valid = len(errors) == 0
         return self._chain_valid, errors
 
-    def get_by_operation(self, operation: str) -> List[EvidenceBundle]:
+    def get_by_operation(self, operation: str) -> list[EvidenceBundle]:
         """Return the bundles of an operation."""
         return [b for b in self._bundles if b.operation == operation]
 
     def get_by_time_range(
-        self, start_time: Optional[float] = None, end_time: Optional[float] = None
-    ) -> List[EvidenceBundle]:
+        self, start_time: float | None = None, end_time: float | None = None
+    ) -> list[EvidenceBundle]:
         """Return the bundles between two Unix timestamps. Both limits are inclusive."""
-        result = self._bundles
+        result = list(self._bundles)
         if start_time is not None:
             result = [b for b in result if b.timestamp >= start_time]
         if end_time is not None:
             result = [b for b in result if b.timestamp <= end_time]
         return result
 
-    def get_failed_contracts(self) -> List[EvidenceBundle]:
+    def get_failed_contracts(self) -> list[EvidenceBundle]:
         """Return the bundles with a failed precondition or postcondition."""
         return [b for b in self._bundles if not b.contracts_satisfied]
 
@@ -329,7 +331,7 @@ class EvidenceStore:
                 return bundle
         raise ValueError(f"Evidence bundle '{bundle_id}' not found")
 
-    def get_statistics(self) -> Dict[str, Any]:
+    def get_statistics(self) -> dict[str, Any]:
         """Return bundle counts, average compression ratios and the share of passed contracts."""
         if not self._bundles:
             return {
@@ -387,7 +389,7 @@ class EvidenceStore:
             return
 
         try:
-            with open(self._storage_path, "r") as f:
+            with open(self._storage_path) as f:
                 data = json.load(f)
 
             self._bundles = deque(
@@ -410,18 +412,14 @@ class EvidenceStore:
             self._storage_path.unlink()
 
 
-_global_store: Optional[EvidenceStore] = None
+_stores: AccountObjects[EvidenceStore] = AccountObjects(EvidenceStore)
 
 
-def get_evidence_store(storage_path: Optional[Path] = None) -> EvidenceStore:
-    """Return the shared store. ``storage_path`` is used only by the first call."""
-    global _global_store
-    if _global_store is None:
-        _global_store = EvidenceStore(storage_path)
-    return _global_store
+def get_evidence_store() -> EvidenceStore:
+    """Return the store of the current account, which is kept in memory only."""
+    return _stores.get()
 
 
 def reset_evidence_store() -> None:
-    """Discard the shared store, so that the next call creates a new one. Used by tests."""
-    global _global_store
-    _global_store = None
+    """Discard the stores of all accounts. Used by tests."""
+    _stores.clear()

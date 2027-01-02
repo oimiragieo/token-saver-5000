@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .token_estimation import TokenEstimator
 
@@ -20,7 +20,7 @@ MIN_COMPRESSIBLE_TOKENS = 100
 RECOMMENDED_THRESHOLD = 500
 
 # Assumed share of the tokens that compression removes, by file extension.
-COMPRESSION_ESTIMATES: Dict[str, float] = {
+COMPRESSION_ESTIMATES: dict[str, float] = {
     ".py": 0.85,
     ".js": 0.83,
     ".ts": 0.83,
@@ -119,7 +119,7 @@ class SavingsOpportunity:
     def tokens_saved(self) -> int:
         return self.token_count - self.estimated_compressed
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path,
             "token_count": self.token_count,
@@ -134,13 +134,13 @@ class SavingsOpportunity:
 class DiscoveryReport:
     """Estimated savings for all analyzed files or texts."""
 
-    opportunities: List[SavingsOpportunity] = field(default_factory=list)
+    opportunities: list[SavingsOpportunity] = field(default_factory=list)
     total_tokens_scanned: int = 0
     total_potential_savings: int = 0
     files_scanned: int = 0
     files_compressible: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "summary": {
                 "files_scanned": self.files_scanned,
@@ -160,7 +160,7 @@ class DiscoveryReport:
 class ContextAnalyzer:
     """Estimate the savings for texts, files and directories."""
 
-    def __init__(self, estimator: Optional[TokenEstimator] = None):
+    def __init__(self, estimator: TokenEstimator | None = None):
         self._estimator = estimator or TokenEstimator()
 
     def analyze_text(
@@ -205,7 +205,7 @@ class ContextAnalyzer:
             recommendation="compress",
         )
 
-    def analyze_file(self, file_path: str) -> Optional[SavingsOpportunity]:
+    def analyze_file(self, file_path: str) -> SavingsOpportunity | None:
         """Estimate the savings for a file, or return None if it is skipped or cannot be read."""
         path = Path(file_path)
         if not path.exists() or not path.is_file():
@@ -272,7 +272,7 @@ class ContextAnalyzer:
 
     def analyze_items(
         self,
-        items: List[Dict[str, str]],
+        items: list[dict[str, str]],
     ) -> DiscoveryReport:
         """Estimate the savings for a list of texts.
 

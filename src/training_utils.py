@@ -5,13 +5,12 @@ of the SCAR paper. The server does not use this module. It requires PyTorch and 
 """
 
 import logging
+from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
-from typing import List, Dict, Tuple, Optional
 from dataclasses import asdict, dataclass
 from tqdm import tqdm
 
@@ -46,7 +45,7 @@ class SemanticCompressionDataset(Dataset):
     Each embedding is both the input and the reconstruction target.
     """
 
-    def __init__(self, embeddings: np.ndarray, chunk_texts: Optional[List[str]] = None):
+    def __init__(self, embeddings: np.ndarray, chunk_texts: list[str] | None = None):
         """Store the embeddings as a tensor.
 
         Args:
@@ -59,7 +58,7 @@ class SemanticCompressionDataset(Dataset):
     def __len__(self) -> int:
         return len(self.embeddings)
 
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
+    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         return {
             "embedding": self.embeddings[idx],
             "target": self.embeddings[idx],
@@ -89,7 +88,7 @@ class AlignmentDataset(Dataset):
     def __len__(self) -> int:
         return len(self.queries)
 
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
+    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         return {
             "query": self.queries[idx],
             "positive": self.positives[idx],
@@ -108,7 +107,7 @@ class SCARTrainer:
 
     def __init__(
         self,
-        model: nn.Module,
+        model: Any,
         config: TrainingConfig,
         model_type: str = "compressor",
     ):
@@ -130,14 +129,14 @@ class SCARTrainer:
             weight_decay=config.weight_decay,
         )
 
-        self.scheduler = None  # Set when training starts
+        self.scheduler: optim.lr_scheduler.LRScheduler | None = None  # Set when training starts
 
         self.global_step = 0
         self.current_epoch = 0
         self.best_loss = float("inf")
 
-        self.train_losses = []
-        self.eval_losses = []
+        self.train_losses: list[float] = []
+        self.eval_losses: list[float] = []
 
     def _setup_scheduler(self, num_training_steps: int):
         """Create the learning rate scheduler."""
@@ -153,8 +152,8 @@ class SCARTrainer:
     def train_compressor(
         self,
         train_dataset: SemanticCompressionDataset,
-        eval_dataset: Optional[SemanticCompressionDataset] = None,
-    ) -> Dict[str, List[float]]:
+        eval_dataset: SemanticCompressionDataset | None = None,
+    ) -> dict[str, list[float]]:
         """Train the learnable semantic compressor with the preservation loss (Eq. 4).
 
         Args:
@@ -246,8 +245,8 @@ class SCARTrainer:
     def train_alignment(
         self,
         train_dataset: AlignmentDataset,
-        eval_dataset: Optional[AlignmentDataset] = None,
-    ) -> Dict[str, List[float]]:
+        eval_dataset: AlignmentDataset | None = None,
+    ) -> dict[str, list[float]]:
         """Train the semantic alignment module.
 
         The training reduces the alignment loss (Eq. 8) of relevant documents compared with that of
@@ -381,7 +380,7 @@ class SCARTrainer:
 
 def create_synthetic_training_data(
     num_samples: int = 1000, embedding_dim: int = 384
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Create random vectors of length 1 for a test of the training loop.
 
     Args:

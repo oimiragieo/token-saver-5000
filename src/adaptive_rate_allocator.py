@@ -9,9 +9,11 @@ The ideas are adapted from JSCCM (arXiv:2511.15699v1).
 
 from __future__ import annotations
 
+import importlib
+from typing import TYPE_CHECKING, Any
+
 import numpy as np
 import networkx as nx
-from typing import TYPE_CHECKING, Tuple, Dict
 
 from .pagerank_numpy import compute_pagerank
 from .token_estimation import TokenEstimator
@@ -22,24 +24,18 @@ if TYPE_CHECKING:
     import torch
 
 
-def _load_torch():
+def _load_torch() -> tuple[Any, Any, Any]:
     """Import torch on first use and keep its modules in the globals of this module."""
     g = globals()
     if "torch" in g and "nn" in g and "F" in g:
         return g["torch"], g["nn"], g["F"]
     if ("nn" in g and g["nn"] is None) or ("torch" in g and g["torch"] is None):
         return g.get("torch"), None, g.get("F")
-    try:
-        import torch as _torch
-        import torch.nn as _nn
-        import torch.nn.functional as _F
-    except ImportError:  # pragma: no cover - only without torch
-        _torch = None
-        _nn = None
-        _F = None
-    g.setdefault("torch", _torch)
-    g.setdefault("nn", _nn)
-    g.setdefault("F", _F)
+    for name, module in (("torch", "torch"), ("nn", "torch.nn"), ("F", "torch.nn.functional")):
+        try:
+            g.setdefault(name, importlib.import_module(module))
+        except ImportError:  # pragma: no cover - only without torch
+            g.setdefault(name, None)
     return g["torch"], g["nn"], g["F"]
 
 
@@ -108,7 +104,7 @@ def _build_adaptive_rate_allocator_cls():
     if _nn is None or _torch is None or _F is None:
         return _NumpyRateAllocator
 
-    class AdaptiveRateAllocator(_nn.Module):
+    class AdaptiveRateAllocator(_nn.Module):  # type: ignore[name-defined]
         """Network that chooses a skeleton ratio for a document.
 
         The inputs are the complexity of the document, the free part of the context window and
@@ -175,7 +171,7 @@ def _build_adaptive_rate_allocator_cls():
 
         def gumbel_softmax_rate_selection(
             self, logits: torch.Tensor, hard: bool = False
-        ) -> Tuple[torch.Tensor, int]:
+        ) -> tuple[torch.Tensor, int]:
             """Sample a level with the Gumbel-Softmax method.
 
             Args:
@@ -213,7 +209,7 @@ def _build_adaptive_rate_allocator_cls():
             available_context_tokens: int,
             max_context_tokens: int = 100000,
             query_priority: float = 0.5,
-        ) -> Tuple[float, Dict]:
+        ) -> tuple[float, dict]:
             """Choose a skeleton ratio.
 
             Args:

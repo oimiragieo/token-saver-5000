@@ -5,7 +5,7 @@ query complexity and the model can change it.
 """
 
 from enum import Enum
-from typing import Dict, List, Optional, Any
+from typing import Any
 from dataclasses import dataclass
 
 from .semantic_compressor import FidelityLevel
@@ -32,7 +32,7 @@ class FidelityRecommendation:
     confidence: float  # 0.5 to 1.0
     reasoning: str
     token_estimate: int
-    alternatives: List[Dict[str, Any]]  # The next lower and the next higher level
+    alternatives: list[dict[str, Any]]  # The next lower and the next higher level
 
 
 class FidelityAdvisor:
@@ -75,9 +75,9 @@ class FidelityAdvisor:
         self,
         use_case: UseCase,
         num_nodes: int,
-        token_budget: Optional[int] = None,
+        token_budget: int | None = None,
         query_complexity: str = "medium",
-        model: Optional[str] = None,
+        model: str | None = None,
     ) -> FidelityRecommendation:
         """Recommend a fidelity level.
 
@@ -124,7 +124,7 @@ class FidelityAdvisor:
                 f"The default level for '{use_case.value}' is {default_level.name}"
             )
 
-        def next_level_within_budget() -> Optional[FidelityLevel]:
+        def next_level_within_budget() -> FidelityLevel | None:
             level = self._upgrade_level(recommended_level)
             if level is None or not token_budget:
                 return level
@@ -160,9 +160,7 @@ class FidelityAdvisor:
             use_case, recommended_level, default_level, token_budget, num_nodes
         )
 
-        alternatives = self._generate_alternatives(
-            recommended_level, num_nodes, token_budget, use_case
-        )
+        alternatives = self._generate_alternatives(recommended_level, num_nodes, token_budget)
 
         reasoning = ". ".join(reasoning_parts) + "."
         token_estimate = self.TOKENS_PER_NODE[recommended_level] * num_nodes
@@ -175,7 +173,7 @@ class FidelityAdvisor:
             alternatives=alternatives,
         )
 
-    def _upgrade_level(self, current: FidelityLevel) -> Optional[FidelityLevel]:
+    def _upgrade_level(self, current: FidelityLevel) -> FidelityLevel | None:
         """Return the next higher level, or None for RAW."""
         upgrades = {
             FidelityLevel.ABSTRACT: FidelityLevel.OUTLINE,
@@ -185,7 +183,7 @@ class FidelityAdvisor:
         }
         return upgrades.get(current)
 
-    def _downgrade_level(self, current: FidelityLevel) -> Optional[FidelityLevel]:
+    def _downgrade_level(self, current: FidelityLevel) -> FidelityLevel | None:
         """Return the next lower level, or None for ABSTRACT."""
         downgrades = {
             FidelityLevel.RAW: FidelityLevel.DETAILED,
@@ -200,7 +198,7 @@ class FidelityAdvisor:
         use_case: UseCase,
         recommended: FidelityLevel,
         default: FidelityLevel,
-        token_budget: Optional[int],
+        token_budget: int | None,
         num_nodes: int,
     ) -> float:
         """Return a confidence between 0.5 and 1.0, calculated from fixed amounts."""
@@ -224,9 +222,8 @@ class FidelityAdvisor:
         self,
         recommended: FidelityLevel,
         num_nodes: int,
-        token_budget: Optional[int],
-        use_case: UseCase,
-    ) -> List[Dict[str, Any]]:
+        token_budget: int | None,
+    ) -> list[dict[str, Any]]:
         """Return the next lower level, and the next higher level if it fits the budget."""
         alternatives = []
 
@@ -274,9 +271,9 @@ class FidelityAdvisor:
 def recommend_fidelity(
     use_case: str,
     num_nodes: int,
-    token_budget: Optional[int] = None,
+    token_budget: int | None = None,
     query_complexity: str = "medium",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Recommend a fidelity level for the name of a use case.
 
     Args:

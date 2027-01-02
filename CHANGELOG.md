@@ -15,8 +15,32 @@ version.
   things and state what a tool returns. Adapt code that compares the text of messages.
 - The evidence and blind spot checks of the Claude skill use the similarity limit of the installed
   embedding model.
+- Tool definitions contain the MCP annotations `readOnlyHint`, `destructiveHint`, `idempotentHint`
+  and `openWorldHint`, so that a client can ask the user before a tool deletes data.
+- The default models are downloaded from Hugging Face in a fixed version, so that results do not
+  change when a repository is updated. Without network access, a cached model of another version is
+  not used.
+- The container image installs exact package versions and checks their hashes. A weekly workflow
+  compares them with the list of known vulnerabilities.
 - CI checks documentation, docstrings, comments and messages against the
-  [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard).
+  [writing standard](docs/getting-started/CONTRIBUTING.md#writing-standard), and the types of the
+  source code with mypy.
+
+### Security
+
+- Programs that serve several accounts in one process now have separate memories, handoff bundles,
+  evidence, multimodal documents and hidden tool outputs for each account. See
+  [Programs that call the tools directly](docs/deployment/SAAS_MULTI_TENANT.md#programs-that-call-the-tools-directly).
+  The analysis tools use the documents of the calling account.
+- Every tool rejects the internal identifier of a document in another scope. Names of files,
+  multimodal documents and connector feeds that start with `scope__` are refused.
+- Prompt templates, datasets, experiment runs, playbooks, saved outputs, session settings, savings
+  and journals are separate for each workspace, user and agent. Templates, datasets, experiment runs
+  and playbooks are also separate for each session. Pass the same scope fields to create and to use
+  them. Savings of calls with a workspace, user or agent start at zero after the update, because each
+  scope has its own journal.
+- `search_timeline` and `get_stats` without scope fields use only data without a scope.
+  `manage_context` accepts all scope fields.
 
 ### Fixed
 
@@ -26,6 +50,8 @@ version.
 - `advise_cache_strategy` uses the prices and the minimum prefix of the model. It reported the old
   cache type for Gemini 3.5 and later. `get_provider_profile` accepts `claude-sonnet-4-6`.
 - Recommendations that depend on cache prices use the same prices as the model profiles.
+- `advise_context` recommends current models, the cheapest first, and `configure_for_client` knows the
+  context window of every model with a profile.
 - `detect_dead_code` resolves relative imports, `from package import module` and `import a, b`. Names
   of directories above the project no longer affect the result.
 - `generate_structural_summary` lists every kind of parameter and relative imports.
@@ -40,6 +66,15 @@ version.
 - Source files with the extensions `.pyw`, `.mjs`, `.cjs`, `.mts` and `.cts` are recognized.
 - Empty or invalid input to the compression estimate, the benchmark and the verification gives a
   result instead of an exception.
+- Multimodal documents are limited to `MAX_MULTIMODAL_DOCUMENTS` (200) for each account, and a new
+  version of a document releases the memory of the previous one.
+- The shutdown of tracing waits for the remaining spans no longer than its `timeout`.
+- Experiment runs have random identifiers instead of numbers.
+- Messages about a missing document contain the name that the client used, and an invalid time is
+  reported with the accepted formats.
+- `check_budget` returns the recorded tokens of each tool in `tokens_by_tool`. The argument
+  `tool_name` had no effect.
+- An evidence store in the context is used also while it is empty.
 - The circuit breaker counts consecutive failures, and training checkpoints can be loaded again.
 - `compile_knowledge` writes one file for each category inside the output directory, whatever the
   name of the category is. The index no longer overwrites the article of a category `index`.

@@ -19,7 +19,7 @@ Environment variables:
 import asyncio
 import logging
 import os
-from typing import Any, Dict
+from typing import Any
 
 from aiohttp import web
 
@@ -117,7 +117,7 @@ def is_http_enabled() -> bool:
     return HTTP_ENABLED
 
 
-def get_http_config() -> Dict[str, Any]:
+def get_http_config() -> dict[str, Any]:
     """Return the settings that were read when this module was imported."""
     return {
         "enabled": HTTP_ENABLED,

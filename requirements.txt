@@ -41,4 +41,6 @@ pytest-cov>=4.0.0
 pytest-timeout>=2.3.0
 hypothesis>=6.0.0
 black>=23.0.0
-ruff>=0.15,<0.16  # New versions add rules. Change this version together with the code.
+# New versions of these tools add checks. Change the version together with the code.
+ruff>=0.15,<0.16
+mypy>=2.5,<2.6

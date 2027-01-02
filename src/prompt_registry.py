@@ -15,13 +15,13 @@ if sys.version_info >= (3, 11):
 else:
     UTC = timezone.utc
 from threading import RLock
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .compression_presets import list_presets
 from .prompt_cache_audit import audit_prompt_cacheability
 from .prompt_cache_stability_guard import cache_align_sections, evaluate_prompt_stability
 from .bounded_registry import BoundedDict
-from .account_registry import AccountMapping, registry_account
+from .account_registry import AccountMapping, full_scope, has_own_store, shared_store
 from .constants import MAX_PROMPT_TEMPLATES
 
 
@@ -29,11 +29,11 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _normalize_variables(variables: Optional[List[str]]) -> tuple[str, ...]:
+def _normalize_variables(variables: list[str] | None) -> tuple[str, ...]:
     if not variables:
         return ()
 
-    normalized: List[str] = []
+    normalized: list[str] = []
     seen: set[str] = set()
     for variable in variables:
         candidate = str(variable).strip()
@@ -44,15 +44,15 @@ def _normalize_variables(variables: Optional[List[str]]) -> tuple[str, ...]:
     return tuple(normalized)
 
 
-def _stable_prefix_text(version: "PromptVersion") -> str:
+def _stable_prefix_text(version: PromptVersion) -> str:
     return f"[system_instructions]\n{version.system_prompt}"
 
 
-def _stable_prefix_hash(version: "PromptVersion") -> str:
+def _stable_prefix_hash(version: PromptVersion) -> str:
     return hashlib.sha256(_stable_prefix_text(version).encode("utf-8")).hexdigest()
 
 
-def _initial_stable_prefix_analysis(version: "PromptVersion") -> Dict[str, Any]:
+def _initial_stable_prefix_analysis(version: PromptVersion) -> dict[str, Any]:
     prefix_hash = _stable_prefix_hash(version)
     return {
         "stable_sections": ["system_instructions"],
@@ -75,10 +75,10 @@ class PromptVersion:
     variables: tuple[str, ...]
     created_at: str
     change_note: str = ""
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    source_preset: Optional[str] = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+    source_preset: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "system_prompt": self.system_prompt,
@@ -99,20 +99,20 @@ class PromptTemplateRecord:
     description: str
     created_at: str
     updated_at: str
-    versions: Dict[int, PromptVersion]
-    deployment_labels: Dict[str, int] = field(default_factory=dict)
+    versions: dict[int, PromptVersion]
+    deployment_labels: dict[str, int] = field(default_factory=dict)
 
     def latest_version(self) -> PromptVersion:
         return self.versions[max(self.versions)]
 
-    def labels_for_version(self, version: int) -> List[str]:
+    def labels_for_version(self, version: int) -> list[str]:
         return sorted(
             label
             for label, deployed_version in self.deployment_labels.items()
             if deployed_version == version
         )
 
-    def to_dict(self, include_versions: bool = False) -> Dict[str, Any]:
+    def to_dict(self, include_versions: bool = False) -> dict[str, Any]:
         latest = self.latest_version()
         payload = {
             "name": self.name,
@@ -137,24 +137,21 @@ class PromptRegistry:
     template gets its own copy.
     """
 
-    _instance: Optional["PromptRegistry"] = None
+    _instance: PromptRegistry | None = None
 
     def __init__(self, seed_defaults: bool = True, max_templates: int = MAX_PROMPT_TEMPLATES):
         if max_templates < 1:
             raise ValueError("max_templates must be >= 1")
         self._lock = RLock()
-        self._templates = AccountMapping(lambda: BoundedDict(max_templates))
+        self._templates = AccountMapping(lambda: BoundedDict(max_templates), scope=full_scope)
         self._defaults = {}
         if seed_defaults:
-            token = registry_account.set(None)
-            try:
+            with shared_store():
                 self._seed_from_presets()
                 self._defaults = deepcopy(dict(self._templates))
-            finally:
-                registry_account.reset(token)
 
     @classmethod
-    def get_registry(cls) -> "PromptRegistry":
+    def get_registry(cls) -> PromptRegistry:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
@@ -186,15 +183,13 @@ class PromptRegistry:
         description: str,
         system_prompt: str,
         user_prompt_template: str,
-        variables: Optional[List[str]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-        source_preset: Optional[str] = None,
-        deployment_label: Optional[str] = None,
+        variables: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        source_preset: str | None = None,
+        deployment_label: str | None = None,
     ) -> PromptTemplateRecord:
         with self._lock:
-            if name in self._templates or (
-                registry_account.get() is not None and name in self._defaults
-            ):
+            if name in self._templates or (has_own_store() and name in self._defaults):
                 raise ValueError(f"Prompt template '{name}' already exists")
 
             timestamp = _utc_now()
@@ -222,11 +217,11 @@ class PromptRegistry:
         self,
         name: str,
         *,
-        description: Optional[str] = None,
-        system_prompt: Optional[str] = None,
-        user_prompt_template: Optional[str] = None,
-        variables: Optional[List[str]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        description: str | None = None,
+        system_prompt: str | None = None,
+        user_prompt_template: str | None = None,
+        variables: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
         change_note: str = "",
     ) -> PromptVersion:
         with self._lock:
@@ -272,13 +267,12 @@ class PromptRegistry:
             record.updated_at = new_version.created_at
             return new_version
 
-    def list_templates(self, include_versions: bool = False) -> List[Dict[str, Any]]:
+    def list_templates(self, include_versions: bool = False) -> list[dict[str, Any]]:
         with self._lock:
             return [
                 self._require_template(name).to_dict(include_versions=include_versions)
                 for name in sorted(
-                    set(self._templates)
-                    | (set(self._defaults) if registry_account.get() is not None else set())
+                    set(self._templates) | (set(self._defaults) if has_own_store() else set())
                 )
             ]
 
@@ -286,9 +280,9 @@ class PromptRegistry:
         self,
         name: str,
         *,
-        version: Optional[int] = None,
-        deployment_label: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        version: int | None = None,
+        deployment_label: str | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             record = self._require_template(name)
             resolved = self._resolve_version(
@@ -307,7 +301,7 @@ class PromptRegistry:
         label: str,
         *,
         allow_stable_prefix_change: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         with self._lock:
             record = self._require_template(name, writable=False)
             if version not in record.versions:
@@ -345,7 +339,7 @@ class PromptRegistry:
                 "deployment_labels": dict(sorted(record.deployment_labels.items())),
             }
 
-    def compare_versions(self, name: str, version_a: int, version_b: int) -> Dict[str, Any]:
+    def compare_versions(self, name: str, version_a: int, version_b: int) -> dict[str, Any]:
         with self._lock:
             record = self._require_template(name)
             if version_a not in record.versions or version_b not in record.versions:
@@ -353,7 +347,7 @@ class PromptRegistry:
 
             left = record.versions[version_a]
             right = record.versions[version_b]
-            changed_fields: List[str] = []
+            changed_fields: list[str] = []
             if left.system_prompt != right.system_prompt:
                 changed_fields.append("system_prompt")
             if left.user_prompt_template != right.user_prompt_template:
@@ -385,12 +379,12 @@ class PromptRegistry:
                 "labels_b": record.labels_for_version(version_b),
             }
 
-    def get_create_stable_prefix_analysis(self, name: str) -> Dict[str, Any]:
+    def get_create_stable_prefix_analysis(self, name: str) -> dict[str, Any]:
         with self._lock:
             record = self._require_template(name)
             return _initial_stable_prefix_analysis(record.latest_version())
 
-    def get_update_stable_prefix_analysis(self, name: str, version: int) -> Dict[str, Any]:
+    def get_update_stable_prefix_analysis(self, name: str, version: int) -> dict[str, Any]:
         with self._lock:
             record = self._require_template(name)
             if version <= 1 or version not in record.versions:
@@ -406,16 +400,16 @@ class PromptRegistry:
         self,
         name: str,
         *,
-        variables: Optional[Dict[str, Any]] = None,
-        version: Optional[int] = None,
-        deployment_label: Optional[str] = None,
-        tool_definitions: Optional[str] = None,
-        rag_context: Optional[str] = None,
-        few_shot_examples: Optional[List[str]] = None,
-        chat_history: Optional[List[str]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        variables: dict[str, Any] | None = None,
+        version: int | None = None,
+        deployment_label: str | None = None,
+        tool_definitions: str | None = None,
+        rag_context: str | None = None,
+        few_shot_examples: list[str] | None = None,
+        chat_history: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
         max_stable_prefix_chars: int = 5000,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         with self._lock:
             record = self._require_template(name)
             resolved = self._resolve_version(
@@ -432,7 +426,7 @@ class PromptRegistry:
                 )
 
             rendered_user_prompt = resolved.user_prompt_template.format(**provided_variables)
-            sections: List[Dict[str, str]] = []
+            sections: list[dict[str, str]] = []
 
             if tool_definitions:
                 sections.append({"name": "tool_definitions", "content": str(tool_definitions)})
@@ -487,11 +481,7 @@ class PromptRegistry:
             }
 
     def _require_template(self, name: str, *, writable: bool = False) -> PromptTemplateRecord:
-        if (
-            name not in self._templates
-            and registry_account.get() is not None
-            and name in self._defaults
-        ):
+        if name not in self._templates and has_own_store() and name in self._defaults:
             record = deepcopy(self._defaults[name])
             if writable:
                 self._templates[name] = record
@@ -504,8 +494,8 @@ class PromptRegistry:
         self,
         record: PromptTemplateRecord,
         *,
-        version: Optional[int] = None,
-        deployment_label: Optional[str] = None,
+        version: int | None = None,
+        deployment_label: str | None = None,
     ) -> PromptVersion:
         if version is not None and deployment_label is not None:
             raise ValueError("Specify either 'version' or 'deployment_label', not both")
@@ -537,9 +527,9 @@ class PromptRegistry:
         )
 
     @staticmethod
-    def _build_stable_prefix_analysis(left: PromptVersion, right: PromptVersion) -> Dict[str, Any]:
-        stable_fields_changed: List[str] = []
-        volatile_fields_changed: List[str] = []
+    def _build_stable_prefix_analysis(left: PromptVersion, right: PromptVersion) -> dict[str, Any]:
+        stable_fields_changed: list[str] = []
+        volatile_fields_changed: list[str] = []
 
         if left.system_prompt != right.system_prompt:
             stable_fields_changed.append("system_prompt")

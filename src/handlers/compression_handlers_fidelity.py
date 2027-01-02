@@ -1,14 +1,14 @@
 """Handler of the recommend_fidelity tool."""
 
 import json
-from typing import Any, Dict
+from typing import Any
 
 from ..fidelity_advisor import FidelityAdvisor, UseCase
 from ..types import HandlerContext
 from .compression_handlers_common import logger
 
 
-async def handle_recommend_fidelity(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_recommend_fidelity(context: HandlerContext, args: dict[str, Any]) -> str:
     """Recommend a fidelity level for a use case and a number of nodes.
 
     Args:
@@ -57,11 +57,11 @@ async def handle_recommend_fidelity(context: HandlerContext, args: Dict[str, Any
 
     try:
         use_case_enum = UseCase(use_case_str)
-    except ValueError:
+    except ValueError as error:
         valid_cases = [case.value for case in UseCase]
         raise ValueError(
             f"Unknown use_case: '{use_case_str}'\nValid options: {', '.join(valid_cases)}"
-        )
+        ) from error
 
     logger.info(
         f"Recommending fidelity for use_case={use_case_str}, "

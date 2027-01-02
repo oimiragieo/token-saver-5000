@@ -32,7 +32,7 @@ def iter_guide_paths() -> list[Path]:
 
 
 def main() -> int:
-    gen = subprocess.run([sys.executable, str(GENERATOR)], cwd=REPO_ROOT)
+    gen = subprocess.run([sys.executable, str(GENERATOR)], cwd=REPO_ROOT, check=False)
     if gen.returncode != 0:
         return gen.returncode
 
@@ -44,6 +44,7 @@ def main() -> int:
     diff = subprocess.run(
         ["git", "diff", "--exit-code", "--", *paths],
         cwd=REPO_ROOT,
+        check=False,
     )
     if diff.returncode != 0:
         print(

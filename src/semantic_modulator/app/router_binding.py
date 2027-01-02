@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from typing import Any, TypedDict
+from typing import Any
 
 from mcp.server.lowlevel.helper_types import ReadResourceContents
 from pydantic import AnyUrl
@@ -13,7 +13,6 @@ from pydantic import AnyUrl
 from src.handlers.mcp_core.registry import registered_tool_names
 from src.metrics import get_metrics
 from src.response_formatter import ResponseFormatter
-from src.semantic_modulator.app.contract_validation import validate_contract_keys
 
 _formatter: ResponseFormatter | None = None
 
@@ -44,29 +43,6 @@ def _format_result(result: Any, tool_name: str) -> tuple[str, bool]:
     return json.dumps(formatted), failed
 
 
-class BindRequest(TypedDict):
-    """Arguments of bind_mcp_handlers."""
-
-    server: Any
-    tooling: Any
-    tool_profile: str
-    build_context: Callable[[], Any]
-    logger: Any
-    text_content_cls: Any
-
-
-BIND_REQUEST_KEYS: frozenset[str] = frozenset(BindRequest.__annotations__.keys())
-
-
-def validate_bind_request_map(request: dict[str, Any]) -> BindRequest:
-    validate_contract_keys(
-        contract_name="bind_request_map",
-        payload=request,
-        expected_keys=BIND_REQUEST_KEYS,
-    )
-    return request
-
-
 def bind_mcp_handlers(
     *,
     server: Any,
@@ -77,22 +53,6 @@ def bind_mcp_handlers(
     text_content_cls: Any,
 ) -> None:
     """Register the tool, prompt and resource handlers with an MCP server."""
-    request = validate_bind_request_map(
-        {
-            "server": server,
-            "tooling": tooling,
-            "tool_profile": tool_profile,
-            "build_context": build_context,
-            "logger": logger,
-            "text_content_cls": text_content_cls,
-        }
-    )
-    server = request["server"]
-    tooling = request["tooling"]
-    tool_profile = request["tool_profile"]
-    build_context = request["build_context"]
-    logger = request["logger"]
-    text_content_cls = request["text_content_cls"]
 
     @server.list_tools()
     async def list_tools():

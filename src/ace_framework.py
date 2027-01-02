@@ -12,7 +12,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any, Set
+from typing import Any
 
 import numpy as np
 from .similarity import cosine_similarity
@@ -59,7 +59,7 @@ class ACEBullet:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     source: str = "manual"
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     bullet_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     def update_performance(self, success: bool, confidence_boost: float = 0.05):
@@ -89,7 +89,7 @@ class ACEBullet:
         """Return the number of reported successes and failures."""
         return self.success_count + self.failure_count
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Return all fields as a dictionary for storage."""
         return {
             "bullet_id": self.bullet_id,
@@ -106,7 +106,7 @@ class ACEBullet:
             "metadata": self.metadata,
         }
 
-    def to_display_dict(self) -> Dict[str, Any]:
+    def to_display_dict(self) -> dict[str, Any]:
         """Return the bullet as a dictionary for display.
 
         The IDs, timestamps and embedding are omitted. They would prevent prompt caching.
@@ -137,12 +137,12 @@ class ACEContext:
         metadata: Additional data
     """
 
-    bullets: Dict[str, ACEBullet] = field(default_factory=dict)
+    bullets: dict[str, ACEBullet] = field(default_factory=dict)
     version: int = 1
-    delta_history: List[Dict[str, Any]] = field(default_factory=list)
+    delta_history: list[dict[str, Any]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     context_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     def add_bullet(self, bullet: ACEBullet, delta_description: str = ""):
@@ -226,11 +226,11 @@ class ACEContext:
             }
         )
 
-    def get_bullets_by_type(self, bullet_type: BulletType) -> List[ACEBullet]:
+    def get_bullets_by_type(self, bullet_type: BulletType) -> list[ACEBullet]:
         """Return all bullets of a type."""
         return [b for b in self.bullets.values() if b.bullet_type == bullet_type]
 
-    def get_top_bullets(self, k: int = 10, min_confidence: float = 0.3) -> List[ACEBullet]:
+    def get_top_bullets(self, k: int = 10, min_confidence: float = 0.3) -> list[ACEBullet]:
         """Return the bullets with the highest confidence.
 
         Args:
@@ -240,7 +240,7 @@ class ACEContext:
         filtered = [b for b in self.bullets.values() if b.confidence >= min_confidence]
         return sorted(filtered, key=lambda b: b.confidence, reverse=True)[:k]
 
-    def get_performance_stats(self) -> Dict[str, Any]:
+    def get_performance_stats(self) -> dict[str, Any]:
         """Return the number of bullets and averages of their confidence and success rate."""
         if not self.bullets:
             return {
@@ -261,7 +261,7 @@ class ACEContext:
             },
         }
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Return the playbook as a dictionary for storage."""
         return {
             "context_id": self.context_id,
@@ -274,7 +274,7 @@ class ACEContext:
             "stats": self.get_performance_stats(),
         }
 
-    def to_display_dict(self) -> Dict[str, Any]:
+    def to_display_dict(self) -> dict[str, Any]:
         """Return the playbook as a dictionary for display.
 
         IDs and timestamps are omitted. They would prevent prompt caching.
@@ -305,7 +305,7 @@ class ACEGenerator:
         embedding_manager: Provides the embedding model that compares tasks and bullets
     """
 
-    def __init__(self, embedding_manager: Optional[EmbeddingManager] = None):
+    def __init__(self, embedding_manager: EmbeddingManager | None = None):
         self.embedding_manager = embedding_manager or EmbeddingManager()
         self.text_model = self.embedding_manager.get_text_embedder()
         logger.info("ACEGenerator fills text templates and does not call a language model.")
@@ -316,7 +316,7 @@ class ACEGenerator:
         context: ACEContext,
         max_steps: int = 5,
         top_k_bullets: int = 5,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Return steps that apply bullets to a task.
 
         The same bullets are selected for every step, so the steps differ only in their number.
@@ -367,7 +367,7 @@ class ACEGenerator:
 
     def _find_relevant_bullets(
         self, task_embedding: np.ndarray, context: ACEContext, top_k: int = 5
-    ) -> List[ACEBullet]:
+    ) -> list[ACEBullet]:
         """Return the bullets with the highest similarity to the task, weighted by confidence."""
         if not context.bullets:
             return []
@@ -385,7 +385,7 @@ class ACEGenerator:
         similarities.sort(key=lambda x: x[1], reverse=True)
         return [bullet for bullet, _ in similarities[:top_k]]
 
-    def _generate_step_reasoning(self, task: str, bullets: List[ACEBullet], step: int) -> str:
+    def _generate_step_reasoning(self, task: str, bullets: list[ACEBullet], step: int) -> str:
         """Return the template text for a step, without calling a language model."""
         reasoning_parts = [f"Step {step + 1}: Applying {len(bullets)} relevant guidelines"]
 
@@ -412,16 +412,16 @@ class ACEReflector:
         embedding_manager: Provides the embedding model
     """
 
-    def __init__(self, embedding_manager: Optional[EmbeddingManager] = None):
+    def __init__(self, embedding_manager: EmbeddingManager | None = None):
         self.embedding_manager = embedding_manager or EmbeddingManager()
         self.text_model = self.embedding_manager.get_text_embedder()
 
     def reflect_on_trajectory(
         self,
-        trajectory: List[Dict[str, Any]],
+        trajectory: list[dict[str, Any]],
         outcome: str,
         success: bool,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Return the insights for a reported outcome.
 
         Args:
@@ -451,8 +451,8 @@ class ACEReflector:
         return insights
 
     def _extract_success_insights(
-        self, trajectory: List[Dict[str, Any]], outcome: str
-    ) -> List[Dict[str, Any]]:
+        self, trajectory: list[dict[str, Any]], outcome: str
+    ) -> list[dict[str, Any]]:
         """Return an insight if steps with a high confidence preceded a success."""
         insights = []
 
@@ -475,8 +475,8 @@ class ACEReflector:
         return insights
 
     def _extract_failure_insights(
-        self, trajectory: List[Dict[str, Any]], outcome: str
-    ) -> List[Dict[str, Any]]:
+        self, trajectory: list[dict[str, Any]], outcome: str
+    ) -> list[dict[str, Any]]:
         """Return an insight if steps with a low confidence preceded a failure."""
         insights = []
 
@@ -509,7 +509,7 @@ class ACECurator:
 
     def __init__(
         self,
-        embedding_manager: Optional[EmbeddingManager] = None,
+        embedding_manager: EmbeddingManager | None = None,
         deduplication_threshold: float = 0.85,
     ):
         self.embedding_manager = embedding_manager or EmbeddingManager()
@@ -519,8 +519,8 @@ class ACECurator:
     def curate_insights(
         self,
         context: ACEContext,
-        insights: List[Dict[str, Any]],
-        max_bullets: Optional[int] = None,
+        insights: list[dict[str, Any]],
+        max_bullets: int | None = None,
     ) -> ACEContext:
         """Add insights to a playbook and replace similar bullets.
 
@@ -548,7 +548,7 @@ class ACECurator:
         )
         return context
 
-    def _integrate_insight(self, context: ACEContext, insight: Dict[str, Any]) -> None:
+    def _integrate_insight(self, context: ACEContext, insight: dict[str, Any]) -> None:
         """Add an insight, or replace the bullet that is similar to it.
 
         Insights come from the caller and can be incomplete. An insight without a text or with
@@ -608,7 +608,7 @@ class ACECurator:
 
     def _find_similar_bullet(
         self, context: ACEContext, embedding: np.ndarray
-    ) -> Tuple[Optional[ACEBullet], float]:
+    ) -> tuple[ACEBullet | None, float]:
         """Return the most similar bullet and its similarity."""
         if not context.bullets:
             return None, 0.0
@@ -630,7 +630,7 @@ class ACECurator:
             return
 
         bullets_list = list(context.bullets.values())
-        to_remove: Set[str] = set()
+        to_remove: set[str] = set()
 
         for i in range(len(bullets_list)):
             if bullets_list[i].bullet_id in to_remove:
@@ -685,7 +685,7 @@ class ACEFramework:
 
     def __init__(
         self,
-        embedding_manager: Optional[EmbeddingManager] = None,
+        embedding_manager: EmbeddingManager | None = None,
         deduplication_threshold: float = 0.85,
         max_bullets: int = 100,
     ):
@@ -703,7 +703,7 @@ class ACEFramework:
         outcome: str,
         success: bool,
         max_trajectory_steps: int = 5,
-    ) -> Tuple[ACEContext, List[Dict[str, Any]]]:
+    ) -> tuple[ACEContext, list[dict[str, Any]]]:
         """Select bullets, derive insights and add them to the playbook.
 
         Args:
@@ -735,7 +735,7 @@ class ACEFramework:
         return updated_context, trajectory
 
     def create_initial_context(
-        self, initial_bullets: Optional[List[Tuple[str, BulletType]]] = None
+        self, initial_bullets: list[tuple[str, BulletType]] | None = None
     ) -> ACEContext:
         """Create a playbook.
 

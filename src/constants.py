@@ -2,6 +2,7 @@
 
 import logging
 import os
+from typing import Any
 
 from . import __version__
 
@@ -21,6 +22,21 @@ The embedding manager uses DEFAULT_TEXT_MODEL when this model cannot be loaded.
 
 DEFAULT_IMAGE_MODEL = "clip-ViT-B-32"
 """CLIP model that embeds images and text in the same vector space."""
+
+# Commits of the default models on Hugging Face. With them, results stay the same when a repository
+# is updated. Other models are loaded in their latest version.
+_MODEL_REVISIONS = {
+    "BAAI/bge-small-en-v1.5": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+    DEFAULT_CODE_MODEL: "3b0952feddeffad0063f274080e3c23d75e7eb39",
+    DEFAULT_IMAGE_MODEL: "327ab6726d33c0e22f920c83f2ff9e4bd38ca37f",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+}
+
+
+def get_model_revision(model_name: str) -> str | None:
+    """Return the commit of a default model on Hugging Face, or None for another model."""
+    return _MODEL_REVISIONS.get(model_name)
+
 
 # Cosine similarity of neighboring paragraphs below which semantic chunking starts a new chunk.
 # The values differ by model because bge-small-en-v1.5 gives unrelated paragraphs a higher
@@ -153,12 +169,16 @@ MAX_SAVINGS_TRACKERS = int(os.getenv("MAX_SAVINGS_TRACKERS", "500"))
 if MAX_SAVINGS_TRACKERS < 1:
     raise ValueError("MAX_SAVINGS_TRACKERS must be at least 1")
 
-# Limits for the evidence, handoff and replay stores, which also evict the oldest entry. The
+# Limits for the evidence, multimodal, handoff and replay stores, which also evict the oldest entry. The
 # evidence store is a hash chain. Each bundle refers only to the bundle before it, so the remaining
 # chain stays verifiable.
 MAX_EVIDENCE_BUNDLES = int(os.getenv("MAX_EVIDENCE_BUNDLES", "1000"))
 if MAX_EVIDENCE_BUNDLES < 1:
     raise ValueError("MAX_EVIDENCE_BUNDLES must be at least 1")
+
+MAX_MULTIMODAL_DOCUMENTS = int(os.getenv("MAX_MULTIMODAL_DOCUMENTS", "200"))
+if MAX_MULTIMODAL_DOCUMENTS < 1:
+    raise ValueError("MAX_MULTIMODAL_DOCUMENTS must be at least 1")
 
 MAX_HANDOFF_BUNDLES = int(os.getenv("MAX_HANDOFF_BUNDLES", "500"))
 if MAX_HANDOFF_BUNDLES < 1:
@@ -304,7 +324,7 @@ Clients that compact early receive a lower recommended skeleton ratio.
 DEFAULT_COMPRESSION_PROFILE = "balanced"
 """Profile that applies when a session has not selected one."""
 
-COMPRESSION_PROFILES = {
+COMPRESSION_PROFILES: dict[str, dict[str, Any]] = {
     "minimal": {
         "skeleton_ratio": 0.05,
         "fidelity": "ABSTRACT",

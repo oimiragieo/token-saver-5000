@@ -16,7 +16,7 @@ import sys
 import tempfile
 import tracemalloc
 from pathlib import Path
-from typing import Callable, Dict
+from collections.abc import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -115,7 +115,7 @@ def main() -> int:
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory() as storage_dir:
-        checks: Dict[str, Callable[[], Cycle]] = {
+        checks: dict[str, Callable[[], Cycle]] = {
             "embedder": embedder,
             "documents": documents,
             "file_sync": file_sync,

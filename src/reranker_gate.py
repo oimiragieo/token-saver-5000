@@ -10,7 +10,8 @@ The scorer is passed as a function, so this module does not load a model.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Protocol, Sequence, TypeVar
+from typing import Protocol, TypeVar
+from collections.abc import Callable, Sequence
 
 T = TypeVar("T")
 

@@ -13,7 +13,7 @@ import enum
 import importlib.util
 import logging
 from dataclasses import dataclass, field
-from typing import List, Tuple, Dict, Optional, Any
+from typing import Any
 from difflib import SequenceMatcher
 import time
 import math
@@ -73,22 +73,22 @@ class Message:
     role: str  # "user", "assistant", "system"
     content: str
     turn_index: int  # Position in the dialogue, starting at 0
-    message_id: str = None
+    message_id: str | None = None
 
     # Computed on first use
-    embedding: Optional[np.ndarray] = None
+    embedding: np.ndarray | None = None
     importance: ImportanceLevel = ImportanceLevel.TRIVIAL
     relevance_score: float = 0.0
     intended_fidelity: FidelityLevel = FidelityLevel.PLACEHOLDER
 
     # Cached after the first use
-    compressed_summary: Optional[str] = None
-    placeholder_stub: Optional[str] = None
+    compressed_summary: str | None = None
+    placeholder_stub: str | None = None
 
     timestamp: float = field(default_factory=time.time)
 
     # Key of a tool output whose visibility the context manager controls
-    tool_key: Optional[str] = None
+    tool_key: str | None = None
     workspace_id: str = "default"
     session_id: str = "default"
 
@@ -115,7 +115,7 @@ class AFMConfig:
     # Without an implementation for language models, these options use the local heuristics.
     use_llm_importance: bool = False
     use_llm_compression: bool = False
-    llm_api_key: Optional[str] = None
+    llm_api_key: str | None = None
     llm_model: str = "gpt-4o-mini"
 
 
@@ -138,6 +138,7 @@ class TokenCounter:
 
     def __init__(self, model_name: str = "gpt-4o-mini"):
         self.model_name = model_name
+        self.encoding: tiktoken.Encoding | None
         try:
             self.encoding = tiktoken.encoding_for_model(model_name)
         except Exception:
@@ -222,7 +223,7 @@ class HeuristicCompressor(Compressor):
 
         selected = []
         current_tokens = 0
-        for score, idx, sent, tokens in scored_sentences:
+        for _score, idx, sent, tokens in scored_sentences:
             if current_tokens + tokens <= target_tokens:
                 selected.append((idx, sent))
                 current_tokens += tokens
@@ -269,7 +270,7 @@ class LLMCompressor(Compressor):
 class Embedder:
     """Base class for embedding models."""
 
-    def encode(self, texts: List[str]) -> np.ndarray:
+    def encode(self, texts: list[str]) -> np.ndarray:
         """Return one embedding per text as an array of shape (len(texts), dimensions)."""
         raise NotImplementedError
 
@@ -286,7 +287,7 @@ class SentenceTransformerEmbedder(Embedder):
         self.model = embedding_manager.get_text_embedder(model_name)
         logger.info(f"Using cached SentenceTransformer: {model_name}")
 
-    def encode(self, texts: List[str]) -> np.ndarray:
+    def encode(self, texts: list[str]) -> np.ndarray:
         """Return one embedding per text as an array of shape (len(texts), dimensions)."""
         return self.model.encode(texts, convert_to_numpy=True)
 
@@ -298,7 +299,7 @@ class HashingEmbedder(Embedder):
         self.dim = dim
         logger.warning("Using HashingEmbedder (not semantic, for offline operation only)")
 
-    def encode(self, texts: List[str]) -> np.ndarray:
+    def encode(self, texts: list[str]) -> np.ndarray:
         """Return normalized word counts by hash value."""
         embeddings = []
         for text in texts:
@@ -348,7 +349,7 @@ _RELEVANT_KEYWORDS = [
 ]
 
 
-def _keyword_pattern(keywords: List[str]) -> "re.Pattern[str]":
+def _keyword_pattern(keywords: list[str]) -> "re.Pattern[str]":
     """Match words that start with one of the keywords, for example "severely"."""
     return re.compile(r"\b(?:" + "|".join(map(re.escape, keywords)) + ")")
 
@@ -378,7 +379,7 @@ _ORDINARY_WORDS = frozenset("""
 class ImportanceClassifier:
     """Classifies the importance of messages with keywords."""
 
-    def __init__(self, use_llm: bool = False, api_key: Optional[str] = None):
+    def __init__(self, use_llm: bool = False, api_key: str | None = None):
         self.use_llm = use_llm
         self.api_key = api_key
         if use_llm and not api_key:
@@ -394,7 +395,7 @@ class ImportanceClassifier:
         else:
             return self._classify_heuristic(message)
 
-    def _has_misspelled_keyword(self, words: List[str], keywords: List[str]) -> bool:
+    def _has_misspelled_keyword(self, words: list[str], keywords: list[str]) -> bool:
         """Find keywords despite typing errors, for example "alergy" for "allergy".
 
         The long parts of hyphenated keywords such as "life-threatening" are matched separately.
@@ -458,14 +459,15 @@ class FocusManager:
 
     def __init__(
         self,
-        config: Optional[AFMConfig] = None,
-        context_visibility: Optional[Any] = None,
+        config: AFMConfig | None = None,
+        context_visibility: Any | None = None,
     ):
         self.config = config or AFMConfig()
         self.context_visibility = context_visibility
 
         self.token_counter = TokenCounter(model_name="gpt-4o-mini")
 
+        self.embedder: SentenceTransformerEmbedder | HashingEmbedder
         if SENTENCE_TRANSFORMERS_AVAILABLE:
             try:
                 self.embedder = SentenceTransformerEmbedder(self.config.embedding_model_name)
@@ -478,6 +480,7 @@ class FocusManager:
         else:
             self.embedder = HashingEmbedder()
 
+        self.compressor: LLMCompressor | HeuristicCompressor
         if self.config.use_llm_compression and self.config.llm_api_key:
             self.compressor = LLMCompressor(
                 self.token_counter, self.config.llm_api_key, self.config.llm_model
@@ -489,7 +492,7 @@ class FocusManager:
             use_llm=self.config.use_llm_importance, api_key=self.config.llm_api_key
         )
 
-        self.messages: List[Message] = []
+        self.messages: list[Message] = []
         self.turn_counter = 0
 
         self._lock = threading.Lock()
@@ -514,7 +517,7 @@ class FocusManager:
         self,
         role: str,
         content: str,
-        tool_key: Optional[str] = None,
+        tool_key: str | None = None,
         workspace_id: str = "default",
         session_id: str = "default",
     ) -> Message:
@@ -591,7 +594,7 @@ class FocusManager:
         message: Message,
         query_embedding: np.ndarray,
         current_turn: int,
-        centroid: Optional[np.ndarray] = None,
+        centroid: np.ndarray | None = None,
     ) -> float:
         """Score a message by uniqueness, relevance to the query and age.
 
@@ -674,7 +677,7 @@ class FocusManager:
         self,
         preamble: str,
         budget_left: int,
-        packed: List[Tuple[str, str]],
+        packed: list[tuple[str, str]],
     ) -> int:
         """Append the system preamble to ``packed`` if it fits, and return the remaining budget."""
         preamble_tokens = self.token_counter.count(preamble)
@@ -685,7 +688,7 @@ class FocusManager:
             logger.warning("The system preamble exceeds the token budget and is left out")
             return budget_left
 
-    def _hidden_handle(self, message: Message) -> Optional[str]:
+    def _hidden_handle(self, message: Message) -> str | None:
         """Return the short handle that stands in for a hidden tool output, if there is one."""
         if self.context_visibility is None or not message.tool_key:
             return None
@@ -703,7 +706,7 @@ class FocusManager:
         message: Message,
         fidelity: FidelityLevel,
         budget_left: int,
-    ) -> Tuple[Optional[Tuple[str, str]], int]:
+    ) -> tuple[tuple[str, str] | None, int]:
         """Render a message at the given level of detail.
 
         Returns:
@@ -726,7 +729,7 @@ class FocusManager:
 
     def _build_packing_stats(
         self,
-        messages_with_scores: List[Tuple[Message, float]],
+        messages_with_scores: list[tuple[Message, float]],
         budget_tokens: int,
         budget_left: int,
         full_count: int,
@@ -751,10 +754,10 @@ class FocusManager:
 
     def _pack_messages(
         self,
-        messages_with_scores: List[Tuple[Message, float]],
+        messages_with_scores: list[tuple[Message, float]],
         budget_tokens: int,
-        system_preamble: Optional[str] = None,
-    ) -> Tuple[List[Tuple[str, str]], PackingStats]:
+        system_preamble: str | None = None,
+    ) -> tuple[list[tuple[str, str]], PackingStats]:
         """Return the messages that fit the token budget in dialogue order, and the statistics.
 
         The budget goes to the system preamble, then the latest message, then critical
@@ -762,14 +765,14 @@ class FocusManager:
         A message that does not fit at its intended level is tried at the lower levels. It is
         dropped if the placeholder does not fit either.
         """
-        preamble: List[Tuple[str, str]] = []
+        preamble: list[tuple[str, str]] = []
         budget_left = budget_tokens
         if system_preamble:
             budget_left = self._try_add_system_preamble(system_preamble, budget_left, preamble)
 
         latest = max((message.turn_index for message, _ in messages_with_scores), default=None)
 
-        def priority(item: Tuple[Message, float]) -> Tuple[bool, bool, float, int]:
+        def priority(item: tuple[Message, float]) -> tuple[bool, bool, float, int]:
             message, score = item
             return (
                 message.turn_index != latest,
@@ -781,7 +784,7 @@ class FocusManager:
         fallbacks = [FidelityLevel.FULL, FidelityLevel.COMPRESSED, FidelityLevel.PLACEHOLDER]
         counts = dict.fromkeys(fallbacks, 0)
         dropped_count = 0
-        placed: List[Tuple[int, Tuple[str, str]]] = []
+        placed: list[tuple[int, tuple[str, str]]] = []
         for message, _ in sorted(messages_with_scores, key=priority):
             for fidelity in fallbacks[fallbacks.index(message.intended_fidelity) :]:
                 packed_msg, tokens = self._try_pack_message_at_fidelity(
@@ -811,8 +814,8 @@ class FocusManager:
         return packed, stats
 
     def build_context(
-        self, current_query: str, budget_tokens: int, system_preamble: Optional[str] = None
-    ) -> Tuple[List[Tuple[str, str]], PackingStats]:
+        self, current_query: str, budget_tokens: int, system_preamble: str | None = None
+    ) -> tuple[list[tuple[str, str]], PackingStats]:
         """Build the context for a query within a token budget. The method is thread-safe.
 
         Args:
@@ -878,7 +881,7 @@ class FocusManager:
             self.turn_counter = 0
         logger.info("Dialogue history cleared")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Return the number of messages, in total and by importance. The method is thread-safe."""
         with self._lock:
             return {

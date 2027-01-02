@@ -20,12 +20,23 @@ _No top-level classes or functions._
 
 #### `account_registry.py`
 
-Separate in-memory registries for each account.
+Separate in-memory registries for each account and scope.
 
 | Kind | Name |
 |------|------|
+| `def` | `full_scope` |
+| `def` | `group_scope` |
+| `def` | `owner_scope` |
+| `def` | `has_own_store` |
+| `def` | `without_scope` |
+| `def` | `shared_store` |
 | `def` | `account_digest` |
+| `def` | `account_directory` |
+| `def` | `scope_directory` |
 | `def` | `account_scope` |
+| `def` | `_log_removed_account` |
+| `class` | `AccountObjects` |
+| `class` | `_ScopedKey` |
 | `class` | `AccountMapping` |
 
 #### `ace_framework.py`
@@ -322,6 +333,7 @@ Compression settings that depend on the context window of a model.
 |------|------|
 | `def` | `_detect_provider` |
 | `def` | `get_recommended_ratio` |
+| `def` | `_context_window` |
 | `class` | `ClientConfig` |
 | `class` | `SessionConfigStore` |
 
@@ -392,6 +404,10 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 | `def` | `_validate_non_negative_int` |
 | `def` | `_validate_str_collection` |
 | `def` | `_validate_expected_changes` |
+| `def` | `_lost_elements` |
+| `def` | `_unmet_expectations` |
+| `def` | `_unmet_constraints` |
+| `def` | `_new_unreachable_lines` |
 | `def` | `verify_code_flow_delta` |
 
 #### `compression_advisor.py`
@@ -495,6 +511,7 @@ Default values and limits. Many can be changed with environment variables.
 
 | Kind | Name |
 |------|------|
+| `def` | `get_model_revision` |
 | `def` | `get_semantic_chunk_boundary_threshold` |
 | `def` | `get_evidence_similarity_threshold` |
 | `def` | `search_ranking_from_env` |
@@ -1051,6 +1068,8 @@ Experimental graph of text, code and image items with similarity search.
 |------|------|
 | `class` | `ModalityType` |
 | `class` | `MultiModalNode` |
+| `def` | `_as_text` |
+| `def` | `_as_bytes` |
 | `class` | `MultiModalCompressor` |
 
 #### `multimodal_ingestion.py`
@@ -1232,6 +1251,7 @@ Conversion of the cache telemetry of different providers to the same fields.
 
 | Kind | Name |
 |------|------|
+| `def` | `_nested` |
 | `def` | `normalize_cache_telemetry` |
 
 #### `proxy_cli.py`
@@ -1355,6 +1375,7 @@ Checks of identifiers that callers supply.
 | Kind | Name |
 |------|------|
 | `def` | `validate_scope_value` |
+| `def` | `reserved_prefix_error` |
 | `def` | `validate_safe_storage_id` |
 
 #### `savings_dashboard.py`
@@ -1751,6 +1772,7 @@ Checks of tool arguments that run before the handlers.
 | `def` | `_validate_search` |
 | `def` | `_validate_ingest` |
 | `def` | `_validate_modulate` |
+| `def` | `_validate_multimodal` |
 | `def` | `_validate_delete` |
 | `def` | `_validate_batch_ingest` |
 

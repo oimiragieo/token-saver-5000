@@ -1,7 +1,6 @@
 """Named compression settings for common tasks."""
 
 from dataclasses import dataclass
-from typing import List
 
 
 @dataclass
@@ -106,6 +105,6 @@ def get_preset(name: str) -> CompressionPreset:
     return preset
 
 
-def list_presets() -> List[CompressionPreset]:
+def list_presets() -> list[CompressionPreset]:
     """Return all presets."""
     return list(_PRESETS.values())

@@ -5,10 +5,13 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .bounded_registry import BoundedDict
 from .constants import MAX_SAVINGS_TRACKERS
+
+# Maximum number of tool names per session
+_MAX_TOOLS = 200
 
 
 @dataclass
@@ -18,7 +21,7 @@ class BudgetLimit:
     name: str  # "session", "daily", "monthly"
     max_tokens: int
     current_tokens: int = 0
-    alert_thresholds: List[float] = field(default_factory=lambda: [0.5, 0.75, 0.9])
+    alert_thresholds: list[float] = field(default_factory=lambda: [0.5, 0.75, 0.9])
 
     @property
     def usage_pct(self) -> float:
@@ -42,7 +45,7 @@ class BudgetLimit:
             return "info"
         return "ok"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "max_tokens": self.max_tokens,
@@ -57,17 +60,19 @@ class BudgetLimit:
 class BudgetCheckResult:
     """Usage of all limits and the projected usage."""
 
-    limits: List[BudgetLimit]
+    limits: list[BudgetLimit]
     overall_status: str = "ok"
     projected_daily_tokens: int = 0
     projected_monthly_tokens: int = 0
+    tokens_by_tool: dict[str, int] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "overall_status": self.overall_status,
             "limits": [lim.to_dict() for lim in self.limits],
             "projected_daily_tokens": self.projected_daily_tokens,
             "projected_monthly_tokens": self.projected_monthly_tokens,
+            "tokens_by_tool": self.tokens_by_tool,
         }
 
 
@@ -79,11 +84,12 @@ class TokenBudgetMonitor:
         session_limit: int = 0,
         daily_limit: int = 0,
         monthly_limit: int = 0,
-        alert_thresholds: Optional[List[float]] = None,
+        alert_thresholds: list[float] | None = None,
     ):
         self._thresholds = alert_thresholds or [0.5, 0.75, 0.9]
         self._session_default = session_limit
         self._sessions = BoundedDict(MAX_SAVINGS_TRACKERS)
+        self._tools = BoundedDict(MAX_SAVINGS_TRACKERS)
         self._daily = BudgetLimit("daily", daily_limit, 0, self._thresholds)
         self._monthly = BudgetLimit("monthly", monthly_limit, 0, self._thresholds)
         self._start_time = time.time()
@@ -113,7 +119,7 @@ class TokenBudgetMonitor:
     ) -> None:
         """Change the limits that are passed and keep the recorded usage."""
         for limit, maximum in zip(
-            self._limits_for(session_id), (session_limit, daily_limit, monthly_limit)
+            self._limits_for(session_id), (session_limit, daily_limit, monthly_limit), strict=True
         ):
             if maximum is not None:
                 limit.max_tokens = maximum
@@ -124,12 +130,20 @@ class TokenBudgetMonitor:
         """Add tokens to the session, the day and the month.
 
         Usage is also recorded without a limit, because a limit can be set later.
+
+        Args:
+            tokens: Number of used tokens
+            tool_name: Tool that used them. The session keeps a total for each named tool.
+            session_id: Session that used them
         """
         if tokens < 0:
             raise ValueError("Token usage cannot be negative")
         for limit in self._limits_for(session_id):
             limit.current_tokens += tokens
         self._total_tokens += tokens
+        if tool_name:
+            tools = self._tools.setdefault(session_id, BoundedDict(_MAX_TOOLS))
+            tools[tool_name] = tools.get(tool_name, 0) + tokens
 
     def check_budget(self, *, session_id: str = "default") -> BudgetCheckResult:
         """Return the active limits of a session, the day and the month with their usage."""
@@ -160,9 +174,12 @@ class TokenBudgetMonitor:
             overall_status=overall,
             projected_daily_tokens=projected_daily,
             projected_monthly_tokens=projected_monthly,
+            tokens_by_tool=dict(
+                sorted(self._tools.get(session_id, {}).items(), key=lambda item: -item[1])
+            ),
         )
 
-    def get_limit(self, name: str, *, session_id: str = "default") -> Optional[BudgetLimit]:
+    def get_limit(self, name: str, *, session_id: str = "default") -> BudgetLimit | None:
         return next(
             (
                 limit
@@ -173,14 +190,15 @@ class TokenBudgetMonitor:
         )
 
     @property
-    def active_limits(self) -> List[str]:
+    def active_limits(self) -> list[str]:
         return [limit.name for limit in self._limits_for("default") if limit.max_tokens > 0]
 
-    def reset(self, name: Optional[str] = None) -> None:
+    def reset(self, name: str | None = None) -> None:
         """Reset the usage of one limit, or of all limits if no name is passed."""
         if name is None or name == "session":
             for limit in self._sessions.values():
                 limit.current_tokens = 0
+            self._tools.clear()
         for limit in (self._daily, self._monthly):
             if name is None or name == limit.name:
                 limit.current_tokens = 0

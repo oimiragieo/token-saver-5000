@@ -61,6 +61,10 @@ Shorten the tool schemas of upstream MCP servers and validate tool arguments.
 | `def` | `_enum_contains` |
 | `class` | `_ValidationState` |
 | `def` | `_validate_node` |
+| `def` | `_check_length` |
+| `def` | `_check_number` |
+| `def` | `_validate_array` |
+| `def` | `_validate_object` |
 | `def` | `validate_tool_arguments` |
 | `class` | `ToolEntry` |
 | `class` | `ToolIndex` |

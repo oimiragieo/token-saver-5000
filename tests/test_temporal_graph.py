@@ -1,6 +1,8 @@
 """Facts are recorded, become invalid and can be searched in the timeline."""
 
-from src.temporal_graph import TemporalGraph
+import pytest
+
+from src.temporal_graph import TemporalGraph, coerce_timestamp
 
 
 def test_record_document_state_and_invalidation():
@@ -65,3 +67,9 @@ def test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings():
     assert coerce_timestamp("1970-01-01T00:00:00") == 0
     assert coerce_timestamp("1700000000.25") == 1700000000.25
     assert coerce_timestamp("20261024") == coerce_timestamp("2026-10-24T00:00:00Z")
+
+
+@pytest.mark.parametrize("value", ["yesterday", "", "2026-13-01"])
+def test_an_invalid_time_is_named_in_the_error(value):
+    with pytest.raises(ValueError, match=f"Invalid time '{value}'.*ISO 8601"):
+        coerce_timestamp(value)

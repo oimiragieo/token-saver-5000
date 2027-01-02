@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Any, AsyncGenerator
+from typing import Any
+from collections.abc import AsyncGenerator
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -57,7 +58,7 @@ class UpstreamClient:
         self._session: ClientSession | None = None
 
     @asynccontextmanager
-    async def connect(self) -> AsyncGenerator["UpstreamClient", None]:
+    async def connect(self) -> AsyncGenerator[UpstreamClient, None]:
         """Start the server and stop it at the end of the ``async with`` block.
 
         Example:

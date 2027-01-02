@@ -3,45 +3,42 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
-from .account_registry import account_digest, registry_account
+from .account_registry import account_directory
 from .atomic_io import read_json
-from .persistence_files import PERSISTENCE_FORMAT_VERSION
+from .persistence_files import PERSISTENCE_FORMAT_VERSION, ConfinedFiles
 from .persistence_messages import deserialize_message, serialize_message
 from .safe_identifier import validate_safe_storage_id
 
 logger = logging.getLogger("persistence")
 
 
-class AFMHistoryFiles:
+class AFMHistoryFiles(ConfinedFiles):
     """Conversation storage of ``PersistenceManager``."""
 
     afm_dir: Path
 
-    def _serialize_message_safe(self, msg: Any) -> Dict[str, Any]:
+    def _serialize_message_safe(self, msg: Any) -> dict[str, Any]:
         return serialize_message(msg)
 
-    def _deserialize_message_safe(self, msg_data: Dict[str, Any]) -> Any:
+    def _deserialize_message_safe(self, msg_data: dict[str, Any]) -> Any:
         return deserialize_message(msg_data)
 
     def _afm_storage_dir(self) -> Path:
         """Return the directory of the AFM files. Each account has its own directory."""
-        owner = registry_account.get()
-        if owner is None:
-            return self.afm_dir
-        acct_dir = self.afm_dir / "accounts" / account_digest(owner)
-        acct_dir.mkdir(parents=True, exist_ok=True)
-        return acct_dir
+        directory = account_directory(self.afm_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
 
     def save_afm_history(
         self,
         session_id: str,
-        messages: List[Any],
+        messages: list[Any],
         turn_counter: int,
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
     ) -> bool:
         """Save the history of an AFM conversation.
 
@@ -96,7 +93,7 @@ class AFMHistoryFiles:
             logger.error(f"Failed to save AFM history {session_id}: {e}")
             return False
 
-    def load_afm_history(self, session_id: str) -> Optional[Dict[str, Any]]:
+    def load_afm_history(self, session_id: str) -> dict[str, Any] | None:
         """Return the history of an AFM conversation.
 
         Returns:
@@ -128,7 +125,8 @@ class AFMHistoryFiles:
                     indices = npz_data["indices"]
                     embeddings = npz_data["embeddings"]
 
-                    for idx, emb in zip(indices, embeddings):
+                    # A history with incomplete embeddings is still loaded.
+                    for idx, emb in zip(indices, embeddings, strict=False):
                         if idx < len(data["messages"]):
                             data["messages"][idx]["embedding"] = emb.tolist()
 
@@ -164,7 +162,7 @@ class AFMHistoryFiles:
             logger.error(f"Failed to load AFM history {session_id}: {e}")
             return None
 
-    def list_afm_sessions(self) -> List[str]:
+    def list_afm_sessions(self) -> list[str]:
         """Return the IDs of all stored AFM sessions, including sessions in pickle files."""
         try:
             afm_dir = self._afm_storage_dir()

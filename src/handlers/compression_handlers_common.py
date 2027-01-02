@@ -1,10 +1,12 @@
 """Helpers, response templates and argument checks shared by the compression tool handlers."""
 
+from copy import copy
 import math
 import asyncio
 import json
 import logging
-from typing import Any, Callable, Dict, List
+from typing import Any, cast
+from collections.abc import Callable
 import hashlib
 import inspect
 import re
@@ -95,7 +97,7 @@ def _is_structured_markdown(text: str) -> bool:
     return headings >= 3 and list_items >= 3
 
 
-def _resolve_chunking_strategy(args: Dict[str, Any], text: str) -> tuple[str, str]:
+def _resolve_chunking_strategy(args: dict[str, Any], text: str) -> tuple[str, str]:
     """Return the chunking strategy to use and a label for the response.
 
     "auto" becomes "fixed" for structured Markdown, so that the text is split at its headings.
@@ -107,7 +109,7 @@ def _resolve_chunking_strategy(args: Dict[str, Any], text: str) -> tuple[str, st
     return raw, raw
 
 
-def _scope_kwargs(args: Dict[str, Any]) -> Dict[str, Any]:
+def _scope_kwargs(args: dict[str, Any]) -> dict[str, Any]:
     return {
         "workspace_id": args.get("workspace_id"),
         "user_id": args.get("user_id"),
@@ -116,13 +118,29 @@ def _scope_kwargs(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _scoped_file_id(file_id: str, args: Dict[str, Any]) -> str:
+def analysis_tool(context: HandlerContext, name: str) -> Any:
+    """Return an object of the context that analyzes the documents of ``context["compressor"]``.
+
+    A program can give each account its own compressor and share the other objects. A shared object
+    still refers to the compressor it was created with, so the result is a copy for the compressor
+    of the context.
+    """
+    tool = cast(dict[str, Any], context)[name]
+    compressor = context["compressor"]
+    if vars(tool).get("compressor", compressor) is compressor:
+        return tool
+    tool = copy(tool)
+    tool.compressor = compressor
+    return tool
+
+
+def _scoped_file_id(file_id: str, args: dict[str, Any]) -> str:
     return compose_scoped_file_id(file_id, **_scope_kwargs(args))
 
 
 def _scope_filtered_results(
-    search_results: List[tuple[str, float]], args: Dict[str, Any]
-) -> List[tuple[str, float]]:
+    search_results: list[tuple[str, float]], args: dict[str, Any]
+) -> list[tuple[str, float]]:
     scope_kwargs = _scope_kwargs(args)
     return [
         (node_id, similarity)
@@ -131,12 +149,12 @@ def _scope_filtered_results(
     ]
 
 
-def _scope_filtered_file_ids(file_ids: List[str], args: Dict[str, Any]) -> List[str]:
+def _scope_filtered_file_ids(file_ids: list[str], args: dict[str, Any]) -> list[str]:
     scope_kwargs = _scope_kwargs(args)
     return [file_id for file_id in file_ids if scope_matches(file_id, **scope_kwargs)]
 
 
-def _scope_file_filter(args: Dict[str, Any]) -> Callable[[str], bool]:
+def _scope_file_filter(args: dict[str, Any]) -> Callable[[str], bool]:
     """Return a test for the documents the caller may see.
 
     Apply it before the result limit. Otherwise documents of other scopes use up the limit.
@@ -145,13 +163,13 @@ def _scope_file_filter(args: Dict[str, Any]) -> Callable[[str], bool]:
     return lambda file_id: scope_matches(file_id, **scope_kwargs)
 
 
-def _has_scope_args(args: Dict[str, Any]) -> bool:
+def _has_scope_args(args: dict[str, Any]) -> bool:
     return any(_scope_kwargs(args).values())
 
 
 def _scope_filtered_duplicates(
-    duplicates: List[Dict[str, Any]], args: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    duplicates: list[dict[str, Any]], args: dict[str, Any]
+) -> list[dict[str, Any]]:
     """Keep the pairs whose nodes both belong to the scope of the caller.
 
     The pair that reports a timeout ("__timeout__") names no document and is always kept.
@@ -159,8 +177,8 @@ def _scope_filtered_duplicates(
     scope_kwargs = _scope_kwargs(args)
     filtered = []
     for pair in duplicates:
-        node_a = pair.get("node_a")
-        node_b = pair.get("node_b")
+        node_a = pair["node_a"]
+        node_b = pair["node_b"]
         if node_a == "__timeout__" or node_b == "__timeout__":
             filtered.append(pair)
             continue
@@ -184,7 +202,7 @@ def _temporal_graph(context: HandlerContext) -> Any:
 
 
 def _temporal_excluded_node_ids(
-    context: HandlerContext, args: Dict[str, Any], scoped_file_id: str | None = None
+    context: HandlerContext, args: dict[str, Any], scoped_file_id: str | None = None
 ) -> set[str]:
     temporal_graph = _temporal_graph(context)
     if temporal_graph is None or args.get("include_invalidated", False):
@@ -201,8 +219,8 @@ def _temporal_excluded_node_ids(
 
 
 def _temporal_filter_search_results(
-    context: HandlerContext, search_results: List[tuple[str, float]], args: Dict[str, Any]
-) -> List[tuple[str, float]]:
+    context: HandlerContext, search_results: list[tuple[str, float]], args: dict[str, Any]
+) -> list[tuple[str, float]]:
     temporal_graph = _temporal_graph(context)
     if temporal_graph is None or args.get("include_invalidated", False):
         return search_results
@@ -215,16 +233,19 @@ def _temporal_filter_search_results(
     ]
 
 
-def _scoped_global_stats(context: HandlerContext, args: Dict[str, Any]) -> Dict[str, Any]:
+def _scoped_global_stats(context: HandlerContext, args: dict[str, Any]) -> dict[str, Any]:
     scoped_file_ids = _scope_filtered_file_ids(list(context["compressor"].graphs.keys()), args)
     if not scoped_file_ids:
         return {"total_files": 0, "total_documents": 0, "total_nodes": 0, "files": []}
 
-    file_stats = [context["compressor"].get_stats(file_id) for file_id in scoped_file_ids]
     return {
         "total_files": len(scoped_file_ids),
         "total_documents": len(scoped_file_ids),
-        "total_nodes": sum(stats["total_nodes"] for stats in file_stats),
+        "total_nodes": sum(
+            extract_file_id_from_node(node_id) == file_id
+            for file_id in scoped_file_ids
+            for node_id in context["compressor"].graphs[file_id].nodes()
+        ),
         "files": [display_file_id(file_id) for file_id in scoped_file_ids],
     }
 
@@ -289,9 +310,9 @@ def _generate_skeleton_with_optional_filters(
         kwargs["anchor_node_ids"] = anchor_node_ids
 
     try:
-        params = inspect.signature(compressor._generate_skeleton).parameters
+        params = set(inspect.signature(compressor._generate_skeleton).parameters)
     except (TypeError, ValueError):
-        params = {}
+        params = set()
 
     if exclude_node_ids and "exclude_node_ids" in params:
         kwargs["exclude_node_ids"] = exclude_node_ids
@@ -299,9 +320,9 @@ def _generate_skeleton_with_optional_filters(
     return compressor._generate_skeleton(file_id, **kwargs)
 
 
-def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str]:
+def _flatten_output_fields(schema: dict[str, Any], prefix: str = "") -> list[str]:
     """Return the keys of a nested response as paths such as ``results[].node_id``."""
-    fields: List[str] = []
+    fields: list[str] = []
     for key, value in schema.items():
         full_key = f"{prefix}.{key}" if prefix else key
         if isinstance(value, dict):
@@ -317,7 +338,7 @@ def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str
     return fields
 
 
-SEARCH_SEMANTIC_RESPONSE_TEMPLATE: Dict[str, Any] = {
+SEARCH_SEMANTIC_RESPONSE_TEMPLATE: dict[str, Any] = {
     "query": "",
     "file_id": "",
     "evidence_aware": False,
@@ -350,12 +371,12 @@ SEARCH_SEMANTIC_RESPONSE_TEMPLATE: Dict[str, Any] = {
 }
 
 
-def get_search_semantic_output_fields() -> List[str]:
+def get_search_semantic_output_fields() -> list[str]:
     """Return the field paths of the search_semantic response for the help tool."""
     return _flatten_output_fields(SEARCH_SEMANTIC_RESPONSE_TEMPLATE)
 
 
-READ_SKELETON_RESPONSE_TEMPLATE: Dict[str, Any] = {
+READ_SKELETON_RESPONSE_TEMPLATE: dict[str, Any] = {
     "file_id": "",
     "total_nodes": 0,
     "total_tokens": 0,
@@ -406,7 +427,7 @@ READ_SKELETON_RESPONSE_TEMPLATE: Dict[str, Any] = {
 }
 
 
-def get_read_skeleton_output_fields() -> List[str]:
+def get_read_skeleton_output_fields() -> list[str]:
     """Return the field paths of the read_skeleton response for the help tool."""
     return _flatten_output_fields(READ_SKELETON_RESPONSE_TEMPLATE)
 
@@ -416,7 +437,7 @@ def get_read_skeleton_output_fields() -> List[str]:
 _SMALL_INPUT_TOKEN_THRESHOLD = 1000
 
 
-INGEST_CONTEXT_RESPONSE_TEMPLATE: Dict[str, Any] = {
+INGEST_CONTEXT_RESPONSE_TEMPLATE: dict[str, Any] = {
     "status": "success",
     "file_id": "",
     "total_nodes": 0,
@@ -442,12 +463,12 @@ INGEST_CONTEXT_RESPONSE_TEMPLATE: Dict[str, Any] = {
 }
 
 
-def get_ingest_context_output_fields() -> List[str]:
+def get_ingest_context_output_fields() -> list[str]:
     """Return the field paths of the ingest_context response for the help tool."""
     return _flatten_output_fields(INGEST_CONTEXT_RESPONSE_TEMPLATE)
 
 
-RECOMMEND_FIDELITY_RESPONSE_TEMPLATE: Dict[str, Any] = {
+RECOMMEND_FIDELITY_RESPONSE_TEMPLATE: dict[str, Any] = {
     "recommended_level": "",
     "confidence": 0.0,
     "reasoning": "",
@@ -457,7 +478,7 @@ RECOMMEND_FIDELITY_RESPONSE_TEMPLATE: Dict[str, Any] = {
 }
 
 
-def get_recommend_fidelity_output_fields() -> List[str]:
+def get_recommend_fidelity_output_fields() -> list[str]:
     """Return the field paths of the recommend_fidelity response for the help tool."""
     return _flatten_output_fields(RECOMMEND_FIDELITY_RESPONSE_TEMPLATE)
 
@@ -466,7 +487,7 @@ def validate_file_id(
     file_id: str,
     context: HandlerContext,
     must_exist: bool = True,
-    args: Dict[str, Any] | None = None,
+    args: dict[str, Any] | None = None,
 ) -> None:
     """Check that file_id is set and names a document in the scope of the caller.
 
@@ -510,9 +531,9 @@ def validate_file_id(
 
 
 def validate_node_ids(
-    node_ids: List[str],
+    node_ids: list[str],
     context: HandlerContext,
-    args: Dict[str, Any] | None = None,
+    args: dict[str, Any] | None = None,
 ) -> None:
     """Check that all node IDs exist in the scope of the caller.
 
@@ -555,7 +576,7 @@ def validate_node_ids(
         raise SmartError.node_id_not_found(invalid_nodes[0], valid_nodes, display_file_id(file_id))
 
 
-def validate_token_count(available_tokens: int, max_tokens: int = None) -> None:
+def validate_token_count(available_tokens: int, max_tokens: int | None = None) -> None:
     """Raise ValueError if ``available_tokens`` is not positive or exceeds ``max_tokens``."""
     if available_tokens < 0:
         raise ValueError(f"available_tokens must be non-negative, got {available_tokens}")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Iterable
+from collections.abc import Iterable
 
 DEFAULT_CORE_PINNED_TOOLS: frozenset[str] = frozenset(
     {

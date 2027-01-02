@@ -15,7 +15,8 @@ score between 0 and 1.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, List, Protocol, Sequence, Tuple
+from typing import Protocol
+from collections.abc import Callable, Sequence
 
 from .semantic_compressor import FidelityLevel, SemanticCompressor
 
@@ -26,7 +27,7 @@ class GradeResult:
 
     passed: bool
     score: float
-    missing: List[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
 
 
 # --- Graders ---
@@ -62,8 +63,8 @@ def grade_source_order(compressed_text: str, order_markers: Sequence[str]) -> Gr
     """Check that the markers appear in the given order. A missing marker fails the check."""
     if not order_markers:
         return GradeResult(passed=True, score=1.0, missing=[])
-    positions: List[int] = []
-    missing: List[str] = []
+    positions: list[int] = []
+    missing: list[str] = []
     for marker in order_markers:
         idx = compressed_text.find(marker)
         if idx == -1:
@@ -103,8 +104,8 @@ class UtilityFixtureLike(Protocol):
     fixture_id: str
     doc_type: str
     source_text: str
-    answer_spans: List[str]
-    load_bearing_tokens: List[str]
+    answer_spans: list[str]
+    load_bearing_tokens: list[str]
 
 
 @dataclass(frozen=True)
@@ -125,14 +126,14 @@ class CorpusFixtureReport:
 class CorpusReport:
     """Result for all fixtures."""
 
-    fixture_reports: Tuple[CorpusFixtureReport, ...]
+    fixture_reports: tuple[CorpusFixtureReport, ...]
 
     @property
     def all_passed(self) -> bool:
         return all(report.passed for report in self.fixture_reports)
 
     @property
-    def failed_fixture_ids(self) -> Tuple[str, ...]:
+    def failed_fixture_ids(self) -> tuple[str, ...]:
         return tuple(report.fixture_id for report in self.fixture_reports if not report.passed)
 
 
@@ -146,7 +147,7 @@ def evaluate_compressor(
         compressor: Function that returns the compressed form of a text
         fixtures: Fixtures with the expected answers and tokens
     """
-    reports: List[CorpusFixtureReport] = []
+    reports: list[CorpusFixtureReport] = []
     for fixture in fixtures:
         compressed = compressor(fixture.source_text)
         reports.append(

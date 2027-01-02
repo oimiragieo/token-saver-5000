@@ -102,7 +102,7 @@ async def test_circuit_breaker_opens_after_threshold():
         call_count += 1
         raise RuntimeError("Service unavailable")
 
-    for i in range(3):
+    for _i in range(3):
         with pytest.raises(RuntimeError):
             await breaker.call(failing_operation)
 

@@ -7,6 +7,9 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from .account_registry import AccountObjects
+from .constants import MAX_MULTIMODAL_DOCUMENTS
+from .identity_scope import display_file_id
 from .media_metadata import inspect_media_path, summarize_payload_bytes
 from .multimodal_compressor import MultiModalCompressor
 
@@ -32,13 +35,14 @@ class MultimodalProjectRecord:
 
 
 class MultimodalIngestionService:
-    """Shared store of multimodal documents, which are kept only while the process runs.
+    """Store of multimodal documents, which are kept only while the process runs.
 
     The image model is not loaded, so images themselves cannot be found. Their captions and OCR
-    texts are stored as text.
+    texts are stored as text. When the store is full, the document with the oldest ingestion is
+    removed.
     """
 
-    _instance: "MultimodalIngestionService | None" = None
+    _instances: AccountObjects[MultimodalIngestionService]
 
     def __init__(self):
         self._lock = RLock()
@@ -48,14 +52,13 @@ class MultimodalIngestionService:
         self._projects: dict[str, MultimodalProjectRecord] = {}
 
     @classmethod
-    def get_service(cls) -> "MultimodalIngestionService":
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+    def get_service(cls) -> MultimodalIngestionService:
+        """Return the store of the current account."""
+        return cls._instances.get()
 
     @classmethod
     def reset_singleton(cls) -> None:
-        cls._instance = None
+        cls._instances.clear()
 
     def ingest(
         self, doc_id: str, content_items: list[dict[str, Any]], manifest: list[dict[str, Any]]
@@ -69,7 +72,12 @@ class MultimodalIngestionService:
                 manifest=manifest,
                 stats=stats,
             )
+            self._projects.pop(doc_id, None)
             self._projects[doc_id] = record
+            while len(self._projects) > MAX_MULTIMODAL_DOCUMENTS:
+                oldest = next(iter(self._projects))
+                del self._projects[oldest]
+                self._compressor.remove_project(oldest)
             return record.to_dict()
 
     def search(
@@ -83,7 +91,7 @@ class MultimodalIngestionService:
     ) -> dict[str, Any]:
         with self._lock:
             if doc_id not in self._projects:
-                raise ValueError(f"Multimodal project '{doc_id}' not found")
+                raise ValueError(f"Multimodal project '{display_file_id(doc_id)}' not found")
 
             results = self._compressor.search_cross_modal(
                 query,
@@ -117,8 +125,11 @@ class MultimodalIngestionService:
     def get_project(self, doc_id: str) -> dict[str, Any]:
         with self._lock:
             if doc_id not in self._projects:
-                raise ValueError(f"Multimodal project '{doc_id}' not found")
+                raise ValueError(f"Multimodal project '{display_file_id(doc_id)}' not found")
             return self._projects[doc_id].to_dict()
+
+
+MultimodalIngestionService._instances = AccountObjects(MultimodalIngestionService)
 
 
 def build_multimodal_request(

@@ -14,7 +14,8 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 from .atomic_io import read_json, write_json
 from .redaction import redact_secrets
@@ -75,7 +76,7 @@ def _redact_value(value: Any, redactor: Callable[[str], str]) -> tuple[Any, bool
         redacted = redactor(value)
         return redacted, redacted != value
     if isinstance(value, dict):
-        out_dict: Dict[Any, Any] = {}
+        out_dict: dict[Any, Any] = {}
         changed = False
         for k, v in value.items():
             rk, ck = _redact_value(k, redactor)
@@ -88,7 +89,7 @@ def _redact_value(value: Any, redactor: Callable[[str], str]) -> tuple[Any, bool
             changed = changed or ck or cv
         return out_dict, changed
     if isinstance(value, list):
-        out_list: List[Any] = []
+        out_list: list[Any] = []
         changed = False
         for item in value:
             ri, ci = _redact_value(item, redactor)
@@ -96,7 +97,7 @@ def _redact_value(value: Any, redactor: Callable[[str], str]) -> tuple[Any, bool
             changed = changed or ci
         return out_list, changed
     if isinstance(value, tuple):
-        out_items: List[Any] = []
+        out_items: list[Any] = []
         changed = False
         for item in value:
             ri, ci = _redact_value(item, redactor)
@@ -117,7 +118,7 @@ class TeeEntry:
     source: str  # Component that saved the entry, such as "cli_optimizer"
     command_hint: str = ""
     timestamp: float = field(default_factory=time.time)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     estimated_tokens: int = 0
     visible: bool = True
     workspace_id: str = "default"
@@ -132,7 +133,7 @@ class TeeEntry:
     def size_bytes(self) -> int:
         return len(self.original_text.encode("utf-8"))
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "entry_id": self.entry_id,
             "compression_pct": round(self.compression_pct, 1),
@@ -173,8 +174,8 @@ class TeeStore:
         compression_threshold: float = DEFAULT_COMPRESSION_THRESHOLD,
         max_entries: int = DEFAULT_MAX_ENTRIES,
         max_size_mb: float = DEFAULT_MAX_SIZE_MB,
-        persist_dir: Optional[str] = None,
-        redactor: Optional[Callable[[str], str]] = None,
+        persist_dir: str | None = None,
+        redactor: Callable[[str], str] | None = None,
     ):
         """Create a store.
 
@@ -193,7 +194,7 @@ class TeeStore:
         self.persist_dir = persist_dir
         self._redactor = redactor or redact_secrets
 
-        self._entries: Dict[str, TeeEntry] = {}  # Oldest first.
+        self._entries: dict[str, TeeEntry] = {}  # Oldest first.
 
         if persist_dir:
             Path(persist_dir).mkdir(parents=True, exist_ok=True)
@@ -225,11 +226,11 @@ class TeeStore:
         compression_pct: float,
         source: str,
         command_hint: str = "",
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
         workspace_id: str = "default",
         session_id: str = "default",
         visible: bool = True,
-    ) -> Optional[str]:
+    ) -> str | None:
         """Save an original and return its ID, or return None if ``should_tee`` is False."""
         if not self.should_tee(compression_pct):
             return None
@@ -267,8 +268,8 @@ class TeeStore:
     @staticmethod
     def _entry_matches_scope(
         entry: TeeEntry,
-        workspace_id: Optional[str],
-        session_id: Optional[str],
+        workspace_id: str | None,
+        session_id: str | None,
     ) -> bool:
         ws_ok = (
             entry.workspace_id in _LEGACY_SCOPES
@@ -285,8 +286,8 @@ class TeeStore:
     @staticmethod
     def _check_scope(
         entry: TeeEntry,
-        workspace_id: Optional[str],
-        session_id: Optional[str],
+        workspace_id: str | None,
+        session_id: str | None,
     ) -> None:
         """Raise PermissionError if the entry belongs to another workspace or session."""
         if workspace_id is None:
@@ -321,9 +322,9 @@ class TeeStore:
     def get(
         self,
         entry_id: str,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> Optional[TeeEntry]:
+        workspace_id: str | None = None,
+        session_id: str | None = None,
+    ) -> TeeEntry | None:
         """Return an entry, or None if it does not exist.
 
         Raises:
@@ -340,9 +341,9 @@ class TeeStore:
     def get_original(
         self,
         entry_id: str,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> Optional[str]:
+        workspace_id: str | None = None,
+        session_id: str | None = None,
+    ) -> str | None:
         """Return the original text of an entry, or None. The errors are those of ``get``."""
         entry = self.get(entry_id, workspace_id=workspace_id, session_id=session_id)
         return entry.original_text if entry else None
@@ -376,16 +377,16 @@ class TeeStore:
     def list_entries(
         self,
         limit: int = 20,
-        source: Optional[str] = None,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        source: str | None = None,
+        workspace_id: str | None = None,
+        session_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Return the entries of a workspace and session without their texts, newest first.
 
         Without an ID, only entries that were saved without one are returned.
         """
         self._sync()
-        entries: List[Dict[str, Any]] = []
+        entries: list[dict[str, Any]] = []
         for entry in reversed(self._entries.values()):
             if not self._entry_matches_scope(entry, workspace_id, session_id):
                 continue
@@ -399,8 +400,8 @@ class TeeStore:
     def delete(
         self,
         entry_id: str,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
+        workspace_id: str | None = None,
+        session_id: str | None = None,
     ) -> bool:
         """Delete an entry and return whether it existed. The errors are those of ``get``."""
         if self.get(entry_id, workspace_id=workspace_id, session_id=session_id) is None:
@@ -410,8 +411,8 @@ class TeeStore:
 
     def clear(
         self,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
+        workspace_id: str | None = None,
+        session_id: str | None = None,
     ) -> int:
         """Delete all entries of a workspace and session and return their number."""
         self._sync()
@@ -434,9 +435,9 @@ class TeeStore:
 
     def stats(
         self,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        workspace_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         """Return the limits of the store and the statistics of a workspace and session."""
         self._sync()
         scoped_entries = [
@@ -457,9 +458,9 @@ class TeeStore:
 
     def get_stats(
         self,
-        workspace_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        workspace_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         """Return the same result as ``stats``."""
         return self.stats(workspace_id=workspace_id, session_id=session_id)
 
@@ -522,7 +523,7 @@ class TeeStore:
         }
         write_json(path, data, ensure_ascii=False)
 
-    def _load_entry(self, entry_id: str) -> Optional[TeeEntry]:
+    def _load_entry(self, entry_id: str) -> TeeEntry | None:
         """Return the entry from its file, or None if the file is missing or not valid."""
         if not self.persist_dir:
             return None
@@ -548,19 +549,15 @@ class TeeStore:
 
 
 def get_default_tee_dir() -> str:
-    """Return the directory of the files. Each account of the HTTP server has its own."""
-    from .account_registry import account_digest, registry_account
+    """Return the directory of the files. Each account, user and agent has its own."""
+    from .account_registry import owner_scope, scope_directory
     from .data_dir import data_path
 
-    base = str(data_path("tee"))
-    owner = registry_account.get()
-    if owner is None:
-        return base
-    return os.path.join(base, "accounts", account_digest(owner))
+    return str(scope_directory(data_path("tee"), owner_scope()))
 
 
 def create_tee_store(
-    mode: Optional[str] = None,
+    mode: str | None = None,
     persist: bool = True,
 ) -> TeeStore:
     """Create a store with the settings of the ``TEE_*`` environment variables.

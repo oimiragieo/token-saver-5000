@@ -16,7 +16,7 @@ import importlib
 import sys
 import traceback
 from pathlib import Path
-from typing import Callable, List, Tuple
+from collections.abc import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -64,7 +64,7 @@ def check_python_version() -> bool:
     return MIN_PYTHON <= version <= MAX_PYTHON
 
 
-def _can_import(name: str) -> Tuple[bool, str]:
+def _can_import(name: str) -> tuple[bool, str]:
     """Import ``name`` and return the first line of the error if that fails."""
     try:
         importlib.import_module(name)
@@ -132,7 +132,7 @@ def check_compression() -> bool:
     return "heartbeat" in content
 
 
-CHECKS: List[Tuple[str, Callable[[], bool]]] = [
+CHECKS: list[tuple[str, Callable[[], bool]]] = [
     ("Python version", check_python_version),
     ("Packages", check_packages),
     ("Module imports", check_modules),

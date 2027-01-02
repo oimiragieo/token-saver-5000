@@ -5,15 +5,14 @@ not the attention of a language model.
 """
 
 import math
-from typing import Dict, List
 
 import numpy as np
 
 
 def score_nodes_by_relevance(
-    node_embeddings: Dict[str, np.ndarray],
+    node_embeddings: dict[str, np.ndarray],
     query_embedding: np.ndarray,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Return the cosine similarity of each node to the query, by node ID.
 
     The scores are between 0 and 1. A negative similarity and a zero vector give 0.
@@ -38,10 +37,10 @@ def score_nodes_by_relevance(
 
 
 def prune_by_relevance(
-    node_embeddings: Dict[str, np.ndarray],
+    node_embeddings: dict[str, np.ndarray],
     query_embedding: np.ndarray,
     keep_ratio: float = 0.5,
-) -> List[str]:
+) -> list[str]:
     """Return the IDs of the nodes that are most similar to the query, best first.
 
     Args:

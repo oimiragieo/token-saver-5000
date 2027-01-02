@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 import pytest
@@ -37,7 +37,7 @@ def fake_embedder():
 
 
 def _make_compressor_with_chunks(
-    chunks: Dict[str, Dict[str, Any]],
+    chunks: dict[str, dict[str, Any]],
     embedder: _FakeEmbedder,
 ) -> Any:
     """Return a SemanticCompressor that uses the fake embedder.
@@ -296,7 +296,9 @@ class TestIdfScope:
         scores_full_doc_a = scores_full[:2]
 
         # They must differ because N is 2 in one case and 4 in the other.
-        any_differ = any(abs(a - b) > 1e-9 for a, b in zip(scores_doc_a_only, scores_full_doc_a))
+        any_differ = any(
+            abs(a - b) > 1e-9 for a, b in zip(scores_doc_a_only, scores_full_doc_a, strict=True)
+        )
         assert any_differ, (
             "BM25 IDF scores must differ when corpus size changes "
             "(N=2 vs N=4). If identical, IDF is not corpus-aware."
@@ -379,7 +381,7 @@ class TestSearchSemanticWithScoresPathDispatch:
         try:
             results = compressor.search_semantic_with_scores("python async", top_k=2)
             assert len(results) == 2
-            for nid, score in results:
+            for _nid, score in results:
                 assert isinstance(score, float)
         finally:
             restore_search_ranking(orig)

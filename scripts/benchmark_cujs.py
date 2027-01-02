@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.benchmark_cuj_fixtures import (  # noqa: E402
+from scripts.benchmark_cuj_fixtures import (
     GIT_DIFF_FIXTURE,
     NPM_INSTALL_FIXTURE,
     PYTEST_FIXTURE,
@@ -1345,7 +1345,7 @@ def run_all_cujs(verbose: bool = False, journey_filter: int | None = None) -> CU
 _ROW_FMT = "{:<3}  {:<36}  {:>12}  {:>13}  {:>7}  {:>6}"
 _SEPARATOR = (
     "-" * 3 + "  " + "-" * 36 + "  " + "-" * 12 + "  " + "-" * 13 + "  " + "-" * 7 + "  " + "-" * 6
-)  # noqa: E501
+)
 
 
 def _print_table(baseline: CUJBaseline) -> None:

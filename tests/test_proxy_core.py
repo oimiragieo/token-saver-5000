@@ -138,13 +138,13 @@ class TestResponseInterceptor:
     def test_intercept_tool_descriptions_preserves_names(self) -> None:
         interceptor = ResponseInterceptor()
         result = interceptor.intercept_tool_descriptions(SAMPLE_TOOLS)
-        for original, processed in zip(SAMPLE_TOOLS, result):
+        for original, processed in zip(SAMPLE_TOOLS, result, strict=True):
             assert processed["name"] == original["name"]
 
     def test_intercept_tool_descriptions_preserves_input_schema(self) -> None:
         interceptor = ResponseInterceptor()
         result = interceptor.intercept_tool_descriptions(SAMPLE_TOOLS)
-        for original, processed in zip(SAMPLE_TOOLS, result):
+        for original, processed in zip(SAMPLE_TOOLS, result, strict=True):
             assert processed.get("inputSchema") == original.get("inputSchema")
 
     def test_intercept_tool_descriptions_short_passthrough(self) -> None:

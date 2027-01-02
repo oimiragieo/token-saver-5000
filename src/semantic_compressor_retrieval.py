@@ -2,13 +2,15 @@
 
 import math
 import re
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Literal
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
 from .bm25_utils import bm25_scores as _bm25_score_texts
 from . import constants
 from .constants import _RRF_K, get_evidence_similarity_threshold
+from .identity_scope import display_file_id
 from .node_identity import extract_file_id_from_node
 from .reranker_gate import RerankConfig, rerank_candidates
 from .similarity import cosine_similarity
@@ -38,9 +40,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def read_skeleton(
         self,
         file_id: str,
-        query: Optional[str] = None,
+        query: str | None = None,
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
-        skeleton_ratio: Optional[float] = None,
+        skeleton_ratio: float | None = None,
     ) -> str:
         """Return the skeleton of a document.
 
@@ -63,11 +65,11 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def retrieve_evidence(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
-        min_similarity: Optional[float] = None,
+        min_similarity: float | None = None,
         expansion_factor: int = 2,
-        file_filter: Optional[Callable[[str], bool]] = None,
+        file_filter: Callable[[str], bool] | None = None,
     ) -> EvidenceResult:
         """Retrieve the nodes that match a query and report whether they are sufficient.
 
@@ -129,7 +131,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             score_type=final_score_type,
         )
 
-    def _score_dense_block(self, q_arr: np.ndarray, block: Sequence[SemanticNode]) -> List[float]:
+    def _score_dense_block(self, q_arr: np.ndarray, block: Sequence[SemanticNode]) -> list[float]:
         """Score at most 256 nodes of one dtype. Nodes with non-finite values score NaN."""
         block_raw = np.asarray([node.embedding for node in block])
         if block_raw.ndim != 2 or block_raw.shape[1] != q_arr.shape[1]:
@@ -143,13 +145,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         sims_out = [float("nan")] * len(block)
         if np.any(finite_mask):
             finite_sims = cosine_similarity(q_arr, block_raw[finite_mask])[0]
-            for idx, sim in zip(np.flatnonzero(finite_mask), finite_sims):
+            for idx, sim in zip(np.flatnonzero(finite_mask), finite_sims, strict=True):
                 sims_out[int(idx)] = float(sim)
         return sims_out
 
     def _batched_dense_cosine(
         self, query_embedding: Any, nodes: Sequence[SemanticNode]
-    ) -> List[float]:
+    ) -> list[float]:
         """Return the cosine similarity of each node with the query.
 
         The nodes are compared in blocks of at most 256. The value is NaN for a vector with NaN or
@@ -165,7 +167,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         )
         if not np.isfinite(q_check).all():
             return [float("nan")] * len(nodes)
-        scores: List[float] = []
+        scores: list[float] = []
         for start in range(0, len(nodes), block_size):
             block = nodes[start : start + block_size]
             try:
@@ -183,12 +185,15 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                         ]
                         block_scores = [0.0] * len(block)
                         for idx, sim in zip(
-                            f32_idx, self._score_dense_block(q_arr, [block[i] for i in f32_idx])
+                            f32_idx,
+                            self._score_dense_block(q_arr, [block[i] for i in f32_idx]),
+                            strict=True,
                         ):
                             block_scores[idx] = sim
                         for idx, sim in zip(
                             other_idx,
                             self._score_dense_block(q_arr, [block[i] for i in other_idx]),
+                            strict=True,
                         ):
                             block_scores[idx] = sim
                         scores.extend(block_scores)
@@ -216,8 +221,8 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def _max_dense_cosine(
         self,
         query: str,
-        file_id: Optional[str] = None,
-        file_filter: Optional[Callable[[str], bool]] = None,
+        file_id: str | None = None,
+        file_filter: Callable[[str], bool] | None = None,
     ) -> float:
         """Return the highest cosine similarity between ``query`` and the candidate nodes.
 
@@ -250,7 +255,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         file_id: str,
         query: str,
         top_k: int = 5,
-        min_similarity: Optional[float] = None,
+        min_similarity: float | None = None,
     ) -> str:
         """Return a skeleton whose anchors include the evidence, below the status of the evidence."""
         evidence = self.retrieve_evidence(
@@ -278,7 +283,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         return "\n".join(lines)
 
     def modulate_region(
-        self, node_ids: List[str], fidelity_level: FidelityLevel = FidelityLevel.RAW
+        self, node_ids: list[str], fidelity_level: FidelityLevel = FidelityLevel.RAW
     ) -> str:
         """Return the content of nodes at the requested level of detail.
 
@@ -362,8 +367,8 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def _bm25_scores_for_nodes(
         self,
         query: str,
-        candidate_nodes: List[Tuple[str, "SemanticNode"]],
-    ) -> List[Tuple[str, float]]:
+        candidate_nodes: list[tuple[str, "SemanticNode"]],
+    ) -> list[tuple[str, float]]:
         """Return the BM25 scores of the candidate nodes, highest first.
 
         The candidates must be the same as for the dense ranking. Other documents would
@@ -386,18 +391,20 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         raw_scores = _bm25_score_texts(query, texts)
 
         scored = [
-            (node_id, float(score)) for node_id, score in zip(node_ids, raw_scores) if score > 0.0
+            (node_id, float(score))
+            for node_id, score in zip(node_ids, raw_scores, strict=True)
+            if score > 0.0
         ]
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored
 
     @staticmethod
     def _rrf_fuse(
-        dense_ranked: List[Tuple[str, float]],
-        bm25_ranked: List[Tuple[str, float]],
+        dense_ranked: list[tuple[str, float]],
+        bm25_ranked: list[tuple[str, float]],
         k: int = _RRF_K,
         top_k: int = 5,
-    ) -> List[Tuple[str, float]]:
+    ) -> list[tuple[str, float]]:
         """Combine two rankings with reciprocal rank fusion (Cormack et al., SIGIR 2009).
 
         RRF(d) = Σ_r  1 / (k + rank_r(d))
@@ -414,7 +421,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         Returns:
             (node_id, rrf_score) sorted descending. An RRF score is not a cosine similarity.
         """
-        rrf_scores: Dict[str, float] = {}
+        rrf_scores: dict[str, float] = {}
         for rank, (node_id, _) in enumerate(dense_ranked, start=1):
             rrf_scores[node_id] = rrf_scores.get(node_id, 0.0) + 1.0 / (k + rank)
         for rank, (node_id, _) in enumerate(bm25_ranked, start=1):
@@ -424,13 +431,13 @@ class SemanticCompressorRetrievalMixin(CompressorState):
 
     def _candidate_nodes(
         self,
-        file_id: Optional[str] = None,
-        file_filter: Optional[Callable[[str], bool]] = None,
-    ) -> List[Tuple[str, SemanticNode]]:
+        file_id: str | None = None,
+        file_filter: Callable[[str], bool] | None = None,
+    ) -> list[tuple[str, SemanticNode]]:
         """Return the nodes a query is ranked against, with vectors of the active model."""
         self.refresh_vectors(file_id, file_filter)
-        allowed: Dict[str, bool] = {}
-        candidates: List[Tuple[str, SemanticNode]] = []
+        allowed: dict[str, bool] = {}
+        candidates: list[tuple[str, SemanticNode]] = []
         # Copy first: an ingest or a deletion may run on another thread.
         for node_id, node in list(self.chunks.items()):
             owner = extract_file_id_from_node(node_id)
@@ -445,10 +452,10 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def search_semantic_with_scores_typed(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
-        file_filter: Optional[Callable[[str], bool]] = None,
-    ) -> Tuple[List[Tuple[str, float]], str]:
+        file_filter: Callable[[str], bool] | None = None,
+    ) -> tuple[list[tuple[str, float]], str]:
         """Rank nodes for a query and report which kind of score was used.
 
         ``GOTCONTEXT_SEARCH_RANKING`` selects the method:
@@ -472,8 +479,10 @@ class SemanticCompressorRetrievalMixin(CompressorState):
 
         query_embedding = self.model.encode([query])[0]
         sims = self._batched_dense_cosine(query_embedding, [node for _, node in candidate_nodes])
-        dense_ranked: List[Tuple[str, float]] = [
-            (node_id, sim) for (node_id, _), sim in zip(candidate_nodes, sims) if math.isfinite(sim)
+        dense_ranked: list[tuple[str, float]] = [
+            (node_id, sim)
+            for (node_id, _), sim in zip(candidate_nodes, sims, strict=True)
+            if math.isfinite(sim)
         ]
         dense_ranked.sort(key=lambda x: x[1], reverse=True)
 
@@ -509,7 +518,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             self._rerank_scorer = scorer
         return scorer
 
-    def _rerank_pool(self, query: str, ranked: List[Tuple[str, float]]) -> List[Tuple[str, float]]:
+    def _rerank_pool(self, query: str, ranked: list[tuple[str, float]]) -> list[tuple[str, float]]:
         """Reorder the retrieved candidates with the cross-encoder.
 
         If the model cannot be loaded or scoring fails, the retrieval order is kept.
@@ -533,10 +542,10 @@ class SemanticCompressorRetrievalMixin(CompressorState):
     def search_semantic_with_scores(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
-        file_filter: Optional[Callable[[str], bool]] = None,
-    ) -> List[Tuple[str, float]]:
+        file_filter: Callable[[str], bool] | None = None,
+    ) -> list[tuple[str, float]]:
         """Rank nodes for a query, like ``search_semantic_with_scores_typed`` without the label.
 
         Args:
@@ -554,9 +563,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         )
         return ranked
 
-    def search_semantic(
-        self, query: str, file_id: Optional[str] = None, top_k: int = 5
-    ) -> List[str]:
+    def search_semantic(self, query: str, file_id: str | None = None, top_k: int = 5) -> list[str]:
         """Return the nodes that match a query, without scores.
 
         Args:
@@ -570,7 +577,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         results = self.search_semantic_with_scores(query, file_id, top_k)
         return [node_id for node_id, _ in results]
 
-    def _baseline_skeleton_metrics(self, file_id: str, total_tokens: int) -> Tuple[int, float]:
+    def _baseline_skeleton_metrics(self, file_id: str, total_tokens: int) -> tuple[int, float]:
         """Return (skeleton_tokens, compression_ratio) without generating a skeleton.
 
         The values come from the statistics of the ingest, from the cached baseline skeleton,
@@ -627,14 +634,14 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         )
         return skeleton_tokens
 
-    def get_stats(self, file_id: Optional[str] = None) -> Dict:
+    def get_stats(self, file_id: str | None = None) -> dict:
         """Return statistics about one document or about all documents.
 
         The call is read-only and does not generate a skeleton.
         """
         if file_id:
             if file_id not in self.graphs:
-                raise ValueError(f"File {file_id} not found")
+                raise ValueError(f"Document '{display_file_id(file_id)}' not found")
 
             graph = self.graphs[file_id]
             nodes = [nid for nid in graph.nodes() if _node_belongs_to_file(nid, file_id)]
@@ -662,11 +669,11 @@ class SemanticCompressorRetrievalMixin(CompressorState):
                 "files": list(self.graphs.keys()),
             }
 
-    def get_statistics(self, file_id: Optional[str] = None) -> Dict:
+    def get_statistics(self, file_id: str | None = None) -> dict:
         """Return the same result as ``get_stats``."""
         return self.get_stats(file_id)
 
-    async def stream_skeleton(self, file_id: str, query: Optional[str] = None):
+    async def stream_skeleton(self, file_id: str, query: str | None = None):
         """Yield the skeleton text line by line.
 
         This is not an MCP tool, because MCP tools return a single response.
@@ -687,8 +694,8 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         self,
         threshold: float = 0.95,
         timeout_seconds: float = 30.0,
-        file_filter: Optional[Callable[[str], bool]] = None,
-    ) -> List[Dict]:
+        file_filter: Callable[[str], bool] | None = None,
+    ) -> list[dict]:
         """Return the pairs of similar chunks that belong to different documents.
 
         Args:

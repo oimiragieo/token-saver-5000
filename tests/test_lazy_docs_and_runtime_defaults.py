@@ -86,6 +86,7 @@ def test_docs_handlers_cold_import_zero_network_and_fast():
         capture_output=True,
         text=True,
         timeout=15,
+        check=False,
     )
     assert proc.returncode == 0, f"cold-import probe failed: {proc.stderr}"
     payload = json.loads(proc.stdout.strip())

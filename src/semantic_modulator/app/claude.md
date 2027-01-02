@@ -41,23 +41,12 @@ Creation of the handler context and checks of tool arguments.
 |------|------|
 | `class` | `ServerContextService` |
 
-#### `contract_validation.py`
-
-Checks that a dictionary has exactly the keys of its type.
-
-| Kind | Name |
-|------|------|
-| `def` | `contract_key_mismatch_message` |
-| `def` | `validate_contract_keys` |
-
 #### `lifecycle_service.py`
 
 Steps that the server runs when it starts and stops.
 
 | Kind | Name |
 |------|------|
-| `class` | `StartupRequest` |
-| `class` | `ShutdownRequest` |
 | `class` | `ServerLifecycleService` |
 
 #### `mcp_context_surfaces.py`
@@ -81,9 +70,6 @@ Loading of stored documents, and loading and saving of the file sync metadata.
 
 | Kind | Name |
 |------|------|
-| `class` | `LoadPersistedRequest` |
-| `class` | `LoadSyncRequest` |
-| `class` | `SaveSyncRequest` |
 | `class` | `PersistenceOrchestrationService` |
 
 #### `progress_service.py`
@@ -92,7 +78,6 @@ Progress bars as text.
 
 | Kind | Name |
 |------|------|
-| `class` | `ProgressRequest` |
 | `class` | `ProgressRenderService` |
 
 #### `router_binding.py`
@@ -103,8 +88,6 @@ Registration of the tool, prompt and resource handlers with an MCP server.
 |------|------|
 | `def` | `_get_formatter` |
 | `def` | `_format_result` |
-| `class` | `BindRequest` |
-| `def` | `validate_bind_request_map` |
 | `def` | `bind_mcp_handlers` |
 
 #### `runtime_service.py`
@@ -113,7 +96,6 @@ Execution of the MCP server over standard input and output.
 
 | Kind | Name |
 |------|------|
-| `class` | `RunRequest` |
 | `class` | `RuntimeService` |
 
 #### `server_aliases.py`
@@ -136,10 +118,6 @@ Creation of the objects that SemanticModulatorServer uses.
 | `class` | `CoreRuntimeArtifacts` |
 | `class` | `ServiceLayerArtifacts` |
 | `class` | `BuildArtifacts` |
-| `class` | `FactoryValidationResult` |
-| `class` | `DefaultBuildInputs` |
-| `class` | `BuildDefaultRequest` |
-| `class` | `BuildRequest` |
 | `class` | `ServerFactoryService` |
 
 #### `server_service_adapter.py`
@@ -156,7 +134,6 @@ Selection of the tool profile when the server starts.
 
 | Kind | Name |
 |------|------|
-| `class` | `BootstrapRequest` |
 | `class` | `ToolProfileBootstrapService` |
 
 #### `tooling.py`
@@ -165,7 +142,6 @@ Access of the application services to the MCP tools, prompts and resources.
 
 | Kind | Name |
 |------|------|
-| `class` | `ProfileState` |
 | `class` | `MCPToolingGateway` |
 
 ---

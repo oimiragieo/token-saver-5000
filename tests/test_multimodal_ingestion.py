@@ -2,7 +2,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.multimodal_ingestion import build_multimodal_request, estimate_multimodal_payload_bytes
+from src import multimodal_ingestion
+from src.multimodal_ingestion import (
+    MultimodalIngestionService,
+    build_multimodal_request,
+    estimate_multimodal_payload_bytes,
+)
 
 
 def test_build_multimodal_request_normalizes_supported_payloads(tmp_path):
@@ -73,4 +78,29 @@ def test_build_multimodal_request_requires_supported_content():
 
 def test_estimate_multimodal_payload_bytes_counts_binary_and_text():
     total = estimate_multimodal_payload_bytes([{"content": "hello"}, {"content": b"world"}])
-    assert total == len("hello".encode("utf-8")) + len(b"world")
+    assert total == len(b"hello") + len(b"world")
+
+
+def _texts(*contents):
+    return [{"type": "text", "content": content, "metadata": {}} for content in contents]
+
+
+def test_a_new_version_replaces_every_part_of_the_document():
+    service = MultimodalIngestionService()
+    service.ingest("guide", _texts("Install.", "Configure.", "Upgrade."), [])
+    service.ingest("guide", _texts("Install."), [])
+
+    assert list(service._compressor.nodes) == ["guide_n0"]
+
+
+def test_the_store_removes_the_document_that_was_ingested_first(monkeypatch):
+    monkeypatch.setattr(multimodal_ingestion, "MAX_MULTIMODAL_DOCUMENTS", 2)
+    service = MultimodalIngestionService()
+    for doc_id in ("first", "second", "first", "third"):
+        service.ingest(doc_id, _texts(f"Text of the {doc_id} document."), [])
+
+    with pytest.raises(ValueError, match="'second' not found"):
+        service.get_project("second")
+    assert set(service._compressor.nodes) == {"first_n0", "third_n0"}
+    assert set(service._compressor.graphs) == {"first", "third"}
+    assert service.search("first", "document")["total_results"] == 1

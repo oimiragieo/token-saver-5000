@@ -97,7 +97,7 @@ def build_similarity_edges(
         vectors = vectors / np.where(norms == 0, 1.0, norms)
 
     ids = np.asarray(node_ids[:count], dtype=object)
-    edges = []
+    edges: list[tuple[str, str, float]] = []
     for start in range(0, count, block_size):
         scores = vectors[start : start + block_size] @ vectors.T
         for i, row in enumerate(scores, start):

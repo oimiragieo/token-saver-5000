@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 
@@ -12,7 +12,7 @@ def pagerank_numpy(
     alpha: float = 0.85,
     max_iter: int = 100,
     tol: float = 1.0e-6,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Return the PageRank of each node, calculated with a dense matrix.
 
     An undirected edge counts in both directions, as in NetworkX. An edge without a ``weight`` has
@@ -57,7 +57,7 @@ def pagerank_numpy(
     return {nodes[i]: float(x[i]) for i in range(n)}
 
 
-def compute_pagerank(graph: Any, **kwargs: Any) -> Dict[str, float]:
+def compute_pagerank(graph: Any, **kwargs: Any) -> dict[str, float]:
     """Return the PageRank from NetworkX, or from ``pagerank_numpy`` if SciPy is not installed."""
     try:
         import networkx as nx

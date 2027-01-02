@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any
+from src.handlers.bundle_handlers import evidence_store
 from src.identity_scope import compose_scoped_file_id
 from src.node_identity import extract_file_id_from_node
 
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _scoped_doc_id(args: Dict[str, Any]) -> str:
+def _scoped_doc_id(args: dict[str, Any]) -> str:
     return compose_scoped_file_id(
         args["doc_id"],
         workspace_id=args.get("workspace_id"),
@@ -47,7 +48,7 @@ def _get_multimodal_compressor(use_clip: bool = False, use_codebert: bool = Fals
     return MultiModalCompressor(use_clip_for_images=use_clip, use_codebert_for_code=use_codebert)
 
 
-def _get_scar_compressor(context: "HandlerContext", compressed_dim: Optional[int] = None):
+def _get_scar_compressor(context: HandlerContext, compressed_dim: int | None = None):
     """Return a SCAREnhancedCompressor with random weights, because no trained model is available.
 
     Raises:
@@ -61,7 +62,7 @@ def _get_scar_compressor(context: "HandlerContext", compressed_dim: Optional[int
     )
 
 
-async def handle_toon_encode(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_toon_encode(context: HandlerContext, args: dict[str, Any]) -> str:
     """Write an object or a list of objects as a compact table.
 
     The savings compare the table with JSON without spaces, because that is the shortest JSON
@@ -106,7 +107,7 @@ async def handle_toon_encode(context: "HandlerContext", args: Dict[str, Any]) ->
     )
 
 
-async def handle_toon_decode(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_toon_decode(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the objects in the output of toon_encode."""
     toon_input = args.get("toon_input")
     if not toon_input:
@@ -119,7 +120,7 @@ async def handle_toon_decode(context: "HandlerContext", args: Dict[str, Any]) ->
     return json.dumps({"data": rows, "experimental": True})
 
 
-async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_scar_compress(context: HandlerContext, args: dict[str, Any]) -> str:
     """Reduce the dimension of a document's embeddings with SCAR.
 
     The model has random weights, so the result carries no meaning until the model is trained.
@@ -209,7 +210,7 @@ async def handle_scar_compress(context: "HandlerContext", args: Dict[str, Any]) 
         return json.dumps({"error": f"SCAR compression failed: {str(e)}", "experimental": True})
 
 
-async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_scar_get_stats(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return whether SCAR can run and the state of its model.
 
     Args:
@@ -218,7 +219,7 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
     """
     try:
         pytorch_available = False
-        pytorch_version = None
+        pytorch_version: str | None = None
         try:
             import torch
 
@@ -227,7 +228,7 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
         except ImportError:
             pass
 
-        stats = {
+        stats: dict[str, Any] = {
             "pytorch_available": pytorch_available,
             "pytorch_version": pytorch_version,
             "model_trained": False,
@@ -252,7 +253,7 @@ async def handle_scar_get_stats(context: "HandlerContext", args: Dict[str, Any])
         return json.dumps({"error": f"Failed to get SCAR stats: {str(e)}", "experimental": True})
 
 
-async def handle_multimodal_ingest(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_multimodal_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     """Ingest text and code into one document.
 
     Args:
@@ -342,21 +343,14 @@ def _get_reward_calculator():
     return CompressionRewardCalculator()
 
 
-def _get_evidence_store():
-    """Return the shared EvidenceStore."""
-    from src.evidence_bundle import get_evidence_store
-
-    return get_evidence_store()
-
-
-def _get_experience_synthesizer(seed: int = None):
+def _get_experience_synthesizer(seed: int | None = None):
     """Return an ExperienceSynthesizer."""
     from src.experience_synthesis import ExperienceSynthesizer
 
     return ExperienceSynthesizer(seed=seed)
 
 
-async def handle_verify_compression(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_verify_compression(context: HandlerContext, args: dict[str, Any]) -> str:
     """Check the input and the output of a compression against a set of contracts.
 
     Args:
@@ -410,7 +404,7 @@ async def handle_verify_compression(context: "HandlerContext", args: Dict[str, A
         return json.dumps({"error": f"Verification failed: {str(e)}", "experimental": True})
 
 
-async def handle_calculate_reward(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_calculate_reward(context: HandlerContext, args: dict[str, Any]) -> str:
     """Calculate the quality score of a compression from five components.
 
     Args:
@@ -459,18 +453,18 @@ async def handle_calculate_reward(context: "HandlerContext", args: Dict[str, Any
         return json.dumps({"error": f"Reward calculation failed: {str(e)}", "experimental": True})
 
 
-async def handle_get_evidence_stats(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_get_evidence_stats(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return statistics of the evidence store and check its hash chain.
 
     Args:
-        context: Not used
+        context: Can contain a store in "evidence_store"
         args: Not used
 
     Returns:
         JSON with the number of bundles, the operations and the state of the chain
     """
     try:
-        store = _get_evidence_store()
+        store = evidence_store(context)
 
         stats = store.get_statistics()
         chain_valid, chain_errors = store.verify_chain()
@@ -493,7 +487,7 @@ async def handle_get_evidence_stats(context: "HandlerContext", args: Dict[str, A
         )
 
 
-async def handle_generate_synthetic_tests(context: "HandlerContext", args: Dict[str, Any]) -> str:
+async def handle_generate_synthetic_tests(context: HandlerContext, args: dict[str, Any]) -> str:
     """Generate test cases for unusual and extreme inputs.
 
     Args:

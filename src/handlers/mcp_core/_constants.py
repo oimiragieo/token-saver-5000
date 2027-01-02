@@ -1,7 +1,5 @@
 """Constants that the modules of this package share."""
 
-from typing import Set
-
 SCOPE_PROPERTIES = {
     "workspace_id": {
         "type": "string",
@@ -21,7 +19,7 @@ SCOPE_PROPERTIES = {
     },
 }
 
-CORE_STABLE_TOOL_NAMES: Set[str] = {
+CORE_STABLE_TOOL_NAMES: set[str] = {
     "ingest_context",
     "read_skeleton",
     "search_semantic",

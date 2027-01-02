@@ -8,12 +8,13 @@ This page describes the purpose of each workflow. The workflow files define the 
 
 | Workflow | What it checks |
 | --- | --- |
-| [CI](workflows/ci.yml) | Formatting, linting, the [writing standard](../docs/getting-started/CONTRIBUTING.md#writing-standard), tests and coverage. Build and Publish also call this workflow |
+| [CI](workflows/ci.yml) | Formatting, linting, types, the [writing standard](../docs/getting-started/CONTRIBUTING.md#writing-standard), tests and coverage. Build and Publish also call this workflow |
 | [MCP Profile Guard](workflows/mcp-profile-guard.yml) | The tools of each MCP profile and their routing |
 | [Benchmark Guard](workflows/benchmark-guard.yml) | The benchmark and its minimum values |
 | [Skill CI](workflows/skill-ci.yml) | Formatting, linting and tests of the context compression skill |
+| [Dependency Audit](workflows/dependency-audit.yml) | Known vulnerabilities in the packages of the container image, every week and after a change of their versions |
 
-The last three workflows run only when related files change. The workflows [lint](workflows/lint.yml) and [test](workflows/test.yml) run only when they are started manually. CI contains all their checks.
+The last four workflows run only when related files change or, for the audit, every week. The workflows [lint](workflows/lint.yml) and [test](workflows/test.yml) run only when they are started manually. CI contains all their checks.
 
 ## Build and release
 

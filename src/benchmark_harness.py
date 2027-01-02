@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from statistics import mean
-from typing import Iterable, List, Optional
+from collections.abc import Iterable
 
 from .extractive_baseline import ExtractiveCompressor
 from .semantic_compressor import SemanticCompressor
@@ -25,7 +25,7 @@ class BenchmarkCase:
     text: str
     min_compression_ratio: float
     min_token_savings_pct: float
-    query: Optional[str] = None
+    query: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ class BenchmarkSummary:
     avg_recall_at_k: float
     avg_f1_at_k: float
     quality_cases_count: int
-    results: List[BenchmarkResult]
+    results: list[BenchmarkResult]
 
     @property
     def all_passed(self) -> bool:
@@ -94,7 +94,7 @@ def default_corpus_path() -> Path:
     return _project_root() / "tests" / "fixtures" / "benchmark_corpus.json"
 
 
-def load_benchmark_cases(corpus_path: Path | str) -> List[BenchmarkCase]:
+def load_benchmark_cases(corpus_path: Path | str) -> list[BenchmarkCase]:
     """Return the test cases of a JSON file.
 
     Raises:
@@ -106,7 +106,7 @@ def load_benchmark_cases(corpus_path: Path | str) -> List[BenchmarkCase]:
     if not raw_cases:
         raise ValueError(f"No benchmark cases found in {path}")
 
-    cases: List[BenchmarkCase] = []
+    cases: list[BenchmarkCase] = []
     for raw in raw_cases:
         cases.append(
             BenchmarkCase(
@@ -162,7 +162,7 @@ def run_benchmark_cases_detailed(
     mode: str = "baseline",
     similarity_threshold: float = 0.75,
     skeleton_ratio: float = 0.2,
-) -> List[BenchmarkExecutionDetail]:
+) -> list[BenchmarkExecutionDetail]:
     """Compress the test cases and return the results with the skeletons.
 
     Args:
@@ -178,7 +178,7 @@ def run_benchmark_cases_detailed(
         skeleton_ratio=skeleton_ratio,
     )
 
-    details: List[BenchmarkExecutionDetail] = []
+    details: list[BenchmarkExecutionDetail] = []
     for case in cases:
         file_id = f"bench_{case.case_id}"
         response = compressor.ingest_file(case.text, file_id)
@@ -282,8 +282,8 @@ def summarize_details(details: Iterable[BenchmarkExecutionDetail]) -> BenchmarkS
 
 
 def filter_cases(
-    cases: Iterable[BenchmarkCase], case_ids: Optional[Iterable[str]]
-) -> List[BenchmarkCase]:
+    cases: Iterable[BenchmarkCase], case_ids: Iterable[str] | None
+) -> list[BenchmarkCase]:
     """Return the cases with the given IDs, or all cases if ``case_ids`` is empty."""
     case_list = list(cases)
     if not case_ids:

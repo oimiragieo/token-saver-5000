@@ -27,7 +27,7 @@ def test_tool_schemas_are_alphabetically_ordered(all_tools):
     assert names == sorted(names), (
         "Tool names are not alphabetically sorted. "
         f"First out-of-order pair: "
-        f"{next((a, b) for a, b in zip(names, sorted(names)) if a != b)}"
+        f"{next((a, b) for a, b in zip(names, sorted(names), strict=True) if a != b)}"
     )
 
 

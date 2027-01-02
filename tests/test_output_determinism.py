@@ -90,6 +90,7 @@ def _run_worker(hashseed: str) -> str:
         capture_output=True,
         text=True,
         timeout=300,
+        check=False,
     )
     assert proc.returncode == 0, f"worker failed (seed={hashseed}):\n{proc.stderr[-2000:]}"
     return proc.stdout

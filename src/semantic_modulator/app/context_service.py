@@ -2,85 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from src.node_identity import extract_file_id_from_node
-from src.semantic_modulator.app.contract_validation import (
-    contract_key_mismatch_message as _contract_key_mismatch_message,
-    validate_contract_keys as _validate_contract_keys,
-)
 from src.types import HandlerContext
 
 
 class ServerContextService:
     """Create the context of the tool handlers and check tool arguments."""
 
-    CONTEXT_MAP_KEYS: frozenset[str] = frozenset(
-        {
-            "compressor",
-            "blind_spot_detector",
-            "halo_detector",
-            "context_window_adapter",
-            "multilevel_encoder",
-            "focus_manager",
-            "persistence",
-            "resource_manager",
-            "sync_manager",
-            "version_manager",
-            "path_validator",
-            "ace_framework",
-            "ace_contexts",
-            "validate_file_id",
-            "validate_node_ids",
-            "validate_token_count",
-            "save_file_sync_metadata",
-            "tool_profile",
-            "enabled_tool_names",
-            "retrieval_history",
-        }
-    )
-
-    @staticmethod
-    def contract_key_mismatch_message(
-        *,
-        contract_name: str,
-        missing: list[str],
-        extra: list[str],
-    ) -> str:
-        """Return the error message for missing and unexpected keys."""
-        return _contract_key_mismatch_message(
-            contract_name=contract_name, missing=missing, extra=extra
-        )
-
-    @classmethod
-    def validate_contract_keys(
-        cls,
-        *,
-        contract_name: str,
-        payload: dict[str, Any],
-        expected_keys: frozenset[str],
-    ) -> None:
-        """Raise ValueError unless ``payload`` has exactly the expected keys."""
-        _validate_contract_keys(
-            contract_name=contract_name, payload=payload, expected_keys=expected_keys
-        )
-
-    @classmethod
-    def validate_context_map(cls, context: dict[str, Any]) -> HandlerContext:
-        """Raise ValueError unless the context has exactly the keys in ``CONTEXT_MAP_KEYS``."""
-        cls.validate_contract_keys(
-            contract_name="context_map",
-            payload=context,
-            expected_keys=cls.CONTEXT_MAP_KEYS,
-        )
-        return context
-
     @staticmethod
     def extract_file_id_from_node(node_id: str) -> str:
         return extract_file_id_from_node(node_id)
 
+    @staticmethod
     def build_context(
-        self,
         *,
         compressor: Any,
         blind_spot_detector: Any,
@@ -103,30 +40,29 @@ class ServerContextService:
         enabled_tool_names: list[str],
         retrieval_history: dict[str, list[str]],
     ) -> HandlerContext:
-        return self.validate_context_map(
-            {
-                "compressor": compressor,
-                "blind_spot_detector": blind_spot_detector,
-                "halo_detector": halo_detector,
-                "context_window_adapter": context_window_adapter,
-                "multilevel_encoder": multilevel_encoder,
-                "focus_manager": focus_manager,
-                "persistence": persistence,
-                "resource_manager": resource_manager,
-                "sync_manager": sync_manager,
-                "version_manager": version_manager,
-                "path_validator": path_validator,
-                "ace_framework": ace_framework,
-                "ace_contexts": ace_contexts,
-                "validate_file_id": validate_file_id,
-                "validate_node_ids": validate_node_ids,
-                "validate_token_count": validate_token_count,
-                "save_file_sync_metadata": save_file_sync_metadata,
-                "tool_profile": tool_profile,
-                "enabled_tool_names": enabled_tool_names,
-                "retrieval_history": retrieval_history,
-            }
-        )
+        """Return the objects and functions as one dictionary for the tool handlers."""
+        return {
+            "compressor": compressor,
+            "blind_spot_detector": blind_spot_detector,
+            "halo_detector": halo_detector,
+            "context_window_adapter": context_window_adapter,
+            "multilevel_encoder": multilevel_encoder,
+            "focus_manager": focus_manager,
+            "persistence": persistence,
+            "resource_manager": resource_manager,
+            "sync_manager": sync_manager,
+            "version_manager": version_manager,
+            "path_validator": path_validator,
+            "ace_framework": ace_framework,
+            "ace_contexts": ace_contexts,
+            "validate_file_id": validate_file_id,
+            "validate_node_ids": validate_node_ids,
+            "validate_token_count": validate_token_count,
+            "save_file_sync_metadata": save_file_sync_metadata,
+            "tool_profile": tool_profile,
+            "enabled_tool_names": enabled_tool_names,
+            "retrieval_history": retrieval_history,
+        }
 
     def validate_file_id(self, *, compressor: Any, file_id: str, must_exist: bool = True) -> None:
         """Raise ValueError if ``file_id`` is empty or, with ``must_exist``, unknown."""

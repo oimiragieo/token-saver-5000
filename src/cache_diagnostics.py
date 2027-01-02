@@ -178,7 +178,7 @@ def detect_semantic_equivalence_drift(
     comparable_sections = expected_sections or [("raw_prefix", expected_prefix)]
     actual_comparable_sections = actual_sections or [("raw_prefix", actual_prefix)]
     for (_, expected_content), (_, actual_content) in zip(
-        comparable_sections, actual_comparable_sections
+        comparable_sections, actual_comparable_sections, strict=False
     ):
         if expected_content == actual_content:
             continue

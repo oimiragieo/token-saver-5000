@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import math
-from typing import Any, Dict, Optional
+from collections.abc import Mapping
+from typing import Any
 
 from ..token_estimation import TokenEstimator
-from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
+from ..account_registry import AccountMapping, account_scope, group_scope, scope_directory
 from ..bounded_registry import BoundedDict
 from ..client_config import ClientConfig, SessionConfigStore
 from ..compression_profiles import (
@@ -19,6 +20,7 @@ from ..compression_profiles import (
     list_profiles,
 )
 from ..constants import MAX_SAVINGS_TRACKERS
+from ..identity_scope import SCOPE_FIELDS
 from ..meta_tokens import MetaTokenCompressor
 from ..quality_predictor import QualityPredictor
 from ..savings_tracker import SavingsTracker
@@ -29,10 +31,14 @@ _session_config_store = SessionConfigStore()
 _profile_manager = ProfileManager()
 _token_estimator = TokenEstimator()
 
-# The following registries are separate for each account and use the session ID as key.
-_session_journals: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+# The following registries are separate for each account and scope, and use the session ID as key.
+_session_journals: AccountMapping = AccountMapping(
+    lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+)
 
-_savings_trackers: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
+_savings_trackers: AccountMapping = AccountMapping(
+    lambda: BoundedDict(MAX_SAVINGS_TRACKERS), scope=group_scope
+)
 
 
 def _get_journal(session_id: str) -> Any:
@@ -40,11 +46,9 @@ def _get_journal(session_id: str) -> Any:
     from ..session_journal import SessionJournal, default_journal_dir
 
     if session_id not in _session_journals:
-        owner = registry_account.get()
-        storage_dir = None
-        if owner is not None:
-            storage_dir = default_journal_dir() / "accounts" / account_digest(owner)
-        _session_journals[session_id] = SessionJournal(session_id, storage_dir=storage_dir)
+        _session_journals[session_id] = SessionJournal(
+            session_id, storage_dir=scope_directory(default_journal_dir(), group_scope())
+        )
     return _session_journals[session_id]
 
 
@@ -58,13 +62,13 @@ def get_profile_manager() -> ProfileManager:
     return _profile_manager
 
 
-def selected_profile(context: Dict[str, Any], args: Dict[str, Any]) -> Optional[CompressionProfile]:
+def selected_profile(context: Mapping[str, Any], args: dict[str, Any]) -> CompressionProfile | None:
     """Return the compression profile that the session of a tool call has set, or None."""
     with account_scope(context):
         return _profile_manager.selected_profile(args.get("session_id") or "default")
 
 
-def _describe_profile(profile: CompressionProfile) -> Dict[str, Any]:
+def _describe_profile(profile: CompressionProfile) -> dict[str, Any]:
     return {
         "name": profile.name,
         "skeleton_ratio": profile.skeleton_ratio,
@@ -73,7 +77,7 @@ def _describe_profile(profile: CompressionProfile) -> Dict[str, Any]:
     }
 
 
-async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_estimate_tokens(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the token count of a text, estimated with several methods."""
     text = args.get("text", "")
     if not isinstance(text, str):
@@ -95,7 +99,7 @@ async def handle_estimate_tokens(context: Dict[str, Any], args: Dict[str, Any]) 
     )
 
 
-async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_configure_for_client(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Store the model that the session uses and recommend settings for it."""
     model_id = args.get("model_id", "default")
     context_window_tokens = args.get("context_window_tokens")
@@ -143,7 +147,7 @@ async def handle_configure_for_client(context: Dict[str, Any], args: Dict[str, A
     )
 
 
-async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_set_compression_profile(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Set the compression profile of the session."""
     profile_name = args.get("profile_name")
     session_id = args.get("session_id", "default")
@@ -180,7 +184,7 @@ async def handle_set_compression_profile(context: Dict[str, Any], args: Dict[str
     )
 
 
-async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_get_compression_profile(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the compression profile of the session, or null if none is set."""
     profile = selected_profile(context, args)
 
@@ -199,7 +203,7 @@ async def handle_get_compression_profile(context: Dict[str, Any], args: Dict[str
     )
 
 
-async def handle_compress_meta_tokens(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_compress_meta_tokens(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Replace repeated phrases with symbols (§1, §2, …) and add a dictionary to the text."""
     text = args.get("text", "")
     if not isinstance(text, str):
@@ -238,7 +242,7 @@ async def handle_compress_meta_tokens(context: Dict[str, Any], args: Dict[str, A
     )
 
 
-async def handle_recommend_compression(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_recommend_compression(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Recommend the most compressed profile whose predicted quality meets the quality floor.
 
     The least compressed profile is returned if no profile meets the floor.
@@ -271,7 +275,7 @@ async def handle_recommend_compression(context: Dict[str, Any], args: Dict[str, 
     )
 
 
-async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_recover_session(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the ingested files, settings and tool calls of a session.
 
     A new conversation can use them to continue the session.
@@ -294,7 +298,7 @@ async def handle_recover_session(context: Dict[str, Any], args: Dict[str, Any]) 
     )
 
 
-async def handle_filter_cli_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_filter_cli_output(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Detect the type of a command and shorten its output.
 
     The original output is saved for get_original_output.
@@ -388,7 +392,7 @@ def _get_tracker(session_id: str, model: str | None = None) -> SavingsTracker:
     return tracker
 
 
-async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_get_savings_report(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the token savings of the session."""
     session_id = args.get("session_id", "default")
     model = args.get("model")
@@ -424,7 +428,7 @@ async def handle_get_savings_report(context: Dict[str, Any], args: Dict[str, Any
     )
 
 
-async def handle_advise_cache_strategy(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_advise_cache_strategy(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return advice on prompt caching for a model."""
     from ..cache_strategy_advisor import advise_cache_strategy
 
@@ -446,7 +450,7 @@ async def handle_advise_cache_strategy(context: Dict[str, Any], args: Dict[str, 
     )
 
 
-async def handle_generate_structural_summary(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_generate_structural_summary(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the imports, classes and function signatures of source code without the bodies."""
     from ..structural_summary import generate_structural_summary
 
@@ -470,7 +474,7 @@ async def handle_generate_structural_summary(context: Dict[str, Any], args: Dict
     )
 
 
-async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_detect_dead_code(context: dict[str, Any], args: dict[str, Any]) -> str:
     """List the Python files of a directory that no other file imports."""
     from ..dead_code_detector import detect_dead_files
 
@@ -503,7 +507,7 @@ async def handle_detect_dead_code(context: Dict[str, Any], args: Dict[str, Any])
     )
 
 
-async def handle_get_savings_inline(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_get_savings_inline(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the token savings of the session in one line."""
     session_id = args.get("session_id", "default")
     with account_scope(context):
@@ -536,7 +540,7 @@ def _get_tee_store() -> Any:
     return _tee_stores[directory]
 
 
-async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_get_original_output(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return a saved original by its ID."""
     entry_id = args.get("entry_id", "")
     if not entry_id:
@@ -585,7 +589,7 @@ async def handle_get_original_output(context: Dict[str, Any], args: Dict[str, An
     )
 
 
-async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_list_tee_entries(context: dict[str, Any], args: dict[str, Any]) -> str:
     """List the saved originals without their text."""
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
@@ -607,7 +611,7 @@ async def handle_list_tee_entries(context: Dict[str, Any], args: Dict[str, Any])
         )
 
 
-async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_tee_store_stats(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return statistics about the saved originals."""
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
@@ -618,7 +622,7 @@ async def handle_tee_store_stats(context: Dict[str, Any], args: Dict[str, Any]) 
         )
 
 
-async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_discover_savings(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Estimate how much compression saves for a directory or a list of texts."""
     from ..savings_discover import ContextAnalyzer, format_report
 
@@ -668,14 +672,14 @@ async def handle_discover_savings(context: Dict[str, Any], args: Dict[str, Any])
 _DEFAULT_COMPRESSION_RATIO = 0.85
 
 
-def _number(args: Dict[str, Any], name: str, default: float, low: float, high: float) -> Any:
+def _number(args: dict[str, Any], name: str, default: float, low: float, high: float) -> Any:
     value = args.get(name, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
         raise ValueError(f"{name} must be a number from {low:g} to {high:g}")
     return value
 
 
-async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_calculate_roi(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Estimate the monthly cost of input tokens with and without compression."""
     from ..cli_benchmark.pricing import PRICING, PRO_PLAN_PRICE, get_model_rates
 
@@ -743,7 +747,7 @@ async def handle_calculate_roi(context: Dict[str, Any], args: Dict[str, Any]) ->
 _budget_monitors: AccountMapping = AccountMapping(lambda: BoundedDict(MAX_SAVINGS_TRACKERS))
 
 
-async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_check_budget(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Compare the token usage with the session, daily and monthly limits."""
     from ..budget_monitor import create_budget_monitor
 
@@ -773,7 +777,7 @@ async def handle_check_budget(context: Dict[str, Any], args: Dict[str, Any]) -> 
     return json.dumps({"status": "success", **result.to_dict()})
 
 
-async def handle_export_team_data(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_export_team_data(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Return the combined savings of several team members as JSON, CSV or Prometheus metrics."""
     from ..team_export import TeamExporter
 
@@ -854,10 +858,10 @@ def _validate_scope_id(value: Any, field_name: str) -> str:
     return value
 
 
-_ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", "workspace_id", "session_id"})
+_ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", *SCOPE_FIELDS})
 
 
-async def handle_manage_context(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_manage_context(context: dict[str, Any], args: dict[str, Any]) -> str:
     """Hide or restore tool outputs."""
     from ..context_visibility import ManageContextRequest
 
@@ -874,6 +878,8 @@ async def handle_manage_context(context: Dict[str, Any], args: Dict[str, Any]) -
             raise ValueError(f"Keys cannot appear in both enable and disable: {overlap}")
         workspace_id = _validate_scope_id(args.get("workspace_id"), "workspace_id")
         session_id = _validate_scope_id(args.get("session_id"), "session_id")
+        for field in ("user_id", "agent_id"):
+            _validate_scope_id(args.get(field), field)
     except ValueError as exc:
         return json.dumps({"status": "error", "error": str(exc)})
 

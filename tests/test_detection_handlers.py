@@ -3,7 +3,6 @@
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
 from dataclasses import dataclass
-from typing import List
 from src.identity_scope import compose_scoped_file_id
 from src.handlers.detection_handlers import (
     handle_check_blind_spots,
@@ -26,9 +25,9 @@ class MockBlindSpotReport:
     response_analyzed: str
     total_blind_spots: int
     critical_blind_spots: int
-    blind_spots: List[MockBlindSpot]
-    recommendations: List[str]
-    auto_inject: List[str]  # IDs of the nodes to retrieve
+    blind_spots: list[MockBlindSpot]
+    recommendations: list[str]
+    auto_inject: list[str]  # IDs of the nodes to retrieve
 
 
 @pytest.fixture

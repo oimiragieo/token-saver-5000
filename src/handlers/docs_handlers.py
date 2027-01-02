@@ -14,11 +14,13 @@ import os
 import re
 import time
 import weakref
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urldefrag, urlparse
 
+from ..account_registry import AccountMapping, group_scope
 from ..bounded_registry import BoundedDict
 from ..html_markdown import html_to_markdown
 
@@ -215,7 +217,7 @@ def _bm25_scores(query: str, chunks: list[DocChunk]) -> list[tuple[DocChunk, flo
     b = 0.75
     scored: list[tuple[DocChunk, float]] = []
 
-    for chunk, doc in zip(chunks, documents):
+    for chunk, doc in zip(chunks, documents, strict=True):
         if not doc:
             continue
         score = 0.0
@@ -327,7 +329,9 @@ _DOCS_LOAD_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.L
     weakref.WeakKeyDictionary()
 )
 _MAX_SEEN_SESSIONS = 1000
-_SESSION_SEEN_URLS: BoundedDict = BoundedDict(_MAX_SEEN_SESSIONS)
+_SESSION_SEEN_URLS: MutableMapping[str, set[str]] = AccountMapping(
+    lambda: BoundedDict(_MAX_SEEN_SESSIONS), scope=group_scope
+)
 
 
 def _get_docs_load_lock() -> asyncio.Lock:
@@ -431,7 +435,7 @@ async def handle_gc_search_docs(context: dict[str, Any], args: dict[str, Any]) -
                 break
 
         if session_id:
-            seen_urls.update(result["url"] for result in results)
+            seen_urls.update(str(result["url"]) for result in results)
 
         return json.dumps({"results": results})
     except Exception as exc:

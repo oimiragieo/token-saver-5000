@@ -1,10 +1,10 @@
 """Handlers for the tools check_resource_health, check_environment and should_compress."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from ..account_registry import registry_account
 from ..data_dir import data_disk_path
 from ..identity_scope import display_file_id, scope_matches
@@ -29,9 +29,9 @@ BINARY_SNIFF_SIZE = 8192
 NULL_BYTE_THRESHOLD = 0.01
 
 
-def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str]:
+def _flatten_output_fields(schema: dict[str, Any], prefix: str = "") -> list[str]:
     """Return the keys of a nested dictionary as dotted paths."""
-    fields: List[str] = []
+    fields: list[str] = []
     for key, value in schema.items():
         full_key = f"{prefix}.{key}" if prefix else key
         if isinstance(value, dict):
@@ -41,7 +41,7 @@ def _flatten_output_fields(schema: Dict[str, Any], prefix: str = "") -> List[str
     return fields
 
 
-CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
+CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: dict[str, Any] = {
     "status": "",
     "embedding_tier": "",
     "models_loaded": [],
@@ -64,7 +64,7 @@ CHECK_ENVIRONMENT_RESPONSE_TEMPLATE: Dict[str, Any] = {
 }
 
 
-def get_check_environment_output_fields() -> List[str]:
+def get_check_environment_output_fields() -> list[str]:
     """Return the fields of a check_environment response for the help text."""
     return _flatten_output_fields(CHECK_ENVIRONMENT_RESPONSE_TEMPLATE)
 
@@ -261,7 +261,7 @@ CODE_LIKE_EXTENSIONS = {
 
 def is_binary_content(
     file_path: str, sniff_size: int = BINARY_SNIFF_SIZE
-) -> Tuple[bool, Optional[str]]:
+) -> tuple[bool, str | None]:
     """Return whether the start of a file looks like binary content.
 
     A file counts as binary when more than 1% of the sampled bytes are null bytes.
@@ -282,11 +282,11 @@ def is_binary_content(
         null_count = chunk.count(b"\x00")
         is_binary = (null_count / len(chunk)) > NULL_BYTE_THRESHOLD
         return is_binary, None
-    except (IOError, OSError) as e:
+    except OSError as e:
         return False, f"Cannot read file for binary detection: {e}"
 
 
-async def handle_check_resource_health(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_check_resource_health(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return a report of storage, document count and memory use.
 
     The report contains warnings and recommendations when a limit is close.
@@ -380,7 +380,51 @@ def create_progress_bar(percentage: float, width: int = 40) -> str:
         return f"[{bar}] [OK] {percentage:.0f}%"
 
 
-async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]) -> str:
+def _model_states(compressor: Any, text_compressor: Any) -> list[dict[str, str]]:
+    """Return the text model, if it is loaded, and the code model, which is loaded on first use."""
+    models = []
+    if getattr(text_compressor, "model", None) is not None:
+        name = str(getattr(text_compressor, "model_name", "unknown"))
+        models.append({"name": name, "type": "text", "status": "loaded"})
+    if text_compressor is not compressor:
+        loaded = getattr(compressor, "_code_compressor", None) is not None
+        models.append(
+            {
+                "name": str(getattr(compressor, "_code_model_name", "unknown")),
+                "type": "code",
+                "status": "loaded" if loaded else "not_loaded",
+            }
+        )
+    return models
+
+
+def _stale_documents(
+    file_metadata: Mapping[str, dict[str, Any]], scope: dict[str, Any]
+) -> list[str]:
+    """Return the documents of the scope whose source file changed after the ingestion."""
+    stale = []
+    for doc_id, metadata in file_metadata.items():
+        file_path = metadata.get("file_path")
+        if not file_path or not scope_matches(doc_id, **scope):
+            continue
+        try:
+            if os.path.exists(file_path) and os.path.getmtime(file_path) > metadata.get("mtime", 0):
+                stale.append(display_file_id(doc_id))
+        except (OSError, TypeError, ValueError) as error:
+            logger.warning("Cannot check whether %s changed: %s", display_file_id(doc_id), error)
+    return stale
+
+
+def _visible_count(
+    items: Any, scope: dict[str, Any], file_id_of: Callable[[str], str] = str
+) -> int:
+    """Count the documents or nodes that the caller may see."""
+    if not isinstance(items, Mapping):
+        return len(items)
+    return sum(scope_matches(file_id_of(key), **scope) for key in items)
+
+
+async def handle_check_environment(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the state of the server as JSON.
 
     The result contains the loaded models, memory, disk space, document counts, changed source
@@ -395,31 +439,10 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
     warnings = []
     recommendations = []
 
-    # The code model is loaded on first use.
     text_compressor = getattr(compressor, "_text_compressor", compressor)
-    models_loaded = []
-    if getattr(text_compressor, "model", None) is not None:
-        name = str(getattr(text_compressor, "model_name", "unknown"))
-        models_loaded.append({"name": name, "type": "text", "status": "loaded"})
-    if text_compressor is not compressor:
-        loaded = getattr(compressor, "_code_compressor", None) is not None
-        models_loaded.append(
-            {
-                "name": str(getattr(compressor, "_code_model_name", "unknown")),
-                "type": "code",
-                "status": "loaded" if loaded else "not_loaded",
-            }
-        )
-
-    embedding_tier = "standard"
-    if hasattr(compressor, "_text_compressor"):
-        tc = compressor._text_compressor
-        if hasattr(tc, "_current_tier"):
-            embedding_tier = (
-                tc._current_tier.value
-                if hasattr(tc._current_tier, "value")
-                else str(tc._current_tier)
-            )
+    models_loaded = _model_states(compressor, text_compressor)
+    tier = getattr(getattr(compressor, "_text_compressor", None), "_current_tier", "standard")
+    embedding_tier = str(getattr(tier, "value", tier))
 
     scope_kw = {
         "workspace_id": args.get("workspace_id"),
@@ -436,30 +459,14 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
 
     # All callers share the cache, so its statistics would reveal the activity of other tenants
     # to a caller with a scope.
-    cache_stats: Dict[str, Any] = {}
+    cache_stats: dict[str, Any] = {}
     cache_hit_ratio = 0.0
-    embedding_manager = getattr(text_compressor, "_embedding_manager", None)
+    embedding_manager: Any = getattr(text_compressor, "_embedding_manager", None)
     if not is_scoped and hasattr(embedding_manager, "get_cache_stats"):
         cache_stats = embedding_manager.get_cache_stats().get("lru_cache") or {}
         cache_hit_ratio = cache_stats.get("hit_rate", 0.0)
 
-    # A document is stale when its source file changed after the ingestion.
-    stale_documents = []
-    file_metadata = sync_manager.export_metadata()
-    for doc_id, metadata in file_metadata.items():
-        if not scope_matches(doc_id, **scope_kw):
-            continue
-        if metadata.get("file_path"):
-            try:
-                file_path = metadata["file_path"]
-                if os.path.exists(file_path):
-                    current_mtime = os.path.getmtime(file_path)
-                    cached_mtime = metadata.get("mtime", 0)
-                    if current_mtime > cached_mtime:
-                        stale_documents.append(display_file_id(doc_id))
-            except Exception:
-                pass  # An unreadable file must not prevent the report.
-
+    stale_documents = _stale_documents(sync_manager.export_metadata(), scope_kw)
     if stale_documents:
         status = "degraded"
         warnings.append(
@@ -477,29 +484,13 @@ async def handle_check_environment(context: HandlerContext, args: Dict[str, Any]
             status = "degraded"
             warnings.append(f"Low disk space: {disk_space_mb}MB free")
             recommendations.append("Delete unused documents or other files to get more disk space")
-    except Exception:
-        pass
+    except OSError as error:
+        logger.warning("Cannot read the free disk space: %s", error)
 
-    # Count only the documents that the caller may see.
-    if hasattr(compressor, "graphs") and isinstance(compressor.graphs, Mapping):
-        total_documents = sum(
-            1 for doc_id in compressor.graphs if scope_matches(doc_id, **scope_kw)
-        )
-    elif hasattr(compressor, "graphs"):
-        total_documents = len(compressor.graphs)
-    else:
-        total_documents = 0
-
-    if hasattr(compressor, "chunks") and isinstance(compressor.chunks, Mapping):
-        total_chunks = sum(
-            1
-            for node_id in compressor.chunks
-            if scope_matches(extract_file_id_from_node(node_id), **scope_kw)
-        )
-    elif hasattr(compressor, "chunks"):
-        total_chunks = len(compressor.chunks)
-    else:
-        total_chunks = 0
+    total_documents = _visible_count(getattr(compressor, "graphs", ()), scope_kw)
+    total_chunks = _visible_count(
+        getattr(compressor, "chunks", ()), scope_kw, file_id_of=extract_file_id_from_node
+    )
 
     if not is_scoped and cache_hit_ratio < 0.5 and total_chunks > 100:
         recommendations.append(
@@ -567,7 +558,7 @@ _BINARY_FILE_TYPES = {
 }
 
 
-def _assessment_error(error: str, suggestion: str, details: Optional[str] = None) -> str:
+def _assessment_error(error: str, suggestion: str, details: str | None = None) -> str:
     response = {"error": error, "suggestion": suggestion}
     if details is not None:
         response["details"] = details
@@ -600,7 +591,7 @@ def _binary_file_assessment(file_path: str, size: int, ext: str, detected_by: st
     )
 
 
-def _token_density(content_type: str, ext: str) -> Tuple[float, str]:
+def _token_density(content_type: str, ext: str) -> tuple[float, str]:
     """Return the characters per token and the detected type of the content."""
     if content_type == "code" or (content_type == "auto" and ext in CODE_LIKE_EXTENSIONS):
         return CHARS_PER_TOKEN_CODE, "code"
@@ -609,7 +600,7 @@ def _token_density(content_type: str, ext: str) -> Tuple[float, str]:
     return CHARS_PER_TOKEN_DEFAULT, "prose/mixed" if content_type == "auto" else "unknown"
 
 
-def _recommendation_for_size(size: int, tokens: int) -> Tuple[str, str]:
+def _recommendation_for_size(size: int, tokens: int) -> tuple[str, str]:
     """Return the recommendation for a text file and its reason."""
     if size == 0:
         return "SKIP", "File is empty. No content to process."
@@ -640,7 +631,7 @@ def _assumed_compression_ratio(tokens: int) -> float:
     return 10.0 if tokens < 10000 else 15.0
 
 
-async def handle_should_compress(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_should_compress(context: HandlerContext, args: dict[str, Any]) -> str:
     """Recommend whether to compress a file.
 
     The estimate uses the file size. Only the start of a file with an unknown extension is read,

@@ -17,6 +17,7 @@ import copy
 import hashlib
 import json
 import math
+import operator
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -230,6 +231,11 @@ class _ValidationState:
     max_errors: int = _MAX_VALIDATION_ERRORS
     budget_exceeded: bool = False
 
+    @property
+    def is_finished(self) -> bool:
+        """Whether the validation stops because of too many errors or nodes."""
+        return len(self.errors) >= self.max_errors or self.budget_exceeded
+
     def add_error(self, message: str) -> None:
         if len(self.errors) < self.max_errors:
             self.errors.append(message)
@@ -242,7 +248,7 @@ def _validate_node(
     state: _ValidationState,
     depth: int,
 ) -> None:
-    if len(state.errors) >= state.max_errors or state.budget_exceeded:
+    if state.is_finished:
         return
 
     if depth > state.max_depth:
@@ -270,72 +276,85 @@ def _validate_node(
             state.add_error(f"{path}: value {value!r} not in enum {schema['enum']!r}")
 
     if isinstance(value, str):
-        min_len = schema.get("minLength")
-        max_len = schema.get("maxLength")
-        if min_len is not None and len(value) < min_len:
-            state.add_error(f"{path}: string length {len(value)} < minLength {min_len}")
-        if max_len is not None and len(value) > max_len:
-            state.add_error(f"{path}: string length {len(value)} > maxLength {max_len}")
+        _check_length(len(value), schema, path, state, "string length", "Length")
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        _check_number(value, schema, path, state)
+    elif isinstance(value, list):
+        _validate_array(value, schema, path, state, depth)
+    elif isinstance(value, dict):
+        _validate_object(value, schema, path, state, depth)
 
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        minimum = schema.get("minimum")
-        maximum = schema.get("maximum")
-        exc_min = schema.get("exclusiveMinimum")
-        exc_max = schema.get("exclusiveMaximum")
-        if minimum is not None and value < minimum:
-            state.add_error(f"{path}: {value} < minimum {minimum}")
-        if maximum is not None and value > maximum:
-            state.add_error(f"{path}: {value} > maximum {maximum}")
-        if exc_min is not None and value <= exc_min:
-            state.add_error(f"{path}: {value} <= exclusiveMinimum {exc_min}")
-        if exc_max is not None and value >= exc_max:
-            state.add_error(f"{path}: {value} >= exclusiveMaximum {exc_max}")
 
-    if isinstance(value, list):
-        min_items = schema.get("minItems")
-        max_items = schema.get("maxItems")
-        if min_items is not None and len(value) < min_items:
-            state.add_error(f"{path}: array length {len(value)} < minItems {min_items}")
-        if max_items is not None and len(value) > max_items:
-            state.add_error(f"{path}: array length {len(value)} > maxItems {max_items}")
-            return
-        items_schema = schema.get("items")
-        if isinstance(items_schema, dict):
-            for idx, item in enumerate(value):
-                if len(state.errors) >= state.max_errors or state.budget_exceeded:
-                    break
-                _validate_node(item, items_schema, f"{path}[{idx}]", state, depth + 1)
+def _check_length(
+    length: int,
+    schema: dict[str, Any],
+    path: str,
+    state: _ValidationState,
+    label: str,
+    keyword: str,
+) -> bool:
+    """Compare a length with ``min<keyword>`` and ``max<keyword>``. False means it is too large."""
+    minimum = schema.get(f"min{keyword}")
+    maximum = schema.get(f"max{keyword}")
+    if minimum is not None and length < minimum:
+        state.add_error(f"{path}: {label} {length} < min{keyword} {minimum}")
+    if maximum is not None and length > maximum:
+        state.add_error(f"{path}: {label} {length} > max{keyword} {maximum}")
+        return False
+    return True
 
-    if isinstance(value, dict):
-        min_props = schema.get("minProperties")
-        max_props = schema.get("maxProperties")
-        if min_props is not None and len(value) < min_props:
-            state.add_error(f"{path}: object properties {len(value)} < minProperties {min_props}")
-        if max_props is not None and len(value) > max_props:
-            state.add_error(f"{path}: object properties {len(value)} > maxProperties {max_props}")
-            return
 
-        required = schema.get("required")
-        if isinstance(required, list):
-            for req_key in required:
-                if len(state.errors) >= state.max_errors:
-                    break
-                if req_key not in value:
-                    state.add_error(f"{path}: missing required field '{req_key}'")
+def _check_number(
+    value: int | float, schema: dict[str, Any], path: str, state: _ValidationState
+) -> None:
+    for keyword, symbol, is_outside in (
+        ("minimum", "<", operator.lt),
+        ("maximum", ">", operator.gt),
+        ("exclusiveMinimum", "<=", operator.le),
+        ("exclusiveMaximum", ">=", operator.ge),
+    ):
+        limit = schema.get(keyword)
+        if limit is not None and is_outside(value, limit):
+            state.add_error(f"{path}: {value} {symbol} {keyword} {limit}")
 
-        props = schema.get("properties")
-        if isinstance(props, dict):
-            if schema.get("additionalProperties") is False:
-                for key in value:
-                    if len(state.errors) >= state.max_errors:
-                        break
-                    if key not in props:
-                        state.add_error(f"{path}: unexpected additional property '{key}'")
-            for key, prop_val in value.items():
-                if len(state.errors) >= state.max_errors or state.budget_exceeded:
-                    break
-                if key in props and isinstance(props[key], dict):
-                    _validate_node(prop_val, props[key], f"{path}.{key}", state, depth + 1)
+
+def _validate_array(
+    value: list[Any], schema: dict[str, Any], path: str, state: _ValidationState, depth: int
+) -> None:
+    if not _check_length(len(value), schema, path, state, "array length", "Items"):
+        return
+    items_schema = schema.get("items")
+    if isinstance(items_schema, dict):
+        for idx, item in enumerate(value):
+            if state.is_finished:
+                break
+            _validate_node(item, items_schema, f"{path}[{idx}]", state, depth + 1)
+
+
+def _validate_object(
+    value: dict[str, Any], schema: dict[str, Any], path: str, state: _ValidationState, depth: int
+) -> None:
+    if not _check_length(len(value), schema, path, state, "object properties", "Properties"):
+        return
+
+    required = schema.get("required")
+    if isinstance(required, list):
+        for key in required:
+            if key not in value:
+                state.add_error(f"{path}: missing required field '{key}'")
+
+    props = schema.get("properties")
+    if not isinstance(props, dict):
+        return
+    if schema.get("additionalProperties") is False:
+        for key in value:
+            if key not in props:
+                state.add_error(f"{path}: unexpected additional property '{key}'")
+    for key, item in value.items():
+        if state.is_finished:
+            break
+        if isinstance(props.get(key), dict):
+            _validate_node(item, props[key], f"{path}.{key}", state, depth + 1)
 
 
 def validate_tool_arguments(
@@ -400,7 +419,7 @@ class ToolIndex:
         self._entries: list[ToolEntry] = list(tools)
 
     @classmethod
-    def from_tool_dicts(cls, tools: list[dict[str, Any]]) -> "ToolIndex":
+    def from_tool_dicts(cls, tools: list[dict[str, Any]]) -> ToolIndex:
         """Create a :class:`ToolIndex` from MCP tool dicts."""
         entries = [
             ToolEntry(

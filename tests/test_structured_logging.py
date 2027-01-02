@@ -17,7 +17,6 @@ from src.structured_logging import (
     StructuredLogger,
     JSONFormatter,
     HumanFormatter,
-    _trace_context,
     _operation_stack,
 )
 
@@ -27,13 +26,11 @@ def reset_logger():
     """The logger is a singleton, so its state must be reset for each test."""
     StructuredLogger._initialized = False
     StructuredLogger._instance = None
-    _trace_context.set({})
-    _operation_stack.set([])
+    _operation_stack.set(())
     yield
     StructuredLogger._initialized = False
     StructuredLogger._instance = None
-    _trace_context.set({})
-    _operation_stack.set([])
+    _operation_stack.set(())
 
 
 def get_logger_with_capture(format_type="json", log_level="INFO", debug_sample_rate=1.0):
@@ -424,20 +421,6 @@ class TestPerformance:
 
 
 class TestContextVariables:
-    def test_trace_context_isolation(self):
-        """The context contains the trace identifier only as long as it is set."""
-        logger = get_logger()
-
-        _trace_context.set({"trace_id": "trace-123"})
-
-        context1 = logger._get_current_context()
-        assert context1["trace_id"] == "trace-123"
-
-        _trace_context.set({})
-
-        context2 = logger._get_current_context()
-        assert "trace_id" not in context2
-
     def test_operation_stack_cleanup(self):
         logger, buffer = get_logger_with_capture()
 
@@ -572,15 +555,6 @@ class TestEdgeCases:
         logger2 = get_logger()
         assert logger1 is logger2
         assert StructuredLogger._initialized is True
-
-    def test_context_vars_lookup_error(self):
-        """An empty context is valid."""
-        logger = get_logger()
-        _trace_context.set({})
-        _operation_stack.set([])
-
-        context = logger._get_current_context()
-        assert context == {}
 
     def test_log_without_context(self):
         logger, buffer = get_logger_with_capture()

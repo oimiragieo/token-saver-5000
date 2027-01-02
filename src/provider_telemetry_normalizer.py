@@ -5,6 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 
+def _nested(data: dict[str, Any], key: str) -> dict[str, Any]:
+    """Return the dictionary under a key, or an empty one if the value has another type."""
+    value = data.get(key)
+    return value if isinstance(value, dict) else {}
+
+
 def normalize_cache_telemetry(telemetry: dict[str, Any]) -> dict[str, Any]:
     """Return the cache telemetry as a flat dictionary with the same keys for every provider.
 
@@ -20,43 +26,16 @@ def normalize_cache_telemetry(telemetry: dict[str, Any]) -> dict[str, Any]:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             cached_input_tokens = int(value)
 
-    validation = (
-        telemetry.get("validation") if isinstance(telemetry.get("validation"), dict) else {}
-    )
-    prefix_integrity = (
-        validation.get("prefix_integrity")
-        if isinstance(validation.get("prefix_integrity"), dict)
-        else {}
-    )
-    cache_creation_churn = (
-        validation.get("cache_creation_churn")
-        if isinstance(validation.get("cache_creation_churn"), dict)
-        else {}
-    )
-    section_interleaving = (
-        validation.get("section_interleaving")
-        if isinstance(validation.get("section_interleaving"), dict)
-        else {}
-    )
-    diagnostic = (
-        validation.get("diagnostic") if isinstance(validation.get("diagnostic"), dict) else {}
-    )
-    partial_reuse = (
-        diagnostic.get("partial_reuse") if isinstance(diagnostic.get("partial_reuse"), dict) else {}
-    )
-    stale_expectation = (
-        validation.get("stale_expectation")
-        if isinstance(validation.get("stale_expectation"), dict)
-        else {}
-    )
-    session_metrics = (
-        telemetry.get("session_metrics")
-        if isinstance(telemetry.get("session_metrics"), dict)
-        else {}
-    )
-    cache_health = (
-        telemetry.get("cache_health") if isinstance(telemetry.get("cache_health"), list) else []
-    )
+    validation = _nested(telemetry, "validation")
+    prefix_integrity = _nested(validation, "prefix_integrity")
+    cache_creation_churn = _nested(validation, "cache_creation_churn")
+    section_interleaving = _nested(validation, "section_interleaving")
+    partial_reuse = _nested(_nested(validation, "diagnostic"), "partial_reuse")
+    stale_expectation = _nested(validation, "stale_expectation")
+    session_metrics = _nested(telemetry, "session_metrics")
+    cache_health = telemetry.get("cache_health")
+    if not isinstance(cache_health, list):
+        cache_health = []
     degraded_label_count = 0
     cache_health_skew_detected = False
     for item in cache_health:

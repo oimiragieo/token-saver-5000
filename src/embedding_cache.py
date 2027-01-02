@@ -9,9 +9,10 @@ import hashlib
 import logging
 import time
 from collections import OrderedDict
+from contextlib import suppress
 from pathlib import Path
 from threading import Lock
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 import weakref
 
 import msgpack
@@ -35,8 +36,8 @@ class LRUEmbeddingCache:
     def __init__(
         self,
         max_entries: int = 10000,
-        persist_path: Optional[str] = None,
-        ttl_seconds: Optional[int] = None,
+        persist_path: str | None = None,
+        ttl_seconds: int | None = None,
     ):
         """Create the cache and load the entries of ``persist_path``.
 
@@ -50,7 +51,7 @@ class LRUEmbeddingCache:
         self.ttl_seconds = ttl_seconds
 
         # key -> (embedding, metadata, timestamp)
-        self._cache: OrderedDict[str, Tuple[np.ndarray, Dict[str, Any], float]] = OrderedDict()
+        self._cache: OrderedDict[str, tuple[np.ndarray, dict[str, Any], float]] = OrderedDict()
 
         self._lock = Lock()
 
@@ -73,8 +74,8 @@ class LRUEmbeddingCache:
     def get(
         self,
         text: str,
-        default: Optional[np.ndarray] = None,
-    ) -> Optional[np.ndarray]:
+        default: np.ndarray | None = None,
+    ) -> np.ndarray | None:
         """Return the cached embedding of a text, or ``default``.
 
         Args:
@@ -106,7 +107,7 @@ class LRUEmbeddingCache:
         self,
         text: str,
         embedding: np.ndarray,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ):
         """Store an embedding.
 
@@ -130,8 +131,8 @@ class LRUEmbeddingCache:
 
     def get_batch(
         self,
-        texts: List[str],
-    ) -> Tuple[List[Optional[np.ndarray]], List[int]]:
+        texts: list[str],
+    ) -> tuple[list[np.ndarray | None], list[int]]:
         """Look up several texts.
 
         Args:
@@ -155,9 +156,9 @@ class LRUEmbeddingCache:
 
     def put_batch(
         self,
-        texts: List[str],
-        embeddings: List[np.ndarray],
-        metadata: Optional[List[Dict[str, Any]]] = None,
+        texts: list[str],
+        embeddings: list[np.ndarray],
+        metadata: list[dict[str, Any]] | None = None,
     ):
         """Store several embeddings.
 
@@ -168,7 +169,7 @@ class LRUEmbeddingCache:
         """
         metadata = metadata or [{} for _ in texts]
 
-        for text, embedding, meta in zip(texts, embeddings, metadata):
+        for text, embedding, meta in zip(texts, embeddings, metadata, strict=True):
             self.put(text, embedding, meta)
 
     def clear(self):
@@ -261,19 +262,18 @@ class LRUEmbeddingCache:
     def __del__(self):
         """Save the cache when the object is deleted, if it has a file."""
         if self.persist_path:
-            try:
+            # A destructor must not raise, also while the interpreter shuts down.
+            with suppress(Exception):
                 self._save_to_disk(silent=True)
-            except Exception:
-                pass
 
 
-_cache_instance: Optional[LRUEmbeddingCache] = None
+_cache_instance: LRUEmbeddingCache | None = None
 
 
 def get_embedding_cache(
     max_entries: int = 10000,
-    persist_path: Optional[str] = None,
-    ttl_seconds: Optional[int] = None,
+    persist_path: str | None = None,
+    ttl_seconds: int | None = None,
 ) -> LRUEmbeddingCache:
     """Return the shared cache. The arguments apply only to the first call, which creates it.
 

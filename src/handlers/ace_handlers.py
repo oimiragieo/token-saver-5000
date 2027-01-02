@@ -8,9 +8,16 @@ The method is based on Agentic Context Engineering (arXiv:2510.04618v1).
 
 import json
 import logging
-from typing import Dict, Any, List
+from collections.abc import MutableMapping
+from typing import Any
 
-from ..account_registry import AccountMapping, account_digest, account_scope, registry_account
+from ..account_registry import (
+    AccountMapping,
+    account_digest,
+    account_scope,
+    full_scope,
+    registry_account,
+)
 from ..semantic_modulator.app.ace_context_manager import ACEContextManager
 from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
@@ -28,18 +35,17 @@ logger = logging.getLogger(__name__)
 def _storage_key(ace_contexts: Any, context_id: str) -> str:
     """Return the key of a playbook in ``ace_contexts``.
 
-    A plain dictionary does not separate accounts, so its keys contain a digest of the account.
+    A plain dictionary does not separate accounts and scopes, so its keys contain their digest.
     """
     if isinstance(ace_contexts, (ACEContextManager, AccountMapping)):
         return context_id
-    owner = registry_account.get()
-    if owner is None:
-        return context_id
-    return f"__acct_{account_digest(owner)}__{context_id}"
+    owner, scope = registry_account.get(), full_scope()
+    account = "" if owner is None else f"__acct_{account_digest(owner)}__"
+    return account + ("" if scope is None else f"__scope_{account_digest(scope)}__") + context_id
 
 
 def _get_or_create_context(
-    ace_contexts: Dict[str, ACEContext],
+    ace_contexts: MutableMapping[str, ACEContext],
     ace_framework: ACEFramework,
     context_id: str,
 ) -> ACEContext:
@@ -51,14 +57,14 @@ def _get_or_create_context(
     return ace_contexts[key]
 
 
-def _calculate_avg_confidence(items: List[Dict[str, Any]]) -> float:
+def _calculate_avg_confidence(items: list[dict[str, Any]]) -> float:
     """Return the average of the ``confidence`` values, or 0.0 for an empty list."""
     if not items:
         return 0.0
     return sum(item["confidence"] for item in items) / len(items)
 
 
-def _build_success_response(data: Dict[str, Any]) -> str:
+def _build_success_response(data: dict[str, Any]) -> str:
     """Return the data as JSON with the status "success"."""
     return json.dumps({"status": "success", **data}, indent=2)
 
@@ -70,7 +76,7 @@ def _build_error_response(error_msg: str, operation: str = "ACE operation") -> s
 
 
 def _add_bullet_to_context(
-    ace_context: ACEContext, bullet_data: Dict[str, Any], text_model: Any
+    ace_context: ACEContext, bullet_data: dict[str, Any], text_model: Any
 ) -> None:
     """Add a bullet to a playbook.
 
@@ -104,11 +110,11 @@ def _add_bullet_to_context(
 
 def _update_bullets_performance(
     ace_context: ACEContext,
-    bullet_ids: List[str],
+    bullet_ids: list[str],
     success: bool,
     confidence_boost: float,
     context_id: str,
-) -> tuple[int, List[float]]:
+) -> tuple[int, list[float]]:
     """Record a success or a failure for several bullets.
 
     Args:
@@ -141,7 +147,7 @@ def _filter_and_serialize_bullets(
     include_embeddings: bool,
     min_confidence: float | None,
     bullet_type_filter: str | None,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Return the bullets that match the filters as dictionaries.
 
     Args:
@@ -169,7 +175,7 @@ def _filter_and_serialize_bullets(
     return bullets
 
 
-async def handle_ace_generate(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_generate(context: HandlerContext, args: dict[str, Any]) -> str:
     """Apply the bullets of a playbook to a task with a text template.
 
     No language model is called. Every step lists the same bullets: those most similar to the task,
@@ -188,11 +194,11 @@ async def handle_ace_generate(context: HandlerContext, args: Dict[str, Any]) -> 
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         task = args["task"]
@@ -227,7 +233,7 @@ async def handle_ace_generate(context: HandlerContext, args: Dict[str, Any]) -> 
         return _build_error_response(str(e), "ACE trajectory generation")
 
 
-async def handle_ace_reflect(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_reflect(context: HandlerContext, args: dict[str, Any]) -> str:
     """Derive insights from the confidence of the steps and the reported outcome.
 
     No language model is called. The text of an insight comes from a template.
@@ -246,11 +252,11 @@ async def handle_ace_reflect(context: HandlerContext, args: Dict[str, Any]) -> s
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         trajectory = args["trajectory"]
@@ -278,7 +284,7 @@ async def handle_ace_reflect(context: HandlerContext, args: Dict[str, Any]) -> s
         return _build_error_response(str(e), "ACE trajectory reflection")
 
 
-async def handle_ace_curate(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_curate(context: HandlerContext, args: dict[str, Any]) -> str:
     """Add insights to a playbook and merge bullets that are similar.
 
     Args:
@@ -294,11 +300,11 @@ async def handle_ace_curate(context: HandlerContext, args: Dict[str, Any]) -> st
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         insights = args["insights"]
@@ -330,7 +336,7 @@ async def handle_ace_curate(context: HandlerContext, args: Dict[str, Any]) -> st
         return _build_error_response(str(e), "ACE insight curation")
 
 
-async def handle_ace_grow_context(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_grow_context(context: HandlerContext, args: dict[str, Any]) -> str:
     """Add bullets to a playbook.
 
     Args:
@@ -348,11 +354,11 @@ async def handle_ace_grow_context(context: HandlerContext, args: Dict[str, Any])
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         bullets_data = args["bullets"]
@@ -380,7 +386,7 @@ async def handle_ace_grow_context(context: HandlerContext, args: Dict[str, Any])
         return _build_error_response(str(e), "ACE context growth")
 
 
-async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_refine_context(context: HandlerContext, args: dict[str, Any]) -> str:
     """Raise or lower the confidence of bullets after they were used.
 
     Args:
@@ -396,11 +402,11 @@ async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         bullet_ids = args["bullet_ids"]
@@ -439,7 +445,7 @@ async def handle_ace_refine_context(context: HandlerContext, args: Dict[str, Any
         return _build_error_response(str(e), "ACE context refinement")
 
 
-async def handle_ace_get_playbook(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_get_playbook(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the bullets, the statistics and the last five changes of a playbook.
 
     Args:
@@ -455,11 +461,11 @@ async def handle_ace_get_playbook(context: HandlerContext, args: Dict[str, Any])
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         context_id = args.get("context_id", "default")
@@ -500,7 +506,7 @@ async def handle_ace_get_playbook(context: HandlerContext, args: Dict[str, Any])
         return _build_error_response(str(e), "ACE playbook retrieval")
 
 
-async def handle_ace_execute_cycle(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_ace_execute_cycle(context: HandlerContext, args: dict[str, Any]) -> str:
     """Run ace_generate, ace_reflect and ace_curate in one call.
 
     No language model is called. The steps and the insights come from text templates.
@@ -519,11 +525,11 @@ async def handle_ace_execute_cycle(context: HandlerContext, args: Dict[str, Any]
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
-    except RateLimitExceededError:
+    except RateLimitExceededError as error:
         raise ValueError(
             "Rate limit exceeded for ACE operations. Retry in a moment.\n"
             "RATE_LIMIT_COMPRESSION sets the number of operations per second."
-        )
+        ) from error
 
     try:
         task = args["task"]

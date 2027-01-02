@@ -68,7 +68,7 @@ class TokenSavingsTelemetry:
 def compute_cost_savings(
     original_tokens: int,
     compressed_tokens: int,
-    model: str = None,
+    model: str | None = None,
 ) -> TokenSavingsTelemetry:
     """Estimate the input cost that compression saves.
 
@@ -247,14 +247,14 @@ class MetricsCollector:
         """Forget the shared instance, so that the next call creates a new one. Used by tests."""
         cls._instance = None
 
-    def _validate_fidelity(self, fidelity: Optional[str]) -> bool:
+    def _validate_fidelity(self, fidelity: str | None) -> bool:
         """Return whether the fidelity level is allowed. None is allowed."""
         if fidelity is None:
             return True
 
         if fidelity not in ALLOWED_FIDELITY_LEVELS:
             logger.warning(
-                f"Invalid fidelity level '{fidelity}', must be one of {ALLOWED_FIDELITY_LEVELS}. "
+                f"Invalid fidelity level '{fidelity}', must be one of {', '.join(sorted(ALLOWED_FIDELITY_LEVELS))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -264,7 +264,7 @@ class MetricsCollector:
         """Return whether the operation is allowed."""
         if operation not in ALLOWED_OPERATIONS:
             logger.warning(
-                f"Invalid operation '{operation}', must be one of {ALLOWED_OPERATIONS}. "
+                f"Invalid operation '{operation}', must be one of {', '.join(sorted(ALLOWED_OPERATIONS))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -274,7 +274,7 @@ class MetricsCollector:
         """Return whether the status is allowed."""
         if status not in ALLOWED_STATUSES:
             logger.warning(
-                f"Invalid status '{status}', must be one of {ALLOWED_STATUSES}. "
+                f"Invalid status '{status}', must be one of {', '.join(sorted(ALLOWED_STATUSES))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -283,7 +283,7 @@ class MetricsCollector:
     def _validate_provider(self, provider: str) -> bool:
         if provider not in ALLOWED_PROVIDERS:
             logger.warning(
-                f"Invalid provider '{provider}', must be one of {ALLOWED_PROVIDERS}. "
+                f"Invalid provider '{provider}', must be one of {', '.join(sorted(ALLOWED_PROVIDERS))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -292,7 +292,7 @@ class MetricsCollector:
     def _validate_validation_status(self, status: str) -> bool:
         if status not in ALLOWED_VALIDATION_STATUSES:
             logger.warning(
-                f"Invalid validation status '{status}', must be one of {ALLOWED_VALIDATION_STATUSES}. "
+                f"Invalid validation status '{status}', must be one of {', '.join(sorted(ALLOWED_VALIDATION_STATUSES))}. "
                 f"The metric was not recorded."
             )
             return False
@@ -313,7 +313,7 @@ class MetricsCollector:
 
         self.compression_ratio.labels(fidelity_level=fidelity).observe(ratio)
 
-    def record_latency(self, operation: str, latency_seconds: float, fidelity: str = None):
+    def record_latency(self, operation: str, latency_seconds: float, fidelity: str | None = None):
         """Record the duration of an operation.
 
         Args:
@@ -450,7 +450,7 @@ class MetricsCollector:
         if not self._enabled:
             return
 
-        self.__init__()
+        MetricsCollector.__init__(self)
         logger.info("All metrics reset to initial state")
 
     def generate_metrics_text(self) -> str:

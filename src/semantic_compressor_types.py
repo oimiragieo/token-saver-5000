@@ -8,7 +8,8 @@ from weakref import WeakValueDictionary
 import os
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Protocol
+from collections.abc import Callable
 from enum import Enum
 
 import numpy as np
@@ -89,7 +90,7 @@ class SemanticNode:
     text: str
     embedding: np.ndarray | None
     importance: float = 0.0
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.metadata is None:
@@ -97,7 +98,7 @@ class SemanticNode:
 
 
 class _TextEncoder(Protocol):
-    def encode(self, texts: List[str], **kwargs) -> np.ndarray: ...
+    def encode(self, texts: list[str], **kwargs) -> np.ndarray: ...
 
 
 class CompressorState:
@@ -109,26 +110,55 @@ class CompressorState:
     _embedding_manager: "EmbeddingManager"
     similarity_threshold: float
     skeleton_ratio: float | str
-    _file_skeleton_ratio_overrides: Dict[str, float | str]
+    _file_skeleton_ratio_overrides: dict[str, float | str]
 
     def __init__(self) -> None:
         # Each synchronous call has its own event loop, so an asyncio lock cannot protect it.
         # Asynchronous callers share one loop and use the lock of their document.
         self._sync_lock = threading.Lock()
         self._doc_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-        self.graphs: Dict[str, nx.Graph] = {}
-        self.chunks: Dict[str, SemanticNode] = {}
-        self.file_metadata: Dict[str, Dict] = {}
-        self._baseline_skeleton_cache: Dict[str, str] = {}
+        self.graphs: dict[str, nx.Graph] = {}
+        self.chunks: dict[str, SemanticNode] = {}
+        self.file_metadata: dict[str, dict] = {}
+        self._baseline_skeleton_cache: dict[str, str] = {}
         # Token count and ratio of each baseline skeleton, so that get_stats() does not have to
         # generate the skeleton again.
-        self._baseline_skeleton_stats: Dict[str, Dict[str, float]] = {}
+        self._baseline_skeleton_stats: dict[str, dict[str, float]] = {}
         # Documents whose stored vectors came from another embedding model.
         self.outdated_vectors: set[str] = set()
         # Documents with replaced vectors that the caller has yet to save.
         self._refreshed_documents: set[str] = set()
         self._refresh_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4))
+
+    if TYPE_CHECKING:
+        # Methods of SemanticCompressor and its mixins that the other parts call.
+        def _build_similarity_edges(
+            self,
+            embeddings: np.ndarray,
+            node_ids: list[str],
+            similarity_threshold: float,
+            block_size: int = ...,
+            max_chunks: int = ...,
+        ) -> list[tuple[str, str, float]]: ...
+        def _clear_cache_for_doc(self, file_id: str) -> int: ...
+        def _count_tokens(self, text: str) -> int: ...
+        def _extract_heading_metadata(self, text: str) -> dict: ...
+        def _extract_key_entities(self, text: str, max_entities: int = 5) -> list[str]: ...
+        def _generate_skeleton(
+            self, file_id: str, query: str | None = None, *args: Any, **kwargs: Any
+        ) -> "SkeletonResponse": ...
+        def _generate_summary(self, text: str, max_length: int = 100) -> str: ...
+        def _get_cached_pagerank(self, graph: nx.Graph, doc_id: str) -> dict[str, float]: ...
+        def _prepare_raw_chunks(
+            self, text: str, structured_kind: Any, strategy: str = "auto", *, max_chunk_size: int
+        ) -> list[str]: ...
+        def _skeleton_budget(
+            self,
+            file_id: str,
+            file_nodes: list[tuple[str, "SemanticNode"]],
+            requested_ratio: float | None = None,
+        ) -> tuple[float, int]: ...
 
     def model_for_file(self, file_id: str) -> _TextEncoder:
         """Return the encoder for the vectors of a document. All text documents share one encoder."""
@@ -147,8 +177,8 @@ class CompressorState:
 
     def refresh_vectors(
         self,
-        file_id: Optional[str] = None,
-        file_filter: Optional[Callable[[str], bool]] = None,
+        file_id: str | None = None,
+        file_filter: Callable[[str], bool] | None = None,
     ) -> None:
         """Embed outdated documents again before a query is compared with them."""
         if not self.outdated_vectors:
@@ -162,7 +192,7 @@ class CompressorState:
             }
             if not wanted:
                 return
-            nodes: Dict[str, List[SemanticNode]] = {candidate: [] for candidate in wanted}
+            nodes: dict[str, list[SemanticNode]] = {candidate: [] for candidate in wanted}
             for node_id, node in list(self.chunks.items()):
                 owner = extract_file_id_from_node(node_id)
                 if owner in wanted:
@@ -174,21 +204,21 @@ class CompressorState:
                 graph = self.graphs.get(candidate)
                 if document:
                     vectors = self.model.encode([node.text for node in document])
-                    for node, vector in zip(document, vectors):
+                    for node, vector in zip(document, vectors, strict=True):
                         node.embedding = np.asarray(vector)
                 if graph is not None:
                     graph.graph["embedding_model"] = self.embedding_model
                     self._refreshed_documents.add(candidate)
                 self.outdated_vectors.discard(candidate)
 
-    def take_refreshed_documents(self) -> List[str]:
+    def take_refreshed_documents(self) -> list[str]:
         """Return the documents whose new vectors still have to be saved."""
         with self._refresh_lock:
             refreshed = sorted(self._refreshed_documents & set(self.graphs))
             self._refreshed_documents.clear()
         return refreshed
 
-    async def _encode_async(self, texts: List[str]) -> np.ndarray:
+    async def _encode_async(self, texts: list[str]) -> np.ndarray:
         """Encode texts in the thread pool of the compressor, so that the event loop is not blocked."""
         return await asyncio.get_running_loop().run_in_executor(
             self._executor,
@@ -209,15 +239,15 @@ class SkeletonResponse:
     skeleton_tokens: int
     compression_ratio: float
     skeleton_text: str
-    node_map: Dict[str, str]  # node_id -> short description
+    node_map: dict[str, str]  # node_id -> short description
 
 
 @dataclass
 class EvidenceResult:
     """The nodes that match a query, and whether they are relevant enough."""
 
-    node_ids: List[str]
-    scores: List[Tuple[str, float]]
+    node_ids: list[str]
+    scores: list[tuple[str, float]]
     sufficient: bool
     best_score: float
     threshold: float

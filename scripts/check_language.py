@@ -17,7 +17,8 @@ import subprocess
 import sys
 import tokenize
 from pathlib import Path
-from typing import Iterator, NamedTuple
+from typing import NamedTuple
+from collections.abc import Iterator
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -42,7 +42,7 @@ class TestFileSyncManager:
         assert metadata.file_path is None
         assert metadata.checksum is not None
         assert metadata.mtime is None
-        assert metadata.size_bytes == len("Just text, no file".encode("utf-8"))
+        assert metadata.size_bytes == len(b"Just text, no file")
 
     def test_check_file_sync_unchanged(self):
         with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:

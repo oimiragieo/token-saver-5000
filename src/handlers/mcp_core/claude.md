@@ -44,6 +44,7 @@ Registry of the MCP tools.
 |------|------|
 | `class` | `RegisteredTool` |
 | `def` | `_live_handler` |
+| `def` | `_annotations` |
 | `def` | `_build_registry` |
 | `def` | `registered_tools` |
 | `def` | `registered_tool_names` |

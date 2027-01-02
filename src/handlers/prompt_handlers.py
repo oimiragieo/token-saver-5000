@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Dict
+from typing import Any
 
 from ..metrics import get_metrics
 from ..observability import get_observability
@@ -17,7 +17,7 @@ from ..prompt_registry import PromptRegistry
 logger = logging.getLogger("semantic-modulator")
 
 
-def _registry(context: Dict[str, Any]) -> PromptRegistry:
+def _registry(context: dict[str, Any]) -> PromptRegistry:
     return context.get("prompt_registry") or PromptRegistry.get_registry()
 
 
@@ -32,14 +32,14 @@ def _record_metrics(start_time: float, status: str, error_type: str | None = Non
         logger.warning(f"Prompt registry metrics update failed: {exc}")
 
 
-def _required_string(args: Dict[str, Any], field: str, tool_name: str) -> str:
+def _required_string(args: dict[str, Any], field: str, tool_name: str) -> str:
     value = args.get(field)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{tool_name} requires a non-empty '{field}' field")
     return value.strip()
 
 
-def _optional_string(args: Dict[str, Any], field: str) -> str | None:
+def _optional_string(args: dict[str, Any], field: str) -> str | None:
     value = args.get(field)
     if value is None:
         return None
@@ -48,7 +48,7 @@ def _optional_string(args: Dict[str, Any], field: str) -> str | None:
     return value
 
 
-def _optional_variables(args: Dict[str, Any]) -> list[str] | None:
+def _optional_variables(args: dict[str, Any]) -> list[str] | None:
     variables = args.get("variables")
     if variables is None:
         return None
@@ -161,7 +161,7 @@ def get_prefix_collision_output_fields() -> list[str]:
     ]
 
 
-async def handle_create_prompt_template(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_create_prompt_template(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     observe = get_observability()
@@ -207,7 +207,7 @@ async def handle_create_prompt_template(context: Dict[str, Any], args: Dict[str,
         raise
 
 
-async def handle_update_prompt_template(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_update_prompt_template(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     observe = get_observability()
@@ -247,7 +247,7 @@ async def handle_update_prompt_template(context: Dict[str, Any], args: Dict[str,
         raise
 
 
-async def handle_list_prompt_templates(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_list_prompt_templates(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     include_versions = bool(args.get("include_versions", False))
@@ -268,7 +268,7 @@ async def handle_list_prompt_templates(context: Dict[str, Any], args: Dict[str, 
         raise
 
 
-async def handle_get_prompt_template(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_get_prompt_template(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     name = _required_string(args, "name", "get_prompt_template")
@@ -286,7 +286,7 @@ async def handle_get_prompt_template(context: Dict[str, Any], args: Dict[str, An
         raise
 
 
-async def handle_deploy_prompt_version(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_deploy_prompt_version(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     observe = get_observability()
@@ -345,7 +345,7 @@ async def handle_deploy_prompt_version(context: Dict[str, Any], args: Dict[str, 
         raise
 
 
-async def handle_compare_prompt_versions(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_compare_prompt_versions(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     name = _required_string(args, "name", "compare_prompt_versions")
@@ -363,7 +363,7 @@ async def handle_compare_prompt_versions(context: Dict[str, Any], args: Dict[str
         raise
 
 
-async def handle_audit_prompt_cacheability(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_audit_prompt_cacheability(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     sections = args.get("sections")
     max_stable_prefix_chars = args.get("max_stable_prefix_chars", 5000)
@@ -385,7 +385,7 @@ async def handle_audit_prompt_cacheability(context: Dict[str, Any], args: Dict[s
         raise
 
 
-async def handle_render_prompt_template(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_render_prompt_template(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
     registry = _registry(context)
     name = _required_string(args, "name", "render_prompt_template")
@@ -444,7 +444,7 @@ async def handle_render_prompt_template(context: Dict[str, Any], args: Dict[str,
         raise
 
 
-async def handle_list_prefix_collisions(context: Dict[str, Any], args: Dict[str, Any]) -> str:
+async def handle_list_prefix_collisions(context: dict[str, Any], args: dict[str, Any]) -> str:
     start_time = time.perf_counter()
 
     try:

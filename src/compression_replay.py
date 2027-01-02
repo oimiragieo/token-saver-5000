@@ -3,7 +3,7 @@
 import time
 from collections import OrderedDict, deque
 from threading import RLock
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.account_registry import registry_account
 from src.constants import MAX_REPLAY_LOG_ENTRIES
@@ -17,7 +17,7 @@ class CompressionReplayLog:
         # One bounded log per account. The oldest events are removed first.
         self._max_entries = MAX_REPLAY_LOG_ENTRIES
         self._max_accounts = max_accounts
-        self._logs: "OrderedDict[Any, deque[dict]]" = OrderedDict()
+        self._logs: OrderedDict[Any, deque[dict]] = OrderedDict()
         self._lock = RLock()
 
     def _get_or_create_log(self) -> "deque[dict]":
@@ -38,7 +38,7 @@ class CompressionReplayLog:
         with self._lock:
             return self._get_or_create_log()
 
-    def _entries(self, scope_kw: Optional[Dict[str, Any]] = None) -> List[dict]:
+    def _entries(self, scope_kw: dict[str, Any] | None = None) -> list[dict]:
         with self._lock:
             owner = registry_account.get()
             bucket = self._logs.get(owner)
@@ -97,11 +97,11 @@ class CompressionReplayLog:
                     (r for r in records if r["doc_id"] != doc_id), maxlen=records.maxlen
                 )
 
-    def get_history(self, doc_id: str) -> List[dict]:
+    def get_history(self, doc_id: str) -> list[dict]:
         """Return the records of a document, oldest first."""
         return [e for e in self._entries() if e["doc_id"] == doc_id]
 
-    def get_insights(self, *, scope_kw: Optional[Dict[str, Any]] = None) -> Dict[str, dict]:
+    def get_insights(self, *, scope_kw: dict[str, Any] | None = None) -> dict[str, dict]:
         """Return statistics by content type.
 
         ``best_ratio`` is the ratio of the compression with the highest fidelity score.
@@ -110,7 +110,7 @@ class CompressionReplayLog:
         if not entries_source:
             return {}
 
-        by_type: Dict[str, List[dict]] = {}
+        by_type: dict[str, list[dict]] = {}
         for entry in entries_source:
             ct = entry["content_type"]
             by_type.setdefault(ct, []).append(entry)
@@ -135,8 +135,8 @@ class CompressionReplayLog:
         content_type: str,
         min_fidelity: float = 0.8,
         *,
-        scope_kw: Optional[Dict[str, Any]] = None,
-    ) -> Optional[float]:
+        scope_kw: dict[str, Any] | None = None,
+    ) -> float | None:
         """Return the ratio of the recorded compression with the highest fidelity score.
 
         Args:
@@ -166,10 +166,10 @@ class CompressionReplayLog:
         until: float | None = None,
         content_type: str | None = None,
         limit: int | None = 50,
-        scope_kw: Optional[Dict[str, Any]] = None,
-    ) -> List[dict[str, Any]]:
+        scope_kw: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         """Return the matching records, newest first."""
-        events: List[dict[str, Any]] = []
+        events: list[dict[str, Any]] = []
         for entry in reversed(self._entries(scope_kw=scope_kw)):
             if doc_id is not None and entry["doc_id"] != doc_id:
                 continue

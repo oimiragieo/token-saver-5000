@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 import os
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

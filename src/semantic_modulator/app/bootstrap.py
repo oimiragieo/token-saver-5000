@@ -7,7 +7,8 @@ import os
 import signal
 import sys
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 
 class _ServerProtocol:
@@ -83,8 +84,8 @@ async def async_main(
 
 
 def main(
-    async_main_fn: Callable[[], Awaitable[None]] = async_main,
-    run_fn: Callable[[Awaitable[None]], None] = asyncio.run,
+    async_main_fn: Callable[[], Coroutine[Any, Any, None]] = async_main,
+    run_fn: Callable[[Coroutine[Any, Any, None]], None] = asyncio.run,
 ) -> None:
     """Configure tracing and run the server process."""
     from src.observability import configure_observability

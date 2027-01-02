@@ -271,7 +271,7 @@ class TestSingletonAndMemory:
         assert stats["utilization"] == 0.5  # 5 of 10 entries
 
 
-class TestAdditionalCoverage:
+class TestStatisticsAndFiles:
     def test_get_with_default_value(self, sample_embeddings):
         cache = LRUEmbeddingCache(max_entries=10)
 

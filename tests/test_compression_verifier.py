@@ -36,8 +36,10 @@ class TestCompressionContractPreconditions:
         )
 
         assert not result.overall_passed
-        failed_checks = [c for c in result.checks if c.status.value == "failed"]
-        assert any("fidelity" in c.name.lower() for c in failed_checks)
+        (failed,) = [c for c in result.checks if c.status.value == "failed"]
+        assert failed.name == "valid_fidelity_level"
+        levels = "ABSTRACT, BALANCED, DETAILED, OUTLINE, RAW, STRUCTURE"
+        assert failed.message == f"The fidelity level must be one of {levels}"
 
     def test_null_bytes(self):
         result = CompressionContract.check_preconditions(

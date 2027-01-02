@@ -176,23 +176,23 @@ def detect_dead_files(
     # Resolve every file once. Resolving paths for each import would need a system call for every
     # pair of import and file, which is slow in large directories.
     resolved_targets: dict[str, str] = {}
-    for target in files:
+    for fpath in files:
         try:
-            resolved_targets.setdefault(str(Path(target).resolve()), target)
+            resolved_targets.setdefault(str(Path(fpath).resolve()), fpath)
         except OSError:
             # Keep the original path of a broken link or a deleted file.
-            resolved_targets.setdefault(target, target)
+            resolved_targets.setdefault(fpath, fpath)
 
     for fpath in files:
-        content = file_contents.get(fpath)
-        if content is None:
+        source = file_contents.get(fpath)
+        if source is None:
             continue
 
         try:
             package = Path(fpath).resolve().relative_to(directory).parent.parts
         except ValueError:  # The file is outside the directory.
             package = ()
-        imports = _extract_imports(content, package)
+        imports = _extract_imports(source, package)
         for module in imports:
             possible_files = _module_name_to_possible_files(module, directory)
             for possible in possible_files:
@@ -200,9 +200,9 @@ def detect_dead_files(
                     key = str(Path(possible).resolve()) if os.path.exists(possible) else possible
                 except OSError:
                     key = possible
-                target = resolved_targets.get(key)
-                if target is not None:
-                    imported_by[target].add(fpath)
+                imported = resolved_targets.get(key)
+                if imported is not None:
+                    imported_by[imported].add(fpath)
 
     always_live: set[str] = set()
     for fpath in files:

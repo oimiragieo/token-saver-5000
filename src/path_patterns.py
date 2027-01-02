@@ -65,7 +65,7 @@ def find_files(
         base = parent.relative_to(root).as_posix()
         prefix = "" if base == "." else f"{base}/"
 
-        def excluded(name: str) -> bool:
+        def excluded(name: str, prefix: str = prefix) -> bool:
             return any(matches(prefix + name, pattern) for pattern in exclude)
 
         subdirectories[:] = [name for name in subdirectories if not excluded(name)]

@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import List
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -55,7 +54,7 @@ def _evaluate_case_set(
     mode: str,
     report: dict,
     mode_thresholds: dict,
-) -> List[str]:
+) -> list[str]:
     expected_case_ids = {
         str(case_id)
         for case_id in mode_thresholds.get("per_case", {}).keys()
@@ -71,7 +70,7 @@ def _evaluate_case_set(
     }
     missing_case_ids = sorted(expected_case_ids - actual_case_ids)
     unexpected_case_ids = sorted(actual_case_ids - expected_case_ids)
-    violations: List[str] = []
+    violations: list[str] = []
     if missing_case_ids:
         violations.append(f"[{mode}] cases missing from the report: {', '.join(missing_case_ids)}")
     if unexpected_case_ids:
@@ -81,10 +80,10 @@ def _evaluate_case_set(
 
 def _build_markdown_summary(
     *,
-    modes: List[str],
+    modes: list[str],
     thresholds: dict,
     reports_dir: Path,
-    all_violations: List[str],
+    all_violations: list[str],
 ) -> str:
     lines = ["## Benchmark Guard Summary", ""]
     for mode in modes:

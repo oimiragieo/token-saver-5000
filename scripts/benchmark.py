@@ -16,7 +16,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -66,7 +66,7 @@ def main() -> int:
         text = (CORPUS / f"{name}.txt").read_text(encoding="utf-8")
         label = f"{name}, {len(text.split())} words"
 
-        def ingest(iteration: int) -> None:
+        def ingest(iteration: int, name: str = name, text: str = text) -> None:
             # A distinct suffix in every paragraph keeps its embedding out of the cache.
             paragraphs = text.split("\n\n")
             unique = "\n\n".join(f"{part} [{name} {iteration}]" for part in paragraphs)
@@ -75,9 +75,13 @@ def main() -> int:
         print(f"{f'Ingest ({label})':<34} {measure(ingest, args.iterations)}", flush=True)
         nodes = compressor.search_semantic(QUERY, name, top_k=5)
         operations = {
-            "Read outline": lambda _: compressor.read_skeleton(name),
-            "Search": lambda i: compressor.search_semantic(f"{QUERY} {i}", name, top_k=5),
-            "Expand 5 nodes": lambda _: compressor.modulate_region(nodes, FidelityLevel.RAW),
+            "Read outline": lambda _, name=name: compressor.read_skeleton(name),
+            "Search": lambda i, name=name: compressor.search_semantic(
+                f"{QUERY} {i}", name, top_k=5
+            ),
+            "Expand 5 nodes": lambda _, nodes=nodes: compressor.modulate_region(
+                nodes, FidelityLevel.RAW
+            ),
         }
         for operation, function in operations.items():
             print(f"{f'{operation} ({name})':<34} {measure(function, args.iterations)}", flush=True)

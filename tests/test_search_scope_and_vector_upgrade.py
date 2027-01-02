@@ -118,7 +118,9 @@ def test_an_update_does_not_reuse_vectors_of_another_model(adapter, old_size):
 
     assert counts.chunks_unchanged and counts.chunks_updated
     nodes = list(compressor.chunks.values())
-    for node, vector in zip(nodes, compressor.model.encode([node.text for node in nodes])):
+    for node, vector in zip(
+        nodes, compressor.model.encode([node.text for node in nodes]), strict=True
+    ):
         assert np.allclose(node.embedding, vector, atol=1e-4)
     assert not compressor.outdated_vectors
 
@@ -222,7 +224,7 @@ def test_a_query_skeleton_compares_vectors_of_one_model():
     compressor.ingest_file(text, "town")
     expected = compressor.read_skeleton("town", query="When does a pilot board a ship?")
     nodes = list(compressor.chunks.values())
-    for node, vector in zip(nodes, [n.embedding for n in reversed(nodes)]):
+    for node, vector in zip(nodes, [n.embedding for n in reversed(nodes)], strict=True):
         node.embedding = vector
     compressor.outdated_vectors.add("town")
 

@@ -1,14 +1,14 @@
 """Handlers that select and compress the files of a code base and compare two code versions."""
 
 from pathlib import Path as _Path
-from typing import Any, Dict, List
+from typing import Any
 
 from .compression_handlers_common import HandlerContext, json, logger
 
 
 def _apply_codebase_budget(
     *,
-    result: Dict[str, Any],
+    result: dict[str, Any],
     directory: str,
     query: str | None,
     budget_tokens: int,
@@ -26,7 +26,7 @@ def _apply_codebase_budget(
     estimator = TokenEstimator()
     dir_root = _Path(directory)
     selected_files = result.get("selected_files", [])
-    readable_entries: List[Dict[str, Any]] = []
+    readable_entries: list[dict[str, Any]] = []
 
     per_file_budget = max(1, budget_tokens // max(1, len(selected_files)))
     for raw_file in selected_files:
@@ -63,7 +63,7 @@ def _apply_codebase_budget(
                 }
             )
 
-    def _render_entries(items: List[Dict[str, Any]]) -> str:
+    def _render_entries(items: list[dict[str, Any]]) -> str:
         return "\n\n".join(f"# {item['file']}\n{item['code']}" for item in items)
 
     compressed_code = _render_entries(readable_entries)
@@ -108,7 +108,7 @@ def _apply_codebase_budget(
     result["selected_files"] = [item["file"] for item in readable_entries]
 
 
-async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_compress_codebase(context: HandlerContext, args: dict[str, Any]) -> str:
     """Select source files of a directory and optionally compress them to a token budget.
 
     With tensor-grep, the files that match the query are selected, or the first files of the
@@ -181,7 +181,7 @@ async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]
         )
 
     tg_available = is_available()
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "status": "success",
         "tensor_grep_available": tg_available,
         "directory": directory,
@@ -223,7 +223,7 @@ async def handle_compress_codebase(context: HandlerContext, args: Dict[str, Any]
     return json.dumps(result, default=str)
 
 
-async def handle_verify_code_flow_delta(context: HandlerContext, args: Dict[str, Any]) -> str:
+async def handle_verify_code_flow_delta(context: HandlerContext, args: dict[str, Any]) -> str:
     """Compare the control flow and the data flow of two versions of a source text."""
     from ..code_flow_graph import verify_code_flow_delta
     from .mcp_core._constants import SCOPE_PROPERTIES

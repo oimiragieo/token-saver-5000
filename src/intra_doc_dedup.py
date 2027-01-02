@@ -6,7 +6,7 @@ content must stay available.
 """
 
 import os
-from typing import Dict, List, Sequence, Tuple
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -19,11 +19,11 @@ NEAR_DUPLICATE_THRESHOLD = 0.92
 
 
 def pick_diverse(
-    ranked: Sequence[Tuple[str, np.ndarray | None]],
+    ranked: Sequence[tuple[str, np.ndarray | None]],
     count: int,
     threshold: float = NEAR_DUPLICATE_THRESHOLD,
     max_nodes: int = _MAX_DEDUP_NODES,
-) -> List[str]:
+) -> list[str]:
     """Pick ``count`` node ids in rank order, leaving near-duplicates until last.
 
     A node is passed over while it is at least ``threshold`` similar to one already
@@ -37,8 +37,8 @@ def pick_diverse(
         max_nodes: Number of top-ranked nodes that are compared. The rest are taken in rank
             order.
     """
-    picked: List[str] = []
-    passed_over: List[str] = []
+    picked: list[str] = []
+    passed_over: list[str] = []
     compared: np.ndarray | None = None  # unit vectors of the picks, filled row by row
     rows = 0
     for position, (node_id, embedding) in enumerate(ranked):
@@ -59,10 +59,10 @@ def pick_diverse(
 
 
 def find_intra_duplicates(
-    nodes: Dict[str, dict],
+    nodes: dict[str, dict],
     threshold: float = 0.9,
     max_nodes: int = _MAX_DEDUP_NODES,
-) -> List[Dict]:
+) -> list[dict]:
     """Return the pairs of nodes in a document that are nearly the same.
 
     Args:
@@ -107,9 +107,9 @@ def find_intra_duplicates(
 
 
 def collapse_redundant_nodes(
-    nodes: Dict[str, dict],
+    nodes: dict[str, dict],
     threshold: float = 0.9,
-) -> Dict[str, dict]:
+) -> dict[str, dict]:
     """Replace each group of near-duplicate nodes with its first node.
 
     Every node gets an ``occurrence_count``, and the node of a group also gets
@@ -141,7 +141,7 @@ def collapse_redundant_nodes(
     for dupe in duplicates:
         union(dupe["node_a"], dupe["node_b"])
 
-    groups: Dict[str, List[str]] = {}
+    groups: dict[str, list[str]] = {}
     for nid in nodes:
         root = find(nid)
         groups.setdefault(root, []).append(nid)

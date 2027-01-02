@@ -8,11 +8,11 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Any
 
 import numpy as np
 
-from .constants import DEFAULT_TEXT_MODEL
+from .constants import DEFAULT_TEXT_MODEL, get_model_revision
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ class ONNXEmbeddingManager:
     def __init__(
         self,
         model_name: str = DEFAULT_TEXT_MODEL,
-        cache_dir: Optional[str] = None,
+        cache_dir: str | None = None,
         quantized: bool = True,
     ):
         """Prepare the manager. The model is loaded on the first use.
@@ -50,13 +50,13 @@ class ONNXEmbeddingManager:
         self.cache_dir = Path(cache_dir or os.path.expanduser("~/.cache/token-saver-5000"))
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
-        self._session = None
-        self._tokenizer = None
+        self._session: Any = None
+        self._tokenizer: Any = None
         self._initialized = False
         # True when the model runs without optimum. _initialize() sets it.
         self._raw_ort = False
         self._session_input_names: set = set()
-        self._inferred_embedding_dim: Optional[int] = None
+        self._inferred_embedding_dim: int | None = None
         self._init_lock = threading.Lock()
 
     def _initialize(self):
@@ -101,8 +101,9 @@ class ONNXEmbeddingManager:
                 from optimum.onnxruntime import ORTModelForFeatureExtraction
 
                 self._raw_ort = False
+                revision = get_model_revision(self.model_name)
                 tokenizer = AutoTokenizer.from_pretrained(
-                    self.model_name, cache_dir=str(self.cache_dir)
+                    self.model_name, revision=revision, cache_dir=str(self.cache_dir)
                 )
                 self._tokenizer = tokenizer
 
@@ -115,13 +116,17 @@ class ONNXEmbeddingManager:
                     if "onnx-community" in self.model_name.lower():
                         ort_model = ORTModelForFeatureExtraction.from_pretrained(
                             self.model_name,
+                            revision=revision,
                             subfolder="onnx",
                             file_name="model.onnx",
                             cache_dir=str(self.cache_dir),
                         )
                     else:
                         ort_model = ORTModelForFeatureExtraction.from_pretrained(
-                            self.model_name, export=True, cache_dir=str(self.cache_dir)
+                            self.model_name,
+                            revision=revision,
+                            export=True,
+                            cache_dir=str(self.cache_dir),
                         )
 
                     # Without the tokenizer file, later starts would need torch again.
@@ -160,7 +165,7 @@ class ONNXEmbeddingManager:
 
     def encode(
         self,
-        texts: Union[str, List[str]],
+        texts: str | list[str],
         batch_size: int = 32,
         normalize: bool = True,
     ) -> np.ndarray:
@@ -232,7 +237,7 @@ class ONNXEmbeddingManager:
         return None
 
     @staticmethod
-    def _read_config_hidden_size(model_path: Path) -> Optional[int]:
+    def _read_config_hidden_size(model_path: Path) -> int | None:
         """Return ``hidden_size`` from the saved ``config.json``, or None."""
         config_file = model_path / "config.json"
         if not config_file.is_file():
@@ -248,8 +253,8 @@ class ONNXEmbeddingManager:
                 and hidden_size > 0
             ):
                 return hidden_size
-        except Exception:
-            pass
+        except (OSError, ValueError, AttributeError) as error:
+            logger.warning("Cannot read %s: %s", config_file, error)
         return None
 
     def _resolve_empty_embedding_dim(self) -> int:
@@ -282,8 +287,8 @@ class ONNXEmbeddingManager:
                             and shape[-1] > 0
                         ):
                             return shape[-1]
-                except Exception:
-                    pass
+                except Exception as error:
+                    logger.warning("Cannot read the output shape of the model: %s", error)
 
         inferred = getattr(self, "_inferred_embedding_dim", None)
         if isinstance(inferred, int) and not isinstance(inferred, bool) and inferred > 0:
@@ -291,7 +296,7 @@ class ONNXEmbeddingManager:
 
         return 384
 
-    def _encode_batched(self, texts: List[str], batch_size: int, batch_fn) -> np.ndarray:
+    def _encode_batched(self, texts: list[str], batch_size: int, batch_fn) -> np.ndarray:
         """Encode *texts* in batches of *batch_size* and return the rows in the original order."""
         n = len(texts)
         if n == 0:
@@ -310,7 +315,7 @@ class ONNXEmbeddingManager:
         inv[order] = np.arange(n)
         return stacked[inv]
 
-    def _encode_optimum_batch(self, batch_texts: List[str]) -> np.ndarray:
+    def _encode_optimum_batch(self, batch_texts: list[str]) -> np.ndarray:
         """Encode one batch with optimum and torch."""
         encoded = self._tokenizer(
             batch_texts,
@@ -327,7 +332,7 @@ class ONNXEmbeddingManager:
             embeddings = self._mean_pooling(outputs.last_hidden_state, encoded["attention_mask"])
         return embeddings.detach().cpu().numpy()
 
-    def _encode_raw_batch(self, batch_texts: List[str]) -> np.ndarray:
+    def _encode_raw_batch(self, batch_texts: list[str]) -> np.ndarray:
         """Encode one batch with tokenizers and onnxruntime, without torch."""
         encodings = self._tokenizer.encode_batch(list(batch_texts))
         ids = np.array([e.ids for e in encodings], dtype=np.int64)
@@ -407,13 +412,13 @@ class ONNXEmbeddingManager:
         }
 
 
-_onnx_manager_instance: Optional[ONNXEmbeddingManager] = None
+_onnx_manager_instance: ONNXEmbeddingManager | None = None
 _onnx_singleton_lock = threading.Lock()
 
 
 def get_onnx_embedding_manager(
     model_name: str = DEFAULT_TEXT_MODEL,
-    cache_dir: Optional[str] = None,
+    cache_dir: str | None = None,
     quantized: bool = True,
 ) -> ONNXEmbeddingManager:
     """Return the shared manager of the process.

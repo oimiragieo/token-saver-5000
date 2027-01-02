@@ -11,7 +11,6 @@ The categories are:
 
 import re
 from dataclasses import dataclass
-from typing import List
 
 
 @dataclass
@@ -97,7 +96,7 @@ def classify_insight(text: str) -> ClassificationResult:
     if not scores:
         return ClassificationResult(text=text, category="general", confidence=0.3)
 
-    best_category = max(scores, key=scores.get)
+    best_category = max(scores, key=lambda category: scores[category])
     confidence = min(1.0, scores[best_category] * 3)
 
     return ClassificationResult(
@@ -107,6 +106,6 @@ def classify_insight(text: str) -> ClassificationResult:
     )
 
 
-def classify_insights(texts: List[str]) -> List[ClassificationResult]:
+def classify_insights(texts: list[str]) -> list[ClassificationResult]:
     """Return the category of each text in the same order."""
     return [classify_insight(t) for t in texts]

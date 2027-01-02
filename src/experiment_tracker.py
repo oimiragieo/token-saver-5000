@@ -13,9 +13,10 @@ else:
     UTC = timezone.utc
 from statistics import mean
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
+from uuid import uuid4
 
-from .account_registry import AccountMapping
+from .account_registry import AccountMapping, full_scope
 from .benchmark_harness import (
     BenchmarkExecutionDetail,
     filter_cases,
@@ -75,7 +76,7 @@ class ExperimentRunRecord:
 class ExperimentTracker:
     """Run benchmark datasets and keep the latest ``max_runs`` results of each account in memory."""
 
-    _instance: Optional["ExperimentTracker"] = None
+    _instance: ExperimentTracker | None = None
 
     def __init__(
         self,
@@ -84,11 +85,10 @@ class ExperimentTracker:
     ):
         self._lock = RLock()
         self._dataset_registry = dataset_registry or DatasetRegistry.get_registry()
-        self._runs: AccountMapping = AccountMapping(lambda: BoundedDict(max_runs))
-        self._counter = 0
+        self._runs: AccountMapping = AccountMapping(lambda: BoundedDict(max_runs), scope=full_scope)
 
     @classmethod
-    def get_tracker(cls) -> "ExperimentTracker":
+    def get_tracker(cls) -> ExperimentTracker:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
@@ -113,10 +113,7 @@ class ExperimentTracker:
         if not selected_cases:
             raise ValueError(f"No cases selected for dataset '{dataset_name}'. Check case_ids")
 
-        with self._lock:
-            self._counter += 1
-            run_id = f"exp_{self._counter}"
-
+        run_id = f"exp_{uuid4().hex[:12]}"
         created_at = _utc_now()
         details = run_benchmark_cases_detailed(
             selected_cases,

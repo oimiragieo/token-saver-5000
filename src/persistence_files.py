@@ -3,7 +3,7 @@
 import logging
 import stat
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, Optional
+from typing import Any
 
 import numpy as np
 
@@ -38,7 +38,7 @@ class ConfinedFiles:
 
     @staticmethod
     def _confine_path_with_root(
-        base_dir: Path, relative_path: Path, root_dir: Optional[Path] = None
+        base_dir: Path, relative_path: Path, root_dir: Path | None = None
     ) -> Path:
         if not isinstance(relative_path, Path):
             relative_path = Path(relative_path)
@@ -83,7 +83,7 @@ class ConfinedFiles:
         )
 
     @staticmethod
-    def _confine_target_filepath(filepath: Path, base_dir: Optional[Path]) -> Path:
+    def _confine_target_filepath(filepath: Path, base_dir: Path | None) -> Path:
         if base_dir is not None:
             resolved_base = base_dir.resolve()
             if filepath.is_relative_to(resolved_base):
@@ -98,7 +98,7 @@ class ConfinedFiles:
         return filepath
 
     @staticmethod
-    def _atomic_write_json(filepath: Path, data: dict, *, base_dir: Optional[Path] = None) -> None:
+    def _atomic_write_json(filepath: Path, data: dict, *, base_dir: Path | None = None) -> None:
         """Write JSON to a temporary file and rename it, so a reader never sees a partial file.
 
         Document identifiers can contain slashes, so missing parent directories are created.
@@ -107,7 +107,7 @@ class ConfinedFiles:
         write_json(filepath, data, indent=2, default=str)
 
     @staticmethod
-    def _atomic_write_npz(filepath: Path, *, base_dir: Optional[Path] = None, **arrays) -> None:
+    def _atomic_write_npz(filepath: Path, *, base_dir: Path | None = None, **arrays) -> None:
         """Write NumPy arrays to a temporary file and rename it.
 
         Missing parent directories are created.
@@ -116,7 +116,7 @@ class ConfinedFiles:
         with replacing(filepath) as stream:
             np.savez(stream, **arrays)
 
-    def _save_graph_data_safe(self, file_id: str, graph_data: Dict[str, Any]) -> bool:
+    def _save_graph_data_safe(self, file_id: str, graph_data: dict[str, Any]) -> bool:
         """Save the structure of a graph as JSON and its vectors as a NumPy file.
 
         Returns:
@@ -176,7 +176,7 @@ class ConfinedFiles:
             logger.error(f"Failed to save graph data safely for {storage_key}: {e}")
             return False
 
-    def _load_graph_data_safe(self, file_id: str) -> Optional[Dict[str, Any]]:
+    def _load_graph_data_safe(self, file_id: str) -> dict[str, Any] | None:
         """Return a graph that was saved by ``_save_graph_data_safe``.
 
         Returns:

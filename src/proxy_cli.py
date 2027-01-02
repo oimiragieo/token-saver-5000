@@ -244,8 +244,10 @@ def parse_command_line(arguments: list[str]):
     def names(value: str) -> list[str]:
         return [name.strip() for name in value.split(",") if name.strip()]
 
+    schema_level = None
     try:
-        schema_level = parse_schema_level(args.schema_level) if args.schema_level else None
+        if args.schema_level:
+            schema_level = parse_schema_level(args.schema_level)
     except ValueError as error:
         parser.error(str(error))
 
@@ -274,6 +276,7 @@ def main() -> int:
     import sys
 
     from src.proxy.proxy_server import ProxyServer
+    from src.savings_tracker import SavingsTracker
 
     config, args = parse_command_line(sys.argv[1:])
 
@@ -296,6 +299,7 @@ def main() -> int:
         return 0
 
     proxy = ProxyServer(config)
+    tracker = SavingsTracker(session_id="proxy", model=args.provider or "default")
     print(f"Token Saver MCP Proxy ready. Upstream: {config.upstream_command}", file=sys.stderr)
 
     try:
@@ -309,9 +313,7 @@ def main() -> int:
         from mcp.types import Tool
 
         from src.proxy.upstream_client import iter_upstream_tools
-        from src.savings_tracker import SavingsTracker
 
-        tracker = SavingsTracker(session_id="proxy", model=args.provider or "default")
         verbose = args.verbose
         timeout = timedelta(seconds=args.timeout) if args.timeout else None
 
@@ -358,7 +360,7 @@ def main() -> int:
         print(f"Proxy error: {e}", file=sys.stderr)
         return 1
     finally:
-        if "tracker" in dir() and "proxy" in dir() and proxy.metrics.total_calls > 0:
+        if proxy.metrics.total_calls > 0:
             report = tracker.get_report()
             m = proxy.metrics
             print(

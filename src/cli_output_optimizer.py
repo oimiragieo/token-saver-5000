@@ -33,7 +33,7 @@ import threading
 import time
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from .cli_generic_cleanup import (
     _SPINNER_CHARS,
@@ -156,7 +156,7 @@ _PROGRESS_DOTS_LINE_RE = re.compile(r"^\s*[.·]+\s*$")
 
 # Results of shutil.which("rtk") by search path, kept for a limited time
 _RTK_WHICH_LOCK = threading.Lock()
-_RTK_WHICH_CACHE: OrderedDict[tuple[str, str, int], tuple[object, Optional[str], float]] = (
+_RTK_WHICH_CACHE: OrderedDict[tuple[str, str, int], tuple[object, str | None, float]] = (
     OrderedDict()
 )
 _RTK_WHICH_CACHE_MAX = 8
@@ -165,7 +165,7 @@ _RTK_WHICH_POSITIVE_TTL_S = 300.0
 _REAL_SHUTIL_WHICH = shutil.which
 
 
-def _cached_which_rtk() -> Optional[str]:
+def _cached_which_rtk() -> str | None:
     """Return the path of ``rtk``, cached until it expires or the search path changes."""
     which_fn = shutil.which
     key = (os.environ.get("PATH", ""), os.environ.get("PATHEXT", ""), id(which_fn))
@@ -211,15 +211,15 @@ class CLIOutputOptimizer:
 
     def __init__(
         self,
-        tee_store: Optional["TeeStore"] = None,
-        extractive_adapter: Optional["ExtractiveLoRAAdapter"] = None,
+        tee_store: TeeStore | None = None,
+        extractive_adapter: ExtractiveLoRAAdapter | None = None,
     ):
         self._tee_store = tee_store
         self._extractive_adapter = extractive_adapter
         self._rule_engine = self._load_rule_engine()
 
     @staticmethod
-    def _load_rule_engine() -> Optional[FilterRuleEngine]:
+    def _load_rule_engine() -> FilterRuleEngine | None:
         """Load the project rules, or the global rules of the user if there are none."""
         engine = FilterRuleEngine()
         project = engine.load_project_rules(".")
@@ -229,8 +229,8 @@ class CLIOutputOptimizer:
     def filter(
         self,
         text: str,
-        command_hint: Optional[str] = None,
-        fallback_strategy: Optional[str] = None,
+        command_hint: str | None = None,
+        fallback_strategy: str | None = None,
     ) -> FilterResult:
         """Detect the type of *text* and apply the strategy for it.
 
@@ -522,7 +522,7 @@ class CLIOutputOptimizer:
         in_failures = False
         failures: list[dict] = []
         current_failure: dict | None = None
-        summary_line: Optional[str] = None
+        summary_line: str | None = None
 
         for line in lines:
             stripped = line.strip()
@@ -903,7 +903,7 @@ class CLIOutputOptimizer:
         lines = _drop_timestamp_only_lines(lines)
         return "\n".join(lines)
 
-    def _try_rtk(self, text: str) -> Optional[str]:
+    def _try_rtk(self, text: str) -> str | None:
         """Filter *text* with the external ``rtk`` program.
 
         Returns ``None`` if the program is missing or fails, or if *text* is too short.
@@ -920,6 +920,7 @@ class CLIOutputOptimizer:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                check=False,
             )
             if proc.returncode != 0:
                 return None

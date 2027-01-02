@@ -145,6 +145,7 @@ def get_repo_map(directory: str | Path, timeout: float = 30.0) -> RepoMapResult:
             timeout=timeout,
             encoding="utf-8",
             errors="replace",
+            check=False,
         )
         if result.returncode != 0:
             return RepoMapResult(path=str(directory), available=True)
@@ -388,6 +389,7 @@ def get_context_render(
             timeout=timeout,
             encoding="utf-8",
             errors="replace",
+            check=False,
         )
         if result.returncode != 0:
             return ContextRenderResult(query=query, available=True)
@@ -450,6 +452,7 @@ def scan_ruleset(
             timeout=timeout,
             encoding="utf-8",
             errors="replace",
+            check=False,
         )
         # The tool exits with 1 when it has findings.
         if result.returncode not in (0, 1):

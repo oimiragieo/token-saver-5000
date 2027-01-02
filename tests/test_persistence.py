@@ -527,7 +527,7 @@ class TestPersistenceAFMHistory:
         json_file = pm.afm_dir / "sess1.json"
         json_file.write_text("{}")
 
-        with patch("builtins.open", side_effect=IOError("read fail")):
+        with patch("builtins.open", side_effect=OSError("read fail")):
             result = pm.load_afm_history("sess1")
         assert result is None
 

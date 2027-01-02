@@ -452,8 +452,18 @@ class TestContextAdvisor:
         small = advise_context([{"doc_id": "d1", "tokens": 1000, "importance": 0.5}])
         assert len(small["recommended_models"]) > 0
 
-        huge = advise_context([{"doc_id": "d1", "tokens": 500000, "importance": 0.5}])
-        assert len(huge["recommended_models"]) <= len(small["recommended_models"])
+    @pytest.mark.parametrize(("tokens", "expected"), [(1_000, 5), (500_000, 5), (5_000_000, 0)])
+    def test_recommended_models_are_the_cheapest_that_hold_the_documents(self, tokens, expected):
+        from src.context_advisor import advise_context
+        from src.provider_profiles import get_provider_profile
+
+        advice = advise_context([{"doc_id": "d1", "tokens": tokens, "importance": 0.5}])
+
+        profiles = [get_provider_profile(item["model"]) for item in advice["recommended_models"]]
+        prices = [profile.input_cost_per_million for profile in profiles]
+        assert len(profiles) == expected
+        assert prices == sorted(prices)
+        assert all(tokens <= profile.context_window * 0.75 for profile in profiles)
 
     def test_empty_docs(self):
         from src.context_advisor import advise_context

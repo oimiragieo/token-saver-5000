@@ -3,24 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any, TypedDict
+from typing import Any
 
 from mcp.types import GetPromptResult, Prompt, Resource, ResourceTemplate, Tool
 
 from src.semantic_modulator.api.mcp import registry as mcp_registry
 from src.semantic_modulator.api.mcp import router as mcp_router
 from src.semantic_modulator.app import mcp_context_surfaces
-from src.semantic_modulator.app.contract_validation import (
-    contract_key_mismatch_message as _contract_key_mismatch_message,
-    validate_contract_keys as _validate_contract_keys,
-)
-
-
-class ProfileState(TypedDict):
-    """Active profile and the names of its tools."""
-
-    profile: str
-    enabled_tool_names: list[str]
 
 
 class MCPToolingGateway:
@@ -29,56 +18,15 @@ class MCPToolingGateway:
     ``profile`` and ``enabled_tool_names`` describe the profile that was selected last.
     """
 
-    PROFILE_STATE_KEYS: frozenset[str] = frozenset(ProfileState.__annotations__.keys())
-
     def __init__(self) -> None:
         self.supported_profiles = mcp_registry.SUPPORTED_TOOL_PROFILES
         self.profile = "full"
         self.enabled_tool_names: list[str] = []
 
-    @staticmethod
-    def contract_key_mismatch_message(
-        *,
-        contract_name: str,
-        missing: list[str],
-        extra: list[str],
-    ) -> str:
-        return _contract_key_mismatch_message(
-            contract_name=contract_name, missing=missing, extra=extra
-        )
-
-    @classmethod
-    def validate_contract_keys(
-        cls,
-        *,
-        contract_name: str,
-        payload: dict[str, Any],
-        expected_keys: frozenset[str],
-    ) -> None:
-        _validate_contract_keys(
-            contract_name=contract_name, payload=payload, expected_keys=expected_keys
-        )
-
-    @classmethod
-    def validate_profile_state_map(cls, state: dict[str, Any]) -> ProfileState:
-        cls.validate_contract_keys(
-            contract_name="profile_state_map",
-            payload=state,
-            expected_keys=cls.PROFILE_STATE_KEYS,
-        )
-        return state
-
-    def set_profile_state(self, *, profile: str, tools: list[Tool]) -> ProfileState:
+    def set_profile_state(self, *, profile: str, tools: list[Tool]) -> None:
         """Store the active profile and the names of its tools."""
-        state = self.validate_profile_state_map(
-            {
-                "profile": profile,
-                "enabled_tool_names": [tool.name for tool in tools],
-            }
-        )
-        self.profile = state["profile"]
-        self.enabled_tool_names = state["enabled_tool_names"]
-        return state
+        self.profile = profile
+        self.enabled_tool_names = [tool.name for tool in tools]
 
     def resolve_tools_for_profile(
         self,

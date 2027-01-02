@@ -3,7 +3,6 @@
 import hashlib
 import logging
 import re
-from typing import Dict, List, Tuple
 
 import numpy as np
 import networkx as nx
@@ -84,7 +83,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
         # Skeleton ratio per document. Concurrent requests share this compressor, so a request
         # must not change ``skeleton_ratio`` for the other documents.
-        self._file_skeleton_ratio_overrides: Dict[str, float | str] = {}
+        self._file_skeleton_ratio_overrides: dict[str, float | str] = {}
 
         # Weight of the redundancy penalty when a query guides the selection (COMI, arXiv
         # 2602.01719). ``set_lambda_redundancy`` changes it.
@@ -93,8 +92,9 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         self.lambda_redundancy: float = MIGConfig().lambda_redundancy
 
         # PageRank scores per document and graph hash.
-        self._pagerank_cache: Dict[str, Dict[str, float]] = {}
+        self._pagerank_cache: dict[str, dict[str, float]] = {}
 
+        self.tokenizer: tiktoken.Encoding | None
         try:
             self.tokenizer = tiktoken.get_encoding("cl100k_base")
             self.use_tiktoken = True
@@ -118,8 +118,8 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         if self.use_tiktoken and self.tokenizer:
             try:
                 return len(encode_document_text(self.tokenizer, text))
-            except Exception:
-                pass
+            except Exception as error:
+                logger.warning("Cannot count the tokens, so they are estimated: %s", error)
 
         # Estimate of 1.3 tokens per word.
         return int(len(text.split()) * 1.3)
@@ -159,7 +159,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
             self._baseline_skeleton_stats.pop(file_id, None)
         self._clear_cache_for_doc(file_id)
 
-    def _get_cached_pagerank(self, graph: nx.Graph, doc_id: str) -> Dict[str, float]:
+    def _get_cached_pagerank(self, graph: nx.Graph, doc_id: str) -> dict[str, float]:
         """Return the PageRank scores of a graph from the cache, or compute and store them.
 
         A change to the graph changes the hash in the cache key, so the scores are computed again.
@@ -188,7 +188,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
     _HEADING_FIRST_LINE_RE = re.compile(r"^(#{1,6}) (.+?)[ \t]*$", re.MULTILINE)
 
-    def _split_oversized_section(self, section: str, max_chunk_size: int) -> List[str]:
+    def _split_oversized_section(self, section: str, max_chunk_size: int) -> list[str]:
         """Split a section with a heading into chunks at paragraph boundaries.
 
         Each chunk starts with the heading, so that the embedding of every chunk contains it.
@@ -200,7 +200,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         body = section[heading_match.end() :].strip() if heading_match else section
         paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
 
-        chunks: List[str] = []
+        chunks: list[str] = []
         current = heading_prefix
         for para in paragraphs:
             sep = "\n\n" if current.strip() else ""
@@ -238,7 +238,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         strategy: str = "auto",
         *,
         max_chunk_size: int = DEFAULT_CHUNK_SIZE,
-    ) -> List[str]:
+    ) -> list[str]:
         """Split a document into the chunks that become nodes.
 
         JSON arrays, JSON Lines and CSV files are split at record boundaries, and consecutive
@@ -272,7 +272,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
     def _chunk_text(
         self, text: str, max_chunk_size: int = DEFAULT_CHUNK_SIZE, strategy: str = "auto"
-    ) -> List[str]:
+    ) -> list[str]:
         """Split text into chunks at headings, paragraphs or sentences.
 
         Args:
@@ -393,7 +393,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
         return chunks
 
-    def _extract_key_entities(self, text: str, max_entities: int = 5) -> List[str]:
+    def _extract_key_entities(self, text: str, max_entities: int = 5) -> list[str]:
         """Return capitalized words as an approximation of the named entities in a text.
 
         Words at the start of a sentence and common capitalized words are left out.
@@ -628,11 +628,11 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
     @staticmethod
     def _build_similarity_edges(
         embeddings: np.ndarray,
-        node_ids: List[str],
+        node_ids: list[str],
         similarity_threshold: float,
         block_size: int = _SIMILARITY_BLOCK_SIZE,
         max_chunks: int = _MAX_GRAPH_CHUNKS,
-    ) -> List[Tuple[str, str, float]]:
+    ) -> list[tuple[str, str, float]]:
         """Return the edges between similar nodes. Text embeddings are already L2-normalized."""
         return build_similarity_edges(
             embeddings, node_ids, similarity_threshold, block_size, max_chunks, normalize=False

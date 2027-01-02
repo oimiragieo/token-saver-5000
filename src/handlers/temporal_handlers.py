@@ -100,9 +100,9 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
     until = coerce_timestamp(args["until"]) if args.get("until") is not None else None
     limit = args.get("limit", 25)
     event_types = set(args.get("event_types") or [])
-    scoped = doc_id is None and any(_scope_kwargs(args).values())
+    every_document = doc_id is None
     # Apply the result limit after the filters shared by the three event sources.
-    source_limit = None if scoped or args.get("query") or event_types else limit
+    source_limit = None if every_document or args.get("query") or event_types else limit
     events = temporal_graph.search_timeline(
         query=args.get("query"),
         doc_id=doc_id,
@@ -111,7 +111,7 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
         since=since,
         until=until,
         include_invalidated=args.get("include_invalidated", True),
-        limit=None if scoped else limit,
+        limit=None if every_document else limit,
     )
     tracker = getattr(context["compressor"], "_access_tracker", None)
     if tracker is not None and args.get("fact_id") is None:
@@ -152,11 +152,10 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
                 }
             )
 
-    if scoped:
+    if every_document:
+        # An event without a document has no scope.
         events = [
-            event
-            for event in events
-            if event["doc_id"] and scope_matches(event["doc_id"], **_scope_kwargs(args))
+            event for event in events if scope_matches(event["doc_id"] or "", **_scope_kwargs(args))
         ]
 
     if args.get("query"):

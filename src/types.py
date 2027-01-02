@@ -1,6 +1,7 @@
 """Types of the dictionaries that are passed to the handlers of the tools."""
 
-from typing import TypedDict, Callable, Any, TYPE_CHECKING
+from typing import TypedDict, Any, TYPE_CHECKING
+from collections.abc import Callable
 from typing_extensions import NotRequired, ReadOnly
 
 from src.semantic_compressor import SemanticCompressor
@@ -18,7 +19,8 @@ from src.path_validator import PathValidator
 if TYPE_CHECKING:
     from src.memory_api import MemoryAPI
     from src.prompt_registry import PromptRegistry
-    from src.server import ACEContextManager
+    from src.semantic_modulator.app.ace_context_manager import ACEContextManager
+    from src.structured_bundles import HandoffBundleRegistry
 
 
 class HandlerContext(TypedDict, total=True):
@@ -50,6 +52,7 @@ class HandlerContext(TypedDict, total=True):
             the lists, which are kept until the server stops.
         memory_api: Storage for memories that replaces the one of the process
         prompt_registry: Registry for prompt templates that replaces the one of the process
+        handoff_bundle_registry: Storage for handoff bundles that replaces the one of the process
     """
 
     compressor: ReadOnly[SemanticCompressor]
@@ -81,6 +84,7 @@ class HandlerContext(TypedDict, total=True):
     retrieval_history: ReadOnly[dict[str, list[str]]]
     memory_api: NotRequired[ReadOnly["MemoryAPI"]]
     prompt_registry: NotRequired[ReadOnly["PromptRegistry"]]
+    handoff_bundle_registry: NotRequired[ReadOnly["HandoffBundleRegistry"]]
 
 
 class ToolArguments(TypedDict, total=False):

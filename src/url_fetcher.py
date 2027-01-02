@@ -23,7 +23,8 @@ import ipaddress
 import socket
 import time
 from threading import BoundedSemaphore, Thread
-from typing import Optional
+
+from typing import Any
 
 import httpx
 
@@ -117,7 +118,7 @@ def _resolve_host(host: str) -> set[str]:
             f"DNS resolution failed for host '{host}': {exc}",
             code="dns_error",
         ) from exc
-    return {sockaddr[0] for _family, _type, _proto, _canonname, sockaddr in results}
+    return {str(sockaddr[0]) for _family, _type, _proto, _canonname, sockaddr in results}
 
 
 def _check_resolved_ips(host: str, ips: set[str]) -> None:
@@ -218,12 +219,14 @@ async def _run_dns(function, *args):
 
     def worker():
         try:
+            result: Any = None
+            error: BaseException | None = None
             try:
-                outcome = (function(*args), None)
-            except BaseException as error:
-                outcome = (None, error)
+                result = function(*args)
+            except BaseException as exc:
+                error = exc
             try:
-                loop.call_soon_threadsafe(publish, *outcome)
+                loop.call_soon_threadsafe(publish, result, error)
             except RuntimeError:
                 pass  # The event loop was closed while the lookup was running.
         finally:
@@ -243,7 +246,7 @@ async def _stream_response_body(
     *,
     url: str,
     headers: dict[str, str],
-    extensions: Optional[dict[str, str]],
+    extensions: dict[str, str] | None,
     deadline: float,
     total_timeout_s: float,
 ) -> tuple[bytes, str]:
@@ -337,9 +340,9 @@ async def _stream_response_body(
 async def fetch_url(
     url: str,
     *,
-    timeout_s: Optional[float] = None,
-    _transport: Optional[httpx.AsyncBaseTransport] = None,
-    _skip_dns: Optional[bool] = None,
+    timeout_s: float | None = None,
+    _transport: httpx.AsyncBaseTransport | None = None,
+    _skip_dns: bool | None = None,
 ) -> str:
     """Download a URL and return the body as text.
 
@@ -378,8 +381,8 @@ async def _fetch_url(
     url: str,
     total_timeout_s: float,
     deadline: float,
-    _transport: Optional[httpx.AsyncBaseTransport],
-    _skip_dns: Optional[bool],
+    _transport: httpx.AsyncBaseTransport | None,
+    _skip_dns: bool | None,
 ) -> str:
     from urllib.parse import urlparse
 
@@ -417,7 +420,7 @@ async def _fetch_url(
         )
 
     skip_dns = _skip_dns if _skip_dns is not None else (_transport is not None)
-    first_ips: Optional[set[str]] = None
+    first_ips: set[str] | None = None
     if not skip_dns:
         # Each lookup has its own time limit within the limit of the whole request.
         try:
@@ -442,7 +445,7 @@ async def _fetch_url(
     async with httpx.AsyncClient(**client_kwargs) as client:
         request_url: httpx.URL | str = url
         request_headers: dict[str, str] = {"Accept-Encoding": "identity"}
-        request_extensions: Optional[dict[str, str]] = None
+        request_extensions: dict[str, str] | None = None
         if not skip_dns and first_ips is not None:
             # Check the addresses again shortly before the connection.
             try:

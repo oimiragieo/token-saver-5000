@@ -1,6 +1,6 @@
 """Help texts of the tools for documents, context budgets, dialogue and system state."""
 
-from typing import Any, Dict
+from typing import Any
 
 from .compression_handlers import (
     get_ingest_context_output_fields,
@@ -10,7 +10,7 @@ from .compression_handlers import (
 )
 from .resource_handlers import get_check_environment_output_fields
 
-HELP_TEXTS: Dict[str, Dict[str, Any]] = {
+HELP_TEXTS: dict[str, dict[str, Any]] = {
     "ingest_context": {
         "category": "Document Compression",
         "description": "Ingest a document and return its skeleton.",

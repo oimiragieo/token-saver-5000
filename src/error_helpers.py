@@ -5,7 +5,7 @@ for a misspelled file ID, node ID or option.
 """
 
 import difflib
-from typing import List, Optional, Any
+from typing import Any
 
 
 class SmartError:
@@ -24,7 +24,7 @@ class SmartError:
     @staticmethod
     def file_id_not_found(
         invalid_id: str,
-        available_ids: List[str],
+        available_ids: list[str],
         n_suggestions: int = 3,
         cutoff: float = 0.6,
     ) -> ValueError:
@@ -60,7 +60,7 @@ class SmartError:
     @staticmethod
     def node_id_not_found(
         invalid_id: str,
-        available_ids: List[str],
+        available_ids: list[str],
         file_id: str,
         n_suggestions: int = 3,
         cutoff: float = 0.6,
@@ -96,7 +96,7 @@ class SmartError:
     @staticmethod
     def invalid_enum_value(
         invalid_value: str,
-        valid_values: List[str],
+        valid_values: list[str],
         enum_name: str = "value",
         n_suggestions: int = 3,
         cutoff: float = 0.6,
@@ -133,7 +133,7 @@ class SmartError:
         param_name: str,
         param_value: Any,
         expected_type: str,
-        constraints: Optional[str] = None,
+        constraints: str | None = None,
     ) -> ValueError:
         """Return an error for a parameter value of the wrong type or range.
 
@@ -164,7 +164,7 @@ class SmartError:
         return ValueError(msg)
 
 
-def suggest_file_id(invalid_id: str, available_ids: List[str]) -> str:
+def suggest_file_id(invalid_id: str, available_ids: list[str]) -> str:
     """Return a "Did you mean" question for a file ID, or an empty string without a close match."""
     matches = difflib.get_close_matches(invalid_id, available_ids, n=1, cutoff=0.6)
     if matches:
@@ -172,7 +172,7 @@ def suggest_file_id(invalid_id: str, available_ids: List[str]) -> str:
     return ""
 
 
-def suggest_node_id(invalid_id: str, available_ids: List[str]) -> str:
+def suggest_node_id(invalid_id: str, available_ids: list[str]) -> str:
     """Return a "Did you mean" question for a node ID, or an empty string without a close match."""
     matches = difflib.get_close_matches(invalid_id, available_ids, n=1, cutoff=0.6)
     if matches:
@@ -180,7 +180,7 @@ def suggest_node_id(invalid_id: str, available_ids: List[str]) -> str:
     return ""
 
 
-def suggest_enum(invalid_value: str, valid_values: List[str]) -> str:
+def suggest_enum(invalid_value: str, valid_values: list[str]) -> str:
     """Return a "Did you mean" question for an option, or an empty string without a close match."""
     matches = difflib.get_close_matches(invalid_value, valid_values, n=1, cutoff=0.6)
     if matches:

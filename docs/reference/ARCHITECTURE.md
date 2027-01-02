@@ -88,6 +88,8 @@ All files are below the data directory, `GOTCONTEXT_DATA_DIR`. The default is `.
 | `exports/` | Graph exports. `GOTCONTEXT_EXPORT_DIR` changes the location |
 | `compiled/` | Articles written by `compile_knowledge` |
 
+Data of a scope is in a subdirectory of `sessions/`, `tee/` and `compiled/`: `scopes/` and a hash of the scope. Programs that serve several accounts have such a directory below `accounts/` for each account.
+
 File names of documents and versions are hashes of the identifiers. Files are written to a temporary name and then renamed, so an interrupted write does not damage an existing file. Data is stored in JSON, NumPy and SQLite formats. Pickle files from releases before the JSON format are not loaded. Convert them with [`scripts/migrate_pickle.py`](../../scripts/migrate_pickle.py).
 
 Use one data directory for one server process. The server does not coordinate several processes that write to the same directory.

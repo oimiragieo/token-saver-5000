@@ -7,7 +7,7 @@ serves one client over standard input and output, or several clients over HTTP w
 """
 
 import os
-from typing import List
+from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
@@ -15,30 +15,33 @@ from mcp.types import TextContent
 
 from . import __version__
 
-# build_server_class_overrides() reads the classes that are marked with noqa from this module. Tests
-# replace them here.
-from .ace_framework import ACEFramework  # noqa: F401
-from .adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder  # noqa: F401
+# build_server_class_overrides() reads classes from this module by name. Tests replace them here.
+from .ace_framework import ACEFramework
+from .adaptive_rate_allocator import ContextWindowAdapter, MultiLevelSemanticEncoder
 from .afm import AFMConfig, FocusManager  # noqa: F401
-from .blind_spot_detector import BlindSpotDetector, HaloEffectDetector  # noqa: F401
-from .code_compression_adapter import CodeCompressionAdapter  # noqa: F401
+from .blind_spot_detector import BlindSpotDetector, HaloEffectDetector
+from .code_compression_adapter import CodeCompressionAdapter
 from .constants import MAX_ACE_CONTEXTS
-from .file_sync_manager import FileSyncManager  # noqa: F401
+from .file_sync_manager import FileSyncManager
 from .mcp_http import McpHttpSettings, serve_mcp_http
 from .metrics import get_metrics
 from .path_validator import PathValidator
-from .persistence import PersistenceManager  # noqa: F401
+from .persistence import PersistenceManager
 from .resource_manager import ResourceLimits, ResourceManager  # noqa: F401
-from .semantic_modulator.app.ace_context_manager import ACEContextManager  # noqa: F401
+from .semantic_modulator.app.ace_context_manager import ACEContextManager
 from .semantic_modulator.app.bootstrap import async_main as bootstrap_async_main
 from .semantic_modulator.app.bootstrap import main as bootstrap_main
+from .semantic_modulator.app.lifecycle_service import ServerLifecycleService
 from .semantic_modulator.app.router_binding import bind_mcp_handlers
+from .semantic_modulator.app.runtime_service import RuntimeService
 from .semantic_modulator.app.server_aliases import build_server_class_overrides
 from .semantic_modulator.app.server_factory_service import ServerFactoryService
-from .semantic_modulator.app.tooling import MCPToolingGateway  # noqa: F401
+from .semantic_modulator.app.server_service_adapter import ServerServiceAdapter
+from .semantic_modulator.app.tool_profile_service import ToolProfileBootstrapService
+from .semantic_modulator.app.tooling import MCPToolingGateway
 from .structured_logging import configure_structlog, get_logger
 from .types import HandlerContext
-from .version_manager import VersionManager  # noqa: F401
+from .version_manager import VersionManager
 
 configure_structlog(log_level="INFO")
 logger = get_logger("semantic-modulator")
@@ -46,6 +49,28 @@ logger = get_logger("semantic-modulator")
 
 class SemanticModulatorServer:
     """MCP server with its compression engine, storage and tool handlers."""
+
+    # ServerFactoryService.build_default() creates these objects.
+    compressor: CodeCompressionAdapter
+    blind_spot_detector: BlindSpotDetector
+    halo_detector: HaloEffectDetector
+    context_window_adapter: ContextWindowAdapter
+    multilevel_encoder: MultiLevelSemanticEncoder
+    focus_manager: FocusManager
+    persistence: PersistenceManager
+    resource_manager: ResourceManager
+    sync_manager: FileSyncManager
+    version_manager: VersionManager
+    path_validator: PathValidator
+    ace_framework: ACEFramework
+    ace_contexts: ACEContextManager
+    retrieval_history: dict[str, list[str]]
+    context_window_monitor: dict[str, Any]
+    tooling: MCPToolingGateway
+    lifecycle_service: ServerLifecycleService
+    tool_profile_service: ToolProfileBootstrapService
+    runtime_service: RuntimeService
+    service_adapter: ServerServiceAdapter
 
     def __init__(self):
         self.http_settings = McpHttpSettings.from_env()
@@ -147,11 +172,11 @@ class SemanticModulatorServer:
             must_exist=must_exist,
         )
 
-    def _validate_node_ids(self, node_ids: List[str]) -> None:
+    def _validate_node_ids(self, node_ids: list[str]) -> None:
         """Raise ValueError if the list is empty or contains an unknown node ID."""
         self.service_adapter.validate_node_ids(compressor=self.compressor, node_ids=node_ids)
 
-    def _validate_token_count(self, available_tokens: int, max_tokens: int = None) -> None:
+    def _validate_token_count(self, available_tokens: int, max_tokens: int | None = None) -> None:
         """Raise ValueError unless ``available_tokens`` is between 1 and ``max_tokens``."""
         self.service_adapter.validate_token_count(
             available_tokens=available_tokens,

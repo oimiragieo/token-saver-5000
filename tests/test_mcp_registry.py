@@ -1,3 +1,5 @@
+import json
+import re
 from importlib import import_module
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +13,7 @@ from src.handlers.mcp_core.registry import (
     RegisteredTool,
     _build_registry,
 )
+from src.provider_profiles import get_provider_profile
 
 
 def test_registry_is_the_schema_and_handler_join():
@@ -159,6 +162,33 @@ def test_registered_tool_rejects_non_coroutine_handler():
 def test_every_tool_states_whether_it_changes_data():
     unclear = [tool.name for tool in REGISTERED_TOOLS if tool.read_only == tool.mutates_state]
     assert unclear == []
+
+
+def test_clients_receive_the_effects_of_every_tool():
+    tools = {tool.name: tool.annotations for tool in mcp_core.setup_mcp_tools("full")}
+
+    assert {name for name, hints in tools.items() if hints.destructiveHint} == {
+        "afm_clear_history",
+        "afm_import_history",
+        "delete_document",
+        "delete_memory",
+        "invalidate_fact",
+    }
+    for entry in REGISTERED_TOOLS:
+        assert tools[entry.name].readOnlyHint is entry.read_only
+        assert tools[entry.name].openWorldHint is entry.open_world
+
+
+def test_models_named_in_tool_descriptions_have_a_profile():
+    unknown = set()
+    for entry in mcp_core.registered_tools("full"):
+        text = json.dumps([entry.schema.description, entry.schema.inputSchema])
+        for model in re.findall(r"\b(?:claude|gpt|gemini|deepseek|grok)-[\w.-]*\w", text):
+            try:
+                get_provider_profile(model)
+            except ValueError:
+                unknown.add((entry.name, model))
+    assert unknown == set()
 
 
 def test_effect_lists_contain_only_registered_tools():

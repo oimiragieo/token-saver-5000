@@ -51,6 +51,6 @@ class TestBatchManager:
         f.write_text("content")
         compressor = MagicMock()
 
-        with patch("builtins.open", side_effect=IOError("read error")):
+        with patch("builtins.open", side_effect=OSError("read error")):
             results = await batch_ingest_from_files(compressor, [str(f)])
         assert results == []

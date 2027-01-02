@@ -451,3 +451,30 @@ async def test_budget_handler_defaults_reconfiguration_and_scopes(monkeypatch):
     assert await check("one", session_limit=0) == {"daily": (100, 13), "monthly": (500, 13)}
     assert await check("two") == {"session": (10, 4), "daily": (100, 13), "monthly": (500, 13)}
     assert await check("two", user_id="other") == {"session": (10, 0), "daily": (100, 0)}
+
+
+@pytest.mark.asyncio
+async def test_budget_reports_the_tokens_of_each_tool_in_the_session():
+    from src.handlers.token_optimization_handlers import handle_check_budget
+
+    async def record(session, **arguments):
+        scope = {"workspace_id": "budget-by-tool", "session_id": session}
+        result = json.loads(await handle_check_budget({}, {**scope, **arguments}))
+        return result["tokens_by_tool"]
+
+    await record("first", record_tokens=100, tool_name="search_semantic")
+    await record("first", record_tokens=50)
+    await record("first", record_tokens=300, tool_name="ingest_context")
+    by_tool = await record("first", record_tokens=20, tool_name="search_semantic")
+
+    assert list(by_tool.items()) == [("ingest_context", 300), ("search_semantic", 120)]
+    assert await record("second") == {}
+
+
+def test_reset_clears_the_tokens_of_each_tool():
+    monitor = TokenBudgetMonitor()
+    monitor.record_usage(10, "ingest_context")
+    monitor.reset("daily")
+    assert monitor.check_budget().tokens_by_tool == {"ingest_context": 10}
+    monitor.reset("session")
+    assert monitor.check_budget().tokens_by_tool == {}

@@ -16,7 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 
 from .bounded_registry import BoundedDict
 from .token_estimation import TokenEstimator
@@ -130,7 +131,7 @@ def _intent_budget(
     num_ctx: int,
     min_num_predict: int,
     ctx_safety_margin: int,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Divide the context of ``num_ctx`` tokens between the content and the answer.
 
     Returns:
@@ -164,7 +165,7 @@ def check_extractiveness(
     source_text: str,
     pruned_text: str,
     min_ratio: float = 0.95,
-) -> Tuple[bool, float]:
+) -> tuple[bool, float]:
     """Tell whether the identifiers in a result occur in the source.
 
     Returns:
@@ -202,7 +203,7 @@ class ExtractivePruneResult:
     used_lora: bool
     cache_hit: bool
     extractiveness_ratio: float
-    fallback_reason: Optional[str] = None
+    fallback_reason: str | None = None
 
 
 class ExtractiveLoRAAdapter:
@@ -214,18 +215,18 @@ class ExtractiveLoRAAdapter:
 
     def __init__(
         self,
-        config: Optional[ExtractivePrunerConfig] = None,
+        config: ExtractivePrunerConfig | None = None,
         min_extractiveness: float = 0.95,
-        transport: Optional[Callable[[str, dict[str, Any], float], str]] = None,
-        fallback_fn: Optional[Callable[[str], str]] = None,
-        token_estimator: Optional[TokenEstimator] = None,
+        transport: Callable[[str, dict[str, Any], float], str] | None = None,
+        fallback_fn: Callable[[str], str] | None = None,
+        token_estimator: TokenEstimator | None = None,
     ) -> None:
         self.config = config or ExtractivePrunerConfig()
         self.min_extractiveness = min_extractiveness
         self._transport = transport
         self._fallback_fn = fallback_fn
         self._estimator = token_estimator or TokenEstimator()
-        self._cache: Dict[str, str] = BoundedDict(MAX_CACHED_SEGMENTS)
+        self._cache: dict[str, str] = BoundedDict(MAX_CACHED_SEGMENTS)
 
     @staticmethod
     def _segment_key(model: str, system_prompt: str, segment: str) -> str:

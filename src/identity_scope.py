@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, Dict, Optional
+from typing import Any
 from urllib.parse import quote, unquote
 
 from .safe_identifier import validate_safe_storage_id, validate_scope_value
@@ -22,6 +22,7 @@ _FIELD_TOKENS = (
     ("agent_id", "a"),
     ("session_id", "s"),
 )
+SCOPE_FIELDS = tuple(field for field, _ in _FIELD_TOKENS)
 _STRICT_PERCENT_RE = re.compile(r"\A(?:[^%]|%[0-9A-Fa-f]{2})+\Z")
 
 
@@ -36,11 +37,11 @@ def _decode(value: str) -> str:
 
 
 def _scope_values(
-    workspace_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    agent_id: Optional[str] = None,
-    session_id: Optional[str] = None,
-) -> Dict[str, Optional[str]]:
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+) -> dict[str, str | None]:
     return {
         "workspace_id": workspace_id,
         "user_id": user_id,
@@ -51,10 +52,10 @@ def _scope_values(
 
 def compose_scoped_file_id(
     file_id: str,
-    workspace_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    agent_id: Optional[str] = None,
-    session_id: Optional[str] = None,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
 ) -> str:
     """Return the internal identifier of a document, or ``file_id`` if no scope field is set."""
     if not any((workspace_id, user_id, agent_id, session_id)):
@@ -70,7 +71,7 @@ def compose_scoped_file_id(
     return "__".join(parts)
 
 
-def parse_scoped_file_id(scoped_or_raw_file_id: str) -> Dict[str, Optional[str]]:
+def parse_scoped_file_id(scoped_or_raw_file_id: str) -> dict[str, str | None]:
     """Split an identifier into the file ID and the scope fields without validating them.
 
     Use ``parse_scoped_file_id_strict`` for identifiers from an untrusted source.
@@ -84,7 +85,7 @@ def parse_scoped_file_id(scoped_or_raw_file_id: str) -> Dict[str, Optional[str]]
             "session_id": None,
         }
 
-    parsed: Dict[str, Optional[str]] = {
+    parsed: dict[str, str | None] = {
         "file_id": None,
         "workspace_id": None,
         "user_id": None,
@@ -111,20 +112,20 @@ def display_file_id(scoped_or_raw_file_id: str) -> str:
 
 
 def has_scope(
-    workspace_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    agent_id: Optional[str] = None,
-    session_id: Optional[str] = None,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
 ) -> bool:
     return any((workspace_id, user_id, agent_id, session_id))
 
 
 def scope_matches(
     scoped_or_raw_file_id: str,
-    workspace_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    agent_id: Optional[str] = None,
-    session_id: Optional[str] = None,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
 ) -> bool:
     """Tell whether a document belongs to the requested scope.
 
@@ -177,7 +178,7 @@ def _validate_decoded_file_id(value: str) -> None:
         raise ValueError(err)
 
 
-def parse_scoped_file_id_strict(scoped_id: str) -> Dict[str, Any]:
+def parse_scoped_file_id_strict(scoped_id: str) -> dict[str, Any]:
     """Validate a scoped identifier and split it into the file ID and the scope fields.
 
     Raises:
@@ -193,7 +194,7 @@ def parse_scoped_file_id_strict(scoped_id: str) -> Dict[str, Any]:
 
     token_to_field = {token: field for field, token in _FIELD_TOKENS}
     token_order = {token: idx for idx, (_, token) in enumerate(_FIELD_TOKENS)}
-    parsed: Dict[str, Any] = {
+    parsed: dict[str, Any] = {
         "file_id": None,
         "workspace_id": None,
         "user_id": None,

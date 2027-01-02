@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import FrozenSet, List, Optional
 
 QUERY_CLASS_BARE_NUMERIC = "bare_numeric"
 QUERY_CLASS_IDENTIFIER = "identifier"
@@ -44,7 +43,7 @@ ALL_QUERY_CLASSES = (
 
 # Stopwords and word extraction for the overlap check of paraphrased queries.
 
-_STOPWORDS: FrozenSet[str] = frozenset(
+_STOPWORDS: frozenset[str] = frozenset(
     {
         "a",
         "an",
@@ -152,7 +151,7 @@ _STOPWORDS: FrozenSet[str] = frozenset(
 )
 
 
-def content_words(text: str) -> FrozenSet[str]:
+def content_words(text: str) -> frozenset[str]:
     """Return the words of a text in lowercase, without punctuation and stopwords."""
     tokens = re.findall(r"[a-z0-9_]+", text.lower())
     return frozenset(t for t in tokens if t not in _STOPWORDS and len(t) > 1)
@@ -175,12 +174,12 @@ class RetrievalQuery:
     query_class: str
     query_text: str
     # Markers of the sections with the answer: two for QUERY_CLASS_MULTI_HOP, otherwise one.
-    gold_markers: List[str]
-    answer_spans: List[str]
-    load_bearing_tokens: List[str] = field(default_factory=list)
+    gold_markers: list[str]
+    answer_spans: list[str]
+    load_bearing_tokens: list[str] = field(default_factory=list)
     # Only for ``lexical_trap``: a term that is more frequent in the decoy section.
-    trap_term: Optional[str] = None
-    decoy_marker: Optional[str] = None
+    trap_term: str | None = None
+    decoy_marker: str | None = None
     note: str = ""
 
     def __post_init__(self) -> None:
@@ -207,11 +206,11 @@ class MultiNodeFixture:
     fixture_id: str
     doc_type: str  # "prose" | "code" | "config"
     # Marker and text of each section without its heading, in document order.
-    sections: "dict[str, str]"
-    queries: List[RetrievalQuery]
+    sections: dict[str, str]
+    queries: list[RetrievalQuery]
 
     @property
-    def section_order(self) -> List[str]:
+    def section_order(self) -> list[str]:
         return list(self.sections.keys())
 
     @property
@@ -1738,7 +1737,7 @@ RELEASE_RUNBOOK_FIXTURE = MultiNodeFixture(
 )
 
 
-ALL_RETRIEVAL_FIXTURES: List[MultiNodeFixture] = [
+ALL_RETRIEVAL_FIXTURES: list[MultiNodeFixture] = [
     ARCH_FIXTURE,
     CODE_FIXTURE,
     JSON_FIXTURE,

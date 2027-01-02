@@ -70,16 +70,18 @@ The usual order is ingest, read, search, expand. The sample output below comes f
 
 ### Scope fields
 
-`workspace_id`, `user_id`, `agent_id` and `session_id` are optional text fields that divide documents, memories and reports into groups. A document stored with a scope can only be read with the same scope. `list_documents` and `search_semantic` accept a part of the scope and return everything that matches it. Without scope fields, both use only documents that were stored without a scope.
+`workspace_id`, `user_id`, `agent_id` and `session_id` are optional text fields that divide stored data into groups: documents, memories, playbooks, prompt templates, datasets, experiment runs, saved outputs, settings and savings. A document stored with a scope can only be read with the same scope. `list_documents`, `search_semantic` and `search_timeline` accept a part of the scope and return everything that matches it. Without scope fields, a tool uses only data that was stored without a scope.
+
+Settings from `configure_for_client` and `set_compression_profile` that a session has without a workspace, user or agent also apply to its calls with these fields, until the scope has its own settings.
 
 Scope fields organize data. They are not access control, because the client chooses the values. Read [Multi-tenant deployment](../deployment/SAAS_MULTI_TENANT.md) before you use them for several customers.
 
-The identifiers of a scoped document contain the scope, for example `scope__w=acme__u=alice__f=spec_n4`. Use them exactly as returned. Short scope values keep skeletons small.
+Names of documents and connector feeds cannot start with `scope__`. The identifiers of a scoped document contain the scope, for example `scope__w=acme__u=alice__f=spec_n4`. Use them exactly as returned. Short scope values keep skeletons small.
 
 Pass the same scope fields to every tool that reads the document or one of its nodes. To keep the tables short, this guide does not repeat the fields for each tool:
 
 - These tools do not use scope fields: `calculate_reward`, `check_context_budget`, `check_resource_health`, `create_connector_feed`, `generate_synthetic_tests`, `get_compression_presets`, `get_connector_feed`, `get_evidence_stats`, `list_connector_feeds`, `list_connector_types`, `recommend_fidelity`, `scar_get_stats`, `should_compress`, `tool_help`, `toon_decode`, `toon_encode`, `verify_compression`.
-- The dialogue memory tools accept the fields in their tables. `manage_context` accepts `workspace_id` and `session_id`.
+- The dialogue memory tools accept the fields in their tables. The dialogue memory is shared by all scopes.
 - All other tools accept the four fields.
 
 ### Results and errors
@@ -88,6 +90,7 @@ Pass the same scope fields to every tool that reads the document or one of its n
 - A result of more than 49,000 characters is replaced by a 2,000-character `_preview`, and `_truncated` is true. No tool accepts the continuation token. Request fewer results or fewer nodes instead.
 - An error has the MCP flag `isError` and contains the error type, a message and the tool name.
 - Arguments are checked against the tool schema before the tool runs.
+- Each tool definition contains [MCP annotations](https://modelcontextprotocol.io/specification/2025-06-18/schema#toolannotations) that state whether the tool only reads data, deletes data or contacts other servers.
 
 ### Limits
 
@@ -367,7 +370,7 @@ Explains the importance, rank and connections of one node, and whether the skele
 
 ### `advise_context`
 
-Reviews the stored documents and returns their token counts, suitable models and candidates for removal.
+Reviews the stored documents and returns their token counts, the five cheapest models that can hold them without compression, and candidates for removal.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -763,7 +766,7 @@ Groups the memories into one article per category, with links and an index. Memo
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `write_files` | boolean | No | `false` | Writes the articles as Markdown files |
-| `output_dir` | string | No |  | Target directory. The default is `compiled/` in the data directory |
+| `output_dir` | string | No |  | Target directory. The default is `compiled/` in the data directory, with a subdirectory for each scope |
 
 ### `get_knowledge_index`
 

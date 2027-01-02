@@ -5,7 +5,6 @@ similar to the response but were not retrieved are reported as blind spots.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
 
 from .constants import get_evidence_similarity_threshold
 from .similarity import cosine_similarity
@@ -31,9 +30,9 @@ class BlindSpotReport:
     response_analyzed: str
     total_blind_spots: int
     critical_blind_spots: int
-    blind_spots: List[BlindSpot]
-    recommendations: List[str]
-    auto_inject: List[str]  # IDs of critical nodes that should be retrieved
+    blind_spots: list[BlindSpot]
+    recommendations: list[str]
+    auto_inject: list[str]  # IDs of critical nodes that should be retrieved
 
 
 class BlindSpotDetector:
@@ -60,7 +59,7 @@ class BlindSpotDetector:
         self.similarity_threshold = similarity_threshold
         self.urgency_threshold = urgency_threshold
 
-    def _calculate_urgency(self, similarity: float, importance: float) -> Tuple[str, float]:
+    def _calculate_urgency(self, similarity: float, importance: float) -> tuple[str, float]:
         """Return the urgency level of a node and its score, which is similarity times importance."""
         urgency_score = similarity * importance
 
@@ -77,7 +76,7 @@ class BlindSpotDetector:
         self,
         ai_response: str,
         file_id: str,
-        retrieved_node_ids: List[str],
+        retrieved_node_ids: list[str],
         auto_inject_threshold: float = 0.6,
     ) -> BlindSpotReport:
         """Find the relevant nodes that an AI response did not use.
@@ -177,7 +176,7 @@ class BlindSpotDetector:
             auto_inject=auto_inject,
         )
 
-    def check_blind_spots(self, ai_response: str, file_id: str, retrieved_nodes: List[str]) -> dict:
+    def check_blind_spots(self, ai_response: str, file_id: str, retrieved_nodes: list[str]) -> dict:
         """Run analyze_response and return the result as a dictionary.
 
         Args:
@@ -199,7 +198,7 @@ class BlindSpotDetector:
         }
 
     def detect_hallucination(
-        self, ai_response: str, file_id: str, confidence_threshold: Optional[float] = None
+        self, ai_response: str, file_id: str, confidence_threshold: float | None = None
     ) -> dict:
         """Check a response with HaloEffectDetector and return the result as a dictionary.
 
@@ -258,8 +257,8 @@ class BlindSpotDetector:
         self,
         ai_response: str,
         file_id: str,
-        retrieved_node_ids: List[str],
-    ) -> Tuple[bool, Optional[str]]:
+        retrieved_node_ids: list[str],
+    ) -> tuple[bool, str | None]:
         """Check whether a response missed critical nodes.
 
         Returns:
@@ -290,8 +289,8 @@ class HaloEffectDetector:
         self,
         ai_response: str,
         file_id: str,
-        confidence_threshold: Optional[float] = None,
-    ) -> Tuple[bool, List[str]]:
+        confidence_threshold: float | None = None,
+    ) -> tuple[bool, list[str]]:
         """Check whether a response is similar to at least one node of the document.
 
         Args:

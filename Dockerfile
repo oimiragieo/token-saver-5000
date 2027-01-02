@@ -66,7 +66,7 @@ FROM python-base AS dependencies
 RUN python3.12 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements-docker-runtime.txt /tmp/requirements-docker-runtime.txt
-RUN pip install --no-cache-dir --only-binary=:all: -r /tmp/requirements-docker-runtime.txt && \
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements-docker-runtime.txt && \
     pip check && \
     pip uninstall -y pip && \
     find /opt/venv -type d -name '__pycache__' -exec rm -rf {} + && \

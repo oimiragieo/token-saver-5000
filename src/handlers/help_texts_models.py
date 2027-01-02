@@ -1,6 +1,6 @@
 """Help texts of the tools for models, provider caches and prompt templates."""
 
-from typing import Any, Dict
+from typing import Any
 
 from .model_handlers import (
     get_cache_compatibility_output_fields,
@@ -17,7 +17,7 @@ from .prompt_handlers import (
     get_prompt_render_output_fields,
 )
 
-HELP_TEXTS: Dict[str, Dict[str, Any]] = {
+HELP_TEXTS: dict[str, dict[str, Any]] = {
     "get_provider_profile": {
         "category": "Model Optimization",
         "description": "Return the prices, cache fields and prompt recommendations for a model.",

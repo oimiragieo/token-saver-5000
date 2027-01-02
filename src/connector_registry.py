@@ -12,7 +12,7 @@ if sys.version_info >= (3, 11):
 else:
     UTC = timezone.utc
 from threading import RLock
-from typing import Any, Optional
+from typing import Any
 
 from .bounded_registry import BoundedDict
 from .account_registry import AccountMapping
@@ -22,6 +22,7 @@ from .connectors.s3_connector import S3Connector
 from .connectors.slack_export_connector import SlackExportConnector
 from .connectors.web_connector import WebConnector
 from .constants import MAX_CONNECTOR_FEEDS
+from .safe_identifier import reserved_prefix_error
 
 
 def _utc_now() -> str:
@@ -57,7 +58,7 @@ class ConnectorFeedRecord:
 class ConnectorRegistry:
     """Stores feeds in memory, separately for each account."""
 
-    _instance: Optional["ConnectorRegistry"] = None
+    _instance: ConnectorRegistry | None = None
 
     def __init__(self, max_feeds: int = MAX_CONNECTOR_FEEDS):
         if max_feeds < 1:
@@ -72,7 +73,7 @@ class ConnectorRegistry:
         self._feeds = AccountMapping(lambda: BoundedDict(max_feeds))
 
     @classmethod
-    def get_registry(cls) -> "ConnectorRegistry":
+    def get_registry(cls) -> ConnectorRegistry:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
@@ -93,6 +94,9 @@ class ConnectorRegistry:
         config: dict[str, Any],
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        # The identifiers of the documents start with the name of the feed.
+        if error := reserved_prefix_error(name, "name"):
+            raise ValueError(error)
         with self._lock:
             if name in self._feeds:
                 raise ValueError(f"Connector feed '{name}' already exists")

@@ -1,7 +1,7 @@
 """Initialization, loading of documents and validation helpers of the server, and ACE contexts."""
 
 import pytest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import sys
 import os
@@ -421,7 +421,7 @@ class TestLoadPersistedDocuments:
     @patch("src.server.PersistenceManager")
     async def test_load_documents_empty(self, mock_persistence_cls, mock_compressor_cls):
         mock_persistence = Mock()
-        mock_persistence.list_documents.return_value = []
+        mock_persistence.list_stored_document_ids.return_value = []
         mock_persistence_cls.return_value = mock_persistence
 
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):
@@ -429,7 +429,7 @@ class TestLoadPersistedDocuments:
 
             await server.__aenter__()
 
-            assert mock_persistence.list_documents.called
+            assert mock_persistence.list_stored_document_ids.called
             assert mock_persistence.load_document.call_count == 0
 
     @pytest.mark.asyncio
@@ -440,7 +440,7 @@ class TestLoadPersistedDocuments:
         self, mock_resource_cls, mock_persistence_cls, mock_compressor_cls
     ):
         mock_persistence = Mock()
-        mock_persistence.list_documents.return_value = ["doc1", "doc2"]
+        mock_persistence.list_stored_document_ids.return_value = ["doc1", "doc2"]
 
         doc1_data = {
             "chunks": {
@@ -486,12 +486,10 @@ class TestLoadPersistedDocuments:
 
             await server.__aenter__()
 
-            assert "doc1_n0" in server.compressor.chunks
-            assert "doc2_n0" in server.compressor.chunks
-            assert "doc1" in server.compressor.graphs
-            assert "doc2" in server.compressor.graphs
-            assert "doc1" in server.compressor.file_metadata
-            assert "doc2" in server.compressor.file_metadata
+            assert mock_compressor.restore_persisted_document.call_args_list == [
+                call(name, data["chunks"], data["graph_data"], data["metadata"])
+                for name, data in (("doc1", doc1_data), ("doc2", doc2_data))
+            ]
 
             assert mock_resource.register_document.call_count == 2
 
@@ -500,7 +498,7 @@ class TestLoadPersistedDocuments:
     @patch("src.server.PersistenceManager")
     async def test_load_documents_partial_failure(self, mock_persistence_cls, mock_compressor_cls):
         mock_persistence = Mock()
-        mock_persistence.list_documents.return_value = ["doc1", "doc2", "doc3"]
+        mock_persistence.list_stored_document_ids.return_value = ["doc1", "doc2", "doc3"]
 
         doc1_data = {
             "chunks": {
@@ -547,9 +545,8 @@ class TestLoadPersistedDocuments:
 
             await server.__aenter__()
 
-            assert "doc1_n0" in server.compressor.chunks
-            assert "doc3_n0" in server.compressor.chunks
-            assert "doc2_n0" not in server.compressor.chunks
+            restored = mock_compressor.restore_persisted_document.call_args_list
+            assert [args.args[0] for args in restored] == ["doc1", "doc3"]
 
     @pytest.mark.asyncio
     @patch("src.server.CodeCompressionAdapter")
@@ -558,7 +555,7 @@ class TestLoadPersistedDocuments:
         self, mock_persistence_cls, mock_compressor_cls
     ):
         mock_persistence = Mock()
-        mock_persistence.list_documents.side_effect = Exception("Database error")
+        mock_persistence.list_stored_document_ids.side_effect = Exception("Database error")
         mock_persistence_cls.return_value = mock_persistence
 
         with (patch.object(SemanticModulatorServer, "_setup_handlers"),):

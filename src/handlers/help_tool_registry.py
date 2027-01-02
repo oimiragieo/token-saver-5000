@@ -1,10 +1,10 @@
 """Help texts that tool_help returns: parameters, output fields, examples and tips."""
 
-from typing import Any, Dict
+from typing import Any
 
 from . import help_texts_data, help_texts_documents, help_texts_models
 
-TOOL_HELP_REGISTRY: Dict[str, Dict[str, Any]] = {
+TOOL_HELP_REGISTRY: dict[str, dict[str, Any]] = {
     **help_texts_documents.HELP_TEXTS,
     **help_texts_data.HELP_TEXTS,
     **help_texts_models.HELP_TEXTS,

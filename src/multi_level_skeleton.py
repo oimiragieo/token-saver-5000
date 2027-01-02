@@ -1,14 +1,13 @@
 """Three versions of a document in one result: headline, summary and full text."""
 
 import math
-from typing import Dict, List
 
 
 def generate_multi_level_skeleton(
-    nodes: List[dict],
+    nodes: list[dict],
     headline_ratio: float = 0.10,
     summary_ratio: float = 0.30,
-) -> Dict[str, dict]:
+) -> dict[str, dict]:
     """Return the most important nodes, a larger selection of them, and all nodes.
 
     Args:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 
@@ -54,9 +54,9 @@ class SchemaValidationResult:
     """Result of the input and output checks."""
 
     input_valid: bool = True
-    input_errors: List[str] = field(default_factory=list)
+    input_errors: list[str] = field(default_factory=list)
     output_valid: bool = True
-    output_errors: List[str] = field(default_factory=list)
+    output_errors: list[str] = field(default_factory=list)
 
     @property
     def all_valid(self) -> bool:
@@ -89,7 +89,7 @@ class SemanticPreservationResult:
             self.structure_preservation,
             self.keyword_retention,
         ]
-        return sum(w * s for w, s in zip(weights, scores))
+        return sum(w * s for w, s in zip(weights, scores, strict=True))
 
 
 @dataclass
@@ -179,7 +179,7 @@ class CompressionReward:
     memory: MemoryDisciplineResult = field(default_factory=MemoryDisciplineResult)
 
     # The weights must add up to 1.0.
-    weights: Dict[RewardComponent, float] = field(
+    weights: dict[RewardComponent, float] = field(
         default_factory=lambda: {
             RewardComponent.SCHEMA: 0.15,
             RewardComponent.SEMANTIC: 0.35,
@@ -210,7 +210,7 @@ class CompressionReward:
         return self.memory.score
 
     @property
-    def component_scores(self) -> Dict[RewardComponent, float]:
+    def component_scores(self) -> dict[RewardComponent, float]:
         """Return the score of each component."""
         return {
             RewardComponent.SCHEMA: self.schema_score,
@@ -229,7 +229,7 @@ class CompressionReward:
         return total
 
     @property
-    def weakest_component(self) -> Tuple[RewardComponent, float]:
+    def weakest_component(self) -> tuple[RewardComponent, float]:
         """Return the component with the lowest score."""
         scores = self.component_scores
         weakest = min(scores.items(), key=lambda x: x[1])
@@ -239,7 +239,7 @@ class CompressionReward:
         """Check whether the total reaches the threshold."""
         return self.total_reward >= threshold
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Return all scores and details as a dictionary."""
         return {
             "total_reward": self.total_reward,
@@ -283,7 +283,7 @@ class CompressionRewardCalculator:
 
     def __init__(
         self,
-        weights: Optional[Dict[RewardComponent, float]] = None,
+        weights: dict[RewardComponent, float] | None = None,
         memory_budget_mb: float = 100.0,
     ):
         """Create a calculator.
@@ -308,11 +308,11 @@ class CompressionRewardCalculator:
         input_tokens: int,
         output_tokens: int,
         fidelity_level: str = "BALANCED",
-        node_map: Optional[Dict[str, str]] = None,
-        graph_edges: Optional[List[Tuple[str, str]]] = None,
-        input_embedding: Optional[np.ndarray] = None,
-        output_embedding: Optional[np.ndarray] = None,
-        ssim_score: Optional[float] = None,
+        node_map: dict[str, str] | None = None,
+        graph_edges: list[tuple[str, str]] | None = None,
+        input_embedding: np.ndarray | None = None,
+        output_embedding: np.ndarray | None = None,
+        ssim_score: float | None = None,
         context_growth_rate: float = 0.0,
         eviction_efficiency: float = 1.0,
         peak_memory_mb: float = 0.0,
@@ -364,7 +364,7 @@ class CompressionRewardCalculator:
         )
 
     def _validate_schema(
-        self, input_text: str, output_text: str, node_map: Optional[Dict[str, str]]
+        self, input_text: str, output_text: str, node_map: dict[str, str] | None
     ) -> SchemaValidationResult:
         """Check that the texts and the node map have the expected types."""
         result = SchemaValidationResult()
@@ -392,9 +392,9 @@ class CompressionRewardCalculator:
         self,
         input_text: str,
         output_text: str,
-        input_embedding: Optional[np.ndarray],
-        output_embedding: Optional[np.ndarray],
-        ssim_score: Optional[float],
+        input_embedding: np.ndarray | None,
+        output_embedding: np.ndarray | None,
+        ssim_score: float | None,
     ) -> SemanticPreservationResult:
         """Compare the meaning, words and length of both texts."""
         result = SemanticPreservationResult()
@@ -456,7 +456,7 @@ class CompressionRewardCalculator:
         return result
 
     def _calculate_composition(
-        self, node_map: Optional[Dict[str, str]], graph_edges: Optional[List[Tuple[str, str]]]
+        self, node_map: dict[str, str] | None, graph_edges: list[tuple[str, str]] | None
     ) -> CompositionIntegrityResult:
         """Check the node IDs and that every edge connects nodes of the node map."""
         result = CompositionIntegrityResult()
@@ -487,11 +487,11 @@ class CompressionRewardCalculator:
 
         return result
 
-    def calculate_batch(self, operations: List[Dict[str, Any]]) -> List[CompressionReward]:
+    def calculate_batch(self, operations: list[dict[str, Any]]) -> list[CompressionReward]:
         """Calculate the scores of several compressions."""
         return [self.calculate(**op) for op in operations]
 
-    def aggregate_rewards(self, rewards: List[CompressionReward]) -> Dict[str, Any]:
+    def aggregate_rewards(self, rewards: list[CompressionReward]) -> dict[str, Any]:
         """Return statistics for a list of results."""
         if not rewards:
             return {"count": 0}
@@ -516,7 +516,7 @@ class CompressionRewardCalculator:
             "weakest_components": self._count_weakest(rewards),
         }
 
-    def _count_weakest(self, rewards: List[CompressionReward]) -> Dict[str, int]:
+    def _count_weakest(self, rewards: list[CompressionReward]) -> dict[str, int]:
         """Count how often each component has the lowest score."""
         counts = {comp.value: 0 for comp in RewardComponent}
         for reward in rewards:
@@ -535,7 +535,7 @@ class ProgressiveRewardShaper:
         self.total_phases = total_phases
         self.current_phase = 0
 
-    def get_weights_for_phase(self, phase: int) -> Dict[RewardComponent, float]:
+    def get_weights_for_phase(self, phase: int) -> dict[RewardComponent, float]:
         """Return the component weights of a phase. Phases are numbered from 0."""
         phase_weights = [
             {

@@ -57,9 +57,9 @@ def _generate_skeleton(
     if anchor_node_ids is not None:
         kwargs["anchor_node_ids"] = anchor_node_ids
     try:
-        params = inspect.signature(compressor._generate_skeleton).parameters
+        params = set(inspect.signature(compressor._generate_skeleton).parameters)
     except (TypeError, ValueError):
-        params = {}
+        params = set()
     if exclude_node_ids and "exclude_node_ids" in params:
         kwargs["exclude_node_ids"] = exclude_node_ids
     return compressor._generate_skeleton(file_id, **kwargs)

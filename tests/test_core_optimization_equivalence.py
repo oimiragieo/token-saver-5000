@@ -48,7 +48,7 @@ def _ref_bill_prefix_turn(
     profile: ProviderCacheProfile,
 ) -> dict[str, float | int]:
     prefix_segments = 0
-    for prev_seg, curr_seg in zip(prev_segments, curr_segments):
+    for prev_seg, curr_seg in zip(prev_segments, curr_segments, strict=False):
         if prev_seg == curr_seg:
             prefix_segments += 1
         else:
@@ -65,7 +65,7 @@ def _ref_bill_prefix_turn(
             curr_toks.extend(enc.encode(seg))
 
     lcp_tokens = 0
-    for p_tok, c_tok in zip(prev_toks, curr_toks):
+    for p_tok, c_tok in zip(prev_toks, curr_toks, strict=False):
         if p_tok == c_tok:
             lcp_tokens += 1
         else:
@@ -136,6 +136,7 @@ print("CLEAN_MODULES_OK")
         text=True,
         cwd=str(REPO_ROOT),
         timeout=120,
+        check=False,
     )
     assert proc_mod.returncode == 0, f"stderr: {proc_mod.stderr}"
     assert "CLEAN_MODULES_OK" in proc_mod.stdout
@@ -159,6 +160,7 @@ print("CLEAN_SERVER_OK")
         text=True,
         cwd=str(REPO_ROOT),
         timeout=120,
+        check=False,
     )
     assert proc_srv.returncode == 0, f"stderr: {proc_srv.stderr}"
     assert "CLEAN_SERVER_OK" in proc_srv.stdout
@@ -405,7 +407,7 @@ def test_batched_retrieval_matches_per_node_reference_including_nan_and_ragged(m
         reverse=True,
     )
     assert [nid for nid, _ in ranked] == [nid for nid, _ in ref_ranked]
-    for (_, s_got), (_, s_ref) in zip(ranked, ref_ranked):
+    for (_, s_got), (_, s_ref) in zip(ranked, ref_ranked, strict=True):
         assert s_got == pytest.approx(s_ref, abs=1e-12)
 
     # NaN is ignored if another similarity is finite.
@@ -499,7 +501,7 @@ def test_chunked_retrieval_multiblock_exact_ties_and_nan_row(monkeypatch) -> Non
     assert "big_n300" not in [nid for nid, _ in got_ranked]
     assert got_ranked[0][0] == "big_n599"
     assert [nid for nid, _ in got_ranked] == [nid for nid, _ in ref_pairs[:25]]
-    for (_, g_score), (_, r_score) in zip(got_ranked, ref_pairs[:25]):
+    for (_, g_score), (_, r_score) in zip(got_ranked, ref_pairs[:25], strict=True):
         assert g_score == pytest.approx(r_score, abs=1e-7)
 
     # A block with float32 and float64 rows keeps the precision of each row.

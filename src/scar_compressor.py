@@ -6,7 +6,7 @@ Train them with training_utils.py, or load trained weights, before you rely on t
 
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import torch
@@ -79,7 +79,7 @@ class LearnableSemanticCompressor(nn.Module):
 
     def forward(
         self, embeddings: torch.Tensor, return_reconstruction: bool = False
-    ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Compress embeddings and optionally reconstruct them.
 
         Args:
@@ -137,7 +137,7 @@ class SemanticAlignmentModule(nn.Module):
         source_embedding: torch.Tensor,
         target_embedding: torch.Tensor,
         use_projection: bool = True,
-    ) -> Tuple[torch.Tensor, Dict[str, float]]:
+    ) -> tuple[torch.Tensor, dict[str, float]]:
         """Return the alignment loss and metrics for two embeddings or two batches of them.
 
         Args:
@@ -220,7 +220,7 @@ class SCAREnhancedCompressor:
         use_learnable_compression: bool = True,
         use_alignment_guidance: bool = True,
         compression_ratio: float = 4.0,
-        compressed_dim: Optional[int] = None,
+        compressed_dim: int | None = None,
     ):
         """Create the networks for the embedding dimension of the compressor.
 
@@ -278,10 +278,10 @@ class SCAREnhancedCompressor:
     def search_with_alignment(
         self,
         query: str,
-        file_id: Optional[str] = None,
+        file_id: str | None = None,
         top_k: int = 5,
         alignment_weight: float = 0.5,
-    ) -> List[Tuple[str, float]]:
+    ) -> list[tuple[str, float]]:
         """Search by cosine similarity and alignment score.
 
         Args:
@@ -378,9 +378,9 @@ class SCAREnhancedCompressor:
 
         return "\n".join(output_lines)
 
-    def get_compression_stats(self) -> Dict:
+    def get_compression_stats(self) -> dict:
         """Return which networks are active and the dimensions of the compression."""
-        stats = {
+        stats: dict[str, Any] = {
             "learnable_compression_enabled": self.use_learnable_compression,
             "alignment_guidance_enabled": self.use_alignment_guidance,
         }

@@ -46,7 +46,7 @@ def run_prompt(
         print(f"Prompt length: {len(prompt)} characters")
         return CLIResult(provider=provider, model=model or "", is_dry_run=True)
 
-    cmd = _build_command(provider, model, cwd)
+    cmd = _build_command(provider, model, Path(cwd) if cwd else None)
     stdin_prompt = prompt
 
     result = subprocess.run(
@@ -58,6 +58,7 @@ def run_prompt(
         errors="replace",
         timeout=timeout,
         cwd=str(cwd) if cwd else None,
+        check=False,
     )
 
     if result.returncode != 0 and not result.stdout.strip():
@@ -72,9 +73,9 @@ def run_prompt(
 
     raw_json = _parse_json_output(result.stdout)
     if provider == "claude":
-        return _parse_claude_result(raw_json, result.stdout)
+        return _parse_claude_result(raw_json)
     else:
-        return _parse_gemini_result(raw_json, result.stdout, model)
+        return _parse_gemini_result(raw_json, model)
 
 
 def _build_command(provider: str, model: str | None, cwd: Path | None = None) -> list[str]:
@@ -146,7 +147,7 @@ def _parse_json_output(stdout: str) -> dict:
     return {}
 
 
-def _parse_claude_result(data: dict, raw: str) -> CLIResult:
+def _parse_claude_result(data: dict) -> CLIResult:
     """Read the JSON output of Claude Code.
 
     ``modelUsage`` contains the counts per model. ``usage`` is read only if these are
@@ -191,7 +192,7 @@ def _parse_claude_result(data: dict, raw: str) -> CLIResult:
     )
 
 
-def _parse_gemini_result(data: dict, raw: str, model: str | None) -> CLIResult:
+def _parse_gemini_result(data: dict, model: str | None) -> CLIResult:
     """Read the JSON output of Gemini CLI and add up the counts of all models.
 
     ``prompt`` is the total number of tokens sent and is reported as input. ``input``

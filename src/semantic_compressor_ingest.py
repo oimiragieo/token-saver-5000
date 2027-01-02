@@ -4,12 +4,13 @@ import asyncio
 import re
 from collections import Counter
 from contextlib import AsyncExitStack
-from typing import Dict, List, Literal, Optional, Set, Tuple
+from typing import Literal
 
 import numpy as np
 import networkx as nx
 
 from .constants import DEFAULT_CHUNK_SIZE
+from .identity_scope import display_file_id
 from .intra_doc_dedup import pick_diverse
 from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .semantic_compressor_types import (
@@ -24,6 +25,15 @@ from .semantic_compressor_types import (
     logger,
 )
 
+# Patterns of chunks that matter more than their connections to other chunks show
+_IMPORTANCE_BOOSTS = (
+    (re.compile(r"^# ", re.MULTILINE), 0.5),
+    (re.compile(r"^## ", re.MULTILINE), 0.3),
+    (re.compile(r"\b(CRITICAL|HIGH|P0|BLOCKER)\b", re.IGNORECASE), 0.4),
+    (re.compile(r"\b(verdict|conclusion|summary|finding|result|status)s?\b", re.IGNORECASE), 0.3),
+    (re.compile(r"^\d+\.", re.MULTILINE), 0.2),
+)
+
 
 class SemanticCompressorIngestMixin(CompressorState):
     """Ingestion and skeleton methods of ``SemanticCompressor``."""
@@ -32,7 +42,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         self,
         text: str,
         file_id: str,
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
         chunking_strategy: str = "auto",
     ) -> SkeletonResponse:
         """Ingest a document from asynchronous code, such as the MCP server.
@@ -48,9 +58,9 @@ class SemanticCompressorIngestMixin(CompressorState):
         self,
         text: str,
         file_id: str,
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
         *,
-        max_chunk_size: Optional[int] = None,
+        max_chunk_size: int | None = None,
     ) -> SkeletonResponse:
         """Ingest a document from synchronous code and return its skeleton.
 
@@ -86,13 +96,13 @@ class SemanticCompressorIngestMixin(CompressorState):
         self,
         text: str,
         file_id: str,
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
         use_async_lock: bool = True,
         chunking_strategy: str = "auto",
         *,
-        max_chunk_size: Optional[int] = None,
+        max_chunk_size: int | None = None,
         incremental: bool = False,
-    ) -> Tuple[SkeletonResponse, Dict[str, int]]:
+    ) -> tuple[SkeletonResponse, dict[str, int]]:
         """Split a document into chunks, embed them and build the graph and the skeleton.
 
         The nodes of the graph are the chunks. An edge connects two similar chunks, and PageRank
@@ -129,7 +139,8 @@ class SemanticCompressorIngestMixin(CompressorState):
             if incremental:
                 if file_id not in self.graphs:
                     raise ValueError(
-                        f"File {file_id} not found. Ingest the document before you update it."
+                        f"Document '{display_file_id(file_id)}' not found. "
+                        "Ingest the document before you update it."
                     )
                 metadata = self.file_metadata.get(file_id)
             logger.info(f"Ingesting file: {file_id}")
@@ -151,7 +162,7 @@ class SemanticCompressorIngestMixin(CompressorState):
 
             logger.info("  Generating embeddings...")
             counts = {}
-            vectors: Dict[str, np.ndarray] = {}
+            vectors: dict[str, np.ndarray] = {}
             if incremental:
                 diff = self._compute_diff_stats(file_id, text, raw_chunks)
                 counts = diff["counts"]
@@ -162,7 +173,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             if len(embeddings) != len(missing):
                 raise ValueError("Embedding count does not match the number of requested chunks")
             if len(missing) != len(raw_chunks):
-                vectors.update(zip(missing, embeddings))
+                vectors.update(zip(missing, embeddings, strict=True))
                 embeddings = np.asarray([vectors[chunk] for chunk in raw_chunks])
 
             # A NaN or infinite value would corrupt the similarities and the importance scores.
@@ -191,7 +202,7 @@ class SemanticCompressorIngestMixin(CompressorState):
                 source_bytes=len(text.encode("utf-8")), embedding_model=self.embedding_model
             )
 
-            staged: Dict[str, SemanticNode] = {}
+            staged: dict[str, SemanticNode] = {}
 
             for i, chunk in enumerate(raw_chunks):
                 node_id = f"{file_id}_n{i}"
@@ -228,38 +239,7 @@ class SemanticCompressorIngestMixin(CompressorState):
                     if node_id in staged:
                         staged[node_id].importance = score
 
-                # PageRank measures how well a chunk is connected. Headings, severity markers and
-                # conclusions are often poorly connected, so they get a higher score.
-                _boosted: Dict[str, float] = {}
-                for node_id, node in staged.items():
-                    t = node.text
-                    boost = 0.0
-                    if re.search(r"^# ", t, re.MULTILINE):
-                        boost += 0.5
-                    if re.search(r"^## ", t, re.MULTILINE):
-                        boost += 0.3
-                    if re.search(r"\b(CRITICAL|HIGH|P0|BLOCKER)\b", t, re.IGNORECASE):
-                        boost += 0.4
-                    if re.search(
-                        r"\b(verdict|conclusion|summary|finding|result|status)s?\b",
-                        t,
-                        re.IGNORECASE,
-                    ):
-                        boost += 0.3
-                    if re.search(r"^\d+\.", t, re.MULTILINE):
-                        boost += 0.2
-                    if boost > 0:
-                        _boosted[node_id] = node.importance + boost
-
-                if _boosted:
-                    # Bring the scores of all nodes back to the range 0 to 1.
-                    all_scores = {
-                        nid: (_boosted.get(nid, n.importance)) for nid, n in staged.items()
-                    }
-                    normalised = self._normalize_scores(all_scores)
-                    for node_id, score in normalised.items():
-                        if node_id in staged:
-                            staged[node_id].importance = score
+                self._boost_importance(staged)
 
             # Build the complete replacement before publishing anything to readers.
             skeleton_response = self._generate_skeleton(file_id, staged_chunks=staged)
@@ -280,6 +260,24 @@ class SemanticCompressorIngestMixin(CompressorState):
             logger.info(f"  Ratio: {skeleton_response.compression_ratio:.1f}x")
 
             return skeleton_response, counts
+
+    def _boost_importance(self, nodes: dict[str, SemanticNode]) -> None:
+        """Increase the importance of headings, severity markers and conclusions.
+
+        PageRank measures how well a chunk is connected, and these chunks are often poorly
+        connected. Afterwards the scores of all nodes are in the range 0 to 1 again.
+        """
+        scores = {}
+        for node_id, node in nodes.items():
+            boost = 0.0
+            for pattern, value in _IMPORTANCE_BOOSTS:
+                if pattern.search(node.text):
+                    boost += value
+            scores[node_id] = node.importance + boost
+        if all(scores[node_id] == node.importance for node_id, node in nodes.items()):
+            return
+        for node_id, score in self._normalize_scores(scores).items():
+            nodes[node_id].importance = score
 
     def diff_reingest(self, file_id: str, new_text: str) -> "DiffReingestionResult":
         """Replace a document with a new version and keep the vectors of unchanged chunks.
@@ -313,7 +311,7 @@ class SemanticCompressorIngestMixin(CompressorState):
 
     def _chunk_for_ingest(
         self, text: str, *, strategy: str = "auto", max_chunk_size: int = DEFAULT_CHUNK_SIZE
-    ) -> List[str]:
+    ) -> list[str]:
         """Split a document in the same way for the first ingestion and for updates."""
         from .constants import STRUCTURED_CHUNKING_ENABLED
         from .structured_content import detect_structured_content
@@ -324,8 +322,8 @@ class SemanticCompressorIngestMixin(CompressorState):
         )
 
     def _compute_diff_stats(
-        self, file_id: str, new_text: str, new_chunk_texts: Optional[List[str]] = None
-    ) -> Dict:
+        self, file_id: str, new_text: str, new_chunk_texts: list[str] | None = None
+    ) -> dict:
         """Return the chunk change counts and the vectors that can be reused."""
         if new_chunk_texts is None:
             new_chunk_texts = self._chunk_for_ingest(new_text)
@@ -370,7 +368,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             raise ValueError(f"lambda_redundancy must be in [0.0, 1.0], got {lambda_redundancy}")
         self.lambda_redundancy = float(lambda_redundancy)
 
-    def _normalize_scores(self, values: Dict[str, float]) -> Dict[str, float]:
+    def _normalize_scores(self, values: dict[str, float]) -> dict[str, float]:
         """Scale the scores to the range 0 to 1. Equal scores all become 1."""
         if not values:
             return {}
@@ -383,13 +381,13 @@ class SemanticCompressorIngestMixin(CompressorState):
 
     def _select_skeleton_nodes(
         self,
-        file_nodes: List[Tuple[str, SemanticNode]],
+        file_nodes: list[tuple[str, SemanticNode]],
         num_skeleton: int,
-        query: Optional[str] = None,
+        query: str | None = None,
         redundancy_penalty: float = 0.2,
-        priority_scores: Optional[Dict[str, float]] = None,
-        importance_override: Optional[Dict[str, float]] = None,
-    ) -> Set[str]:
+        priority_scores: dict[str, float] | None = None,
+        importance_override: dict[str, float] | None = None,
+    ) -> set[str]:
         """Return the nodes that become anchors in the skeleton.
 
         Without a query, the most important nodes are selected, and near-duplicates only when
@@ -414,13 +412,13 @@ class SemanticCompressorIngestMixin(CompressorState):
 
     def _select_skeleton_nodes_ordered(
         self,
-        file_nodes: List[Tuple[str, SemanticNode]],
+        file_nodes: list[tuple[str, SemanticNode]],
         num_skeleton: int,
-        query: Optional[str] = None,
+        query: str | None = None,
         redundancy_penalty: float = 0.2,
-        priority_scores: Optional[Dict[str, float]] = None,
-        importance_override: Optional[Dict[str, float]] = None,
-    ) -> List[str]:
+        priority_scores: dict[str, float] | None = None,
+        importance_override: dict[str, float] | None = None,
+    ) -> list[str]:
         """Return the selected node ids in the order in which they were picked.
 
         With a query, each step picks the node with the best score (maximal marginal relevance).
@@ -498,7 +496,7 @@ class SemanticCompressorIngestMixin(CompressorState):
 
         n = len(node_ids)
         target = min(num_skeleton, n)
-        selected_order: List[str] = []
+        selected_order: list[str] = []
         chosen_mask: np.ndarray = np.zeros(n, dtype=bool)
         # Highest similarity of each node to the nodes that are already selected.
         max_sim: np.ndarray = np.full(n, -np.inf, dtype=np.float64)
@@ -546,9 +544,9 @@ class SemanticCompressorIngestMixin(CompressorState):
     def _skeleton_budget(
         self,
         file_id: str,
-        file_nodes: List[Tuple[str, SemanticNode]],
-        requested_ratio: Optional[float] = None,
-    ) -> Tuple[float, int]:
+        file_nodes: list[tuple[str, SemanticNode]],
+        requested_ratio: float | None = None,
+    ) -> tuple[float, int]:
         """Return the ratio of this call or of the document, and the number of anchors."""
         ratio = (
             self._resolve_skeleton_ratio(file_id) if requested_ratio is None else requested_ratio
@@ -562,9 +560,9 @@ class SemanticCompressorIngestMixin(CompressorState):
         self,
         file_id: str,
         query: str,
-        file_nodes: List[Tuple[str, SemanticNode]],
-        anchor_node_ids: Optional[Set[str]],
-    ) -> List[Tuple[str, SemanticNode]]:
+        file_nodes: list[tuple[str, SemanticNode]],
+        anchor_node_ids: set[str] | None,
+    ) -> list[tuple[str, SemanticNode]]:
         """Keep the half of the nodes that is most relevant to the query, and requested anchors.
 
         The anchors are then selected among these nodes (coarse-to-fine selection, COMI,
@@ -596,8 +594,8 @@ class SemanticCompressorIngestMixin(CompressorState):
             return file_nodes
 
     def _mig_importance(
-        self, file_id: str, query: str, file_nodes: List[Tuple[str, SemanticNode]]
-    ) -> Optional[Dict[str, float]]:
+        self, file_id: str, query: str, file_nodes: list[tuple[str, SemanticNode]]
+    ) -> dict[str, float] | None:
         """Return the MIG score of each node, or ``None`` if the scores cannot be calculated.
 
         The scores apply to this query only. Writing them to ``node.importance`` would change the
@@ -607,7 +605,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             from .token_refiner import MIGConfig, MIGScorer
 
             scorer = MIGScorer(config=MIGConfig())
-            scores: Dict[str, float] = {}
+            scores: dict[str, float] = {}
             for nid, node in file_nodes:
                 tokens = node.text.split()
                 if tokens:
@@ -624,10 +622,10 @@ class SemanticCompressorIngestMixin(CompressorState):
         self,
         file_id: str,
         query: str,
-        file_nodes: List[Tuple[str, SemanticNode]],
+        file_nodes: list[tuple[str, SemanticNode]],
         ratio: float,
         num_skeleton: int,
-    ) -> Tuple[Optional[Dict[str, float]], int]:
+    ) -> tuple[dict[str, float] | None, int]:
         """Return a higher ratio for nodes that match the query better, and the anchor count.
 
         The ratios can add anchors but never remove any. When only a few sections match the
@@ -639,7 +637,7 @@ class SemanticCompressorIngestMixin(CompressorState):
             query_emb = self.model.encode([query])[0]
             sections = [{"embedding": node.embedding} for _, node in file_nodes]
             ratios = compute_section_ratios(sections, query_emb, base_ratio=ratio)
-            priorities = {node_id: r for (node_id, _), r in zip(file_nodes, ratios)}
+            priorities = {node_id: r for (node_id, _), r in zip(file_nodes, ratios, strict=True)}
             return priorities, max(num_skeleton, sum(1 for r in ratios if r >= ratio))
         except Exception as exc:
             logger.warning(f"Query-dependent ratios failed for '{file_id}': {exc}")
@@ -648,10 +646,10 @@ class SemanticCompressorIngestMixin(CompressorState):
     def _render_skeleton(
         self,
         file_id: str,
-        file_nodes: List[Tuple[str, SemanticNode]],
-        anchors: Set[str],
+        file_nodes: list[tuple[str, SemanticNode]],
+        anchors: set[str],
         ratio: float,
-        query: Optional[str],
+        query: str | None,
     ) -> SkeletonResponse:
         """Write the skeleton text with the selected nodes as anchors and the others as hidden."""
         # Count the anchors that the skeleton shows. The relevance filter can remove nodes after
@@ -713,13 +711,13 @@ class SemanticCompressorIngestMixin(CompressorState):
     def _generate_skeleton(
         self,
         file_id: str,
-        query: Optional[str] = None,
-        anchor_node_ids: Optional[Set[str]] = None,
-        exclude_node_ids: Optional[Set[str]] = None,
+        query: str | None = None,
+        anchor_node_ids: set[str] | None = None,
+        exclude_node_ids: set[str] | None = None,
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
         *,
-        staged_chunks: Optional[Dict[str, SemanticNode]] = None,
-        skeleton_ratio: Optional[float] = None,
+        staged_chunks: dict[str, SemanticNode] | None = None,
+        skeleton_ratio: float | None = None,
     ) -> SkeletonResponse:
         """Build the skeleton of a document.
 
@@ -743,7 +741,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         if staged_chunks is None:
             graph = self.graphs.get(file_id)
             if not graph:
-                raise ValueError(f"File {file_id} not found")
+                raise ValueError(f"Document '{display_file_id(file_id)}' not found")
             chunks = self.chunks
             node_ids = graph.nodes()
         else:
@@ -783,11 +781,12 @@ class SemanticCompressorIngestMixin(CompressorState):
             file_nodes = self._relevant_half(file_id, query, file_nodes, anchor_node_ids)
 
         has_query_text = bool(query and query.strip())
-        mig_importance: Optional[Dict[str, float]] = None
-        if selection_strategy == "mig" and has_query_text:
+        mig_importance: dict[str, float] | None = None
+        if selection_strategy == "mig" and query and has_query_text:
             mig_importance = self._mig_importance(file_id, query, file_nodes)
             if mig_importance is not None:
-                file_nodes.sort(key=lambda x: mig_importance[x[0]], reverse=True)
+                scores = mig_importance
+                file_nodes.sort(key=lambda x: scores[x[0]], reverse=True)
 
         priorities = None
         if query and len(file_nodes) > 1:
