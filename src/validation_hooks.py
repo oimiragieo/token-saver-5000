@@ -3,7 +3,11 @@
 from collections.abc import Callable
 from typing import Any
 
-from .safe_identifier import reserved_prefix_error, validate_safe_storage_id
+from .safe_identifier import (
+    new_document_id_error,
+    reserved_prefix_error,
+    validate_safe_storage_id,
+)
 
 _VALIDATORS: dict[str, Callable[[dict[str, Any]], list[str]]] = {}
 
@@ -48,9 +52,7 @@ def _validate_ingest(args: dict[str, Any]) -> list[str]:
         errors.append("text cannot be empty or whitespace-only")
     file_id = args.get("file_id", "")
     if file_id:
-        error = validate_safe_storage_id(
-            file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
-        )
+        error = new_document_id_error(file_id)
         if error:
             errors.append(error)
     return errors
@@ -100,9 +102,7 @@ def _validate_batch_ingest(args: dict[str, Any]) -> list[str]:
             continue
         doc_file_id = doc.get("file_id", "")
         if doc_file_id:
-            error = validate_safe_storage_id(
-                doc_file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
-            )
+            error = new_document_id_error(doc_file_id)
             if error:
                 errors.append(f"documents[].{error}")
     return errors

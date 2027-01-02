@@ -208,7 +208,9 @@ class TestBasicWorkflows:
 
     @pytest.mark.asyncio
     async def test_compress_expand_validate_semantics(self, compressor, sample_text_medium):
-        result = await compressor.ingest_file_async(sample_text_medium, "semantic_test", {})
+        # One copy of the text is shorter than a skeleton, which has a header of 50 tokens.
+        text = "\n\n".join([sample_text_medium] * 3)
+        result = await compressor.ingest_file_async(text, "semantic_test", {})
         original_tokens = result.total_tokens
 
         skeleton = compressor._generate_skeleton("semantic_test")

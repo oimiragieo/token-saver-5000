@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 # A file_id can contain folders, such as "docs/guide/setup.md". Other identifiers cannot.
 _SAFE_ID_WITH_SUBDIRS_RE = re.compile(r"\A[a-zA-Z0-9_\-./]+\Z")
@@ -44,6 +44,21 @@ def reserved_prefix_error(value: str, field_name: str) -> str | None:
     """
     if value.startswith("scope__"):
         return f"{field_name} must not start with reserved prefix 'scope__'"
+    return None
+
+
+def new_document_id_error(value: str, field_name: str = "file_id") -> str | None:
+    """Return an error message if *value* cannot be the ID of a new document, else ``None``.
+
+    IDs such as ``./a.md``, ``x//a.md`` and ``a.md/`` would share a file with another ID. Documents
+    that were stored with such an ID can still be read and deleted.
+    """
+    if error := validate_safe_storage_id(value, field_name, allow_subdirs=True):
+        return error
+    if value and {"", "."} & set(value.split("/")):
+        clean = str(PurePosixPath(value))
+        tip = "" if clean == "." else f". Use '{clean}' instead"
+        return f"{field_name} must not contain '.' or an empty name between slashes{tip}"
     return None
 
 

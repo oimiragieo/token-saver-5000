@@ -24,9 +24,9 @@ The usual order is ingest, read, search, expand. The sample output below comes f
      "file_id": "queue",
      "total_nodes": 37,
      "total_tokens": 4062,
-     "skeleton_tokens": 1777,
-     "compression_ratio": 2.285875070343275,
-     "token_savings_percent": 56.3
+     "skeleton_tokens": 1826,
+     "compression_ratio": 2.2245345016429354,
+     "token_savings_percent": 55.0
    }
    ```
 
@@ -175,6 +175,8 @@ Splits a document into nodes, calculates their embeddings and importance, stores
 | `skeleton_ratio` | number or string | No |  | Share of the nodes shown as anchors, from 0.0 (exclusive) to 1.0, or `"auto"` |
 | `chunking_strategy` | string | No | `auto` | `auto`, `fixed` (headings, paragraphs and sentences) or `semantic` (changes of topic) |
 | `query` | string | No |  | Also returns a `query_skeleton` for this query. Ignored for documents with fewer than three nodes |
+
+A `file_id` can contain folders, such as `docs/guide.md`. It cannot contain `.` or an empty name between slashes, as in `./guide.md` or `docs//guide.md`.
 
 The text must have at least 20 characters. When `skeleton_ratio` is omitted, the ratio depends on the length of the document: 0.8 below 8,000 words, 0.5 below 32,000, 0.2 below 100,000 and 0.1 above that.
 

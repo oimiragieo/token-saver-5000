@@ -268,11 +268,12 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     reservation_token = await reserve_capacity(context, scoped_file_id, text)
     try:
         chunking_strategy, chunking_strategy_used = _resolve_chunking_strategy(args, text)
-        # ingest_file_async also generates the baseline skeleton for cache_stable_prefix,
-        # so the ratio of this document must be set first.
-        context["compressor"].set_file_skeleton_ratio(scoped_file_id, skeleton_ratio)
         skeleton = await context["compressor"].ingest_file_async(
-            text, scoped_file_id, metadata, chunking_strategy=chunking_strategy
+            text,
+            scoped_file_id,
+            metadata,
+            chunking_strategy=chunking_strategy,
+            skeleton_ratio=skeleton_ratio,
         )
         await commit_capacity(context, reservation_token, scoped_file_id, text)
     except BaseException as e:

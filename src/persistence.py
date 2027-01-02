@@ -230,6 +230,15 @@ class PersistenceManager(AFMHistoryFiles, ChromaDocuments):
                 )
         return path
 
+    def _is_stored_in(self, file_id: str, path: Path) -> bool:
+        """Whether a JSON file is the file of this document. ``./a`` and ``a`` have the same file."""
+        if self._resolve_document_identity(file_id)[0] != file_id:
+            return False
+        try:
+            return self._json_document_path(file_id).resolve() == path
+        except (OSError, ValueError):
+            return False
+
     def _is_json_newer(self, file_id: str) -> bool:
         """Whether the JSON file of a document is newer than its version in ChromaDB.
 
@@ -505,7 +514,8 @@ class PersistenceManager(AFMHistoryFiles, ChromaDocuments):
                             continue
                         if payload.get("file_id") != key:
                             continue
-                    file_ids.add(key)
+                    stored_id = str(payload.get("file_id"))
+                    file_ids.add(stored_id if self._is_stored_in(stored_id, resolved_f) else key)
 
             # Pickle files are listed so that loading them reports how to convert them.
             for f in self.documents_dir.rglob("*.pkl"):

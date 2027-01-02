@@ -9,6 +9,8 @@ from __future__ import annotations
 import csv as _csv
 import io
 import json
+from collections.abc import Callable
+from itertools import pairwise
 
 # A collection with fewer records has nothing to split.
 _MIN_RECORDS = 2
@@ -146,31 +148,49 @@ def split_csv_records(text: str) -> tuple[str, list[str]] | None:
     return header, data_rows
 
 
-def group_records_by_size(records, max_tokens, count_tokens):
-    """Join records into chunks of up to ``max_tokens`` tokens.
+def last_line_break(text: str, start: int, end: int) -> int:
+    """Return the position of the last "\\n" or "\\r" between two positions, or -1."""
+    return max(text.rfind("\n", start, end), text.rfind("\r", start, end))
 
-    Records are never split. A record above the limit becomes a chunk of its own. If such a record
-    is longer than the input limit of the embedding model, semantic search does not cover its end,
-    but the node still contains the complete text.
+
+def cut_before_records(text: str, records: list[str]) -> list[str]:
+    """Cut a text before each record but the first, so that the parts joined are the text again.
+
+    The indentation before a record stays with the record.
 
     Args:
-        records: List of record strings (e.g. from ``split_json_records``).
-        max_tokens: Maximum size of a chunk with several records.
-        count_tokens: Function that returns the number of tokens of a string.
+        text: Source of the records
+        records: Exact parts of the source in their order, for example from ``split_json_records``
+    """
+    starts: list[int] = []
+    position = 0
+    for record in records:
+        start = text.index(record, position)
+        line = last_line_break(text, position, start) + 1
+        starts.append(line if line and text[line:start].isspace() else start)
+        position = start + len(record)
+    return [text[start:end] for start, end in pairwise([0, *starts[1:], len(text)])]
+
+
+def group_parts_by_size(
+    parts: list[str], max_tokens: int, count_tokens: Callable[[str], int]
+) -> list[str]:
+    """Join consecutive parts of a text into chunks of up to ``max_tokens`` tokens.
+
+    Parts are never split. A part above the limit becomes a chunk of its own. If such a part is
+    longer than the input limit of the embedding model, semantic search does not cover its end, but
+    the node still contains the complete text.
     """
     chunks: list[str] = []
     current: list[str] = []
     current_tokens = 0
-    for record in records:
-        record_tokens = count_tokens(record)
-        separator = 1 if current else 0  # The line break between records
-        if current and current_tokens + separator + record_tokens > max_tokens:
-            chunks.append("\n".join(current))
-            current = [record]
-            current_tokens = record_tokens
-        else:
-            current.append(record)
-            current_tokens += separator + record_tokens
+    for part in parts:
+        part_tokens = count_tokens(part)
+        if current and current_tokens + part_tokens > max_tokens:
+            chunks.append("".join(current))
+            current, current_tokens = [], 0
+        current.append(part)
+        current_tokens += part_tokens
     if current:
-        chunks.append("\n".join(current))
+        chunks.append("".join(current))
     return chunks

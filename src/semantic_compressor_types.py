@@ -97,6 +97,15 @@ class SemanticNode:
         if self.metadata is None:
             self.metadata = {}
 
+    @property
+    def search_text(self) -> str:
+        """The text that is compared with queries: the heading of the section and the node.
+
+        A later part of a long section does not contain the heading, so it is stored separately.
+        """
+        heading = self.metadata.get("section_heading")
+        return f"{heading}\n\n{self.text}" if heading else self.text
+
 
 class _TextEncoder(Protocol):
     def encode(self, texts: list[str], **kwargs) -> np.ndarray: ...
@@ -158,7 +167,7 @@ class CompressorState:
             self,
             file_id: str,
             file_nodes: list[tuple[str, "SemanticNode"]],
-            requested_ratio: float | None = None,
+            requested_ratio: float | str | None = None,
         ) -> tuple[float, int]: ...
 
     def model_for_file(self, file_id: str) -> _TextEncoder:
@@ -204,7 +213,7 @@ class CompressorState:
             for candidate, document in nodes.items():
                 graph = self.graphs.get(candidate)
                 if document:
-                    vectors = self.model.encode([node.text for node in document])
+                    vectors = self.model.encode([node.search_text for node in document])
                     for node, vector in zip(document, vectors, strict=True):
                         node.embedding = np.asarray(vector)
                 if graph is not None:

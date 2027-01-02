@@ -98,17 +98,14 @@ class TestFindDuplicatesNullGuard:
 
 class TestDiffReingestNullGuard:
     def test_preserves_only_non_null_embeddings(self):
+        from src.semantic_compressor_types import SemanticNode
+
         compressor = SemanticCompressor.__new__(SemanticCompressor)
         CompressorState.__init__(compressor)
         compressor.graphs = {"test": MagicMock()}
 
-        node_with_emb = MagicMock()
-        node_with_emb.text = "kept text"
-        node_with_emb.embedding = np.array([1.0, 2.0])
-
-        node_without_emb = MagicMock()
-        node_without_emb.text = "another text"
-        node_without_emb.embedding = None
+        node_with_emb = SemanticNode("test_n0", "kept text", np.array([1.0, 2.0]))
+        node_without_emb = SemanticNode("test_n1", "another text", None)
 
         # Node ids have the format "{file_id}_n{i}".
         compressor.chunks = {

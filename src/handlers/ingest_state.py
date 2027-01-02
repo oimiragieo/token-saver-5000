@@ -191,7 +191,8 @@ async def ingest_batch(
         documents: Documents with scoped IDs
         max_concurrent: Number of documents that are ingested at the same time
         file_paths: Validated source path of each document, if the documents come from files
-        skeleton_ratio: Share of the nodes that become anchors, or None for the default
+        skeleton_ratio: Share of the nodes that become anchors, or None to keep the ratio of each
+            document
 
     Returns:
         One result per document in the given order, the IDs of the saved documents, and whether
@@ -208,10 +209,10 @@ async def ingest_batch(
                 results[i] = BatchResult(file_id=document.file_id, success=False, error=str(e))
 
         accepted = list(tokens)
-        for i in accepted:
-            context["compressor"].set_file_skeleton_ratio(documents[i].file_id, skeleton_ratio)
         manager = BatchCompressionManager(
-            compressor=context["compressor"], max_concurrent=max_concurrent
+            compressor=context["compressor"],
+            max_concurrent=max_concurrent,
+            skeleton_ratio=skeleton_ratio,
         )
         ingested = await manager.compress_batch([documents[i] for i in accepted])
         for i, result in zip(accepted, ingested, strict=True):

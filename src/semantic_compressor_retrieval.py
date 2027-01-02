@@ -386,7 +386,7 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             return []
 
         node_ids = [nid for nid, _ in candidate_nodes]
-        texts = [node.text for _, node in candidate_nodes]
+        texts = [node.search_text for _, node in candidate_nodes]
 
         raw_scores = _bm25_score_texts(query, texts)
 
@@ -527,7 +527,9 @@ class SemanticCompressorRetrievalMixin(CompressorState):
             reordered, _did = rerank_candidates(
                 query,
                 ranked,
-                text_of=lambda pair: (self.chunks[pair[0]].text if pair[0] in self.chunks else ""),
+                text_of=lambda pair: (
+                    self.chunks[pair[0]].search_text if pair[0] in self.chunks else ""
+                ),
                 score_of=lambda pair: pair[1],
                 scorer=self._get_rerank_scorer(),
                 config=RerankConfig(enabled=True, pool_size=constants.RERANK_POOL_SIZE),
@@ -577,67 +579,24 @@ class SemanticCompressorRetrievalMixin(CompressorState):
         results = self.search_semantic_with_scores(query, file_id, top_k)
         return [node_id for node_id, _ in results]
 
-    def _baseline_skeleton_metrics(self, file_id: str, total_tokens: int) -> tuple[int, float]:
-        """Return (skeleton_tokens, compression_ratio) without generating a skeleton.
+    def _baseline_skeleton_metrics(self, file_id: str) -> tuple[int, float]:
+        """Return the token count and the ratio of the skeleton without a query.
 
-        The values come from the statistics of the ingest, from the cached baseline skeleton,
-        or from an estimate based on the graph, in this order.
+        The skeleton is generated if the values are not known, for example after a restart.
         """
-        cached = self._baseline_skeleton_stats.get(file_id)
-        if cached is not None:
-            return int(cached["skeleton_tokens"]), float(cached["ratio"])
-
-        baseline_text = self._baseline_skeleton_cache.get(file_id)
-        if baseline_text is not None:
-            skeleton_tokens = self._count_tokens(baseline_text)
-            ratio = total_tokens / max(skeleton_tokens, 1)
+        if file_id not in self._baseline_skeleton_stats:
+            skeleton = self._generate_skeleton(file_id)
             self._baseline_skeleton_stats[file_id] = {
-                "skeleton_tokens": skeleton_tokens,
-                "ratio": ratio,
+                "skeleton_tokens": skeleton.skeleton_tokens,
+                "ratio": skeleton.compression_ratio,
             }
-            return skeleton_tokens, ratio
-
-        # A document restored from storage has a graph but no cached skeleton.
-        skeleton_tokens = self._estimate_skeleton_tokens_from_graph(file_id)
-        if skeleton_tokens > 0:
-            ratio = total_tokens / skeleton_tokens
-            self._baseline_skeleton_stats[file_id] = {
-                "skeleton_tokens": skeleton_tokens,
-                "ratio": ratio,
-            }
-            return skeleton_tokens, ratio
-
-        return total_tokens, 1.0
-
-    def _estimate_skeleton_tokens_from_graph(self, file_id: str) -> int:
-        """Estimate the tokens of the baseline skeleton from the graph, without side effects.
-
-        The estimate is the sum of the tokens of the anchor nodes, which are the most
-        important nodes within the skeleton budget. Returns 0 if there are no nodes.
-        """
-        graph = self.graphs.get(file_id)
-        if graph is None:
-            return 0
-
-        file_nodes = [
-            (nid, self.chunks[nid])
-            for nid in graph.nodes()
-            if _node_belongs_to_file(nid, file_id) and nid in self.chunks
-        ]
-        if not file_nodes:
-            return 0
-
-        _, num_skeleton = self._skeleton_budget(file_id, file_nodes)
-        ranked = sorted(file_nodes, key=lambda item: item[1].importance, reverse=True)
-        skeleton_tokens = sum(
-            int(node.metadata.get("tokens", 0)) for _, node in ranked[:num_skeleton]
-        )
-        return skeleton_tokens
+        stats = self._baseline_skeleton_stats[file_id]
+        return int(stats["skeleton_tokens"]), float(stats["ratio"])
 
     def get_stats(self, file_id: str | None = None) -> dict:
         """Return statistics about one document or about all documents.
 
-        The call is read-only and does not generate a skeleton.
+        The numbers of a document are those of ``read_skeleton`` without a query.
         """
         if file_id:
             if file_id not in self.graphs:
@@ -648,8 +607,8 @@ class SemanticCompressorRetrievalMixin(CompressorState):
 
             total_tokens = sum(self.chunks[nid].metadata["tokens"] for nid in nodes)
 
-            skeleton_tokens, compression_ratio = self._baseline_skeleton_metrics(
-                file_id, total_tokens
+            skeleton_tokens, compression_ratio = (
+                self._baseline_skeleton_metrics(file_id) if nodes else (0, 1.0)
             )
 
             return {

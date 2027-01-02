@@ -493,11 +493,10 @@ class TestGetStatsNoSkeletonSideEffect:
         after = {nid: n.importance for nid, n in compressor.chunks.items()}
         assert after == before, "get_stats() mutated node.importance as a side effect"
 
-    def test_get_stats_cold_baseline_cache_reports_real_ratio(self):
-        """get_stats() measures the ratio even if the baseline statistics are not cached.
+    def test_get_stats_cold_baseline_cache_reports_the_same_numbers(self):
+        """get_stats() returns the same numbers if the baseline statistics are not cached.
 
-        This is the state after a document has been restored from disk. The ratio must come
-        from the graph nodes, not from a default of 1.0, and no skeleton may be generated.
+        This is the state after a document has been restored from disk.
         """
         from src.semantic_compressor import SemanticCompressor
 
@@ -509,33 +508,34 @@ class TestGetStatsNoSkeletonSideEffect:
             sections.append(f"# {name}\n\n{body}")
         compressor.ingest_file("\n\n".join(sections), "p2_4_cold_doc")
 
+        before = compressor.get_stats("p2_4_cold_doc")
+        importance = {nid: n.importance for nid, n in compressor.chunks.items()}
+
         # The same state as after a restore: graph and chunks exist, the statistics do not.
         compressor._baseline_skeleton_stats.pop("p2_4_cold_doc", None)
         compressor._baseline_skeleton_cache.pop("p2_4_cold_doc", None)
 
-        calls = {"n": 0}
-        original = compressor._generate_skeleton
-
-        def _spy(*a, **k):
-            calls["n"] += 1
-            return original(*a, **k)
-
-        compressor._generate_skeleton = _spy
         stats = compressor.get_stats("p2_4_cold_doc")
 
-        assert calls["n"] == 0, (
-            "get_stats() must remain side-effect-free even on a cold baseline "
-            f"cache — it invoked _generate_skeleton {calls['n']} time(s)."
-        )
-        assert stats["total_tokens"] > 0
-        assert stats["skeleton_tokens"] > 0
-        assert stats["compression_ratio"] > 1.0, (
-            "Cold-baseline get_stats() must compute a real >1.0 compression ratio "
-            "from the graph nodes, not the misleading flat 1.0 fallback; got "
-            f"compression_ratio={stats['compression_ratio']!r}, "
-            f"skeleton_tokens={stats['skeleton_tokens']!r}, "
-            f"total_tokens={stats['total_tokens']!r}"
-        )
+        assert stats == before
+        assert stats["compression_ratio"] > 1.0
+        assert importance == {nid: n.importance for nid, n in compressor.chunks.items()}
+
+    def test_skeleton_tokens_count_the_complete_text(self):
+        from src.semantic_compressor import SemanticCompressor
+
+        compressor = SemanticCompressor()
+        text = "# Title\n\n" + "\n\n".join(f"## Part {i}\n\nContent {i}." for i in range(6))
+        skeletons = [
+            compressor.ingest_file(text, "doc"),
+            compressor._generate_skeleton("doc"),
+            compressor._generate_skeleton("doc", query="Which part has the content 3?"),
+        ]
+        for skeleton in skeletons:
+            tokens = compressor._count_tokens(skeleton.skeleton_text)
+            assert skeleton.skeleton_tokens == tokens
+            assert skeleton.compression_ratio == skeleton.total_tokens / tokens
+        assert compressor.get_stats("doc")["skeleton_tokens"] == skeletons[0].skeleton_tokens
 
 
 class TestBm25PrefixMatch:

@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from src.structured_content import (
+    cut_before_records,
     detect_structured_content,
-    group_records_by_size,
+    group_parts_by_size,
     split_csv_records,
     split_json_records,
     split_jsonl_records,
@@ -94,23 +97,35 @@ class TestSplitJsonRecords:
         assert out == ['{"id":1,"id":2}', "1e400"]
 
 
-class TestGroupRecordsBySize:
+class TestGroupPartsBySize:
     def test_groups_within_budget(self):
-        # Two records of 4 characters and a line break are 9 characters.
-        assert group_records_by_size(["aaaa", "bbbb", "cccc"], 9, len) == ["aaaa\nbbbb", "cccc"]
+        assert group_parts_by_size(["aaa\n", "bbb\n", "ccc"], 8, len) == ["aaa\nbbb\n", "ccc"]
 
-    def test_all_records_preserved_in_order(self):
-        records = [str(i) for i in range(20)]
-        out = group_records_by_size(records, 5, len)
-        assert "\n".join(out).split("\n") == records
+    def test_all_parts_preserved_in_order(self):
+        parts = [f"{i}\n" for i in range(20)]
+        out = group_parts_by_size(parts, 5, len)
+        assert len(out) > 1
+        assert "".join(out) == "".join(parts)
 
-    def test_oversized_record_is_its_own_chunk(self):
-        out = group_records_by_size(["x" * 100, "y"], 10, len)
-        assert out[0] == "x" * 100
-        assert "y" in out[-1]
+    def test_oversized_part_is_its_own_chunk(self):
+        assert group_parts_by_size(["x" * 100, "y", "z"], 10, len) == ["x" * 100, "yz"]
 
-    def test_empty_records(self):
-        assert group_records_by_size([], 512, len) == []
+    def test_no_parts(self):
+        assert group_parts_by_size([], 512, len) == []
+
+
+class TestCutBeforeRecords:
+    @pytest.mark.parametrize(
+        ("text", "records", "expected"),
+        [
+            (" [1, 11 ,1]\n", ["1", "11", "1"], [" [1, ", "11 ,", "1]\n"]),
+            ("[[1],\n [2]]", ["[1]", "[2]"], ["[[1],\n", " [2]]"]),
+            ("[[1]\n ,[2]]", ["[1]", "[2]"], ["[[1]\n ,", "[2]]"]),
+            ("a,b\n\n1,2\n1,2", ["a,b", "1,2", "1,2"], ["a,b\n\n", "1,2\n", "1,2"]),
+        ],
+    )
+    def test_parts_contain_the_complete_source(self, text, records, expected):
+        assert cut_before_records(text, records) == expected
 
 
 class TestSplitJsonlRecords:

@@ -15,6 +15,13 @@ version.
 - **Handoff bundles** contain the skeleton once. `create_handoff_bundle` returns the identifiers and
   the token estimate, `get_handoff_bundle` returns the content in one `format` (`json` or `toon`), and
   `replay_handoff_bundle` returns only the text to replay and the audit data.
+- **`skeleton_tokens` and the compression ratio count the complete skeleton.** The header with the
+  identifier and the totals, about 50 tokens, was left out, so the reported savings were too high,
+  mainly for short documents. The size of the skeletons has not changed. In the two cases of the
+  benchmark, the average ratio is now 3.07 and no longer 6.39.
+- A new `file_id` with `.` or an empty name between slashes, such as `./guide.md`, is refused, and the
+  message names the identifier to use. Before, such a document could replace another one after a
+  restart. Stored documents with these identifiers stay available.
 - **Proxy options** `--blocklist` and `--allowlist` replace `--blacklist` and `--whitelist`. The old
   names still work. A refused call now has the reason `blocked` or `not_allowed`. Adapt code that
   compares the previous values `blacklisted` and `not_whitelisted`.
@@ -61,6 +68,17 @@ version.
   after a restart. Deleting a document also removes its text from the unused pages of the database
   file. The server logs a warning if documents are in ChromaDB and it is not installed. The extra
   requires ChromaDB 1.0 or later.
+- **Original text.** `modulate_region` with the level `RAW` returns an exact part of the document.
+  Before, the indentation of a first line, line breaks between paragraphs and the spaces in JSON could
+  change, and later parts of a long section repeated its heading. Paragraphs are also recognized in
+  files with the line endings of Windows and of old Mac systems.
+- The chunking strategy and the skeleton ratio are saved with a document and used again when it is
+  updated. A failed update no longer changes the stored document, and `get_stats` reports the same
+  numbers before and after a restart.
+- **Estimated savings.** The estimate of `ingest_context`, `discover_savings` and `should_compress`
+  depends on the number of nodes of a text. Before, they used fixed ratios between 2 and 15 or between
+  80% and 92%. In documents of this repository, the estimate of `ingest_context` is now within 10% of
+  the actual size. `calculate_roi` assumes 70% instead of 85%.
 - **`filter_cli_output` and the output proxy** keep every line that reports a problem, also if it
   comes from a second command. Before, a build error after successful tests, a missed coverage limit,
   a dependency conflict, a merge conflict or an error between progress lines could be removed.

@@ -34,6 +34,8 @@ _IMPORTANCE_BOOSTS = (
     (re.compile(r"^\d+\.", re.MULTILINE), 0.2),
 )
 
+_SECTION_HEADING_RE = re.compile(r"(?<![^\r\n])#{2,3} [^\r\n]*")
+
 
 class SemanticCompressorIngestMixin(CompressorState):
     """Ingestion and skeleton methods of ``SemanticCompressor``."""
@@ -43,14 +45,19 @@ class SemanticCompressorIngestMixin(CompressorState):
         text: str,
         file_id: str,
         metadata: dict | None = None,
-        chunking_strategy: str = "auto",
+        chunking_strategy: str = "stored",
+        skeleton_ratio: float | str | None = "stored",
     ) -> SkeletonResponse:
         """Ingest a document from asynchronous code, such as the MCP server.
 
-        ``chunking_strategy`` is described in ``_chunk_text``. See ``ingest_file`` for the rest.
+        ``_ingest_file_impl`` describes the arguments. See ``ingest_file`` for the rest.
         """
         skeleton, _ = await self._ingest_file_impl(
-            text, file_id, metadata, chunking_strategy=chunking_strategy
+            text,
+            file_id,
+            metadata,
+            chunking_strategy=chunking_strategy,
+            skeleton_ratio=skeleton_ratio,
         )
         return skeleton
 
@@ -98,7 +105,8 @@ class SemanticCompressorIngestMixin(CompressorState):
         file_id: str,
         metadata: dict | None = None,
         use_async_lock: bool = True,
-        chunking_strategy: str = "auto",
+        chunking_strategy: str = "stored",
+        skeleton_ratio: float | str | None = "stored",
         *,
         max_chunk_size: int | None = None,
         incremental: bool = False,
@@ -115,7 +123,10 @@ class SemanticCompressorIngestMixin(CompressorState):
             metadata: Optional metadata (author, date, etc.)
             use_async_lock: Hold the lock of the document during the ingestion. ``ingest_file``
                 passes False because it already holds its own lock.
-            chunking_strategy: See ``_chunk_text``
+            chunking_strategy: See ``_chunk_text``. "stored" uses the strategy of the previous
+                version, or "auto" for a new document.
+            skeleton_ratio: See ``set_file_skeleton_ratio``. "stored" keeps the ratio that is set
+                for the document.
             max_chunk_size: Token target for a chunk, or None for the standard size
             incremental: Update an existing document and keep the vectors of unchanged chunks
 
@@ -143,6 +154,11 @@ class SemanticCompressorIngestMixin(CompressorState):
                         "Ingest the document before you update it."
                     )
                 metadata = self.file_metadata.get(file_id)
+            if chunking_strategy == "stored":
+                previous = self.graphs.get(file_id, nx.Graph())
+                chunking_strategy = previous.graph.get("chunking_strategy", "auto")
+            if skeleton_ratio == "stored":
+                skeleton_ratio = self._file_skeleton_ratio_overrides.get(file_id)
             logger.info(f"Ingesting file: {file_id}")
 
             # Remove the PageRank scores of the previous version.
@@ -167,14 +183,16 @@ class SemanticCompressorIngestMixin(CompressorState):
                 diff = self._compute_diff_stats(file_id, text, raw_chunks)
                 counts = diff["counts"]
                 vectors = diff["preserved"]
+            staged = self._create_nodes(file_id, raw_chunks)
             # Encode each exact text once, then restore every occurrence in document order.
-            missing = list(dict.fromkeys(chunk for chunk in raw_chunks if chunk not in vectors))
+            search_texts = [node.search_text for node in staged.values()]
+            missing = list(dict.fromkeys(item for item in search_texts if item not in vectors))
             embeddings = await self._encode_async(missing) if missing else np.empty((0, 0))
             if len(embeddings) != len(missing):
                 raise ValueError("Embedding count does not match the number of requested chunks")
             if len(missing) != len(raw_chunks):
                 vectors.update(zip(missing, embeddings, strict=True))
-                embeddings = np.asarray([vectors[chunk] for chunk in raw_chunks])
+                embeddings = np.asarray([vectors[item] for item in search_texts])
 
             # A NaN or infinite value would corrupt the similarities and the importance scores.
             if len(embeddings) and not np.isfinite(np.asarray(embeddings)).all():
@@ -199,29 +217,16 @@ class SemanticCompressorIngestMixin(CompressorState):
             edge_chunk_count = min(n_chunks, _MAX_GRAPH_CHUNKS)
 
             graph = nx.Graph(
-                source_bytes=len(text.encode("utf-8")), embedding_model=self.embedding_model
+                source_bytes=len(text.encode("utf-8")),
+                embedding_model=self.embedding_model,
+                chunking_strategy=chunking_strategy,
             )
 
-            staged: dict[str, SemanticNode] = {}
+            for node, embedding in zip(staged.values(), embeddings, strict=True):
+                node.embedding = embedding
+                graph.add_node(node.node_id, **node.metadata)
 
-            for i, chunk in enumerate(raw_chunks):
-                node_id = f"{file_id}_n{i}"
-                _node_meta: dict = {
-                    "position": i,
-                    "tokens": self._count_tokens(chunk),
-                    "entities": self._extract_key_entities(chunk),
-                }
-                _node_meta.update(self._extract_heading_metadata(chunk))
-                node = SemanticNode(
-                    node_id=node_id,
-                    text=chunk,
-                    embedding=embeddings[i],
-                    metadata=_node_meta,
-                )
-                staged[node_id] = node
-                graph.add_node(node_id, **node.metadata)
-
-            node_ids = [f"{file_id}_n{i}" for i in range(n_chunks)]
+            node_ids = list(staged)
             for src, dst, weight in self._build_similarity_edges(
                 embeddings=embeddings,
                 node_ids=node_ids,
@@ -242,10 +247,15 @@ class SemanticCompressorIngestMixin(CompressorState):
                 self._boost_importance(staged)
 
             # Build the complete replacement before publishing anything to readers.
-            skeleton_response = self._generate_skeleton(file_id, staged_chunks=staged)
+            skeleton_response = self._generate_skeleton(
+                file_id,
+                staged_chunks=staged,
+                skeleton_ratio=self.skeleton_ratio if skeleton_ratio is None else skeleton_ratio,
+            )
             drop_document_chunks(self.chunks, file_id)
             self.chunks.update(staged)
             self.graphs[file_id] = graph
+            self.set_file_skeleton_ratio(file_id, skeleton_ratio)
             self.outdated_vectors.discard(file_id)
             self.file_metadata[file_id] = metadata or {}
             self._baseline_skeleton_cache[file_id] = skeleton_response.skeleton_text
@@ -260,6 +270,25 @@ class SemanticCompressorIngestMixin(CompressorState):
             logger.info(f"  Ratio: {skeleton_response.compression_ratio:.1f}x")
 
             return skeleton_response, counts
+
+    def _create_nodes(self, file_id: str, chunks: list[str]) -> dict[str, SemanticNode]:
+        """Return the nodes of a document in their order, without vectors."""
+        nodes = {}
+        section = ""
+        for i, chunk in enumerate(chunks):
+            metadata = {
+                "position": i,
+                "tokens": self._count_tokens(chunk),
+                "entities": self._extract_key_entities(chunk),
+                **self._extract_heading_metadata(chunk),
+            }
+            if section and metadata.get("heading_level", 6) > 3:
+                metadata["section_heading"] = section
+            if headings := _SECTION_HEADING_RE.findall(chunk):
+                section = headings[-1].rstrip()
+            node_id = f"{file_id}_n{i}"
+            nodes[node_id] = SemanticNode(node_id, chunk, embedding=None, metadata=metadata)
+        return nodes
 
     def _boost_importance(self, nodes: dict[str, SemanticNode]) -> None:
         """Increase the importance of headings, severity markers and conclusions.
@@ -340,7 +369,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         reusable = {} if file_id in self.outdated_vectors else old_chunks
         return {
             "preserved": {
-                node.text: node.embedding
+                node.search_text: node.embedding
                 for node in reusable.values()
                 if node.text in new_counts and node.embedding is not None
             },
@@ -523,7 +552,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         return selected_order
 
     def set_file_skeleton_ratio(self, file_id: str, ratio: float | str | None) -> None:
-        """Set or clear the skeleton ratio of one document.
+        """Set or clear the skeleton ratio of one document, which is saved with the document.
 
         The other documents keep their own ratio or the default of the compressor.
 
@@ -534,8 +563,13 @@ class SemanticCompressorIngestMixin(CompressorState):
         """
         if ratio is None:
             self._file_skeleton_ratio_overrides.pop(file_id, None)
-            return
-        self._file_skeleton_ratio_overrides[file_id] = ratio
+        else:
+            self._file_skeleton_ratio_overrides[file_id] = ratio
+        if file_id in self.graphs:
+            # The attributes of the graph are saved with the document.
+            self.graphs[file_id].graph["skeleton_ratio"] = ratio
+        self._baseline_skeleton_cache.pop(file_id, None)
+        self._baseline_skeleton_stats.pop(file_id, None)
 
     def _resolve_skeleton_ratio(self, file_id: str) -> float | str:
         """Return the ratio of this document, or the default of the compressor."""
@@ -545,7 +579,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         self,
         file_id: str,
         file_nodes: list[tuple[str, SemanticNode]],
-        requested_ratio: float | None = None,
+        requested_ratio: float | str | None = None,
     ) -> tuple[float, int]:
         """Return the ratio of this call or of the document, and the number of anchors."""
         ratio = (
@@ -665,7 +699,6 @@ class SemanticCompressorIngestMixin(CompressorState):
         ]
         node_map = {}
         total_tokens = 0
-        skeleton_tokens = 0
 
         # Show the nodes in document order, so that a section does not appear before the text that
         # it builds on. The node id makes the order unique.
@@ -691,20 +724,21 @@ class SemanticCompressorIngestMixin(CompressorState):
                 node_map[node_id] = f"Hidden: {summary[:30]}..."
 
             lines.append(line)
-            skeleton_tokens += self._count_tokens(line)
 
         # The query comes last, so that the text before it can be reused from a prompt cache.
         if query and query.strip():
             lines.append("Selection mode: QUERY_GUIDED")
             lines.append(f"Query: {query}")
 
+        skeleton_text = "\n".join(lines)
+        skeleton_tokens = self._count_tokens(skeleton_text)
         return SkeletonResponse(
             file_id=file_id,
             total_nodes=len(file_nodes),
             total_tokens=total_tokens,
             skeleton_tokens=skeleton_tokens,
             compression_ratio=total_tokens / max(skeleton_tokens, 1),
-            skeleton_text="\n".join(lines),
+            skeleton_text=skeleton_text,
             node_map=node_map,
         )
 
@@ -717,7 +751,7 @@ class SemanticCompressorIngestMixin(CompressorState):
         selection_strategy: Literal["mig", "pagerank", "auto"] = "auto",
         *,
         staged_chunks: dict[str, SemanticNode] | None = None,
-        skeleton_ratio: float | None = None,
+        skeleton_ratio: float | str | None = None,
     ) -> SkeletonResponse:
         """Build the skeleton of a document.
 

@@ -162,6 +162,13 @@ across cryptography, optimization, materials science, and fundamental physics.
 """
 
 
+def _node_tokens(compressor, result):
+    """Return the token count of a skeleton without its header of about 50 tokens."""
+    header, nodes = result.skeleton_text.split("\n\n", 1)
+    assert "Skeleton-Version" in header
+    return compressor._count_tokens(nodes)
+
+
 class TestTokenSavings:
     def setup_method(self):
         self.compressor = SemanticCompressor(similarity_threshold=0.75, skeleton_ratio=0.2)
@@ -170,9 +177,10 @@ class TestTokenSavings:
         """The document has about 30 tokens."""
         result = self.compressor.ingest_file(SMALL_DOCUMENT, "small_doc")
 
-        # The format of the skeleton has a fixed size, so the skeleton of a short document can be
-        # longer than the document.
-        assert result.compression_ratio > 0.5, "Should not expand more than 2x"
+        # The header has a fixed size, so the skeleton of a short document is longer than the
+        # document.
+        assert result.skeleton_tokens < result.total_tokens + 70
+        assert result.total_tokens / _node_tokens(self.compressor, result) > 0.5
 
         print("\nSmall Document Results:")
         print(f"   Original tokens: {result.total_tokens}")
@@ -186,8 +194,9 @@ class TestTokenSavings:
         """The document has about 130 tokens."""
         result = self.compressor.ingest_file(MEDIUM_DOCUMENT, "medium_doc")
 
-        # The fixed size of the skeleton format is a large share of the result.
-        assert result.compression_ratio >= 2.0, "Should achieve at least 2x compression"
+        # The header is almost half of the skeleton.
+        assert result.total_tokens / _node_tokens(self.compressor, result) >= 2.0
+        assert result.compression_ratio >= 1.18
         savings_percent = (1 - 1 / result.compression_ratio) * 100
 
         print("\nMedium Document Results:")
@@ -196,14 +205,15 @@ class TestTokenSavings:
         print(f"   Compression: {result.compression_ratio:.1f}x")
         print(f"   Token savings: {savings_percent:.1f}%")
 
-        assert savings_percent >= 50, "Should save at least 50% tokens"
+        assert savings_percent >= 15, "Should save at least 15% tokens"
 
     def test_large_document_savings(self):
         """The document has about 1,060 tokens."""
         result = self.compressor.ingest_file(LARGE_DOCUMENT, "large_doc")
 
-        # With bge-small-en-v1.5 the ratio is about 11.
-        assert result.compression_ratio >= 9.5, "Should achieve at least 9.5x compression"
+        # With bge-small-en-v1.5 the ratio is about 11 without the header and 7.4 with it.
+        assert result.total_tokens / _node_tokens(self.compressor, result) >= 9.5
+        assert result.compression_ratio >= 7.0, "Should achieve at least 7x compression"
         savings_percent = (1 - 1 / result.compression_ratio) * 100
 
         print("\nLarge Document Results:")
@@ -212,7 +222,7 @@ class TestTokenSavings:
         print(f"   Compression: {result.compression_ratio:.1f}x")
         print(f"   Token savings: {savings_percent:.1f}%")
 
-        assert savings_percent >= 90, "Should save at least 90% tokens on large docs"
+        assert savings_percent >= 85, "Should save at least 85% tokens on large docs"
 
     def test_modulation_fidelity_token_usage(self):
         """A higher fidelity level returns more tokens."""
@@ -342,10 +352,12 @@ class TestEndToEndSavings:
 
         total_original_tokens = 0
         total_skeleton_tokens = 0
+        total_node_tokens = 0
 
         for file_id, content in docs.items():
             result = compressor.ingest_file(content, file_id)
             total_original_tokens += result.total_tokens
+            total_node_tokens += _node_tokens(compressor, result)
             total_skeleton_tokens += result.skeleton_tokens
 
         overall_compression = total_original_tokens / total_skeleton_tokens
@@ -359,8 +371,9 @@ class TestEndToEndSavings:
         print(f"   Overall savings: {overall_savings:.1f}%")
 
         # The skeletons of the short documents reduce the overall compression.
-        assert overall_compression >= 5.9, "Multi-doc compression should be at least 5.9x"
-        assert overall_savings >= 80, "Should save at least 80% across multiple docs"
+        assert total_original_tokens / total_node_tokens >= 5.9
+        assert overall_compression >= 3.4, "Multi-doc compression should be at least 3.4x"
+        assert overall_savings >= 70, "Should save at least 70% across multiple docs"
 
     def test_realistic_qa_workflow_savings(self):
         compressor = SemanticCompressor()

@@ -258,6 +258,7 @@ class CodeCompressionAdapter:
         tc = self._text_compressor
         tc.chunks.update(chunks)
         tc.graphs[file_id] = graph
+        tc.set_file_skeleton_ratio(file_id, graph.graph.get("skeleton_ratio"))
         tc.file_metadata[file_id] = dict(metadata or {})
         tc.note_vector_model(file_id)
         self._code_file_ids.discard(file_id)
@@ -368,7 +369,8 @@ class CodeCompressionAdapter:
         file_id: str,
         metadata: dict | None = None,
         file_path: str | None = None,
-        chunking_strategy: str = "auto",
+        chunking_strategy: str = "stored",
+        skeleton_ratio: float | str | None = "stored",
     ):
         """Ingest a document with the compressor that fits its file type.
 
@@ -377,7 +379,10 @@ class CodeCompressionAdapter:
             file_id: Unique identifier for the document
             metadata: Metadata to store with the document
             file_path: Path whose extension selects the compressor
-            chunking_strategy: Chunking strategy of the text compressor
+            chunking_strategy: Chunking strategy of the text compressor, or "stored" to use the
+                strategy of the previous version
+            skeleton_ratio: Share of the nodes that a text skeleton shows as anchors, None for the
+                default, or "stored" to keep the ratio of the document
 
         Returns:
             SkeletonResponse with the skeleton and the token counts
@@ -415,7 +420,11 @@ class CodeCompressionAdapter:
 
         logger.info("ingesting_text_file: %s (path=%s)", file_id, file_path)
         skeleton = await self._text_compressor.ingest_file_async(
-            text, file_id, metadata, chunking_strategy=chunking_strategy
+            text,
+            file_id,
+            metadata,
+            chunking_strategy=chunking_strategy,
+            skeleton_ratio=skeleton_ratio,
         )
         self._forget_code_document(file_id)
         return skeleton

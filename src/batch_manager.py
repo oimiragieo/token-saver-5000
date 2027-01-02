@@ -123,9 +123,14 @@ class BatchCompressionManager:
         self,
         compressor: SemanticCompressor,
         max_concurrent: int = 4,
+        skeleton_ratio: float | str | None = None,
     ):
+        """Create a manager. Without a ``skeleton_ratio``, each document keeps its own."""
         self.compressor = compressor
         self.max_concurrent = max_concurrent
+        self._options: dict[str, Any] = (
+            {} if skeleton_ratio is None else {"skeleton_ratio": skeleton_ratio}
+        )
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
     async def _ingest_single_document(
@@ -144,6 +149,7 @@ class BatchCompressionManager:
                     text=document.text,
                     file_id=document.file_id,
                     metadata=document.metadata,
+                    **self._options,
                 )
 
                 processing_time = time.time() - start_time

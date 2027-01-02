@@ -1,10 +1,11 @@
 """Markdown documents with headings are split into one chunk per section.
 
 Two H2 or H3 headings, or three headings of any level, are enough; list items are not needed.
-Sections above the size limit are split again and every part keeps the heading, so that a query
-about a section finds it.
+Sections above the size limit are split again. Search compares a query with the heading and the
+text of every part, so that a query about a section finds it.
 """
 
+import asyncio
 import re
 
 import numpy as np
@@ -151,22 +152,36 @@ def test_structured_gate_triggers_on_headings_without_list_items(compressor):
     ), f"expected at least 2 chunks that start with a heading, got {[c[:60] for c in chunks]}"
 
 
-def test_oversized_section_retains_heading_prefix(compressor):
+def test_later_parts_of_a_long_section_are_found_by_its_heading(compressor, monkeypatch):
     heading = "## Large Section With Much Content"
-    # The section is longer than 1.5 times max_chunk_size.
-    body_para_a = " ".join(["word"] * 40)  # about 40 tokens
-    body_para_b = " ".join(["thing"] * 40)  # about 40 tokens
-    section = f"{heading}\n\n{body_para_a}\n\n{body_para_b}"
+    body = "\n\n".join(" ".join([word] * 300) for word in ("apple", "pear", "plum", "fig"))
+    text = f"## First\n\nShort text.\n\n{heading}\n\n{body}\n\n## Last\n\nShort text."
+    encoded = []
+    encode = compressor._encode_async
 
-    sub_chunks = compressor._split_oversized_section(section, max_chunk_size=50)
+    async def record(texts):
+        encoded.extend(texts)
+        return await encode(texts)
 
-    assert (
-        len(sub_chunks) >= 2
-    ), f"expected at least 2 chunks for an oversized section, got {len(sub_chunks)}"
-    for chunk in sub_chunks:
-        assert chunk.strip().startswith(
-            "## Large Section"
-        ), f"the chunk does not start with the heading: {chunk[:120]}"
+    monkeypatch.setattr(compressor, "_encode_async", record)
+    asyncio.run(compressor.ingest_file_async(text, "doc", chunking_strategy="fixed"))
+    nodes = [compressor.chunks[node_id] for node_id in compressor.graphs["doc"]]
+
+    # The stored text is a slice of the source. The heading is added only for the search.
+    later = [node for node in nodes if "section_heading" in node.metadata]
+    assert len(later) >= 2
+    for node in later:
+        assert node.text in body
+        assert node.metadata["section_heading"] == heading
+        assert node.search_text == f"{heading}\n\n{node.text}"
+    assert encoded == [node.search_text for node in nodes]
+    assert nodes[1].search_text == nodes[1].text == f"{heading}\n\n" + "apple " * 299 + "apple"
+    assert nodes[-1].search_text == "## Last\n\nShort text."
+
+    encoded.clear()
+    assert compressor.diff_reingest("doc", text).chunks_unchanged == len(nodes)
+    compressor.diff_reingest("doc", text.replace(heading, "## Other"))
+    assert [item.split("\n")[0] for item in encoded] == ["## Other"] * (len(later) + 1)
 
 
 def test_list_structured_doc_still_splits(compressor):

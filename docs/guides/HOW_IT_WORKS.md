@@ -24,9 +24,13 @@ The summaries are extracted from the text. The server does not call a language m
 
 | Strategy | Behavior |
 | --- | --- |
-| `fixed` | Splits Markdown at second-level and third-level headings. Other text is split at paragraphs and sentences. The target size is 512 tokens. A section that is much larger is split again, and each part repeats the heading |
+| `fixed` | Splits Markdown at second-level and third-level headings. Other text is split at paragraphs and sentences. The target size is 512 tokens. A section that is much larger is split again at paragraphs |
 | `semantic` | Places a boundary where the similarity between neighboring paragraphs drops. Used for texts with at least 400 tokens and three paragraphs |
 | `auto` (default) | Uses `fixed` for Markdown with headings and `semantic` for other text |
+
+The text of a node is an exact part of the document, with its indentation and line breaks. Only whitespace is left out between two nodes. If a node does not start with a heading, search also compares the query with the heading of its section.
+
+The strategy and a `skeleton_ratio` from `ingest_context` are saved with the document. `diff_reingest`, `refresh_document` and `ingest_directory` use them again.
 
 When `GOTCONTEXT_STRUCTURED_CHUNKING=1` is set, JSON arrays, JSON Lines and CSV files are split at the boundaries between records.
 

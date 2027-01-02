@@ -89,6 +89,7 @@ def test_ingest_applies_chunk_target_before_embedding(monkeypatch):
     c._sync_lock = Lock()
     c._count_tokens = lambda text: len(text.split())
     c._clear_cache_for_doc = lambda file_id: None
+    c._file_skeleton_ratio_overrides = {}
     paragraphs = [" ".join(f"word{i}_{j}" for j in range(30)) for i in range(4)]
     text = "\n\n".join(paragraphs)
     batches = []
