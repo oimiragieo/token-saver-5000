@@ -9,6 +9,7 @@ from .compression_advisor import CompressionAdvisor
 from .fidelity_advisor import FidelityAdvisor, UseCase
 from .metrics import compute_cost_savings
 from .provider_profiles import get_provider_profile
+from .semantic_compressor_types import FidelityLevel
 
 _INPUT_TOKEN_FIELDS = (
     "input_tokens",
@@ -209,7 +210,9 @@ def optimize_for_model(
     compression_estimate = CompressionAdvisor().estimate_compression(text)
     effective_budget = token_budget
 
-    if effective_budget is None:
+    # A use case that needs the original text has no other suitable level, whatever the price is.
+    needs_original = FidelityAdvisor.USE_CASE_DEFAULTS.get(use_case) is FidelityLevel.RAW
+    if effective_budget is None and not needs_original:
         if profile.input_cost_per_million >= 10:
             effective_budget = max(80, num_nodes * 35)
         elif profile.context_window >= 500_000:

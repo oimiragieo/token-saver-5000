@@ -156,6 +156,12 @@ class FidelityAdvisor:
                         f"Raised by one level because '{model}' has a large context window"
                     )
 
+        if default_level is FidelityLevel.RAW and recommended_level is not FidelityLevel.RAW:
+            reasoning_parts.append(
+                f"{recommended_level.name} does not contain the original text, which this use case "
+                "needs. Read fewer nodes at RAW instead"
+            )
+
         confidence = self._calculate_confidence(
             use_case, recommended_level, default_level, token_budget, num_nodes
         )

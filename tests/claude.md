@@ -2138,6 +2138,8 @@ Recommendations of a fidelity level for a token budget.
 |------|------|
 | `def` | `test_lowest_level_is_recommended_if_no_level_fits` |
 | `def` | `test_recommendation_stays_within_a_budget_that_some_level_fits` |
+| `def` | `test_tasks_that_need_the_original_text_get_it_for_every_model` |
+| `def` | `test_a_small_budget_gives_a_warning_if_the_task_needs_the_original_text` |
 
 #### `test_file_id_prefix_isolation.py`
 

@@ -188,6 +188,8 @@ version.
   name of the category is. The index no longer overwrites the article of a category `index`.
 - `lint_knowledge` does not report two memories that both forbid something as a contradiction.
 - User profiles list rejected things as "avoid ..." and not as preferences.
+- `optimize_for_model` recommends the level `RAW` for exact quotes, code reviews and the verification of
+  facts. Before, it used a budget that was not in the call and recommended an extract.
 - Recommendations of a fidelity level stay within the token budget. If no level fits, the lowest one
   is recommended and the reasoning says so.
 - A saved dialogue without vectors no longer gets the vectors of the previous version.
