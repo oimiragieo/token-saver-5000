@@ -16,6 +16,15 @@ from src.observability import (
     NoOpSpan,
     OPENTELEMETRY_AVAILABLE,
 )
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from src.connector_registry import ConnectorRegistry
+from src.memory_api import MemoryAPI
+from src.structured_bundles import HandoffBundleRegistry
+import logging
+import sys
+from unittest.mock import mock_open
 
 
 async def _read(variable):
@@ -762,3 +771,509 @@ class TestPerformance:
         elapsed = time.time() - start
 
         assert elapsed < 1.0
+
+
+class _FakeTracker:
+    def get_access_info(self, doc_id):
+        return {"first_accessed": 1.0, "last_accessed": 2.0, "access_count": 3}
+
+
+class _FakeReplay:
+    def get_history(self, doc_id):
+        return [{"ratio": 5.0}]
+
+
+class _FakeTemporal:
+    def get_active_facts(self, doc_id, as_of=None, include_invalidated=False):
+        return [{"fact_id": f"{doc_id}_n0", "summary": "login flow", "active": True}]
+
+    def search_timeline(self, **kwargs):
+        return [{"event_type": "document_ingested", "timestamp": "2026-03-16T07:00:00Z"}]
+
+
+class _FakeCompressor:
+    def __init__(self):
+        self.graphs = {"scope__w=acme__f=auth%5Fdoc": object()}
+        self.chunks = {
+            "scope__w=acme__f=auth%5Fdoc_n0": SimpleNamespace(
+                importance=0.71,
+                text="Login flow handles credentials and session issuance.",
+                metadata={"tokens": 12},
+            )
+        }
+        self._access_tracker = _FakeTracker()
+        self._compression_replay = _FakeReplay()
+        self._temporal_graph = _FakeTemporal()
+
+    def _generate_skeleton(self, file_id, query=None, exclude_node_ids=None):
+        return SimpleNamespace(
+            file_id=file_id,
+            total_nodes=4,
+            total_tokens=120,
+            skeleton_tokens=24,
+            compression_ratio=5.0,
+            skeleton_text="AUTH SKELETON",
+            node_map={f"{file_id}_n0": "ANCHOR: Login flow"},
+        )
+
+    def search_semantic_with_scores(self, query, file_id=None, top_k=5):
+        return [(f"{file_id}_n0", 0.981)]
+
+    def _generate_summary(self, text, max_length=100):
+        return text[:max_length]
+
+    def _count_tokens(self, text):
+        return max(1, len(text.split()))
+
+
+@pytest.fixture
+def memory_context():
+    MemoryAPI.reset_singleton()
+    return {"memory_api": MemoryAPI()}
+
+
+@pytest.fixture
+def connector_context():
+    ConnectorRegistry.reset_singleton()
+    compressor = Mock()
+    compressor.graphs = {"scope__w=acme__f=docs-web%3Aweb-example.com-docs": object()}
+    compressor.file_metadata = {}
+    compressor.chunks = {}
+    compressor.ingest_file_async = AsyncMock(
+        return_value=SimpleNamespace(total_tokens=100, skeleton_tokens=20, compression_ratio=5.0)
+    )
+    return {
+        "connector_registry": ConnectorRegistry.get_registry(),
+        "compressor": compressor,
+        "resource_manager": Mock(
+            check_connector_batch_async=AsyncMock(return_value=(True, None)),
+            check_document_size_async=AsyncMock(return_value=(True, None)),
+            register_document_async=AsyncMock(),
+        ),
+        "sync_manager": Mock(register_file=Mock(), export_metadata=Mock(return_value={})),
+        "version_manager": Mock(add_version_async=AsyncMock()),
+        "persistence": Mock(
+            save_document=Mock(return_value=True), save_file_sync_metadata=Mock(return_value=True)
+        ),
+        "retrieval_history": {},
+    }
+
+
+@pytest.fixture(autouse=True)
+def reset_bundle_registry():
+    HandoffBundleRegistry.reset_singleton()
+
+
+def _observe_mock():
+    observe = Mock()
+    observe.trace.return_value.__enter__ = Mock(return_value=Mock())
+    observe.trace.return_value.__exit__ = Mock(return_value=None)
+    return observe
+
+
+@pytest.mark.asyncio
+async def test_memory_handlers_emit_trace(memory_context):
+    from src.handlers.memory_handlers import handle_add_memory
+
+    observe = _observe_mock()
+    with patch("src.handlers.memory_handlers.get_observability", return_value=observe):
+        payload = json.loads(
+            await handle_add_memory(
+                memory_context,
+                {"text": "Prefer pytest fixtures", "workspace_id": "acme", "user_id": "alice"},
+            )
+        )
+
+    assert payload["status"] == "success"
+    observe.trace.assert_called_once()
+    assert observe.trace.call_args.args[0] == "memory_api.add"
+
+
+@pytest.mark.asyncio
+async def test_connector_handlers_emit_trace(connector_context):
+    from src.handlers.connector_handlers import handle_create_connector_feed
+
+    observe = _observe_mock()
+    with patch("src.handlers.connector_handlers.get_observability", return_value=observe):
+        payload = json.loads(
+            await handle_create_connector_feed(
+                connector_context,
+                {
+                    "name": "docs-web",
+                    "connector_type": "web",
+                    "config": {
+                        "pages": [{"url": "https://example.com/docs", "content": "Docs body"}]
+                    },
+                },
+            )
+        )
+
+    assert payload["status"] == "success"
+    assert observe.trace.call_args.args[0] == "connector_registry.create_feed"
+
+
+@pytest.mark.asyncio
+async def test_bundle_handlers_emit_trace():
+    from src.handlers.bundle_handlers import handle_create_handoff_bundle
+
+    observe = _observe_mock()
+    context = {"compressor": _FakeCompressor()}
+    with patch("src.handlers.bundle_handlers.get_observability", return_value=observe):
+        payload = json.loads(
+            await handle_create_handoff_bundle(
+                context,
+                {
+                    "file_id": "auth_doc",
+                    "workspace_id": "acme",
+                    "query": "authentication flow",
+                    "bundle_id": "bundle-1",
+                    "created_at": "2026-03-16T07:00:00Z",
+                },
+            )
+        )
+
+    assert payload["status"] == "success"
+    assert observe.trace.call_args.args[0] == "handoff_bundle.create"
+
+
+@pytest.mark.asyncio
+async def test_model_handlers_emit_trace():
+    from src.handlers.model_handlers import handle_estimate_model_cost
+
+    observe = _observe_mock()
+    with patch("src.handlers.model_handlers.get_observability", return_value=observe):
+        payload = json.loads(
+            await handle_estimate_model_cost(
+                {},
+                {
+                    "model": "gpt-5.4",
+                    "original_tokens": 100_000,
+                    "compressed_tokens": 20_000,
+                },
+            )
+        )
+
+    assert payload["status"] == "success"
+    assert observe.trace.call_args.args[0] == "model_optimization.estimate_cost"
+
+
+class TestObservability:
+    def test_manager_not_enabled(self):
+        from src.observability import ObservabilityManager
+
+        mgr = ObservabilityManager.__new__(ObservabilityManager)
+        mgr._enabled = False
+        mgr.tracer = None
+
+        mgr.set_attributes({"key": "value"})
+        mgr.record_exception(ValueError("test"))
+
+    def test_shutdown_not_enabled(self):
+        from src.observability import ObservabilityManager
+
+        mgr = ObservabilityManager.__new__(ObservabilityManager)
+        mgr._enabled = False
+        result = mgr.shutdown()
+        assert result is True
+
+
+class TestMetrics:
+    def test_noop_collector_methods(self):
+        from src.metrics import NoOpMetricsCollector
+
+        noop = NoOpMetricsCollector()
+        noop.record_compression_ratio(5.0, "HIGH")
+        noop.record_latency("ingest", 0.5)
+        noop.increment_documents_processed("ingest", "HIGH")
+        noop.set_cache_hit_ratio(0.5)
+        noop.set_active_documents(10)
+        noop.increment_errors("ValueError", "ingest")
+        noop.record_batch_size(5)
+        noop.reset_all_metrics()
+        assert "unavailable" in noop.generate_metrics_text()
+
+    def test_metrics_collector_not_enabled(self):
+        from src.metrics import MetricsCollector
+
+        with patch("src.metrics.PROMETHEUS_AVAILABLE", True):
+            mc = MetricsCollector()
+            mc._enabled = False
+            mc.record_compression_ratio(5.0, "HIGH")
+            mc.record_latency("ingest", 0.5)
+            mc.increment_documents_processed("ingest", "HIGH")
+            mc.set_cache_hit_ratio(0.5)
+            mc.set_active_documents(10)
+            mc.increment_errors("ValueError", "ingest")
+            mc.record_batch_size(5)
+            mc.reset_all_metrics()
+            assert "unavailable" in mc.generate_metrics_text()
+
+    def test_validate_fidelity_invalid(self):
+        from src.metrics import MetricsCollector
+
+        with patch("src.metrics.PROMETHEUS_AVAILABLE", True):
+            mc = MetricsCollector()
+            assert mc._validate_fidelity("INVALID_LEVEL") is False
+            assert mc._validate_fidelity(None) is True
+
+    def test_validate_operation_invalid(self):
+        from src.metrics import MetricsCollector
+
+        with patch("src.metrics.PROMETHEUS_AVAILABLE", True):
+            mc = MetricsCollector()
+            assert mc._validate_operation("invalid_op") is False
+
+    def test_singleton_reset(self):
+        from src.metrics import MetricsCollector
+
+        MetricsCollector._instance = None
+        mc = MetricsCollector.get_metrics()
+        assert mc is not None
+        MetricsCollector.reset_singleton()
+        assert MetricsCollector._instance is None
+
+
+class TestHealth:
+    def test_health_psutil_unavailable(self):
+        with patch("src.health.PSUTIL_AVAILABLE", False):
+            from src.health import HealthChecker
+
+            hc = HealthChecker.__new__(HealthChecker)
+            hc._operation_latencies = {}
+            hc._operation_errors = {}
+            hc._operation_successes = {}
+            result = hc._get_memory_usage()
+            assert result["available"] is False
+
+    def test_health_disk_usage_error(self):
+        from src.health import HealthChecker
+
+        hc = HealthChecker.__new__(HealthChecker)
+        hc._operation_latencies = {}
+        hc._operation_errors = {}
+        hc._operation_successes = {}
+
+        with patch("shutil.disk_usage", side_effect=OSError("fail")):
+            result = hc._get_disk_usage()
+        assert result["available"] is False
+
+
+class TestObservability_boost4b:
+    def test_tracing_is_disabled_without_opentelemetry(self):
+        from src.observability import NoOpSpan, ObservabilityManager
+
+        with patch("src.observability.OPENTELEMETRY_AVAILABLE", False):
+            manager = ObservabilityManager()
+
+        assert manager.tracer is None
+        with manager.trace("operation") as span:
+            assert isinstance(span, NoOpSpan)
+
+    def test_version_fallback(self):
+        from src.observability import __version__
+
+        assert isinstance(__version__, str)
+
+    def test_configure_tracer_failure(self):
+        """A failed configuration disables tracing instead of stopping the server."""
+        from src.observability import ObservabilityManager
+
+        with patch("src.observability.OPENTELEMETRY_AVAILABLE", True):
+            with patch.object(
+                ObservabilityManager, "_configure_tracer", side_effect=ValueError("x")
+            ):
+                manager = ObservabilityManager()
+
+        assert manager._enabled is False
+        assert manager.tracer is None
+
+    def test_sampling_rate_always_off(self):
+        sdk = pytest.importorskip("opentelemetry.sdk.trace.sampling")
+        from src.observability import ObservabilityManager
+
+        with patch("src.observability.TracerProvider") as provider:
+            with patch("src.observability.trace"):
+                ObservabilityManager(sampling_rate=0.0)
+
+        assert provider.call_args.kwargs["sampler"] is sdk.ALWAYS_OFF
+
+    def test_otlp_exporter_failure(self):
+        """Tracing stays enabled if the exporter cannot be created."""
+        pytest.importorskip("opentelemetry.sdk.trace")
+        from src.observability import ObservabilityManager
+
+        with patch("src.observability.OTLP_AVAILABLE", True):
+            with patch(
+                "src.observability.OTLPSpanExporter", create=True, side_effect=ValueError("x")
+            ) as exporter:
+                with patch("src.observability.trace"):
+                    manager = ObservabilityManager(otlp_endpoint="http://localhost:4317")
+
+        exporter.assert_called_once()
+        assert manager._enabled is True
+
+    def test_add_event_disabled(self):
+        from src.observability import ObservabilityManager
+
+        mgr = ObservabilityManager.__new__(ObservabilityManager)
+        mgr._enabled = False
+        mgr.add_event("test_event")
+
+    def test_shutdown_not_enabled(self):
+        from src.observability import ObservabilityManager
+
+        mgr = ObservabilityManager.__new__(ObservabilityManager)
+        mgr._enabled = False
+        result = mgr.shutdown()
+        assert result is True
+
+    @pytest.mark.parametrize(
+        ("environment", "rate"),
+        [
+            ({"OTEL_SAMPLING_RATE": "0.5", "ENVIRONMENT": "production"}, 0.5),
+            ({"OTEL_SAMPLING_RATE": "", "ENVIRONMENT": "production"}, 0.1),
+            ({"OTEL_SAMPLING_RATE": "", "ENVIRONMENT": "development"}, 1.0),
+        ],
+    )
+    def test_auto_detect_sampling_rate(self, environment, rate):
+        from src.observability import configure_observability
+
+        with patch("src.observability.ObservabilityManager") as manager:
+            with patch.dict(os.environ, environment):
+                configure_observability()
+
+        assert manager.get_observability.call_args.kwargs["sampling_rate"] == rate
+
+
+class TestStructuredLogging:
+    def test_redact_context_with_list(self):
+        from src.structured_logging import _redact_context
+
+        ctx = {
+            "items": [
+                {"email": "test@test.com", "name": "John"},
+                "plain_string",
+            ],
+            "password": "secret",
+        }
+        result = _redact_context(ctx)
+        assert result["password"] == "[REDACTED]"
+        assert result["items"][0]["email"] == "[REDACTED]"
+        assert result["items"][1] == "plain_string"
+
+    def test_trace_context_no_otel(self):
+        from src.structured_logging import StructuredLogger
+
+        StructuredLogger._initialized = False
+        logger = StructuredLogger("test_logger")
+        StructuredLogger._initialized = False
+
+        with patch.dict(sys.modules, {"opentelemetry": None}):
+            result = logger._get_trace_context()
+            assert result == {} or isinstance(result, dict)
+
+    def test_get_current_context_empty_stacks(self):
+        from src.structured_logging import StructuredLogger
+
+        StructuredLogger._initialized = False
+        logger = StructuredLogger("test_logger2")
+        StructuredLogger._initialized = False
+        result = logger._get_current_context()
+        assert isinstance(result, dict)
+
+    def test_error_disabled(self):
+        from src.structured_logging import StructuredLogger
+
+        StructuredLogger._initialized = False
+        logger = StructuredLogger("test_logger3")
+        StructuredLogger._initialized = False
+        logger.logger.setLevel(logging.CRITICAL + 10)
+        logger.error("test error")
+
+    def test_operation_context_manager(self):
+        from src.structured_logging import StructuredLogger
+
+        StructuredLogger._initialized = False
+        logger = StructuredLogger("test_logger4")
+        StructuredLogger._initialized = False
+        with logger.operation("test_op", extra_key="value"):
+            pass
+
+
+class TestHealth_boost4b:
+    def test_psutil_not_available(self):
+        from src.health import PSUTIL_AVAILABLE
+
+        assert isinstance(PSUTIL_AVAILABLE, bool)
+
+    def test_embedding_unhealthy(self):
+        from src.health import HealthChecker
+
+        mgr = HealthChecker.__new__(HealthChecker)
+        with patch("src.embeddings.EmbeddingManager") as mock_em_cls:
+            mock_mgr = MagicMock()
+            mock_mgr.encode.return_value = None
+            mock_em_cls.return_value = mock_mgr
+            result = mgr._check_embedding_manager()
+            assert result.status.value == "unhealthy"
+
+    def test_persistence_unexpected_data(self):
+        from src.health import HealthChecker
+
+        mgr = HealthChecker.__new__(HealthChecker)
+        with patch("builtins.open", mock_open(read_data="wrong_data")):
+            with patch("os.makedirs"):
+                with patch("os.remove"):
+                    result = mgr._check_persistence()
+                    assert result.status.value in ("degraded", "unhealthy")
+
+    def test_cache_statistics_failure_degrades_readiness(self):
+        from src.health import HealthChecker, HealthStatus
+
+        mgr = HealthChecker.__new__(HealthChecker)
+        with patch(
+            "src.embeddings.EmbeddingManager.get_cache_stats", side_effect=RuntimeError("offline")
+        ):
+            result = mgr._check_cache()
+        assert result.status == HealthStatus.DEGRADED
+        assert result.details["error"] == "offline"
+
+    def test_disk_space_failure(self):
+        from src.health import HealthChecker
+
+        mgr = HealthChecker.__new__(HealthChecker)
+        with patch("shutil.disk_usage", side_effect=Exception("no disk")):
+            result = mgr._check_disk_space()
+            assert result.status.value == "degraded"
+
+    def test_memory_usage_no_psutil(self):
+        from src.health import HealthChecker
+
+        mgr = HealthChecker.__new__(HealthChecker)
+        with patch("src.health.PSUTIL_AVAILABLE", False):
+            result = mgr._get_memory_usage()
+            assert result["available"] is False
+
+    def test_cache_usage_metrics(self):
+        from src.health import HealthChecker
+
+        mgr = HealthChecker.__new__(HealthChecker)
+        stats = {
+            "cache_enabled": True,
+            "lru_cache": {
+                "entries": 100,
+                "max_entries": 10000,
+                "hit_rate": 2 / 3,
+                "hits": 2,
+                "misses": 1,
+            },
+        }
+        with patch("src.embeddings.EmbeddingManager.get_cache_stats", return_value=stats):
+            result = mgr._get_cache_usage()
+        assert result == {
+            "entries": 100,
+            "capacity": 10000,
+            "hit_rate": 0.667,
+            "hits": 2,
+            "misses": 1,
+        }

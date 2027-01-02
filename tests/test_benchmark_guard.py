@@ -201,3 +201,20 @@ def test_check_benchmark_guard_strict_case_set(tmp_path: Path):
     assert result.returncode == 1
     assert "cases missing from the report: c2" in result.stderr
     assert "cases without a limit: c3" in result.stderr
+
+
+class TestBenchmarkGuard:
+    def test_missing_thresholds(self):
+        from src.benchmark_guard import evaluate_report_against_thresholds
+
+        violations = evaluate_report_against_thresholds(mode="unknown", report={}, thresholds={})
+        assert len(violations) == 1
+        assert "Missing thresholds" in violations[0].message
+
+    def test_load_json(self, tmp_path):
+        from src.benchmark_guard import load_json
+
+        f = tmp_path / "test.json"
+        f.write_text('{"key": "value"}')
+        data = load_json(f)
+        assert data["key"] == "value"

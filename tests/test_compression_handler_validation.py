@@ -1,4 +1,4 @@
-"""Additional tests for the compression handlers."""
+"""Tests of the verification, reward, stress test and preset handlers and of argument checks."""
 
 import json
 from unittest.mock import MagicMock, Mock, patch

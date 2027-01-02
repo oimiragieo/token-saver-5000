@@ -206,7 +206,7 @@ Tests for the MCP handlers of ACE (agentic context engineering).
 | `class` | `TestHandleAceGetPlaybook` |
 | `class` | `TestHandleAceExecuteCycle` |
 
-#### `test_ace_handlers_rate_limit_extra_coverage.py`
+#### `test_ace_handlers_rate_limit.py`
 
 The ACE handlers report an exceeded rate limit.
 
@@ -249,7 +249,7 @@ Tests for the adaptive skeleton ratio and for cost savings by model price.
 | `class` | `TestTokenSavingsTelemetry` |
 | `class` | `TestHandlerCostSavingsIntegration` |
 
-#### `test_adaptive_rate_allocator_coverage.py`
+#### `test_adaptive_rate_allocator.py`
 
 (No module docstring.)
 
@@ -262,13 +262,6 @@ Tests for the adaptive skeleton ratio and for cost savings by model price.
 | `def` | `_encoder` |
 | `def` | `test_each_node_is_labelled_with_its_own_level` |
 | `def` | `test_a_short_document_shows_its_most_important_node` |
-
-#### `test_adaptive_rate_allocator_extra_coverage.py`
-
-Selection of the ratio and the levels of the multi-level encoder.
-
-| Kind | Name |
-|------|------|
 | `def` | `_make_semantic_node` |
 | `class` | `TestAdaptiveRateAllocator` |
 | `class` | `TestAdaptiveRateAllocator_boost4b` |
@@ -289,7 +282,7 @@ Tests for adaptive focus memory (AFM).
 | `def` | `test_half_life_changes_the_score_of_old_messages` |
 | `def` | `test_hashing_embedder_gives_the_same_vectors_in_every_process` |
 
-#### `test_afm_components_extra_coverage.py`
+#### `test_afm_components.py`
 
 Compressors, embedder, classifier and edge cases of adaptive focus memory.
 
@@ -313,7 +306,7 @@ Tests for the MCP handlers of the dialogue memory (AFM).
 | `class` | `TestHandleAfmExportHistory` |
 | `class` | `TestHandleAfmImportHistory` |
 
-#### `test_afm_handlers_rate_limit_extra_coverage.py`
+#### `test_afm_handlers_rate_limit.py`
 
 The AFM handlers report an exceeded rate limit.
 
@@ -418,7 +411,7 @@ Batch and directory ingest must leave the same durable state as a single ingest.
 | `async def` | `test_directory_cap_is_stable_and_skips_unneeded_validation` |
 | `async def` | `test_incremental_update_keeps_the_link_to_the_source_file` |
 
-#### `test_batch_manager_extra_coverage.py`
+#### `test_batch_manager.py`
 
 Progress callbacks and unreadable files in the batch manager.
 
@@ -456,13 +449,6 @@ Tests for the comparison of benchmark results with the thresholds.
 | `def` | `test_check_benchmark_guard_script_passes_and_fails` |
 | `def` | `test_check_benchmark_guard_writes_summary_markdown` |
 | `def` | `test_check_benchmark_guard_strict_case_set` |
-
-#### `test_benchmark_guard_extra_coverage.py`
-
-Further error cases of the benchmark guard.
-
-| Kind | Name |
-|------|------|
 | `class` | `TestBenchmarkGuard` |
 
 #### `test_benchmark_harness.py`
@@ -480,7 +466,7 @@ Tests for the benchmark harness with its fixed corpus.
 | `def` | `test_summary_to_dict_contains_quality_metric_fields` |
 | `def` | `test_run_method_comparison_includes_extractive_baseline` |
 
-#### `test_blind_spot_detector_coverage.py`
+#### `test_blind_spot_detector.py`
 
 (No module docstring.)
 
@@ -491,13 +477,6 @@ Tests for the benchmark harness with its fixed corpus.
 | `class` | `_Compressor` |
 | `def` | `test_analyze_response_and_wrappers` |
 | `def` | `test_halo_effect_detector_modes_and_missing_file` |
-
-#### `test_blind_spot_detector_extra_coverage.py`
-
-Urgency levels, analysis and validation of the blind spot detector.
-
-| Kind | Name |
-|------|------|
 | `def` | `_make_semantic_node` |
 | `class` | `TestBlindSpotDetector` |
 
@@ -661,20 +640,6 @@ Tests for the order of prompt sections and for advice that considers the cost of
 |------|------|
 | `def` | `test_assess_cache_compatibility_for_gemini_cli_accepts_stats_visibility` |
 | `def` | `test_assess_cache_compatibility_for_codex_flags_missing_visibility` |
-
-#### `test_cache_comprehensive.py`
-
-Tests for the embedding cache: expiry, eviction, errors on disk, edge cases and the singleton.
-
-| Kind | Name |
-|------|------|
-| `def` | `temp_cache_file` |
-| `def` | `sample_embeddings` |
-| `class` | `TestTTLExpiration` |
-| `class` | `TestPersistenceErrorHandling` |
-| `class` | `TestEdgeCasesAndBoundaries` |
-| `class` | `TestSingletonAndMemory` |
-| `class` | `TestAdditionalCoverage` |
 
 #### `test_cache_diagnostics.py`
 
@@ -1021,13 +986,6 @@ Tests for CodeCompressionAdapter: skeletons, fidelity levels, search and deletio
 | `class` | `TestFidelityLevelBalancedDoesNotExist` |
 | `class` | `TestDeletionDoesNotOverreach` |
 | `class` | `TestDeleteDocumentFromMemory` |
-
-#### `test_code_compression_adapter_extra_coverage.py`
-
-Additional tests for the code compression adapter.
-
-| Kind | Name |
-|------|------|
 | `def` | `_make_code_chunk` |
 | `class` | `TestCodeCompressionAdapter` |
 | `class` | `TestCodeCompressionAdapterProperties` |
@@ -1179,6 +1137,29 @@ Correctness of ingestion, retrieval, statistics and the embedding fallback.
 | `class` | `TestGetStatsNoSkeletonSideEffect` |
 | `class` | `TestBm25PrefixMatch` |
 
+#### `test_compression_handler_validation.py`
+
+Tests of the verification, reward, stress test and preset handlers and of argument checks.
+
+| Kind | Name |
+|------|------|
+| `def` | `_make_mock_context` |
+| `class` | `TestHandleExplainCompressionDecision` |
+| `class` | `TestHandleVerifyCompression` |
+| `class` | `TestHandleCalculateReward` |
+| `class` | `TestHandleGenerateSyntheticTests` |
+| `class` | `TestStressTestCompression` |
+| `class` | `TestStressTestAFM` |
+| `class` | `TestValidateBoundaryCases` |
+| `class` | `TestCompressionPresets` |
+| `class` | `TestValidationHooks` |
+| `class` | `TestAdaptToContextWindowError` |
+| `class` | `TestMultilevelEncodeError` |
+| `class` | `TestRecommendFidelityValidation` |
+| `class` | `TestCompressionHandlersValidation` |
+| `class` | `TestCompressionHandlersBatch` |
+| `class` | `TestCompressionHandlersModulate` |
+
 #### `test_compression_handlers.py`
 
 Tests for the MCP handlers of the compression tools.
@@ -1211,29 +1192,6 @@ Tests for the MCP handlers of the compression tools.
 | `async def` | `test_compress_codebase_requires_a_path_validator` |
 | `async def` | `test_search_code_requires_a_path_validator` |
 | `async def` | `test_a_present_validator_still_admits_an_in_tree_directory` |
-
-#### `test_compression_handlers_extra_coverage.py`
-
-Additional tests for the compression handlers.
-
-| Kind | Name |
-|------|------|
-| `def` | `_make_mock_context` |
-| `class` | `TestHandleExplainCompressionDecision` |
-| `class` | `TestHandleVerifyCompression` |
-| `class` | `TestHandleCalculateReward` |
-| `class` | `TestHandleGenerateSyntheticTests` |
-| `class` | `TestStressTestCompression` |
-| `class` | `TestStressTestAFM` |
-| `class` | `TestValidateBoundaryCases` |
-| `class` | `TestCompressionPresets` |
-| `class` | `TestValidationHooks` |
-| `class` | `TestAdaptToContextWindowError` |
-| `class` | `TestMultilevelEncodeError` |
-| `class` | `TestRecommendFidelityValidation` |
-| `class` | `TestCompressionHandlersValidation` |
-| `class` | `TestCompressionHandlersBatch` |
-| `class` | `TestCompressionHandlersModulate` |
 
 #### `test_compression_pipeline.py`
 
@@ -1309,13 +1267,6 @@ Tests for the quality scores of a compression and their weighted total.
 | `class` | `TestCompressionRewardCalculator` |
 | `class` | `TestProgressiveRewardShaper` |
 | `class` | `TestFidelityConstants` |
-
-#### `test_compression_rewards_extra_coverage.py`
-
-Additional tests for the compression rewards.
-
-| Kind | Name |
-|------|------|
 | `class` | `TestCompressionRewards` |
 
 #### `test_compression_verifier.py`
@@ -1724,7 +1675,7 @@ The documentation and the tool help must match the registered tools.
 | `async def` | `test_read_doc_ssrf_url_returns_error_not_fetch` |
 | `async def` | `test_the_number_of_remembered_sessions_is_limited` |
 
-#### `test_document_handlers_extra_coverage.py`
+#### `test_document_handlers.py`
 
 Additional tests for the document handlers.
 
@@ -1805,6 +1756,20 @@ Empty and unusual input gives a result instead of an exception.
 | `def` | `test_recommended_models_have_the_same_fields_without_documents` |
 | `def` | `test_only_shortened_docstrings_end_with_an_ellipsis` |
 
+#### `test_embedding_cache.py`
+
+Tests for the embedding cache: expiry, eviction, errors on disk, edge cases and the singleton.
+
+| Kind | Name |
+|------|------|
+| `def` | `temp_cache_file` |
+| `def` | `sample_embeddings` |
+| `class` | `TestTTLExpiration` |
+| `class` | `TestPersistenceErrorHandling` |
+| `class` | `TestEdgeCasesAndBoundaries` |
+| `class` | `TestSingletonAndMemory` |
+| `class` | `TestStatisticsAndFiles` |
+
 #### `test_embedding_determinism.py`
 
 The same text gives the same embedding bytes, also in another process.
@@ -1815,7 +1780,7 @@ The same text gives the same embedding bytes, also in another process.
 | `def` | `test_same_process_embedding_is_byte_identical` |
 | `def` | `test_cross_process_embedding_is_byte_identical` |
 
-#### `test_embedding_manager_extra_coverage.py`
+#### `test_embedding_manager.py`
 
 Additional tests for the embedding manager.
 
@@ -1868,7 +1833,7 @@ Tests for the key entities and the summary line of a node.
 | `class` | `TestEntityMarkdownLinkStrip` |
 | `class` | `TestSummaryMarkdownStrip` |
 
-#### `test_error_helpers_extra_coverage.py`
+#### `test_error_helpers.py`
 
 (No module docstring.)
 
@@ -1912,14 +1877,7 @@ Tests for evidence bundles, contract checks and the hash chain of EvidenceStore.
 | `class` | `TestEvidenceStore` |
 | `class` | `TestGlobalStore` |
 | `class` | `TestStoredBundles` |
-
-#### `test_evidence_bundle_extra_coverage.py`
-
-(No module docstring.)
-
-| Kind | Name |
-|------|------|
-| `class` | `TestEvidenceBundle` |
+| `class` | `TestEvidenceBundleEdgeCases` |
 | `class` | `TestEvidenceBundle_boost4b` |
 
 #### `test_experience_synthesis.py`
@@ -1987,13 +1945,6 @@ Tests for the experimental handlers.
 | `class` | `TestExperimentalHandlerRegistry` |
 | `class` | `TestMCPCoreIntegration` |
 | `class` | `TestOptionalDependencies` |
-
-#### `test_experimental_handlers_extra_coverage.py`
-
-(No module docstring.)
-
-| Kind | Name |
-|------|------|
 | `def` | `_has_pillow` |
 | `def` | `_make_mock_context` |
 | `class` | `TestExperimentalHandlers` |
@@ -2129,7 +2080,7 @@ Tests for the MCP handlers of file synchronization.
 | `class` | `TestHandleGetVersionHistory` |
 | `class` | `TestFileSyncHandlersIntegration` |
 
-#### `test_file_sync_manager_extra_coverage.py`
+#### `test_file_sync_manager.py`
 
 (No module docstring.)
 
@@ -2302,7 +2253,7 @@ Tests for building the similarity graph in blocks.
 | `class` | `TestBlockWiseEdgeEquivalence` |
 | `class` | `TestGraphBuildingMemoryBound` |
 
-#### `test_graph_visualizer_extra_coverage.py`
+#### `test_graph_visualizer.py`
 
 (No module docstring.)
 
@@ -3070,7 +3021,7 @@ The vectorized MMR selection returns the same nodes in the same order as a simpl
 | `class` | `TestFormatAllAgentsReport` |
 | `class` | `TestBuildAgentsMdSection` |
 
-#### `test_multimodal_compressor_coverage.py`
+#### `test_multimodal_compressor.py`
 
 (No module docstring.)
 
@@ -3086,13 +3037,6 @@ The vectorized MMR selection returns the same nodes in the same order as a simpl
 | `def` | `test_projects_with_similar_ids_stay_separate` |
 | `def` | `test_embeddings_of_different_sizes_are_not_compared` |
 | `def` | `test_a_project_without_items_is_empty` |
-
-#### `test_multimodal_compressor_extra_coverage.py`
-
-(No module docstring.)
-
-| Kind | Name |
-|------|------|
 | `class` | `TestMultimodalCompressor` |
 | `class` | `TestMultimodalCompressor_boost4` |
 
@@ -3181,6 +3125,24 @@ Tests for tracing with OpenTelemetry.
 | `class` | `TestAdvancedFeatures` |
 | `class` | `TestIntegration` |
 | `class` | `TestPerformance` |
+| `class` | `_FakeTracker` |
+| `class` | `_FakeReplay` |
+| `class` | `_FakeTemporal` |
+| `class` | `_FakeCompressor` |
+| `def` | `memory_context` |
+| `def` | `connector_context` |
+| `def` | `reset_bundle_registry` |
+| `def` | `_observe_mock` |
+| `async def` | `test_memory_handlers_emit_trace` |
+| `async def` | `test_connector_handlers_emit_trace` |
+| `async def` | `test_bundle_handlers_emit_trace` |
+| `async def` | `test_model_handlers_emit_trace` |
+| `class` | `TestObservability` |
+| `class` | `TestMetrics` |
+| `class` | `TestHealth` |
+| `class` | `TestObservability_boost4b` |
+| `class` | `TestStructuredLogging` |
+| `class` | `TestHealth_boost4b` |
 
 #### `test_observability_contracts.py`
 
@@ -3194,38 +3156,6 @@ Metrics and warnings that the handlers record.
 | `async def` | `test_handle_search_semantic_logs_access_tracking_warning` |
 | `def` | `test_observability_defaults_to_local_only_export_in_development` |
 | `def` | `test_an_exception_is_recorded_once` |
-
-#### `test_observability_coverage.py`
-
-The handlers create spans.
-
-| Kind | Name |
-|------|------|
-| `class` | `_FakeTracker` |
-| `class` | `_FakeReplay` |
-| `class` | `_FakeTemporal` |
-| `class` | `_FakeCompressor` |
-| `def` | `memory_context` |
-| `def` | `connector_context` |
-| `def` | `reset_bundle_registry` |
-| `def` | `_observe_mock` |
-| `async def` | `test_memory_handlers_emit_trace` |
-| `async def` | `test_connector_handlers_emit_trace` |
-| `async def` | `test_bundle_handlers_emit_trace` |
-| `async def` | `test_model_handlers_emit_trace` |
-
-#### `test_observability_extra_coverage.py`
-
-(No module docstring.)
-
-| Kind | Name |
-|------|------|
-| `class` | `TestObservability` |
-| `class` | `TestMetrics` |
-| `class` | `TestHealth` |
-| `class` | `TestObservability_boost4b` |
-| `class` | `TestStructuredLogging` |
-| `class` | `TestHealth_boost4b` |
 
 #### `test_onnx_torch_free_path.py`
 
@@ -3363,25 +3293,7 @@ Throughput, latency, memory use, cache effectiveness and bursts of requests.
 | `class` | `TestCacheEffectiveness` |
 | `class` | `TestBurstCapacity` |
 
-#### `test_persistence_comprehensive.py`
-
-Tests for the persistence of documents, AFM history and file synchronization metadata.
-
-| Kind | Name |
-|------|------|
-| `def` | `temp_storage_dir` |
-| `def` | `persistence_manager` |
-| `def` | `sample_document_data` |
-| `class` | `TestDocumentPersistence` |
-| `class` | `TestAFMHistoryPersistence` |
-| `class` | `TestFileSyncMetadataPersistence` |
-| `class` | `TestErrorHandlingAndRecovery` |
-| `class` | `TestConcurrentAccess` |
-| `class` | `TestStorageStatsAndUtilities` |
-| `class` | `TestAtomicWriteCreatesParentDirectories` |
-| `def` | `test_saving_a_session_without_vectors_removes_the_earlier_ones` |
-
-#### `test_persistence_extra_coverage.py`
+#### `test_persistence.py`
 
 Storage without ChromaDB, with a mocked ChromaDB client, and with damaged or old files.
 
@@ -3412,6 +3324,24 @@ The persistence service restores stored documents and file sync records at start
 | `def` | `_load` |
 | `def` | `test_stored_documents_are_available_after_a_restart` |
 | `def` | `test_a_damaged_document_does_not_prevent_the_start` |
+
+#### `test_persistence_recovery.py`
+
+Tests for the persistence of documents, AFM history and file synchronization metadata.
+
+| Kind | Name |
+|------|------|
+| `def` | `temp_storage_dir` |
+| `def` | `persistence_manager` |
+| `def` | `sample_document_data` |
+| `class` | `TestDocumentPersistence` |
+| `class` | `TestAFMHistoryPersistence` |
+| `class` | `TestFileSyncMetadataPersistence` |
+| `class` | `TestErrorHandlingAndRecovery` |
+| `class` | `TestConcurrentAccess` |
+| `class` | `TestStorageStatsAndUtilities` |
+| `class` | `TestAtomicWriteCreatesParentDirectories` |
+| `def` | `test_saving_a_session_without_vectors_removes_the_earlier_ones` |
 
 #### `test_personalization.py`
 
@@ -3769,6 +3699,14 @@ Skeletons for a query show the passages that match it.
 | `def` | `test_retrieve_evidence_detects_insufficient_query_signal` |
 | `def` | `test_read_skeleton_evidence_aware_includes_status_and_skeleton` |
 
+#### `test_rate_limiter.py`
+
+Basic behavior of the rate limiter.
+
+| Kind | Name |
+|------|------|
+| `class` | `TestRateLimiter` |
+
 #### `test_rate_limiter_concurrency.py`
 
 The configured rate holds for concurrent callers.
@@ -3782,14 +3720,6 @@ The configured rate holds for concurrent callers.
 | `def` | `test_wall_clock_changes_do_not_matter` |
 | `def` | `test_rates_come_from_the_environment` |
 | `def` | `test_invalid_rate_names_the_setting` |
-
-#### `test_rate_limiter_extra_coverage.py`
-
-Basic behavior of the rate limiter.
-
-| Kind | Name |
-|------|------|
-| `class` | `TestRateLimiter` |
 
 #### `test_read_path_confinement.py`
 
@@ -3963,7 +3893,7 @@ Resource health, environment diagnostics, progress bars and the should_compress 
 | `class` | `TestIsBinaryContent` |
 | `class` | `TestBinaryFileDetection` |
 
-#### `test_resource_manager_coverage.py`
+#### `test_resource_manager.py`
 
 (No module docstring.)
 
@@ -3978,13 +3908,6 @@ Resource health, environment diagnostics, progress bars and the should_compress 
 | `def` | `test_health_summary_stats_and_cleanup_recommendation` |
 | `def` | `test_memory_health_paths_with_monkeypatched_psutil` |
 | `async def` | `test_async_wrappers_delegate` |
-
-#### `test_resource_manager_extra_coverage.py`
-
-Health checks of the resource manager and diagnostics of the environment.
-
-| Kind | Name |
-|------|------|
 | `def` | `_make_mock_context` |
 | `class` | `TestResourceManager` |
 | `class` | `TestResourceHandlers` |
@@ -4173,7 +4096,7 @@ Alignment scores are normalized, and invalid weights are rejected.
 | `def` | `test_scar_uses_encoder_dimension` |
 | `def` | `test_alignment_module_accepts_a_batch` |
 
-#### `test_scar_compressor_extra_coverage.py`
+#### `test_scar_compressor.py`
 
 Learnable compression, alignment scores, search and adaptive fidelity of the SCAR compressor.
 
@@ -4976,7 +4899,7 @@ The output of toon_encode can be read back without changes.
 | `def` | `test_estimator_normalizes_a_pretty_printed_baseline` |
 | `def` | `test_estimator_does_not_zero_out_non_json_input` |
 
-#### `test_toon_serializer_coverage.py`
+#### `test_toon_serializer.py`
 
 (No module docstring.)
 
@@ -4986,7 +4909,7 @@ The output of toon_encode can be read back without changes.
 | `def` | `test_serialize_domain_helpers_and_stats` |
 | `def` | `test_format_response_variants_and_savings` |
 
-#### `test_training_utils_coverage.py`
+#### `test_training_utils.py`
 
 (No module docstring.)
 
@@ -5127,7 +5050,7 @@ Identifiers such as ``src/auth.py`` and ``doc-auth-layer`` are valid document id
 |------|------|
 | `class` | `TestIngestFileIdCharacterClass` |
 
-#### `test_version_manager_extra_coverage.py`
+#### `test_version_manager.py`
 
 Versions, comparisons with the current file, damaged files and statistics of VersionManager.
 
