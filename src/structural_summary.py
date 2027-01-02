@@ -78,7 +78,7 @@ def _summarize_python(code: str, file_path: str) -> str:
     """Return the outline of Python code."""
     try:
         tree = ast.parse(code)
-    except SyntaxError:
+    except (SyntaxError, RecursionError, MemoryError, ValueError):
         return _summarize_generic(code, file_path)
 
     lines = []

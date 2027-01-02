@@ -40,7 +40,8 @@ def _definition_source(
     if not node.decorator_list:
         return source, node.lineno
     first_line = min(decorator.lineno for decorator in node.decorator_list)
-    decorators = code.splitlines()[first_line - 1 : node.lineno - 1]
+    # Unlike splitlines(), Python does not count a form feed as the end of a line.
+    decorators = code.split("\n")[first_line - 1 : node.lineno - 1]
     return "\n".join([line.strip() for line in decorators] + [source]), first_line
 
 
@@ -616,7 +617,7 @@ class CodeSemanticCompressor:
                 text = f"{chunk.docstring}\n\n{text}"
             chunk_texts.append(text)
 
-        embeddings = self.model.encode(chunk_texts, show_progress_bar=True)
+        embeddings = self.model.encode(chunk_texts, show_progress_bar=False)
 
         logger.info("  Building dependency graph...")
         graph = nx.DiGraph(source_bytes=len(code.encode("utf-8")))

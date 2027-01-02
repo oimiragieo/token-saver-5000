@@ -306,3 +306,9 @@ class TestCustomConfiguration:
     def test_default_preserve_patterns_is_list(self):
         assert isinstance(PRESERVE_PATTERNS, list)
         assert len(PRESERVE_PATTERNS) > 0
+
+
+def test_words_that_express_possibility_or_duty_are_kept():
+    text = "The server may delete the old files, so the caller should perhaps keep a copy of them."
+    refined = TokenRefiner().refine(text, target_ratio=0.3).refined_text
+    assert refined == "The server may delete old files, so caller should perhaps keep copy of them."

@@ -172,3 +172,9 @@ def test_imports_are_listed_once_and_keep_their_level():
         "from . import sibling",
         "from ..package.module import name",
     ]
+
+
+def test_deeply_nested_code_gets_a_generic_summary():
+    code = "value = " + "-" * 100_000 + "1\n"
+    summary = generate_structural_summary(code, "nested.py")
+    assert summary.summary_text.startswith("# nested.py (1 lines)")

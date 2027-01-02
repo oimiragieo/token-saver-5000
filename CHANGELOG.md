@@ -76,6 +76,9 @@ version.
   other special characters. The result contains the `path` of each file and the `file_id` for it.
 - `sync_connector_feed` continues after a document that cannot be ingested and reports its error.
   `create_connector_feed` rejects names that cannot be used for documents.
+- The word filter of the output proxy keeps words such as "may", "should" and "perhaps". A sentence can
+  have the opposite meaning without them.
+- Code keeps its decorators after a form feed, and the outline of deeply nested code does not fail.
 - `check_file_sync` reports a file that changed while it was ingested, and no longer reports a file
   with Windows line endings as changed.
 - `afm_build_context` returns the selected messages in full. It showed only their first 150 characters.
