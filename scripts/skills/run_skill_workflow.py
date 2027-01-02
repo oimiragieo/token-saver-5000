@@ -67,7 +67,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    text = _read_text(args)
+    try:
+        text = _read_text(args)
+    except (OSError, UnicodeDecodeError) as error:
+        parser.error(f"The input cannot be read: {error}")
     if not text.strip():
         print("The input is empty. Pass --text or --file.", file=sys.stderr)
         return 2

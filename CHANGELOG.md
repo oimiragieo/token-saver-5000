@@ -204,6 +204,8 @@ version.
 - The history of facts keeps the last 50,000 events and 20 versions of each passage
   (`MAX_TIMELINE_EVENTS`, `MAX_FACT_VERSIONS`), so the memory use of a server has a limit. Times outside
   the years 1 to 9999 are refused.
+- The scripts of the skills return exit code 2 for an input file that cannot be read. Exit code 1 means
+  that the evidence is not sufficient.
 - GraphML exports of documents with control characters, such as terminal colors, can be opened.
 - `check_file_sync` with `diff_on_reread` tracks what each account has read, and reports a deleted source
   file instead of failing.

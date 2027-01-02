@@ -4699,6 +4699,8 @@ The command-line scripts of the skill run without the package ``src``.
 | `def` | `test_skill_benchmark_toon_vs_json_guard_contract` |
 | `def` | `test_skill_scripts_are_self_contained_without_project_src_imports` |
 | `def` | `test_portable_skill_compress_context_accepts_langchain_json_adapter` |
+| `def` | `test_an_unreadable_input_file_is_a_usage_error` |
+| `def` | `test_invalid_input_does_not_look_like_insufficient_evidence` |
 
 #### `test_skill_structured_controls.py`
 

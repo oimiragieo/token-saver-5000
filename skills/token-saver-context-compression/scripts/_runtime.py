@@ -34,7 +34,19 @@ def read_json_input(args: argparse.Namespace) -> Any:
 
 
 def read_text_or_adapted_input(args: argparse.Namespace) -> tuple[str, dict[str, Any] | None]:
-    """Return the input text. A JSON payload is converted to text first."""
+    """Return the input text. A JSON payload is converted to text first.
+
+    Input that cannot be read ends the script with exit code 2, because exit code 1 means that the
+    evidence is not sufficient.
+    """
+    try:
+        return _read_input(args)
+    except (OSError, ValueError) as error:
+        print(f"The input cannot be read: {error}", file=sys.stderr)
+        raise SystemExit(2) from None
+
+
+def _read_input(args: argparse.Namespace) -> tuple[str, dict[str, Any] | None]:
     if getattr(args, "json", "") or getattr(args, "json_file", None):
         payload = read_json_input(args)
         adapter = getattr(args, "input_adapter", "raw_json")
