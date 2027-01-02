@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 
 from src import constants
 
-# Words that can be removed
+# Words that can be removed. Words such as "may", "should" and "perhaps" are not in the list, because a
+# sentence has another meaning without them.
 FILLER_WORDS = frozenset(
     {
         "the",
@@ -32,16 +33,6 @@ FILLER_WORDS = frozenset(
         "do",
         "does",
         "did",
-        "will",
-        "would",
-        "could",
-        "should",
-        "may",
-        "might",
-        "shall",
-        "can",
-        "need",
-        "dare",
         "basically",
         "actually",
         "essentially",
@@ -53,7 +44,6 @@ FILLER_WORDS = frozenset(
         "merely",
         "rather",
         "somewhat",
-        "perhaps",
         "this",
         "that",
         "these",

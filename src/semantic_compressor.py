@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+from itertools import pairwise
 
 import numpy as np
 import networkx as nx
@@ -18,6 +19,20 @@ from .constants import (
 )
 from .embeddings import EmbeddingManager, _EmbeddingManagerAdapter
 from .node_identity import extract_file_id_from_node
+from .structured_content import (
+    cut_before_records,
+    group_parts_by_size,
+    last_line_break,
+    split_csv_records,
+    split_json_records,
+    split_jsonl_records,
+)
+from .text_chunking import (
+    PARAGRAPH_BREAK_RE,
+    SENTENCE_END_RE,
+    split_after,
+    split_at_headings,
+)
 from .token_estimation import encode_document_text
 from .reranker_gate import RerankConfig, rerank_candidates
 from .semantic_compressor_types import (
@@ -32,13 +47,19 @@ from .semantic_compressor_types import (
     _node_belongs_to_file,
     _MAX_GRAPH_CHUNKS,
     _SIMILARITY_BLOCK_SIZE,
-    _SENTENCE_SPLIT_RE,
     _strip_admonition_markers,
 )
 from .semantic_compressor_ingest import SemanticCompressorIngestMixin
 from .semantic_compressor_retrieval import SemanticCompressorRetrievalMixin
 
 logger = logging.getLogger(__name__)
+
+
+def _without_outer_space(chunk: str) -> str:
+    """Remove empty lines before a chunk and the space behind it. The indentation stays."""
+    chunk = chunk.rstrip()
+    first = len(chunk) - len(chunk.lstrip())
+    return chunk[last_line_break(chunk, 0, first) + 1 :]
 
 
 class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrievalMixin):
@@ -186,43 +207,12 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
 
         return pagerank
 
-    _HEADING_FIRST_LINE_RE = re.compile(r"^(#{1,6}) (.+?)[ \t]*$", re.MULTILINE)
-
-    def _split_oversized_section(self, section: str, max_chunk_size: int) -> list[str]:
-        """Split a section with a heading into chunks at paragraph boundaries.
-
-        Each chunk starts with the heading, so that the embedding of every chunk contains it.
-        """
-        section = section.strip()
-        heading_match = self._HEADING_FIRST_LINE_RE.match(section)
-        heading_prefix = (heading_match.group(0).rstrip() + "\n\n") if heading_match else ""
-        # A single newline can follow the heading, so cut at the end of the match.
-        body = section[heading_match.end() :].strip() if heading_match else section
-        paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
-
-        chunks: list[str] = []
-        current = heading_prefix
-        for para in paragraphs:
-            sep = "\n\n" if current.strip() else ""
-            candidate = current + sep + para
-            if self._count_tokens(candidate) <= max_chunk_size:
-                current = candidate
-            else:
-                if current:
-                    chunks.append(current)
-                current = heading_prefix + para
-
-        if current:
-            chunks.append(current)
-        return chunks if chunks else [section]
-
     def _extract_heading_metadata(self, text: str) -> dict:
         """Return the level and text of the Markdown heading at the start of a chunk.
 
         The result is empty when the chunk does not start with a heading.
         """
-        stripped = text.strip()
-        match = self._HEADING_FIRST_LINE_RE.match(stripped)
+        match = re.match(r"(#{1,6}) ([^\r\n]*\S)", text.strip())
         if not match:
             return {}
         return {
@@ -241,34 +231,29 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
     ) -> list[str]:
         """Split a document into the chunks that become nodes.
 
+        Every chunk is an exact slice of the text, and only space is left out between chunks.
         JSON arrays, JSON Lines and CSV files are split at record boundaries, and consecutive
-        records are grouped by size. Every record is kept. A CSV file that
-        ``split_csv_records`` cannot split safely, and all other content, uses the text chunker.
+        records are grouped by size. A CSV file that ``split_csv_records`` cannot split safely,
+        and all other content, uses the text chunker.
         """
-        record_group_size = min(max_chunk_size, DEFAULT_CHUNK_SIZE)
+        records: list[str] | None = None
+        header_size = 0
         if structured_kind == "json_array":
-            from .structured_content import group_records_by_size, split_json_records
-
             records = split_json_records(text)
-            if records:
-                return group_records_by_size(records, record_group_size, self._count_tokens)
         elif structured_kind == "jsonl":
-            from .structured_content import group_records_by_size, split_jsonl_records
-
             records = split_jsonl_records(text)
-            if records:
-                return group_records_by_size(records, record_group_size, self._count_tokens)
-        elif structured_kind == "csv":
-            from .structured_content import group_records_by_size, split_csv_records
+        elif structured_kind == "csv" and (table := split_csv_records(text)):
+            records = [table[0], *table[1]]
+            # The header is a node of its own. Repeating it in each group could push a group over
+            # the size limit.
+            header_size = 1
+        if not records:
+            return self._chunk_text(text, max_chunk_size=max_chunk_size, strategy=strategy)
 
-            split = split_csv_records(text)
-            if split:
-                header, rows = split
-                # The header is a node of its own. Repeating it in each group could push a
-                # group over the size limit.
-                groups = group_records_by_size(rows, record_group_size, self._count_tokens)
-                return [header, *groups]
-        return self._chunk_text(text, max_chunk_size=max_chunk_size, strategy=strategy)
+        parts = cut_before_records(text, records)
+        group_size = min(max_chunk_size, DEFAULT_CHUNK_SIZE)
+        groups = group_parts_by_size(parts[header_size:], group_size, self._count_tokens)
+        return [_without_outer_space(chunk) for chunk in parts[:header_size] + groups]
 
     def _chunk_text(
         self, text: str, max_chunk_size: int = DEFAULT_CHUNK_SIZE, strategy: str = "auto"
@@ -284,114 +269,38 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
                 headings at its headings, and other text at paragraphs and sentences.
                 "auto" selects "semantic" for texts of at least 400 tokens and 3 paragraphs.
         """
+        paragraphs = split_after(PARAGRAPH_BREAK_RE, text)
         if strategy == "auto":
-            total_tokens = self._count_tokens(text)
-            paragraph_count = len([p for p in text.split("\n\n") if p.strip()])
-            strategy = "semantic" if total_tokens >= 400 and paragraph_count >= 3 else "fixed"
+            long_text = len(paragraphs) >= 3 and self._count_tokens(text) >= 400
+            strategy = "semantic" if long_text else "fixed"
 
+        chunks = split_at_headings(text, max_chunk_size, self._count_tokens)
         if strategy == "semantic":
             try:
-                from .semantic_chunking import chunk_by_semantics
-
-                paragraphs = [
-                    paragraph.strip() for paragraph in text.split("\n\n") if paragraph.strip()
-                ]
-                semantic_units = paragraphs
-                if len(semantic_units) < 3:
-                    # This pattern also splits at the full-width marks of Chinese and Japanese.
-                    semantic_units = [
-                        sentence.strip()
-                        for sentence in _SENTENCE_SPLIT_RE.split(text)
-                        if sentence.strip()
-                    ]
-
-                # Models differ in the similarity that they give to unrelated paragraphs.
-                from .constants import get_semantic_chunk_boundary_threshold
-
-                boundary_threshold = get_semantic_chunk_boundary_threshold(
-                    getattr(self, "model_name", None)
-                )
-
-                semantic_chunks = chunk_by_semantics(
-                    semantic_units,
-                    encode_fn=lambda texts: self.model.encode(texts),
-                    threshold=boundary_threshold,
-                    max_chunk_size=max_chunk_size,
-                    token_count_fn=self._count_tokens,
-                )
-                if semantic_chunks and isinstance(semantic_chunks[0], str):
-                    rendered_semantic_chunks = semantic_chunks
-                else:
-                    rendered_semantic_chunks = [
-                        " ".join(chunk).strip() for chunk in semantic_chunks if chunk
-                    ]
-
-                fixed_chunks = self._chunk_text(
-                    text, max_chunk_size=max_chunk_size, strategy="fixed"
-                )
-                if len(rendered_semantic_chunks) > len(fixed_chunks):
-                    return fixed_chunks
-                return rendered_semantic_chunks
+                semantic_chunks = self._split_at_topics(text, paragraphs, max_chunk_size)
+                if len(semantic_chunks) <= len(chunks):
+                    chunks = semantic_chunks
             except Exception as exc:
                 logger.warning(
                     f"Semantic chunking failed. The text is split at headings and paragraphs: {exc}"
                 )
-        # Split text with several headings at its H2 and H3 headings. A chunk that spans two
-        # sections has an embedding that matches neither heading well.
-        _H2H3_RE = re.compile(r"(?=^#{2,3} )", re.MULTILINE)
-        _HEADING_DETECT_RE = re.compile(r"^#{1,3} ", re.MULTILINE)
-        _H2H3_ONLY_RE = re.compile(r"^#{2,3} ", re.MULTILINE)
-        _is_structured = (
-            len(_H2H3_ONLY_RE.findall(text)) >= 2 or len(_HEADING_DETECT_RE.findall(text)) >= 3
+        return [_without_outer_space(chunk) for chunk in chunks]
+
+    def _split_at_topics(self, text: str, paragraphs: list[str], max_chunk_size: int) -> list[str]:
+        """Start a new chunk where the embeddings of neighboring paragraphs differ."""
+        from .constants import get_semantic_chunk_boundary_threshold
+        from .semantic_chunking import chunk_by_semantics
+
+        units = paragraphs if len(paragraphs) >= 3 else split_after(SENTENCE_END_RE, text)
+        groups = chunk_by_semantics(
+            units,
+            encode_fn=lambda texts: self.model.encode([unit.strip() for unit in texts]),
+            # Models differ in the similarity that they give to unrelated paragraphs.
+            threshold=get_semantic_chunk_boundary_threshold(getattr(self, "model_name", None)),
+            max_chunk_size=max_chunk_size,
+            token_count_fn=self._count_tokens,
         )
-        _MAX_SECTION_FACTOR = 1.5
-        if _is_structured:
-            heading_chunks = [c.strip() for c in _H2H3_RE.split(text) if c.strip()]
-            if len(heading_chunks) > 1:
-                result: list = []
-                for chunk in heading_chunks:
-                    if self._count_tokens(chunk) > max_chunk_size * _MAX_SECTION_FACTOR:
-                        result.extend(self._split_oversized_section(chunk, max_chunk_size))
-                    else:
-                        result.append(chunk)
-                return result
-
-        paragraphs = text.split("\n\n")
-        chunks = []
-        current_chunk = ""
-
-        for para in paragraphs:
-            para = para.strip()
-            if not para:
-                continue
-
-            para_tokens = self._count_tokens(para)
-            current_tokens = self._count_tokens(current_chunk)
-
-            if current_tokens + para_tokens <= max_chunk_size:
-                current_chunk += "\n\n" + para if current_chunk else para
-            else:
-                if current_chunk:
-                    chunks.append(current_chunk)
-
-                # Split a paragraph that is too large at its sentences.
-                if para_tokens > max_chunk_size:
-                    sentences = _SENTENCE_SPLIT_RE.split(para)
-                    current_chunk = ""
-                    for sent in sentences:
-                        if self._count_tokens(current_chunk + " " + sent) <= max_chunk_size:
-                            current_chunk += " " + sent if current_chunk else sent
-                        else:
-                            if current_chunk:
-                                chunks.append(current_chunk)
-                            current_chunk = sent
-                else:
-                    current_chunk = para
-
-        if current_chunk:
-            chunks.append(current_chunk)
-
-        return chunks
+        return ["".join(group) for group in groups]
 
     def _extract_key_entities(self, text: str, max_entities: int = 5) -> list[str]:
         """Return capitalized words as an approximation of the named entities in a text.
@@ -574,7 +483,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         cleaned = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", cleaned)
         # Remove the blockquote markers of every line. A ">" within a line stays.
         cleaned = re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", cleaned)
-        sentences = _SENTENCE_SPLIT_RE.split(cleaned)
+        sentences = SENTENCE_END_RE.split(cleaned)
         summary = ""
         for candidate in sentences:
             candidate = re.sub(r"^\s*#{1,6}\s+", "", candidate)
@@ -609,7 +518,7 @@ class SemanticCompressor(SemanticCompressorIngestMixin, SemanticCompressorRetrie
         cleaned = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", cleaned)
         kept: list[str] = []
         used = 0
-        for candidate in _SENTENCE_SPLIT_RE.split(cleaned):
+        for candidate in SENTENCE_END_RE.split(cleaned):
             candidate = re.sub(r"^\s*#{1,6}\s+", "", candidate)
             candidate = re.sub(r"^\s*[-*+]\s+", "", candidate)
             candidate = re.sub(r"^\s*\d+\.\s+", "", candidate)

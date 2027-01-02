@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 
@@ -101,7 +102,7 @@ def adapt_input_to_text(payload: Any, *, adapter: str) -> tuple[str, dict[str, A
         rows = normalize_llamaindex_like(payload)
     elif resolved == "raw_json":
         if isinstance(payload, (dict, list)):
-            text = "\n".join(str(payload).splitlines())
+            text = json.dumps(payload, ensure_ascii=False)
         else:
             text = _safe_str(payload)
         return text, {"adapter": "raw_json", "document_count": 1}

@@ -27,6 +27,7 @@ async def _dispatch_tool_call(
     import json
     import sys
 
+    from anyio import BrokenResourceError, ClosedResourceError
     from mcp.types import CallToolResult, TextContent
 
     via_internal_router = False
@@ -50,7 +51,14 @@ async def _dispatch_tool_call(
             isError=True,
         )
 
-    result = await session.call_tool(name, arguments)
+    try:
+        result = await session.call_tool(name, arguments)
+    except (BrokenResourceError, ClosedResourceError):
+        message = (
+            "The upstream server has stopped, so its tools are not available. "
+            "Reconnect the proxy in the MCP client to start the server again."
+        )
+        return CallToolResult(content=[TextContent(type="text", text=message)], isError=True)
     if not isinstance(result, CallToolResult):
         result = CallToolResult.model_validate(result, from_attributes=True)
     payload, stats = proxy.process_mcp_result(name, result.model_dump(by_alias=True))
@@ -90,7 +98,8 @@ def _build_parser():
         usage="%(prog)s [options] [--] command [arguments ...]",
         epilog=(
             "Arguments after the upstream command are passed on to it, except the options above "
-            "other than --env and --timeout. Put -- before the command to pass on everything."
+            "other than --env and --timeout. Put -- before the command to pass on everything. "
+            "A later -- is passed on, together with everything after it."
         ),
     )
     parser.add_argument("command", help="Command that starts the upstream MCP server")
@@ -166,7 +175,7 @@ def _build_parser():
         default=1.0,
         help=(
             "Share of words to keep in prose. Values below 1 remove filler words, "
-            "including modal verbs, and can change the meaning (default: 1.0)"
+            "which can change the meaning (default: 1.0)"
         ),
     )
     parser.add_argument(
@@ -228,18 +237,19 @@ def parse_command_line(arguments: list[str]):
     from src.proxy.schema_levels import parse_schema_level
 
     parser = _build_parser()
-    if "--" in arguments:
-        split = arguments.index("--")
-        own, upstream = arguments[:split], arguments[split + 1 :]
-        args = parser.parse_args(own + upstream[:1])
-        args.args += upstream[1:]
+    split = arguments.index("--") if "--" in arguments else len(arguments)
+    before, separator, after = arguments[:split], arguments[split:][:1], arguments[split + 1 :]
+    args = parser.parse_args(before + after[:1])
+    if after and not args.args:
+        args.args = after[1:]  # The separator is in front of the command.
     else:
-        args = parser.parse_args(arguments)
-        trailing, upstream = _split_trailing_options(parser, args.args)
+        following = args.args[: len(args.args) - len(after[:1])]
+        trailing, upstream = _split_trailing_options(parser, following)
         if trailing:
-            own = arguments[: len(arguments) - len(args.args) - 1]
+            own = before[: len(before) - len(following) - 1]
             args = parser.parse_args(own + trailing + [args.command])
-            args.args = upstream
+        # A separator behind arguments of the upstream command belongs to that command.
+        args.args = upstream + (separator if upstream else []) + after
 
     def names(value: str) -> list[str]:
         return [name.strip() for name in value.split(",") if name.strip()]
@@ -275,6 +285,7 @@ def main() -> int:
     """Run the proxy and return its exit code."""
     import sys
 
+    from src.cli_benchmark.pricing import get_model_rates
     from src.proxy.proxy_server import ProxyServer
     from src.savings_tracker import SavingsTracker
 
@@ -361,14 +372,15 @@ def main() -> int:
         return 1
     finally:
         if proxy.metrics.total_calls > 0:
-            report = tracker.get_report()
             m = proxy.metrics
+            # The report of the tracker also contains the earlier sessions of the journal.
+            cost = m.total_tokens_saved * get_model_rates(args.provider)["input"] / 1_000_000
             print(
                 f"\nSummary of the proxy session\n"
                 f"  Calls:         {m.total_calls}\n"
                 f"  Tokens saved:  {m.total_tokens_saved:,}\n"
                 f"  Compression:   {m.savings_pct:.0f}% average\n"
-                f"  Cost saved:    ${report.total_dollars_saved:.4f}",
+                f"  Cost saved:    ${cost:.4f}",
                 file=sys.stderr,
             )
             if m.by_tool:

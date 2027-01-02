@@ -14,8 +14,10 @@ import numpy as np
 from unittest.mock import MagicMock, AsyncMock, patch
 
 from src.semantic_compressor import compute_adaptive_ratio, SemanticCompressor
-from src.semantic_compressor_types import CompressorState
+from src.semantic_compressor_types import CompressorState, SkeletonResponse
 from src.metrics import compute_cost_savings
+
+SKELETON = SkeletonResponse("doc", 4, 400, 100, 4.0, "Skeleton", {})
 
 
 class TestComputeAdaptiveRatioValidation:
@@ -96,17 +98,14 @@ class TestFindDuplicatesNullGuard:
 
 class TestDiffReingestNullGuard:
     def test_preserves_only_non_null_embeddings(self):
+        from src.semantic_compressor_types import SemanticNode
+
         compressor = SemanticCompressor.__new__(SemanticCompressor)
         CompressorState.__init__(compressor)
         compressor.graphs = {"test": MagicMock()}
 
-        node_with_emb = MagicMock()
-        node_with_emb.text = "kept text"
-        node_with_emb.embedding = np.array([1.0, 2.0])
-
-        node_without_emb = MagicMock()
-        node_without_emb.text = "another text"
-        node_without_emb.embedding = None
+        node_with_emb = SemanticNode("test_n0", "kept text", np.array([1.0, 2.0]))
+        node_without_emb = SemanticNode("test_n1", "another text", None)
 
         # Node ids have the format "{file_id}_n{i}".
         compressor.chunks = {
@@ -328,7 +327,12 @@ class TestNewMCPHandlers:
         from src.semantic_compressor import DiffReingestionResult
 
         mock_result = DiffReingestionResult(
-            file_id="test", chunks_unchanged=3, chunks_updated=1, chunks_added=1, chunks_removed=0
+            file_id="test",
+            chunks_unchanged=3,
+            chunks_updated=1,
+            chunks_added=1,
+            chunks_removed=0,
+            skeleton=SKELETON,
         )
         compressor = AsyncMock()
         compressor.diff_reingest_async = AsyncMock(return_value=mock_result)
@@ -351,7 +355,12 @@ class TestNewMCPHandlers:
         from src.semantic_compressor import DiffReingestionResult
 
         mock_result = DiffReingestionResult(
-            file_id="doc1", chunks_unchanged=2, chunks_updated=1, chunks_added=0, chunks_removed=0
+            file_id="doc1",
+            chunks_unchanged=2,
+            chunks_updated=1,
+            chunks_added=0,
+            chunks_removed=0,
+            skeleton=SKELETON,
         )
         compressor = AsyncMock()
         compressor.diff_reingest_async = AsyncMock(return_value=mock_result)
@@ -378,7 +387,12 @@ class TestNewMCPHandlers:
         from src.semantic_compressor import DiffReingestionResult
 
         mock_result = DiffReingestionResult(
-            file_id="doc1", chunks_unchanged=2, chunks_updated=1, chunks_added=0, chunks_removed=0
+            file_id="doc1",
+            chunks_unchanged=2,
+            chunks_updated=1,
+            chunks_added=0,
+            chunks_removed=0,
+            skeleton=SKELETON,
         )
         compressor = AsyncMock()
         compressor.diff_reingest_async = AsyncMock(return_value=mock_result)
@@ -414,6 +428,7 @@ class TestNewMCPHandlers:
             chunks_updated=1,
             chunks_added=0,
             chunks_removed=0,
+            skeleton=SKELETON,
         )
         compressor = AsyncMock()
         compressor.diff_reingest_async = AsyncMock(return_value=mock_result)

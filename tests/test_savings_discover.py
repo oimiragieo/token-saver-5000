@@ -6,8 +6,6 @@ import os
 import tempfile
 
 from src.savings_discover import (
-    COMPRESSION_ESTIMATES,
-    DEFAULT_COMPRESSION_RATIO,
     MIN_COMPRESSIBLE_TOKENS,
     RECOMMENDED_THRESHOLD,
     ContextAnalyzer,
@@ -89,12 +87,16 @@ class TestAnalyzeText:
         assert opp.estimated_savings_pct > 0
         assert opp.tokens_saved > 0
 
-    def test_file_ext_affects_ratio(self):
+    def test_the_structure_of_a_text_affects_the_estimate_and_its_type_does_not(self):
         analyzer = ContextAnalyzer()
-        text = "x " * 600
-        py_opp = analyzer.analyze_text(text, label="f.py", file_ext=".py")
-        json_opp = analyzer.analyze_text(text, label="f.json", file_ext=".json")
-        assert json_opp.estimated_savings_pct > py_opp.estimated_savings_pct
+        paragraph = "The service reads its settings at the start and checks each of them. " * 8
+        text = paragraph * 10
+        sections = "\n\n".join(f"## Part {i}\n\n{paragraph}" for i in range(10))
+        estimates = [
+            analyzer.analyze_text(text, file_ext=ext).estimated_compressed for ext in (".py", "")
+        ]
+        assert estimates[0] == estimates[1]
+        assert analyzer.analyze_text(sections).estimated_compressed > 2 * estimates[0]
 
     def test_unknown_ext_uses_default(self):
         analyzer = ContextAnalyzer()
@@ -262,15 +264,8 @@ class TestFormatReport:
 
 
 class TestConstants:
-    def test_compression_estimates_has_common_extensions(self):
-        for ext in [".py", ".js", ".json", ".md", ".yaml"]:
-            assert ext in COMPRESSION_ESTIMATES
-
     def test_thresholds_are_ordered(self):
         assert MIN_COMPRESSIBLE_TOKENS < RECOMMENDED_THRESHOLD
-
-    def test_default_ratio_is_reasonable(self):
-        assert 0.5 < DEFAULT_COMPRESSION_RATIO < 1.0
 
 
 def test_skipped_directories_are_relative_to_the_scanned_directory(tmp_path):

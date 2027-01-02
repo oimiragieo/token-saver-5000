@@ -132,6 +132,16 @@ class TestKnowledgeCompiler:
         has_related = any(len(a.related_titles) > 0 for a in result.articles)
         assert has_related
 
+    def test_cross_linking_in_scripts_without_spaces(self):
+        memories = [
+            {"text": "数据库备份每天晚上运行", "category": "pattern"},
+            {"text": "数据库备份保留三十天", "category": "decision"},
+            {"text": "午餐在一点开始", "category": "gotcha"},
+        ]
+        articles = {a.category: a for a in KnowledgeCompiler().compile(memories).articles}
+        assert articles["pattern"].related_titles == ["Decision"]
+        assert articles["gotcha"].related_titles == []
+
     def test_compile_with_scoping(self):
         api = MemoryAPI()
         api.add_memory(

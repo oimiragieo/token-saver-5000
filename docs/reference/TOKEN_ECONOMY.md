@@ -13,7 +13,7 @@ All values are estimates from the local token counter and from prices that are s
 
 `ingest_context` and `read_skeleton` both record the same document. Reading a skeleton several times therefore increases the reported savings each time. The values describe how many tokens the operations avoided in comparison with the complete text. They do not prove that the complete text would otherwise have been sent to a model.
 
-An operation that makes a text longer counts as zero. The total can become negative when original text is read again. `modulate_region` has no `session_id` parameter, so its subtraction always belongs to the session `default`.
+An operation that makes a text longer counts as a loss. The total can become negative for this reason, or when original text is read again. `modulate_region` has no `session_id` parameter, so its subtraction always belongs to the session `default`.
 
 ## Reports in a session
 
@@ -44,7 +44,7 @@ gotcontext-stats --days 30 --json
 | `--days <number>` | Only the last days |
 | `--by-tool` | Values for each tool |
 | `--cost` | Estimated cost |
-| `--model <name>` | Model for the estimated cost. The default is `claude-sonnet-4-6` |
+| `--model <name>` | Model whose price is used for the estimated cost of all operations. The default is `claude-sonnet-4-6` |
 | `--json`, `--csv` | Output for other programs |
 | `--storage-dir <directory>` | Another directory with session journals |
 

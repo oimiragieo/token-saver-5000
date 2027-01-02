@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -300,7 +301,9 @@ async def handle_lint_knowledge(context: dict[str, Any], args: dict[str, Any]) -
     with observe.trace("knowledge.lint", stale_days=stale_days, **_scope_args(args)):
         linter = KnowledgeLinter(stale_days=stale_days)
         memories = _memory_api(context).list_memories(**_scope_args(args))
-        report = linter.lint(memories)
+        # The comparison of all memories is CPU-bound. A worker thread keeps the event loop
+        # responsive.
+        report = await asyncio.to_thread(linter.lint, memories)
 
     return json.dumps(
         {

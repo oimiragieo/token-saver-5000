@@ -136,6 +136,16 @@ COMPRESSION_CORE_TOOLS: list = [
                     "description": "Include invalidated facts in the skeleton",
                     "default": False,
                 },
+                "cache_stable_prefix": {
+                    "type": "boolean",
+                    "description": "Also return a skeleton that does not depend on the query, for a cached prompt prefix",
+                    "default": False,
+                },
+                "node_map": {
+                    "type": "boolean",
+                    "description": "Also return the sections as an object with one short description per ID",
+                    "default": False,
+                },
                 **SCOPE_PROPERTIES,
             },
             "required": ["file_id"],
@@ -317,8 +327,7 @@ COMPRESSION_CORE_TOOLS: list = [
         name="multilevel_encode",
         description=(
             "Return summaries of the sections of a document by importance. The most important 15% "
-            "are always included. The next 25% and then the rest are added if available_tokens is "
-            "large enough."
+            "are always included. The others are added until available_tokens is reached."
         ),
         inputSchema={
             "type": "object",
@@ -329,7 +338,7 @@ COMPRESSION_CORE_TOOLS: list = [
                 },
                 "available_tokens": {
                     "type": "integer",
-                    "description": "Number of free tokens in the context window",
+                    "description": "Maximum number of tokens in the result",
                 },
                 **SCOPE_PROPERTIES,
             },

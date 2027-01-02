@@ -1,12 +1,22 @@
 """Render the semantic graph of a document as text, JSON, HTML or GraphML."""
 
+import html
 import json
 import logging
+import re
 from dataclasses import dataclass
+from pathlib import Path
 
 import networkx as nx
 
 logger = logging.getLogger(__name__)
+
+_REMOTE_RESOURCE_RE = re.compile(
+    r"""<link\s[^>]*href="https://[^>]*>|<script\s[^>]*src="https://[^>]*>\s*</script>"""
+)
+
+# Characters that XML does not allow, such as the escape character of terminal colors.
+_NOT_IN_XML_RE = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 @dataclass
@@ -213,7 +223,8 @@ class GraphVisualizer:
                 chunk = chunks[node_id]
                 annotated_graph.add_node(
                     node_id,
-                    text=chunk.text[:200],  # Limits the size of the file
+                    # The limit keeps the file small.
+                    text=_NOT_IN_XML_RE.sub("\ufffd", chunk.text[:200]),
                     importance=float(chunk.importance),
                     tokens=chunk.metadata.get("tokens", 0),
                     position=chunk.metadata.get("position", 0),
@@ -230,6 +241,8 @@ class GraphVisualizer:
         self, file_id: str, output_path: str, config: VisualizationConfig | None = None
     ) -> str:
         """Write an interactive HTML page with the graph. This needs the pyvis package.
+
+        The page is one file of about 700 KB that works without a network connection.
 
         The color and size of a node show its importance, and the width of an edge shows the
         similarity.
@@ -252,8 +265,14 @@ class GraphVisualizer:
         graph = self.compressor.graphs[file_id]
         chunks = self.compressor.chunks
 
+        # With "in_line" the page contains the libraries. Other values need files next to the page or
+        # a remote host.
         net = Network(
-            height="750px", width="100%", notebook=False, heading=f"Semantic Graph: {file_id}"
+            height="750px",
+            width="100%",
+            notebook=False,
+            heading=html.escape(f"Semantic Graph: {file_id}"),
+            cdn_resources="in_line",
         )
         net.barnes_hut()
 
@@ -290,7 +309,9 @@ class GraphVisualizer:
                 width = 1 + (weight * 5)
                 net.add_edge(u, v, value=width, title=f"Similarity: {weight:.2f}")
 
-        net.save_graph(output_path)
+        # The template also loads Bootstrap from a remote host, which the page does not need.
+        page = _REMOTE_RESOURCE_RE.sub("", net.generate_html())
+        Path(output_path).write_text(page, encoding="utf-8")
 
         return f"Generated interactive visualization: {output_path} ({len(node_ids)} nodes)"
 

@@ -90,11 +90,11 @@ class MultiModalCompressor:
 
     def _encode_text(self, text: str) -> np.ndarray:
         """Return the embedding of a text."""
-        return self.text_encoder.encode([text], show_progress_bar=True)[0]
+        return self.text_encoder.encode([text], show_progress_bar=False)[0]
 
     def _encode_code(self, code: str) -> np.ndarray:
         """Return the embedding of source code."""
-        return self.code_encoder.encode([code], show_progress_bar=True)[0]
+        return self.code_encoder.encode([code], show_progress_bar=False)[0]
 
     def _encode_image(self, image_data: bytes) -> np.ndarray | None:
         """Return the CLIP embedding of an image.
@@ -114,7 +114,7 @@ class MultiModalCompressor:
 
             image = Image.open(BytesIO(image_data))
 
-            embedding = self.image_encoder.encode([image], show_progress_bar=True)[0]
+            embedding = self.image_encoder.encode([image], show_progress_bar=False)[0]
             return embedding
         except Exception as e:
             logger.warning("The image cannot be encoded: %s", e)

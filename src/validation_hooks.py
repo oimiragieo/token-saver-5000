@@ -1,9 +1,15 @@
 """Checks of tool arguments that run before the handlers."""
 
+import math
 from collections.abc import Callable
 from typing import Any
 
-from .safe_identifier import reserved_prefix_error, validate_safe_storage_id
+from .safe_identifier import (
+    new_document_id_error,
+    reserved_prefix_error,
+    validate_safe_storage_id,
+)
+from .text_files import without_byte_order_mark
 
 _VALIDATORS: dict[str, Callable[[dict[str, Any]], list[str]]] = {}
 
@@ -16,6 +22,49 @@ def _register(tool_name: str):
         return func
 
     return decorator
+
+
+def clean_arguments(args: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Return the arguments with valid text, and the errors in their numbers.
+
+    JSON allows values that later steps cannot store or calculate with. Half of an emoji, which is
+    the result of cutting a text in JavaScript, becomes the replacement character U+FFFD. A byte
+    order mark at the start is removed. Node.js leaves it in the text of a file.
+    """
+    cleaned: dict[str, Any] = {}
+    errors = []
+    for name, value in args.items():
+        try:
+            cleaned[name] = _clean_value(value)
+        except RecursionError:
+            errors.append(f"{name} is nested too deeply")
+        except ValueError as error:
+            errors.append(f"{name} {error}")
+    return cleaned, errors
+
+
+def _clean_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return _valid_text(value)
+    if isinstance(value, dict):
+        return {_clean_value(key): _clean_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clean_value(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("must contain only finite numbers")
+    if isinstance(value, int) and abs(value) >= 2**64:
+        raise ValueError("contains a number with more than 64 bits")
+    return value
+
+
+def _valid_text(text: str) -> str:
+    """Remove a byte order mark and replace surrogates that are not part of a pair."""
+    text = without_byte_order_mark(text)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text
 
 
 def validate_tool_input(tool_name: str, args: dict[str, Any]) -> list[str]:
@@ -48,9 +97,7 @@ def _validate_ingest(args: dict[str, Any]) -> list[str]:
         errors.append("text cannot be empty or whitespace-only")
     file_id = args.get("file_id", "")
     if file_id:
-        error = validate_safe_storage_id(
-            file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
-        )
+        error = new_document_id_error(file_id)
         if error:
             errors.append(error)
     return errors
@@ -100,9 +147,7 @@ def _validate_batch_ingest(args: dict[str, Any]) -> list[str]:
             continue
         doc_file_id = doc.get("file_id", "")
         if doc_file_id:
-            error = validate_safe_storage_id(
-                doc_file_id, "file_id", allow_subdirs=True, allow_reserved_prefix=False
-            )
+            error = new_document_id_error(doc_file_id)
             if error:
                 errors.append(f"documents[].{error}")
     return errors

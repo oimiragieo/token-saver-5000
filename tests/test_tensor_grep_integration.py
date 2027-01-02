@@ -10,6 +10,8 @@ import json
 import subprocess
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.tensor_grep_integration import (
     ASTSearchResult,
     CodeSearchResult,
@@ -217,7 +219,39 @@ class TestCodeSearch:
 
         assert result.available is True
         assert result.matches == []
+        assert "30 seconds" in result.error
         proc.kill.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "exit_code, message, error",
+        [
+            (0, "", ""),
+            (0, "warning: a file was skipped", ""),
+            (1, "", ""),  # Like grep, the tool ends with 1 when nothing matches.
+            (1, "error: index is damaged", "index is damaged"),
+            (2, "regex parse error: unclosed group", "unclosed group"),
+            (2, "", "exit code 2"),
+        ],
+    )
+    def test_code_search_reports_a_failure(self, exit_code, message, error) -> None:
+        def start(*_, stderr, **__):
+            stderr.write(message.encode())
+            return _make_popen([], returncode=exit_code)
+
+        with (
+            patch("src.tensor_grep_integration.shutil.which", return_value="/usr/bin/tg"),
+            patch("src.tensor_grep_integration.subprocess.Popen", side_effect=start),
+        ):
+            result = code_search("handle(", "/repo")
+        assert result.available and result.matches == []
+        assert bool(result.error) == bool(error) and error in result.error
+
+    def test_code_search_reports_a_command_that_cannot_start(self) -> None:
+        with (
+            patch("src.tensor_grep_integration.shutil.which", return_value="/usr/bin/tg"),
+            patch("src.tensor_grep_integration.subprocess.Popen", side_effect=OSError("no memory")),
+        ):
+            assert "no memory" in code_search("pattern", "/repo").error
 
     def test_code_search_bounds_a_stalled_stdout_read(self) -> None:
         """The time limit also applies while the function waits for the first line of output."""
@@ -259,6 +293,7 @@ class TestCodeSearch:
             res = code_search("--pre=/bin/sh", "/repo")
             assert res.available is True
             assert res.matches == []
+            assert "must not start with '-'" in res.error
 
             # The pattern contains a control character.
             res = code_search("pattern\x00inject", "/repo")

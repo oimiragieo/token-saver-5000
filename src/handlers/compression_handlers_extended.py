@@ -15,6 +15,7 @@ from .compression_handlers_common import (
     RATE_LIMITERS,
     RateLimitExceededError,
     SmartError,
+    chunks_for_file,
     display_file_id,
     extract_file_id_from_node,
     logger,
@@ -26,7 +27,8 @@ from .compression_handlers_common import (
     _scoped_file_id,
 )
 from ..path_patterns import DEFAULT_EXCLUDES, find_files
-from ..safe_identifier import reserved_prefix_error
+from ..safe_identifier import file_id_for_path, reserved_prefix_error
+from ..text_files import read_text_file
 from .ingest_state import (
     ingest_batch,
     replacement_capacity,
@@ -34,6 +36,7 @@ from .ingest_state import (
     save_sync_metadata,
     save_refreshed_documents,
 )
+from .ingest_tracking import record_ingest_history
 from .token_optimization_handlers import selected_profile
 
 DEFAULT_PATTERNS = ["*.py", "*.js", "*.ts"]
@@ -245,8 +248,7 @@ def _read_matching_files(
             logger.warning(f"Skipping file outside the allowed directories: {path}")
             continue
         try:
-            with open(file_path, encoding="utf-8", errors="replace") as f:
-                text = f.read()
+            text = read_text_file(file_path)
             try:
                 file_id = file_path.relative_to(directory).as_posix()
             except ValueError:
@@ -255,7 +257,7 @@ def _read_matching_files(
                 raise ValueError(error)
             documents.append(
                 BatchDocument(
-                    file_id=_scoped_file_id(file_id, args),
+                    file_id=_scoped_file_id(file_id_for_path(file_id), args),
                     text=text,
                     metadata={
                         "source_path": str(file_path),
@@ -270,9 +272,12 @@ def _read_matching_files(
     return len(included), excluded_count, documents, skipped
 
 
-def _directory_entry(result: BatchResult, persisted_ids: set[str]) -> dict[str, Any]:
+def _directory_entry(
+    result: BatchResult, document: BatchDocument, persisted_ids: set[str]
+) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "file_id": display_file_id(result.file_id),
+        "path": document.metadata["file_path"],
         "success": result.success,
         "processing_time": round(result.processing_time, 2),
     }
@@ -399,7 +404,10 @@ async def handle_ingest_directory(context: HandlerContext, args: dict[str, Any])
         "total_time": round(total_time, 2),
         "avg_time_per_file": round(total_time / len(results), 2) if results else 0.0,
         "sync_persisted": sync_persisted,
-        "results": [_directory_entry(result, persisted_ids) for result in results],
+        "results": [
+            _directory_entry(result, document, persisted_ids)
+            for result, document in zip(results, batch_documents, strict=True)
+        ],
         "summary": (
             f"Directory ingestion complete: {successful}/{len(batch_documents)} files "
             f"succeeded in {total_time:.1f}s"
@@ -435,6 +443,7 @@ async def handle_diff_reingest(context: HandlerContext, args: dict[str, Any]) ->
         async with replacement_capacity(context, scoped_file_id, text):
             result = await compressor.diff_reingest_async(scoped_file_id, text)
         doc_persisted = await save_document(context, scoped_file_id)
+        await record_ingest_history(context, scoped_file_id, text, result.skeleton, args)
 
         try:
             sync_manager = context["sync_manager"]
@@ -450,6 +459,9 @@ async def handle_diff_reingest(context: HandlerContext, args: dict[str, Any]) ->
                 file_path=file_path,
                 metadata={},
                 compression_stats={
+                    "total_tokens": result.skeleton.total_tokens,
+                    "skeleton_tokens": result.skeleton.skeleton_tokens,
+                    "compression_ratio": result.skeleton.compression_ratio,
                     "chunks_unchanged": result.chunks_unchanged,
                     "chunks_updated": result.chunks_updated,
                     "chunks_added": result.chunks_added,
@@ -604,16 +616,10 @@ async def handle_multi_level_skeleton(context: HandlerContext, args: dict[str, A
     if scoped_doc_id not in compressor.graphs:
         return json.dumps({"error": f"Document '{doc_id}' not found"})
 
-    nodes = []
-    for nid, node in compressor.chunks.items():
-        if extract_file_id_from_node(nid) == scoped_doc_id:
-            nodes.append(
-                {
-                    "node_id": nid,
-                    "text": node.text,
-                    "importance": node.importance,
-                }
-            )
+    nodes = [
+        {"node_id": nid, "text": node.text, "importance": node.importance}
+        for nid, node in chunks_for_file(compressor.chunks, scoped_doc_id)
+    ]
 
     result = generate_multi_level_skeleton(nodes)
     return json.dumps(
@@ -643,21 +649,23 @@ async def handle_evict_stale(context: HandlerContext, args: dict[str, Any]) -> s
         )
 
     scope_kw = _scope_kwargs(args)
-    scoped_stale_ids = [
-        doc_id
-        for doc_id in tracker.find_stale(max_age_seconds=max_age_seconds)
-        if scope_matches(doc_id, **scope_kw)
-    ]
-
-    stale_documents = [display_file_id(doc_id) for doc_id in scoped_stale_ids]
-    evicted = [
-        display_file_id(doc_id) for doc_id in scoped_stale_ids if doc_id in compressor.graphs
-    ]
+    sources = context["sync_manager"].file_metadata
+    oldest = time.time() - max_age_seconds
+    stale_documents = []
+    for doc_id in list(compressor.graphs):
+        if not scope_matches(doc_id, **scope_kw):
+            continue
+        # Accesses are not kept after a restart. Then the time of the ingestion is used.
+        access = tracker.get_access_info(doc_id)
+        source = sources.get(doc_id)
+        last_used = access["last_accessed"] if access else source.ingestion_time if source else 0.0
+        if last_used < oldest:
+            stale_documents.append(display_file_id(doc_id))
 
     return json.dumps(
         {
             "stale_documents": stale_documents,
-            "evictable": evicted,
+            "evictable": stale_documents,
             "max_age_hours": max_age_hours,
         },
         indent=2,
@@ -749,15 +757,13 @@ async def handle_generate_rewrite_prompt(context: HandlerContext, args: dict[str
 
     if not text:
         doc_id = args.get("doc_id", "")
-        compressor = context["compressor"]
-        scope_kw = _scope_kwargs(args)
-        scoped_id = _scoped_file_id(doc_id, args) if doc_id else ""
-        if scoped_id and scope_matches(scoped_id, **scope_kw) and scoped_id in compressor.graphs:
-            text = " ".join(
-                compressor.chunks[nid].text
-                for nid in compressor.graphs[scoped_id].nodes
-                if nid in compressor.chunks
-            )
+        if not doc_id:
+            raise ValueError("generate_rewrite_prompt requires 'text' or 'doc_id'")
+        scoped_id = _scoped_file_id(doc_id, args)
+        validate_file_id(scoped_id, context, must_exist=True, args=args)
+        text = "\n\n".join(
+            node.text for _, node in chunks_for_file(context["compressor"].chunks, scoped_id)
+        )
 
     prompt = generate_rewrite_prompt(text, target_ratio, preserve_keywords or None)
     return json.dumps(prompt, indent=2)
@@ -814,13 +820,23 @@ async def handle_search_code(context: HandlerContext, args: dict[str, Any]) -> s
             }
         )
 
-    result = code_search(pattern, directory)
+    result = await asyncio.to_thread(code_search, pattern, directory)
+    if result.error:
+        return json.dumps(
+            {
+                "status": "error",
+                "error": result.error,
+                "message": "The search failed, so it is not known whether the pattern occurs.",
+                "tensor_grep_available": result.available,
+            }
+        )
     return json.dumps(
         {
             "status": "success",
             "pattern": result.pattern,
             "total_matches": result.total_matches,
             "matches": result.matches[:50],
+            "overflow": result.overflow,
             "tensor_grep_available": result.available,
         }
     )

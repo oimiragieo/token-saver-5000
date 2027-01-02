@@ -88,6 +88,8 @@ Handlers that select and compress the files of a code base and compare two code 
 
 | Kind | Name |
 |------|------|
+| `def` | `_count_query_words` |
+| `def` | `_select_source_files` |
 | `def` | `_apply_codebase_budget` |
 | `async def` | `handle_compress_codebase` |
 | `async def` | `handle_verify_code_flow_delta` |
@@ -188,6 +190,8 @@ Handlers that read, expand and search documents.
 | Kind | Name |
 |------|------|
 | `def` | `_search_ranking` |
+| `async def` | `_stable_prefix` |
+| `def` | `_staleness_warning` |
 | `async def` | `handle_read_skeleton` |
 | `async def` | `handle_modulate_region` |
 | `async def` | `handle_search_semantic` |
@@ -474,6 +478,14 @@ Handlers for the tools check_resource_health, check_environment and should_compr
 | `def` | `_recommendation_for_size` |
 | `def` | `_assumed_compression_ratio` |
 | `async def` | `handle_should_compress` |
+
+#### `result_pages.py`
+
+Split a long text into parts that fit into a tool result.
+
+| Kind | Name |
+|------|------|
+| `def` | `read_page` |
 
 #### `temporal_handlers.py`
 

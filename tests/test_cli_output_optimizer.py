@@ -420,7 +420,7 @@ class TestFilterIntegration:
 
     def test_compression_pct_correct(self):
         result = self.opt.filter(PYTEST_FIXTURE)
-        expected = (1.0 - result.filtered_lines / result.original_lines) * 100
+        expected = (1.0 - len(result.filtered_text) / len(PYTEST_FIXTURE)) * 100
         assert abs(result.compression_pct - expected) < 1.0
 
     def test_command_hint_overrides_detection(self):

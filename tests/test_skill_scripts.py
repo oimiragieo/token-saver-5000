@@ -268,3 +268,28 @@ def test_portable_skill_compress_context_accepts_langchain_json_adapter():
     assert "input_adapter" in data
     assert data["input_adapter"]["adapter"] == "langchain_json"
     assert data["input_adapter"]["document_count"] == 2
+
+
+@pytest.mark.parametrize(
+    "script", ["profile_tokens", "compress_context", "validate_evidence", "run_skill_workflow"]
+)
+def test_an_unreadable_input_file_is_a_usage_error(script, monkeypatch, capsys, tmp_path):
+    path = ROOT / "scripts" / "skills" / f"{script}.py"
+    arguments = ["--file", str(tmp_path / "missing.txt"), "--query", "What is missing?"]
+    if script == "profile_tokens":
+        arguments = arguments[:2]
+    monkeypatch.setattr(sys, "argv", [str(path), *arguments])
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(str(path), run_name="__main__")
+    assert stopped.value.code == 2
+    assert "The input cannot be read" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "arguments", [["--file", "missing.txt"], ["--json-file", "missing.json"], ["--json", "{"]]
+)
+def test_invalid_input_does_not_look_like_insufficient_evidence(arguments):
+    """Exit code 1 means that the evidence is not sufficient."""
+    result = _run_skill("validate_evidence.py", "--query", "What is missing?", *arguments)
+    assert result.returncode == 2
+    assert result.stderr.startswith("The input cannot be read")

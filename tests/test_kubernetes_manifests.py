@@ -157,3 +157,16 @@ def test_alerts_link_to_instructions_that_exist():
 def test_manifests_make_no_promises_about_savings():
     for path in MANIFESTS.iterdir():
         assert not re.search(r"\d+% token", path.read_text(encoding="utf-8")), path.name
+
+
+def test_prometheus_reads_the_metrics_of_the_pod_once():
+    monitor = load("servicemonitor.yaml")["spec"]
+    documents = yaml.safe_load_all((MANIFESTS / "service.yaml").read_text(encoding="utf-8"))
+    selected = [
+        service["metadata"]["name"]
+        for service in documents
+        if monitor["selector"]["matchLabels"].items() <= service["metadata"]["labels"].items()
+        for port in service["spec"]["ports"]
+        if port["name"] in {endpoint["port"] for endpoint in monitor["endpoints"]}
+    ]
+    assert selected == ["token-saver-5000"]

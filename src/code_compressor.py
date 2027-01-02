@@ -9,7 +9,9 @@ import ast
 import logging
 import os
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 from enum import Enum
 
@@ -17,6 +19,7 @@ import numpy as np
 import networkx as nx
 
 from .embeddings import EmbeddingManager
+from .env_settings import env_int
 from .node_identity import drop_document_chunks, extract_file_id_from_node
 from .pagerank_numpy import compute_pagerank
 from .similarity import build_similarity_edges, cosine_similarity
@@ -28,42 +31,102 @@ _PYTHON_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 # Limits that bound the memory of the similarity graph. semantic_compressor reads the same
 # environment variables. They are not imported from there, because that would load the embedding
 # packages.
-_SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
-_MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
+_SIMILARITY_BLOCK_SIZE: int = env_int("SIMILARITY_BLOCK_SIZE", 256)
+_MAX_GRAPH_CHUNKS: int = env_int("MAX_GRAPH_CHUNKS", 2500)
 
 
-def _definition_source(
-    code: str, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
-) -> tuple[str, int]:
-    """Return the source of a function or class with its decorators, and its first line."""
-    source = ast.get_source_segment(code, node) or ""
-    if not node.decorator_list:
-        return source, node.lineno
-    first_line = min(decorator.lineno for decorator in node.decorator_list)
-    decorators = code.splitlines()[first_line - 1 : node.lineno - 1]
-    return "\n".join([line.strip() for line in decorators] + [source]), first_line
+# Longest run of lines outside of functions and classes that becomes one chunk.
+_BLOCK_LINES = 50
+
+# A line ends where Python and editors end it. Other characters, such as a form feed or U+2028, do
+# not end a line, unlike in str.splitlines().
+_LINE_END_RE = re.compile(r"\r\n|\r|\n")
+
+# Import statements, and calls of require() that are not inside a function. The length of the list of
+# names is limited, so that the search time grows in proportion to the size of the file.
+_JS_IMPORT_RE = re.compile(
+    r"(?:(?:^|;)[ \t]*(?:import\b(?:[\w$*{},\s]{0,1000}\bfrom\b)?|"
+    r"export\b[\w$*{},\s]{0,1000}\bfrom\b)\s*|"
+    r"^(?:const|let|var)\s[\w$*{},:\s]{1,1000}=\s*require\s*\(\s*)"
+    r"(?:\"([^\"\r\n]+)\"|'([^'\r\n]+)')",
+    re.MULTILINE,
+)
+_JS_MODIFIERS = r"(?:export\s+(?:default\s+)?)?(?:async\s+)?"
+# A function up to its opening brace, with optional type parameters and an optional return type. The
+# end is found by counting braces, because a regular expression cannot match nested blocks. The
+# parameters can contain one level of parentheses.
+_JS_FUNCTION = (
+    r"(?:function(?:\s*\*\s*|\s+)|(?:const|let|var)\s+)(\w+)(?:\s*<[^<>(){}]{1,200}>)?(?:\s*=)?"
+    r"\s*(?:async\s*)?\((?:[^()]|\([^()]*\))*\)(?:\s*:[^={}();]{1,200})?(?:\s*=>)?\s*\{"
+)
+_JS_FUNCTION_RE = re.compile(_JS_FUNCTION)
+_JS_DECLARATION_RE = re.compile(_JS_MODIFIERS + _JS_FUNCTION)
+_JS_MODIFIERS_BEFORE_RE = re.compile(rf"{_JS_MODIFIERS}\Z")
+
+# Number of characters that the search for the end of incomplete functions may read for each file.
+_MAX_UNCLOSED_CHARS = 2_000_000
+
+
+def _jsdoc_before(code: str, begin: int, end: int) -> tuple[int, int] | None:
+    """Return the start and end of a JSDoc comment if only space follows it up to ``end``."""
+    end = begin + len(code[begin:end].rstrip())
+    if not code.endswith("*/", begin, end):
+        return None
+    start = code.rfind("/**", begin, end - 2)
+    if start == -1 or code.find("*/", start + 3, end - 2) != -1:
+        return None
+    return start, end
+
+
+def _source_lines(code: str) -> list[str]:
+    """Return the lines of a text with their line endings."""
+    starts = [0, *(match.end() for match in _LINE_END_RE.finditer(code)), len(code)]
+    return [code[start:end] for start, end in pairwise(starts)]
+
+
+def _lines_text(lines: list[str], first: int, last: int) -> str:
+    """Return the lines with these numbers as one text, without the end of the last line."""
+    return "".join(lines[first - 1 : last]).rstrip("\r\n")
+
+
+def _definition_lines(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> tuple[int, int]:
+    """Return the first and last line of a function or class with its decorators."""
+    first = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)])
+    return first, node.end_lineno or node.lineno
 
 
 def _signature(code: str) -> str:
-    """Return the declaration of a function without its decorators and body."""
+    """Return the declaration of a function without its decorators, comments and body."""
     try:
-        node = ast.parse(code).body[0]
+        # A method is indented, so that it needs a statement around it.
+        indented = code[:1].isspace()
+        node = ast.parse(f"if 1:\n{code}" if indented else code).body[0]
+        if indented and isinstance(node, ast.If):
+            node = node.body[0]
     except (SyntaxError, IndexError, RecursionError, MemoryError, ValueError):
         node = None
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         node.decorator_list = []
         node.body = [ast.Pass()]
         return ast.unparse(node).rsplit("\n", 1)[0]
+    comment_end = code.find("*/") + 2 if code.lstrip().startswith("/**") else 0
+    if match := _JS_DECLARATION_RE.search(code, comment_end):
+        return match.group().rstrip("{").strip()
     return code.split("{")[0].strip() if "{" in code else code.split("\n")[0]
 
 
 def _remaining_blocks(code: str, covered: set[int], file_id: str) -> list["CodeChunk"]:
-    """Return the lines that no other chunk contains, one chunk for each run of lines."""
-    lines = code.split("\n")
+    """Return the lines that no other chunk contains.
+
+    Each run of lines is a chunk. A long run, such as a class in JavaScript, is split into several.
+    """
+    lines = _source_lines(code)
     blocks: list[CodeChunk] = []
     run: list[int] = []
     for number in range(1, len(lines) + 2):
-        if number <= len(lines) and number not in covered:
+        if number <= len(lines) and number not in covered and len(run) < _BLOCK_LINES:
             if run or lines[number - 1].strip():
                 run.append(number)
             continue
@@ -74,7 +137,7 @@ def _remaining_blocks(code: str, covered: set[int], file_id: str) -> list["CodeC
                 CodeChunk(
                     chunk_id=f"{file_id}::block_L{run[0]}",
                     chunk_type="block",
-                    code="\n".join(lines[run[0] - 1 : run[-1]]),
+                    code=_lines_text(lines, run[0], run[-1]),
                     name=f"block_L{run[0]}",
                     docstring=None,
                     start_line=run[0],
@@ -82,7 +145,8 @@ def _remaining_blocks(code: str, covered: set[int], file_id: str) -> list["CodeC
                     dependencies=[],
                 )
             )
-        run = []
+        starts_block = number <= len(lines) and number not in covered and lines[number - 1].strip()
+        run = [number] if starts_block else []
     return blocks
 
 
@@ -227,11 +291,12 @@ class CodeSemanticCompressor:
                 for alias in node.names:
                     imports.append(f"{module}.{alias.name}")
 
+        source_lines = _source_lines(code)
         covered: set[int] = set()
         for node in tree.body:
             if isinstance(node, _PYTHON_DEFINITIONS):
-                first_line = _definition_source(code, node)[1]
-                covered.update(range(first_line, (node.end_lineno or node.lineno) + 1))
+                first_line, last_line = _definition_lines(node)
+                covered.update(range(first_line, last_line + 1))
 
         if imports:
             # Imports inside functions and classes are part of these chunks.
@@ -240,8 +305,8 @@ class CodeSemanticCompressor:
                 if isinstance(node, (ast.Import, ast.ImportFrom)):
                     import_lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
             covered |= import_lines
-            source_lines = code.split("\n")
-            import_code = "\n".join(source_lines[number - 1] for number in sorted(import_lines))
+            import_code = "".join(source_lines[number - 1] for number in sorted(import_lines))
+            import_code = import_code.rstrip("\r\n")
             chunks.append(
                 CodeChunk(
                     chunk_id=f"{file_id}::imports",
@@ -249,8 +314,8 @@ class CodeSemanticCompressor:
                     code=import_code,
                     name="imports",
                     docstring=None,
-                    start_line=1,
-                    end_line=max(1, len(import_code.split("\n"))),
+                    start_line=min(import_lines, default=1),
+                    end_line=max(import_lines, default=1),
                     dependencies=imports,
                 )
             )
@@ -263,7 +328,7 @@ class CodeSemanticCompressor:
 
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                func_code, first_line = _definition_source(code, node)
+                first_line, last_line = _definition_lines(node)
                 _qualified_name = _ast_qualname(node)
                 docstring = ast.get_docstring(node)
 
@@ -279,17 +344,17 @@ class CodeSemanticCompressor:
                     CodeChunk(
                         chunk_id=f"{file_id}::{_qualified_name}",
                         chunk_type="function",
-                        code=func_code,
+                        code=_lines_text(source_lines, first_line, last_line),
                         name=node.name,
                         docstring=docstring,
                         start_line=first_line,
-                        end_line=node.end_lineno or node.lineno,
+                        end_line=last_line,
                         dependencies=deps,
                     )
                 )
 
             elif isinstance(node, ast.ClassDef):
-                class_code, first_line = _definition_source(code, node)
+                first_line, last_line = _definition_lines(node)
                 docstring = ast.get_docstring(node)
 
                 _qualified_class_name = _ast_qualname(node)
@@ -304,11 +369,11 @@ class CodeSemanticCompressor:
                     CodeChunk(
                         chunk_id=f"{file_id}::{_qualified_class_name}",
                         chunk_type="class",
-                        code=class_code,
+                        code=_lines_text(source_lines, first_line, last_line),
                         name=node.name,
                         docstring=docstring,
                         start_line=first_line,
-                        end_line=node.end_lineno or node.lineno,
+                        end_line=last_line,
                         dependencies=methods,
                     )
                 )
@@ -323,71 +388,72 @@ class CodeSemanticCompressor:
         """
         chunks = []
         covered: set[int] = set()
+        source_lines = _source_lines(code)
+        line_starts = [0, *(match.end() for match in _LINE_END_RE.finditer(code))]
 
-        import_pattern = r'(?:import|require)\s+.*?(?:from\s+[\'"](.+?)[\'"]|[\'"](.+?)[\'"])'
-        imports = re.findall(import_pattern, code)
+        def line_of(index: int) -> int:
+            return bisect_right(line_starts, index)
+
+        imports = []
+        for match in _JS_IMPORT_RE.finditer(code):
+            # A match can start with the end of the previous statement.
+            first = match.end() - len(match.group().lstrip("; \t\r\n"))
+            covered.update(range(line_of(first), line_of(match.end() - 1) + 1))
+            imports.append(match.group(1) or match.group(2))
 
         if imports:
-            for match in re.finditer(import_pattern, code):
-                first = code.count("\n", 0, match.start())
-                last = code.count("\n", 0, match.end())
-                covered.update(range(first + 1, last + 2))
-            source_lines = code.split("\n")
             import_lines = [source_lines[number - 1] for number in sorted(covered)]
             chunks.append(
                 CodeChunk(
                     chunk_id=f"{file_id}::imports",
                     chunk_type="import",
-                    code="\n".join(import_lines),
+                    code="".join(import_lines).rstrip("\r\n"),
                     name="imports",
                     docstring=None,
-                    start_line=1,
-                    end_line=len(import_lines),
-                    dependencies=[imp[0] or imp[1] for imp in imports],
+                    start_line=min(covered),
+                    end_line=max(covered),
+                    dependencies=imports,
                 )
             )
 
-        # The pattern matches a function up to its opening brace. The end is found by counting
-        # braces, because a regular expression cannot match nested blocks.
-        sig_pattern = (
-            r"(?:function|const|let|var)\s+(\w+)\s*=?\s*"
-            r"(?:\([^)]*\)|async\s*\([^)]*\))\s*(?:=>)?\s*\{"
-        )
-        jsdoc_pattern = re.compile(
-            r"(/\*\*(?:[^*]|\*(?!/))*\*/)\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?$"
-        )
-        prefix_pattern = re.compile(r"(?:export\s+(?:default\s+)?)?(?:async\s+)?$")
+        functions: list[tuple[str, str | None, int, int]] = []
         last_end = 0
-        for match in re.finditer(sig_pattern, code, re.MULTILINE | re.DOTALL):
+        unclosed_chars = 0
+        for match in _JS_FUNCTION_RE.finditer(code):
             if match.start() < last_end:
                 continue  # The function is nested in the previous one.
-            open_idx = match.end() - 1
-            close_idx = self._find_matching_brace(code, open_idx)
-            if close_idx is None:
-                continue  # The source is incomplete.
-            func_name = match.group(1)
-            prefix = prefix_pattern.search(code, last_end, match.start())
-            start = prefix.start() if prefix else match.start()
-            full = code[start : close_idx + 1]
+            close_idx = self._find_matching_brace(code, match.end() - 1)
+            if close_idx is None:  # The source is incomplete.
+                unclosed_chars += len(code) - match.end()
+                if unclosed_chars > _MAX_UNCLOSED_CHARS:
+                    break
+                continue
+            modifiers = _JS_MODIFIERS_BEFORE_RE.search(code, last_end, match.start())
+            start = modifiers.start() if modifiers else match.start()
             # Only a comment directly before the declaration belongs to it.
-            jsdoc_match = jsdoc_pattern.search(code, last_end, match.start())
-            docstring = jsdoc_match.group(1) if jsdoc_match else None
-            if jsdoc_match:
-                comment_line = code.count("\n", 0, jsdoc_match.start()) + 1
-                covered.update(
-                    range(comment_line, comment_line + jsdoc_match.group(1).count("\n") + 1)
-                )
+            docstring = None
+            if comment := _jsdoc_before(code, last_end, start):
+                start = comment[0]
+                docstring = code[slice(*comment)]
             last_end = close_idx + 1
+            functions.append((match.group(1), docstring, start, last_end))
 
-            first_line = code.count("\n", 0, start) + 1
-            last_line = code.count("\n", 0, close_idx + 1) + 1
+        # A chunk has whole lines. If several functions share a line, each of them has the text up
+        # to the next one.
+        previous_end = 0
+        next_starts = [*(start for _, _, start, _ in functions), len(code)][1:]
+        for (name, docstring, start, end), next_start in zip(functions, next_starts, strict=True):
+            first_line, last_line = line_of(start), line_of(end - 1)
+            line_end = line_starts[last_line] if last_line < len(line_starts) else len(code)
+            start = max(line_starts[first_line - 1], previous_end)
+            previous_end = min(line_end, next_start)
             covered.update(range(first_line, last_line + 1))
             chunks.append(
                 CodeChunk(
-                    chunk_id=f"{file_id}::{func_name}",
+                    chunk_id=f"{file_id}::{name}",
                     chunk_type="function",
-                    code=full,
-                    name=func_name,
+                    code=code[start:previous_end].rstrip("\r\n"),
+                    name=name,
                     docstring=docstring,
                     start_line=first_line,
                     end_line=last_line,
@@ -441,6 +507,8 @@ class CodeSemanticCompressor:
                     if c == quote:
                         i += 1
                         break
+                    if c == "\n" and quote != "`":
+                        break  # Not a string, such as an apostrophe in the text of JSX
                     i += 1
                 continue
             if ch == "/" and i + 1 < n:
@@ -498,30 +566,28 @@ class CodeSemanticCompressor:
         graph = self.graphs.get(file_id)
         chunks = [self.chunks[cid] for cid in graph.nodes() if cid in self.chunks] if graph else []
         words = sum(len(c.code.split()) for c in chunks if c.chunk_type == "import")
-        last_line = 0
         others = [c for c in chunks if c.chunk_type != "import"]
+        outer: CodeChunk | None = None
         for chunk in sorted(others, key=lambda c: (c.start_line, -c.end_line)):
-            if chunk.end_line > last_line:
-                words += len(chunk.code.split())
-                last_line = chunk.end_line
+            if outer and chunk.end_line <= outer.end_line and chunk.code in outer.code:
+                continue
+            words += len(chunk.code.split())
+            outer = chunk
         return words
 
     def _chunk_by_lines(
-        self, code: str, file_id: str, lines_per_chunk: int = 50
+        self, code: str, file_id: str, lines_per_chunk: int = _BLOCK_LINES
     ) -> list[CodeChunk]:
         """Split code into blocks of lines, for languages without a parser and for invalid code."""
-        lines = code.split("\n")
+        lines = _source_lines(code)
         chunks = []
 
         for i in range(0, len(lines), lines_per_chunk):
-            chunk_lines = lines[i : i + lines_per_chunk]
-            chunk_code = "\n".join(chunk_lines)
-
             chunks.append(
                 CodeChunk(
                     chunk_id=f"{file_id}::block_{i // lines_per_chunk}",
                     chunk_type="block",
-                    code=chunk_code,
+                    code=_lines_text(lines, i + 1, i + lines_per_chunk),
                     name=f"block_{i}",
                     docstring=None,
                     start_line=i + 1,
@@ -616,7 +682,7 @@ class CodeSemanticCompressor:
                 text = f"{chunk.docstring}\n\n{text}"
             chunk_texts.append(text)
 
-        embeddings = self.model.encode(chunk_texts, show_progress_bar=True)
+        embeddings = self.model.encode(chunk_texts, show_progress_bar=False)
 
         logger.info("  Building dependency graph...")
         graph = nx.DiGraph(source_bytes=len(code.encode("utf-8")))

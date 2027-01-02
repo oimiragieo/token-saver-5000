@@ -350,3 +350,23 @@ def test_omitted_edges_are_those_of_the_listed_nodes():
     chunks = {n: SimpleNamespace(text=n, importance=graph.nodes[n]["importance"]) for n in names}
     compressor = SimpleNamespace(graphs={"doc": graph}, chunks=chunks)
     assert "(25 more edges)" in GraphVisualizer(compressor).render_ascii("doc")
+
+
+def test_exports_of_a_document_with_control_characters_and_markup(tmp_path):
+    texts = ["\x1b[31mred\x1b[0m \x0b log", "</script><script>alert(1)</script>"]
+    file_id = "d<img src=x>"
+    chunks = {
+        f"{file_id}_n{i}": SimpleNamespace(text=text, importance=0.5, metadata={})
+        for i, text in enumerate(texts)
+    }
+    graph = nx.Graph()
+    graph.add_nodes_from(chunks)
+    visualizer = GraphVisualizer(SimpleNamespace(graphs={file_id: graph}, chunks=chunks))
+
+    visualizer.export_graphml(file_id, str(tmp_path / "graph.graphml"))
+    exported = nx.read_graphml(tmp_path / "graph.graphml")
+    assert exported.nodes[f"{file_id}_n0"]["text"] == "\ufffd[31mred\ufffd[0m \ufffd log"
+
+    visualizer.visualize_html(file_id, str(tmp_path / "graph.html"))
+    page = (tmp_path / "graph.html").read_text(encoding="utf-8")
+    assert "<script>alert(1)" not in page and "<img src=x>" not in page

@@ -65,3 +65,29 @@ def test_bootstrap_main_applies_the_trace_settings(monkeypatch):
     bootstrap.main(async_main_fn=nothing)
     manager = ObservabilityManager.get_observability()
     assert (manager.environment, manager.sampling_rate) == ("staging", 0.25)
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_exports_the_last_traces_before_a_signal_ends_the_process(monkeypatch):
+    """``os._exit`` skips the handlers that would otherwise export them."""
+    from src.observability import ObservabilityManager
+
+    bootstrap = importlib.import_module("src.semantic_modulator.app.bootstrap")
+    calls: list[str] = []
+
+    class FakeServer:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+    async def stopped(_server):
+        return True
+
+    monkeypatch.setattr(bootstrap, "_run_until_stopped", stopped)
+    monkeypatch.setattr(ObservabilityManager, "shutdown", lambda self: calls.append("shutdown"))
+    monkeypatch.setattr(bootstrap.os, "_exit", lambda code: calls.append(f"exit {code}"))
+
+    await bootstrap.async_main(create_server_fn=FakeServer)
+    assert calls == ["shutdown", "exit 0"]

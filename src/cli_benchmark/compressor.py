@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..token_estimation import TokenEstimator
 from ..token_refiner import TokenRefiner
 
 SKILLS_DIR = (
@@ -68,9 +69,8 @@ def compress_file(file_path: Path, mode: str = "baseline", refine: bool = True) 
     compressed_tokens = data.get("compressed_tokens", 0)
 
     if refine and compressed_text:
-        refined = _refiner.refine(compressed_text, target_ratio=0.7)
-        compressed_text = refined.refined_text
-        compressed_tokens = refined.refined_tokens
+        compressed_text = _refiner.refine(compressed_text, target_ratio=0.7).refined_text
+        compressed_tokens = TokenEstimator().count_tokens(compressed_text)
 
     original_tokens = data.get("original_tokens", 0)
     return CompressResult(

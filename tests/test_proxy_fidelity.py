@@ -3,6 +3,7 @@
 import asyncio
 import json
 import random
+import re
 import sys
 
 import pytest
@@ -11,6 +12,7 @@ from src import proxy_cli
 from src.meta_tokens import MetaTokenCompressor
 from src.proxy.proxy_server import ProxyConfig, ProxyServer
 from src.proxy.response_interceptor import ResponseInterceptor
+from src.token_estimation import TokenEstimator
 
 POLICY = (
     "The operator may rotate the key sooner. It is not allowed that a contractor can read it.\n\n"
@@ -57,7 +59,11 @@ def test_word_removal_keeps_code_and_layout():
     ).count("\n")
 
 
-def test_repeated_phrases_round_trip_for_random_layouts():
+def test_repeated_phrases_round_trip_for_random_layouts(monkeypatch):
+    # Most of these texts save no tokens, so every replacement counts as a saving here.
+    monkeypatch.setattr(
+        TokenEstimator, "count_tokens", lambda _, text: 1 if text.startswith("§1=") else 2
+    )
     rng = random.Random(3)
     words = ["alpha", "beta", "gamma", "§1", "§", "a=b", "|", "---", "", "\t", "x"]
     compressor = MetaTokenCompressor()
@@ -98,11 +104,22 @@ class TestCommandLine:
             (["--verbose", "--", "npx", "-y", "--blocklist"], "npx", ["-y", "--blocklist"]),
             (["python", "--", "-m", "server", "--", "x"], "python", ["-m", "server", "--", "x"]),
             (["gotcontext-mcp"], "gotcontext-mcp", []),
+            (["npm", "exec", "x", "--", "--stdio"], "npm", ["exec", "x", "--", "--stdio"]),
+            (["--verbose", "npx", "x", "--", "--a", "--"], "npx", ["x", "--", "--a", "--"]),
+            (["python", "--verbose", "--", "-m", "x"], "python", ["-m", "x"]),
         ],
     )
     def test_upstream_options_are_passed_on(self, arguments, command, upstream):
         config, _ = proxy_cli.parse_command_line(arguments)
         assert (config.upstream_command, config.upstream_args) == (command, upstream)
+
+    def test_options_before_a_separator_of_the_upstream_command_belong_to_the_proxy(self):
+        """If the blocklist were passed to the upstream server, the proxy would allow every tool."""
+        config, args = proxy_cli.parse_command_line(
+            ["npm", "exec", "x", "--blocklist", "bash", "--", "--verbose"]
+        )
+        assert config.upstream_args == ["exec", "x", "--", "--verbose"]
+        assert (config.blocklist, args.verbose) == (["bash"], False)
 
     def test_proxy_options_still_work_after_the_command(self):
         config, args = proxy_cli.parse_command_line(
@@ -156,6 +173,15 @@ server = FastMCP("upstream")
 def token() -> str:
     return os.environ.get("SERVICE_TOKEN", "missing")
 
+@server.tool(structured_output=False)  # The proxy does not change structured results.
+def report() -> str:
+    line = "The scheduled maintenance window for the primary database cluster starts at"
+    return "\\n".join(f"{line} {hour}:00." for hour in range(400))
+
+@server.tool()
+def stop() -> str:
+    os._exit(3)
+
 @server.tool()
 async def slow() -> str:
     await asyncio.sleep(30)
@@ -165,28 +191,49 @@ server.run()
 """
 
 
-def test_proxy_forwards_environment_and_ends_slow_calls(tmp_path, monkeypatch):
+def _call_through_proxy(tmp_path, *tools):
+    """Call tools of SERVER and return their results and the standard error of the proxy."""
     from mcp import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     script = tmp_path / "upstream.py"
     script.write_text(SERVER, encoding="utf-8")
+    errors = tmp_path / "errors.txt"
 
-    async def run():
+    async def run(errlog):
         parameters = StdioServerParameters(
             command=sys.executable,
             args=["-m", "src.proxy_cli", "--env", "SERVICE_TOKEN", "--timeout", "2"]
             + [sys.executable, "-u", str(script)],
             env={"SERVICE_TOKEN": "forwarded", "GOTCONTEXT_DATA_DIR": str(tmp_path)},
         )
-        async with stdio_client(parameters) as (read, write):
+        async with stdio_client(parameters, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                first = await session.call_tool("token", {})
-                slow = await asyncio.wait_for(session.call_tool("slow", {}), 15)
-                again = await session.call_tool("token", {})
-                return first, slow, again
+                return [await asyncio.wait_for(session.call_tool(t, {}), 15) for t in tools]
 
-    first, slow, again = asyncio.run(asyncio.wait_for(run(), 60))
+    with errors.open("w", encoding="utf-8") as errlog:
+        results = asyncio.run(asyncio.wait_for(run(errlog), 60))
+    return results, errors.read_text(encoding="utf-8")
+
+
+def test_proxy_forwards_environment_and_ends_slow_calls(tmp_path):
+    (first, slow, again), _ = _call_through_proxy(tmp_path, "token", "slow", "token")
     assert first.content[0].text == again.content[0].text == "forwarded"
     assert slow.isError
+
+
+def test_calls_after_the_end_of_the_upstream_server_explain_the_problem(tmp_path):
+    (_, later), _ = _call_through_proxy(tmp_path, "stop", "token")
+    assert later.isError
+    assert "upstream server has stopped" in later.content[0].text
+
+
+def test_summary_covers_only_the_current_session(tmp_path):
+    """The journal also contains earlier sessions, which the summary must not add."""
+    costs = []
+    for _ in range(2):
+        _, errors = _call_through_proxy(tmp_path, "report")
+        costs += re.findall(r"Cost saved: +\$([0-9.]+)", errors)
+    assert len(costs) == 2
+    assert float(costs[0]) == float(costs[1]) > 0

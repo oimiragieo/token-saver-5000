@@ -38,7 +38,7 @@ SemanticCompressor(model_name="BAAI/bge-small-en-v1.5", similarity_threshold=0.7
 | Method | Returns | Description |
 | --- | --- | --- |
 | `ingest_file(text, file_id, metadata=None, *, max_chunk_size=None)` | `SkeletonResponse` | Stores a document in memory. Raises `RuntimeError` inside a running event loop |
-| `await ingest_file_async(text, file_id, metadata=None, chunking_strategy="auto")` | `SkeletonResponse` | The same for asynchronous code |
+| `await ingest_file_async(text, file_id, metadata=None, chunking_strategy="stored", skeleton_ratio="stored")` | `SkeletonResponse` | The same for asynchronous code. `"stored"` keeps the settings of a stored document. A new document uses `"auto"` and the ratio of the compressor |
 | `diff_reingest(file_id, new_text)`, `await diff_reingest_async(...)` | `DiffReingestionResult` | Replaces a document and reuses the embeddings of unchanged nodes |
 | `read_skeleton(file_id, query=None, selection_strategy="auto", skeleton_ratio=None)` | `str` | Skeleton text. `skeleton_ratio` applies to this call only |
 | `read_skeleton_evidence_aware(file_id, query, top_k=5, min_similarity=None)` | `str` | Skeleton that keeps the evidence for the query |
@@ -46,7 +46,7 @@ SemanticCompressor(model_name="BAAI/bge-small-en-v1.5", similarity_threshold=0.7
 | `search_semantic_with_scores(query, file_id=None, top_k=5, file_filter=None)` | `list[tuple[str, float]]` | Node identifiers and scores |
 | `retrieve_evidence(query, file_id=None, top_k=5, min_similarity=None, expansion_factor=2)` | `EvidenceResult` | Results with a statement about the evidence threshold |
 | `modulate_region(node_ids, fidelity_level=FidelityLevel.RAW)` | `str` | Content of the nodes |
-| `set_file_skeleton_ratio(file_id, ratio)` | `None` | Ratio for one document |
+| `set_file_skeleton_ratio(file_id, ratio)` | `None` | Ratio for one document, which is saved with it. `None` selects the ratio of the compressor |
 | `find_duplicates(threshold=0.95, timeout_seconds=30.0)` | `list[dict]` | Similar nodes in different documents |
 | `get_stats(file_id=None)` | `dict` | Statistics |
 

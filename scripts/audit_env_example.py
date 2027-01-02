@@ -16,7 +16,7 @@ SRC = REPO_ROOT / "src"
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 ENV_PATTERN = re.compile(
-    r"os\.(?:getenv|environ\.get)\(\s*['\"]([A-Z][A-Z0-9_]+)['\"]"
+    r"(?:os\.(?:getenv|environ\.get)|env_(?:int|float))\(\s*['\"]([A-Z][A-Z0-9_]+)['\"]"
     r"|os\.environ\[['\"]([A-Z][A-Z0-9_]+)['\"]\]"
 )
 
@@ -36,7 +36,7 @@ def collect_src_env_vars() -> set[str]:
 
 def collect_documented_env_vars() -> set[str]:
     text = ENV_EXAMPLE.read_text(encoding="utf-8", errors="replace")
-    return set(re.findall(r"^([A-Z][A-Z0-9_]*)=", text, re.M))
+    return set(re.findall(r"^#([A-Z][A-Z0-9_]*)=", text, re.M))
 
 
 def main() -> int:

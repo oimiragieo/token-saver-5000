@@ -219,12 +219,34 @@ class TestPreBindingValidator:
         assert any("maxItems" in e for e in res["errors"])
         assert seconds * 1000 < 5.0
 
-    def test_node_budget_exceeded_fails_closed(self) -> None:
+    def test_large_arguments_are_checked_completely(self) -> None:
+        """An embedding or a table is valid, and an error behind many values is still found."""
         schema = {
             "type": "object",
             "properties": {"items": {"type": "array", "items": {"type": "integer"}}},
         }
-        payload = {"items": list(range(1500))}
+        payload: dict = {"items": list(range(1500))}
+        assert validate_tool_arguments("wide_arr", payload, schema)["valid"] is True
+        payload["items"].append("x")
         res = validate_tool_arguments("wide_arr", payload, schema)
-        assert res["valid"] is False
-        assert any("validation node budget exceeded" in e for e in res["errors"])
+        assert res["errors"] == ["wide_arr.items[1500]: expected type 'integer', got str"]
+
+    def test_a_number_without_a_fraction_is_an_integer(self) -> None:
+        """JSON Schema accepts 5.0 as an integer, and some clients send it."""
+        schema = {"type": "object", "properties": {"n": {"type": "integer", "maximum": 9}}}
+        assert validate_tool_arguments("t", {"n": 5.0}, schema)["valid"] is True
+        for value in (5.5, 10.0, float("inf"), float("nan")):
+            assert validate_tool_arguments("t", {"n": value}, schema)["valid"] is False
+
+    def test_properties_that_a_pattern_can_allow_are_forwarded(self) -> None:
+        """The patterns are not evaluated, so the upstream server checks these properties."""
+        schema = {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "patternProperties": {"^x-": {"type": "string"}},
+            "additionalProperties": False,
+        }
+        assert validate_tool_arguments("t", {"id": 1, "x-a": "b"}, schema)["valid"] is True
+        assert validate_tool_arguments("t", {"id": "1", "x-a": "b"}, schema)["valid"] is False
+        for schema["patternProperties"] in ({}, None):
+            assert validate_tool_arguments("t", {"id": 1, "x-a": "b"}, schema)["valid"] is False

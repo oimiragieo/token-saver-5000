@@ -50,6 +50,8 @@ Playbooks of short guidelines that change with reported results.
 | `class` | `ACEContext` |
 | `class` | `ACEGenerator` |
 | `class` | `ACEReflector` |
+| `def` | `_is_same_guideline` |
+| `def` | `add_or_merge_bullet` |
 | `class` | `ACECurator` |
 | `class` | `ACEFramework` |
 
@@ -196,7 +198,6 @@ BM25 keyword scores, and the test for queries that benefit from them.
 
 | Kind | Name |
 |------|------|
-| `def` | `bm25_tokenize` |
 | `def` | `bm25_idf` |
 | `def` | `bm25_term_freq_with_stemming` |
 | `def` | `_query_has_quoted_phrase` |
@@ -261,6 +262,7 @@ Find the cause of a prompt cache miss by comparing the expected prefix with the 
 | `def` | `_normalize_text_content` |
 | `def` | `detect_semantic_equivalence_drift` |
 | `def` | `detect_section_interleaving` |
+| `def` | `_cache_shortfall` |
 | `def` | `diagnose_cache_miss` |
 
 #### `cache_economics.py`
@@ -315,6 +317,27 @@ Remove repetition from command output whose type is unknown.
 | `def` | `_collapse_blank_runs` |
 | `def` | `_drop_timestamp_only_lines` |
 
+#### `cli_output_filters.py`
+
+Filters for the output of test runners, package managers, linters, Git, Docker and ``tree``.
+
+| Kind | Name |
+|------|------|
+| `def` | `filter_test_output` |
+| `def` | `_take_entry` |
+| `def` | `filter_install_output` |
+| `def` | `filter_lint_output` |
+| `def` | `_list_places` |
+| `def` | `_json_lint_issues` |
+| `def` | `filter_git_diff` |
+| `def` | `_describe_file` |
+| `def` | `_diff_name` |
+| `def` | `filter_git_status` |
+| `def` | `filter_docker_tables` |
+| `def` | `is_path_list` |
+| `def` | `filter_tree` |
+| `def` | `filter_progress` |
+
 #### `cli_output_optimizer.py`
 
 Filter the output of command-line programs before it enters the context window.
@@ -324,6 +347,17 @@ Filter the output of command-line programs before it enters the context window.
 | `class` | `FilterResult` |
 | `def` | `_cached_which_rtk` |
 | `class` | `CLIOutputOptimizer` |
+
+#### `cli_problem_lines.py`
+
+Find the lines of command output that report a problem.
+
+| Kind | Name |
+|------|------|
+| `def` | `is_problem` |
+| `def` | `find_problems` |
+| `def` | `missing_problems` |
+| `def` | `shorten` |
 
 #### `client_config.py`
 
@@ -346,8 +380,10 @@ Select the parts of a source file that are worth the most within a token budget.
 | `def` | `_get_estimator` |
 | `def` | `estimate_code_tokens` |
 | `class` | `CodeBlockItem` |
+| `class` | `KnapsackTooLargeError` |
 | `class` | `KnapsackResult` |
 | `def` | `solve_knapsack_exact` |
+| `def` | `_select_by_density` |
 | `def` | `_classify_stmt` |
 | `def` | `_tokenize_terms` |
 | `def` | `_score_block` |
@@ -357,6 +393,8 @@ Select the parts of a source file that are worth the most within a token budget.
 | `def` | `_first_line` |
 | `def` | `_collect_signature` |
 | `def` | `_shares_line_with_signature` |
+| `def` | `_partition_body` |
+| `def` | `_is_docstring` |
 | `def` | `_partition_function` |
 | `def` | `partition_ast_blocks` |
 | `def` | `compress_code_with_knapsack` |
@@ -377,7 +415,10 @@ Semantic compression of source code.
 
 | Kind | Name |
 |------|------|
-| `def` | `_definition_source` |
+| `def` | `_jsdoc_before` |
+| `def` | `_source_lines` |
+| `def` | `_lines_text` |
+| `def` | `_definition_lines` |
 | `def` | `_signature` |
 | `def` | `_remaining_blocks` |
 | `def` | `_with_unique_ids` |
@@ -397,8 +438,13 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 | `def` | `_call_name` |
 | `def` | `_iter_enclosing_nodes` |
 | `def` | `_collect_expr_names` |
+| `def` | `_suppresses_exceptions` |
+| `def` | `_matches_every_value` |
 | `def` | `_find_unreachable_in_stmts` |
+| `def` | `_case_conditions` |
 | `def` | `_summarize_function` |
+| `def` | `_property_method` |
+| `def` | `_nested_statements` |
 | `def` | `_walk_functions` |
 | `def` | `extract_code_flow` |
 | `def` | `_validate_non_negative_int` |
@@ -412,10 +458,12 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 
 #### `compression_advisor.py`
 
-Estimate the compressed size of a document before it is compressed.
+Estimate the size of a skeleton before a document is ingested.
 
 | Kind | Name |
 |------|------|
+| `def` | `estimate_skeleton_tokens` |
+| `def` | `estimate_skeleton` |
 | `class` | `CompressionEstimate` |
 | `class` | `CompressionAdvisor` |
 | `def` | `estimate_compression_size` |
@@ -592,6 +640,10 @@ Find Python files that no other file in a directory imports.
 | `def` | `_extract_imports` |
 | `def` | `_extract_imports_from_text` |
 | `def` | `_module_name_to_possible_files` |
+| `def` | `_find_module` |
+| `def` | `_is_package` |
+| `def` | `_above_package` |
+| `def` | `_import_roots` |
 | `def` | `_is_entry_point` |
 | `def` | `_is_never_dead` |
 | `def` | `detect_dead_files` |
@@ -658,6 +710,15 @@ TF-IDF vectors from scikit-learn as an alternative to neural embeddings.
 |------|------|
 | `class` | `TFIDFEmbeddingManager` |
 | `def` | `get_tfidf_embedding_manager` |
+
+#### `env_settings.py`
+
+Numbers that the server reads from environment variables.
+
+| Kind | Name |
+|------|------|
+| `def` | `env_int` |
+| `def` | `env_float` |
 
 #### `error_helpers.py`
 
@@ -907,7 +968,6 @@ Compile stored memories into Markdown articles and an index.
 
 | Kind | Name |
 |------|------|
-| `def` | `_tokenize` |
 | `def` | `_normalize` |
 | `def` | `_file_name` |
 | `def` | `_utc_now_iso` |
@@ -922,6 +982,8 @@ Checks of stored memories and ACE bullets for quality problems.
 | Kind | Name |
 |------|------|
 | `def` | `_similarity` |
+| `def` | `_letter_groups` |
+| `def` | `_negation_sides` |
 | `def` | `_parse_iso` |
 | `class` | `LintFinding` |
 | `class` | `LintReport` |
@@ -975,12 +1037,14 @@ Add the MCP server to the configuration of a client, remove it or print the conf
 | `def` | `_install_agents_md` |
 | `def` | `_uninstall_agents_md` |
 | `def` | `codex_registration` |
+| `def` | `_vscode_server_config` |
 | `def` | `install_agent_config` |
 | `def` | `uninstall_agent_config` |
 | `def` | `inspect_all_agents` |
 | `def` | `build_arg_parser` |
 | `def` | `_format_all_agents_report` |
 | `def` | `main` |
+| `def` | `_print_config` |
 | `def` | `_run` |
 
 #### `media_metadata.py`
@@ -1002,7 +1066,6 @@ Memories that a client stores, searches and deletes explicitly.
 | `def` | `_utc_now` |
 | `def` | `_scope_request` |
 | `def` | `_scope_matches` |
-| `def` | `_tokenize` |
 | `class` | `MemoryEntry` |
 | `class` | `MemoryAPI` |
 
@@ -1024,6 +1087,7 @@ Reversible shortening of repetitive text, inspired by arXiv 2506.00307.
 |------|------|
 | `class` | `MetaTokenEntry` |
 | `class` | `MetaTokenResult` |
+| `def` | `_saved_words` |
 | `class` | `MetaTokenCompressor` |
 
 #### `metrics.py`
@@ -1131,6 +1195,7 @@ Glob patterns for files in a directory tree.
 | `def` | `matches` |
 | `def` | `_skip_wildcards` |
 | `def` | `find_files` |
+| `def` | `find_source_files` |
 
 #### `path_validator.py`
 
@@ -1149,6 +1214,7 @@ Storage of documents, AFM conversations and file sync metadata.
 
 | Kind | Name |
 |------|------|
+| `class` | `NameInUseError` |
 | `class` | `PersistenceManager` |
 
 #### `persistence_afm.py`
@@ -1158,6 +1224,15 @@ Store AFM conversations as JSON files.
 | Kind | Name |
 |------|------|
 | `class` | `AFMHistoryFiles` |
+
+#### `persistence_chroma.py`
+
+Store documents in ChromaDB.
+
+| Kind | Name |
+|------|------|
+| `def` | `_node_metadata` |
+| `class` | `ChromaDocuments` |
 
 #### `persistence_files.py`
 
@@ -1208,6 +1283,7 @@ Comparison of rendered prompts with the cache use that a provider reports.
 | `def` | `_first_difference_index` |
 | `def` | `_extract_cached_tokens` |
 | `class` | `PromptCacheExpectation` |
+| `def` | `_is_same_template` |
 | `class` | `PromptCacheMiddleware` |
 
 #### `prompt_cache_stability_guard.py`
@@ -1228,6 +1304,8 @@ Registry of prompt templates with versions and deployment labels.
 |------|------|
 | `def` | `_utc_now` |
 | `def` | `_normalize_variables` |
+| `def` | `_has_wide_format` |
+| `def` | `_fill_placeholders` |
 | `def` | `_stable_prefix_text` |
 | `def` | `_stable_prefix_hash` |
 | `def` | `_initial_stable_prefix_analysis` |
@@ -1310,7 +1388,6 @@ Limit the rate of tool calls with token buckets.
 | Kind | Name |
 |------|------|
 | `class` | `RateLimiter` |
-| `def` | `_configured_rate` |
 | `def` | `build_rate_limiters` |
 | `def` | `get_rate_limiter` |
 | `def` | `configure_rate_limiter` |
@@ -1376,7 +1453,9 @@ Checks of identifiers that callers supply.
 |------|------|
 | `def` | `validate_scope_value` |
 | `def` | `reserved_prefix_error` |
+| `def` | `new_document_id_error` |
 | `def` | `validate_safe_storage_id` |
+| `def` | `file_id_for_path` |
 
 #### `savings_dashboard.py`
 
@@ -1465,6 +1544,7 @@ Semantic compressor for text: setup, chunking, summaries and the PageRank cache.
 
 | Kind | Name |
 |------|------|
+| `def` | `_without_outer_space` |
 | `class` | `SemanticCompressor` |
 
 #### `semantic_compressor_ingest.py`
@@ -1521,6 +1601,7 @@ Event journal of a session, from which its state is restored after a conversatio
 | `def` | `default_journal_dir` |
 | `class` | `JournalEvent` |
 | `class` | `SessionSummary` |
+| `def` | `_journal_file_name` |
 | `class` | `SessionJournal` |
 
 #### `setup_cli.py`
@@ -1554,6 +1635,7 @@ Outline of a source file with its imports, classes and function signatures.
 |------|------|
 | `class` | `StructuralSummary` |
 | `def` | `generate_structural_summary` |
+| `def` | `_count_lines` |
 | `def` | `_detect_language` |
 | `def` | `_summarize_python` |
 | `def` | `_summarize_class` |
@@ -1583,7 +1665,9 @@ Detects JSON, JSON Lines and CSV and splits them into records.
 | `def` | `split_json_records` |
 | `def` | `split_jsonl_records` |
 | `def` | `split_csv_records` |
-| `def` | `group_records_by_size` |
+| `def` | `last_line_break` |
+| `def` | `cut_before_records` |
+| `def` | `group_parts_by_size` |
 
 #### `structured_logging.py`
 
@@ -1595,6 +1679,7 @@ Structured logs as JSON or as text for people.
 | `class` | `JSONFormatter` |
 | `class` | `HumanFormatter` |
 | `class` | `StructuredLogger` |
+| `def` | `configure_process_logs` |
 | `def` | `configure_structlog` |
 | `def` | `get_logger` |
 
@@ -1630,6 +1715,7 @@ History of the facts in documents, with the time at which each version became va
 | Kind | Name |
 |------|------|
 | `def` | `coerce_timestamp` |
+| `def` | `_parse_time` |
 | `def` | `format_timestamp` |
 | `class` | `TemporalFactVersion` |
 | `class` | `TemporalEvent` |
@@ -1656,6 +1742,25 @@ Optional use of the tensor-grep command line tool (``tg``) for code search.
 | `def` | `ast_search` |
 | `def` | `get_context_render` |
 | `def` | `scan_ruleset` |
+
+#### `text_chunking.py`
+
+Split a text at its headings, paragraphs and sentences.
+
+| Kind | Name |
+|------|------|
+| `def` | `split_after` |
+| `def` | `split_paragraphs` |
+| `def` | `split_at_headings` |
+
+#### `text_files.py`
+
+Read text files in the Unicode encodings that editors and shells write.
+
+| Kind | Name |
+|------|------|
+| `def` | `read_text_file` |
+| `def` | `without_byte_order_mark` |
 
 #### `token_estimation.py`
 
@@ -1755,9 +1860,12 @@ Downloads the document that the file_url argument of ingest_context names.
 | `def` | `_check_resolved_ips` |
 | `def` | `_resolve_and_check_host` |
 | `def` | `_check_dns_rebinding` |
+| `def` | `_connection_order` |
 | `def` | `_pin_request` |
 | `async def` | `_run_dns` |
 | `async def` | `_stream_response_body` |
+| `def` | `_declared_encoding` |
+| `async def` | `_download` |
 | `async def` | `fetch_url` |
 | `async def` | `_fetch_url` |
 
@@ -1768,6 +1876,9 @@ Checks of tool arguments that run before the handlers.
 | Kind | Name |
 |------|------|
 | `def` | `_register` |
+| `def` | `clean_arguments` |
+| `def` | `_clean_value` |
+| `def` | `_valid_text` |
 | `def` | `validate_tool_input` |
 | `def` | `_validate_search` |
 | `def` | `_validate_ingest` |
@@ -1784,6 +1895,14 @@ Version history of ingested documents.
 |------|------|
 | `class` | `DocumentVersion` |
 | `class` | `VersionManager` |
+
+#### `word_split.py`
+
+Division of text into words, for every script.
+
+| Kind | Name |
+|------|------|
+| `def` | `split_words` |
 
 ---
 

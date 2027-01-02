@@ -1,5 +1,7 @@
 """Prompt templates: versions, deployment labels, comparison and rendering."""
 
+import pytest
+
 from src.prompt_registry import PromptRegistry
 
 
@@ -196,6 +198,67 @@ def test_render_prompt_template_rejects_missing_variables():
         raise AssertionError("Expected ValueError for missing variable")
     except ValueError as exc:
         assert "context" in str(exc)
+
+
+@pytest.mark.parametrize(
+    "template, expected",
+    [
+        (
+            'Answer {question} as {"answer": "...", "sources": [{"id": 1}], "meta": {}}',
+            'Answer {Why?} as {"answer": "...", "sources": [{"id": 1}], "meta": {}}',
+        ),
+        ('{"question": {"text": "{question}"}}', '{"question": {"text": "{Why?}"}}'),
+        ("if (x) { return; } // {question}", "if (x) { return; } // {Why?}"),
+        ('{"a": 1} {{question}} {question}', '{"a": 1} {question} {Why?}'),
+        ("{{port: 8080}} {port: 8080} {question}", "{{port: 8080}} {port: 8080} {Why?}"),
+        ("{{port: 8080}} {question}", "{port: 8080} {Why?}"),
+        # Templates with double braces give the same text as before.
+        ('{{"answer": "..."}} {question:>7}', '{"answer": "..."}  {Why?}'),
+    ],
+)
+def test_render_keeps_braces_that_are_no_placeholder(template, expected):
+    registry = PromptRegistry(seed_defaults=False)
+    registry.create_template(
+        name="json_answer",
+        description="Answer as JSON",
+        system_prompt="You answer questions.",
+        user_prompt_template=template,
+        variables=["question"],
+    )
+
+    rendered = registry.render_prompt("json_answer", variables={"question": "{Why?}"})
+
+    assert rendered["sections"][-1] == {"name": "user_query", "content": expected}
+
+
+@pytest.mark.parametrize(
+    "template", ["{question:>100000000}", "{question:>{width}}", "{question!r:.5000}"]
+)
+def test_render_refuses_a_format_that_creates_a_very_long_text(template):
+    registry = PromptRegistry(seed_defaults=False)
+    registry.create_template(
+        name="wide",
+        description="Template with a wide placeholder",
+        system_prompt="You answer questions.",
+        user_prompt_template=template,
+        variables=["question"],
+    )
+    with pytest.raises(ValueError, match="number above 999"):
+        registry.render_prompt("wide", variables={"question": "Why?", "width": 100_000_000})
+
+
+@pytest.mark.parametrize("template", ["{question} {tone} {style}", '{"a": 1} {tone} {style}'])
+def test_render_names_the_placeholders_without_a_value(template):
+    registry = PromptRegistry(seed_defaults=False)
+    registry.create_template(
+        name="undeclared",
+        description="Template with placeholders that are not declared",
+        system_prompt="You answer questions.",
+        user_prompt_template=template,
+        variables=["question"],
+    )
+    with pytest.raises(ValueError, match="without a value: style, tone"):
+        registry.render_prompt("undeclared", variables={"question": "Why?"})
 
 
 def test_deploy_version_reports_prefix_change_when_repointing_label():

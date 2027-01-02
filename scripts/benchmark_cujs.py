@@ -274,7 +274,7 @@ def run_cuj_3_cli_output_filtering(verbose: bool = False) -> CUJResult:
             if verbose:
                 print(
                     f"  [{label}] {fr.original_lines} lines -> {fr.filtered_lines} lines "
-                    f"({fr.compression_pct:.1f}% line compression, {dur:.0f}ms)"
+                    f"({fr.compression_pct:.1f}% fewer characters, {dur:.0f}ms)"
                 )
 
         result.total_input_tokens = total_in

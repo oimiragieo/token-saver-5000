@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .text_files import read_text_file
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:
@@ -225,7 +227,7 @@ class FilterRuleEngine:
             return FilterRuleSet(source_file=path)
 
         try:
-            data = tomllib.loads(file_path.read_text(encoding="utf-8"))
+            data = tomllib.loads(read_text_file(file_path, errors="strict"))
         except (OSError, ValueError) as exc:
             logger.warning("Filter rules in %s are not used: %s", path, exc)
             return FilterRuleSet(source_file=path)

@@ -61,7 +61,7 @@ To use another Sentence Transformers model, set `DEFAULT_TEXT_MODEL`. When a sto
 
 ### Storage backend
 
-Documents are stored as JSON files. When the `chromadb` package is installed, the server stores their text and embeddings in ChromaDB. Do not change the backend of an existing data directory, because documents are not converted. To change it, use an empty directory and ingest the documents again.
+Documents are stored as JSON files. When the `chromadb` package is installed, the server stores their text and embeddings in ChromaDB. Existing JSON documents stay available and move to ChromaDB when they are saved again. Documents in ChromaDB are not available while the package is not installed. Back up the data directory before you change the backend.
 
 ## Limits
 
@@ -82,6 +82,8 @@ Documents are stored as JSON files. When the `chromadb` package is installed, th
 | Prompt templates | 500 | `MAX_PROMPT_TEMPLATES` |
 | Connector feeds | 200 | `MAX_CONNECTOR_FEEDS` |
 | Handoff bundles | 500 | `MAX_HANDOFF_BUNDLES` |
+| Timeline events | 50,000 | `MAX_TIMELINE_EVENTS` |
+| Versions of each passage in the history of a document | 20 | `MAX_FACT_VERSIONS` |
 | Multimodal documents | 200 | `MAX_MULTIMODAL_DOCUMENTS` |
 
 When saved originals, memories, prompt templates, connector feeds, handoff bundles or multimodal documents reach their limit, the server removes the oldest ones. For playbooks, it removes the one that was not used for the longest time.
@@ -133,7 +135,7 @@ Keep this port on a private network. Only `/metrics` can be protected with a tok
 
 ### Logs
 
-Logs are JSON objects on standard error. Known credential formats are removed, but logs can contain document identifiers and file paths.
+Logs are JSON objects on standard error, including the warnings of libraries and the requests to the MCP endpoint. Known credential formats are removed, but logs can contain document identifiers and file paths. An error that stops the start of the server is written as a Python traceback.
 
 ### Traces
 

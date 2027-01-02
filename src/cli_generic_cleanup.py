@@ -25,11 +25,7 @@ _STACK_FRAME_KEEP_BOTTOM = 2
 
 
 def _char_savings_pct(before: str, after: str) -> float:
-    """Return the percentage of characters saved.
-
-    ``FilterResult.compression_pct`` counts lines. It can be high although hardly any
-    characters were removed.
-    """
+    """Return the percentage of characters saved."""
     return (1.0 - len(after) / len(before)) * 100.0 if before else 0.0
 
 

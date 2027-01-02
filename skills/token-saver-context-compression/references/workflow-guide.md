@@ -8,7 +8,7 @@ Use this guide to choose a script and a compression mode. Run the commands from 
 | --- | --- | --- |
 | Measure the token counts before and after compression | `profile_tokens.py` | |
 | Compress a text | `compress_context.py` | Supports all modes |
-| Check whether a text contains evidence for a question | `validate_evidence.py` | Returns exit code 1 when the evidence is not sufficient |
+| Check whether a text contains evidence for a question | `validate_evidence.py` | Returns exit code 1 when the evidence is not sufficient, and 2 for invalid input |
 | Measure, compress and check in one step | `run_skill_workflow.py` | Returns exit code 1 for insufficient evidence only with `--fail-on-insufficient-evidence` |
 | Compare the output formats | `benchmark_toon_vs_json.py` | |
 

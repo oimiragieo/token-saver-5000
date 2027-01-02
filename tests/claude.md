@@ -174,6 +174,7 @@ Unit tests for the ACE framework.
 | `def` | `test_reflector_creation` |
 | `def` | `test_reflector_success_insights` |
 | `def` | `test_reflector_failure_insights` |
+| `def` | `test_reflector_names_the_step_that_has_no_confidence` |
 | `def` | `test_curator_creation` |
 | `def` | `test_curator_integrate_new_insight` |
 | `def` | `test_curator_skips_insight_missing_bullet_type` |
@@ -181,6 +182,10 @@ Unit tests for the ACE framework.
 | `def` | `test_curator_integrates_valid_insight_despite_malformed_sibling` |
 | `def` | `test_curator_update_similar_insight` |
 | `def` | `test_curator_deduplication` |
+| `def` | `_insight` |
+| `def` | `test_contradicting_bullets_are_no_duplicates` |
+| `def` | `test_an_insight_replaces_its_duplicate_and_not_the_opposite_bullet` |
+| `def` | `test_outcomes_with_different_numbers_are_merged` |
 | `def` | `test_curator_pruning` |
 | `def` | `test_curator_max_bullets_limit` |
 | `def` | `test_framework_creation` |
@@ -191,6 +196,7 @@ Unit tests for the ACE framework.
 | `def` | `test_framework_iterative_improvement` |
 | `def` | `test_full_ace_workflow` |
 | `def` | `test_deduplication_prevents_bloat` |
+| `def` | `test_guidelines_in_other_languages_are_not_merged_if_they_can_contradict` |
 
 #### `test_ace_handlers.py`
 
@@ -240,6 +246,12 @@ Documents and versions survive a restart, and the handlers report a failed save.
 | `async def` | `test_truthful_handler_persistence_reporting_on_failure` |
 | `def` | `test_empty_persistence_restore_with_real_structured_logger_emits_zero_errors` |
 | `async def` | `test_delete_storage_error_allows_immediate_retry` |
+| `def` | `_restart` |
+| `async def` | `_skeleton` |
+| `async def` | `_update` |
+| `async def` | `test_strategy_and_ratio_survive_restarts_and_updates` |
+| `async def` | `test_a_failed_ingestion_does_not_change_the_document` |
+| `async def` | `test_statistics_are_the_same_after_a_restart` |
 
 #### `test_adaptive_compression.py`
 
@@ -265,6 +277,7 @@ Tests for the adaptive skeleton ratio and for cost savings by model price.
 | `def` | `test_context_window_adapter_and_multilevel_encoder` |
 | `def` | `_encoder` |
 | `def` | `test_each_node_is_labelled_with_its_own_level` |
+| `def` | `test_the_result_uses_the_budget_and_stays_within_it` |
 | `def` | `test_a_short_document_shows_its_most_important_node` |
 | `def` | `_make_semantic_node` |
 | `class` | `TestAdaptiveRateAllocator` |
@@ -285,6 +298,8 @@ Tests for adaptive focus memory (AFM).
 | `class` | `TestScoring` |
 | `def` | `test_half_life_changes_the_score_of_old_messages` |
 | `def` | `test_hashing_embedder_gives_the_same_vectors_in_every_process` |
+| `def` | `test_a_short_message_is_never_replaced_by_a_longer_summary` |
+| `def` | `test_the_embeddings_of_all_messages_are_calculated_in_one_call` |
 
 #### `test_afm_components.py`
 
@@ -494,6 +509,7 @@ Contract of the functions that build the server.
 | `async def` | `test_bootstrap_async_main_uses_lifespan_and_run` |
 | `def` | `test_bootstrap_main_delegates_to_run_function` |
 | `def` | `test_bootstrap_main_applies_the_trace_settings` |
+| `async def` | `test_bootstrap_exports_the_last_traces_before_a_signal_ends_the_process` |
 
 #### `test_bounded_evidence_and_replay_stores.py`
 
@@ -572,6 +588,7 @@ Tests for the ROI calculator, the budget monitor and the team export.
 | Kind | Name |
 |------|------|
 | `async def` | `test_calculate_roi_defaults` |
+| `async def` | `test_calculate_roi_says_when_the_price_of_a_model_is_unknown` |
 | `async def` | `test_calculate_roi_custom_params` |
 | `async def` | `test_calculate_roi_reports_when_savings_cover_the_price` |
 | `async def` | `test_calculate_roi_rejects_values_out_of_range` |
@@ -594,6 +611,7 @@ Tests for the ROI calculator, the budget monitor and the team export.
 | `async def` | `test_budget_handler_defaults_reconfiguration_and_scopes` |
 | `async def` | `test_budget_reports_the_tokens_of_each_tool_in_the_session` |
 | `def` | `test_reset_clears_the_tokens_of_each_tool` |
+| `def` | `test_the_projection_includes_nights_and_is_never_below_the_recorded_usage` |
 
 #### `test_bundle_golden_outputs.py`
 
@@ -636,6 +654,7 @@ Tests for the order of prompt sections and for advice that considers the cost of
 | `def` | `test_advise_with_cache_economics_caps_ratio_to_preserve_tier` |
 | `def` | `test_advise_with_cache_economics_abstains_above_crossover_hit_rate` |
 | `def` | `test_advise_with_cache_economics_uses_capc_net_savings_formula` |
+| `def` | `test_a_document_below_the_cache_minimum_has_savings_without_a_cache` |
 | `def` | `test_cache_align_sections_detects_volatile_prefix_leak_and_suppresses_breakpoints` |
 
 #### `test_cache_compatibility.py`
@@ -662,7 +681,10 @@ Tests for the order of prompt sections and for advice that considers the cost of
 | `def` | `test_diagnose_cache_miss_detects_section_interleaving_before_uuid_injection` |
 | `def` | `test_diagnose_cache_miss_detects_whitespace_only_semantic_drift` |
 | `def` | `test_diagnose_cache_miss_detects_json_serialization_semantic_drift` |
+| `def` | `_diagnose_reuse` |
 | `def` | `test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance` |
+| `def` | `test_a_completely_cached_prefix_is_no_partial_reuse` |
+| `def` | `test_a_cache_miss_costs_the_tokens_of_the_prefix` |
 | `async def` | `test_diagnose_cache_miss_handler_returns_actionable_diagnostic` |
 | `async def` | `test_route_tool_call_dispatches_diagnose_cache_miss` |
 
@@ -782,6 +804,8 @@ CacheRouter: selection of tools in four stages, state and a stable prefix.
 | `def` | `test_summarize_gemini_cache_miss_emits_warning_when_hit_expected` |
 | `def` | `test_summarize_gemini_usage_metadata_snake_case_payload` |
 | `def` | `test_summarize_gemini_cli_stats_payload_with_camel_case_totals` |
+| `def` | `test_anthropic_input_tokens_do_not_include_cached_tokens` |
+| `def` | `test_gemini_response_without_a_cached_token_count_is_a_miss` |
 | `def` | `test_summarize_missing_provider_field_raises_clear_error` |
 | `def` | `test_normalize_cache_telemetry_flattens_validation_and_session_state` |
 | `async def` | `test_capture_cache_telemetry_handler_normalizes_result` |
@@ -909,6 +933,37 @@ Tests for the cli_benchmark package. They make no API calls.
 | `class` | `TestAggregateRepeats` |
 | `class` | `TestProjectScaffold` |
 | `class` | `TestRunBenchmarkDryRun` |
+| `def` | `test_compressed_size_is_counted_in_tokens_like_the_original` |
+| `def` | `test_other_spellings_of_a_model_have_its_prices` |
+| `def` | `test_models_with_a_provider_profile_have_their_own_prices` |
+
+#### `test_cli_output_filters.py`
+
+The output filters keep every problem that a command reports.
+
+| Kind | Name |
+|------|------|
+| `def` | `_filter` |
+| `def` | `test_pytest_failures_and_errors_are_named` |
+| `def` | `test_pytest_failures_without_a_summary_are_named` |
+| `def` | `test_every_failure_of_a_long_run_is_listed` |
+| `def` | `test_problems_outside_the_test_details_are_kept` |
+| `def` | `test_installation_problems_are_kept` |
+| `def` | `test_other_output_is_not_an_installation` |
+| `def` | `test_git_status_shows_conflicts_and_untracked_files` |
+| `def` | `test_git_diff_counts_every_change` |
+| `def` | `test_lint_output_keeps_all_rules_locations_and_other_lines` |
+| `def` | `test_lint_output_shows_each_message_of_a_rule` |
+| `def` | `test_text_with_slashes_is_not_a_tree` |
+| `def` | `test_tree_keeps_the_directories` |
+| `def` | `test_docker_output_keeps_the_status_and_following_logs` |
+| `def` | `test_progress_keeps_errors_and_separates_overwritten_lines` |
+| `def` | `test_json_shows_the_content_of_errors` |
+| `def` | `test_terminal_codes_are_removed` |
+| `def` | `test_problem_lines` |
+| `def` | `test_long_lines_are_processed_quickly` |
+| `def` | `test_passed_tests_without_a_summary_are_counted` |
+| `def` | `test_a_failure_with_details_is_listed_once` |
 
 #### `test_cli_output_optimizer.py`
 
@@ -975,6 +1030,31 @@ Tests for the selection of code blocks with a token budget (0/1 knapsack).
 | `def` | `test_code_compressor_wires_optional_budget_tokens` |
 | `def` | `test_solve_knapsack_exact_unit_blocks_budget_5` |
 | `async def` | `test_mcp_compress_codebase_rejects_invalid_max_files` |
+| `async def` | `_compress_codebase` |
+| `async def` | `test_mcp_compress_codebase_handles_a_file_that_is_too_large_for_the_exact_solver` |
+| `async def` | `test_mcp_compress_codebase_uses_the_query_without_tensor_grep` |
+| `async def` | `test_mcp_compress_codebase_does_not_search_files_outside_the_allowed_directory` |
+| `def` | `test_blocks_contain_every_line_of_the_code_once` |
+
+#### `test_code_chunks_keep_all_text.py`
+
+The chunks of a source file contain every character that is not white space.
+
+| Kind | Name |
+|------|------|
+| `def` | `split` |
+| `def` | `_characters` |
+| `def` | `test_no_text_is_lost` |
+| `def` | `test_functions_in_the_same_line_do_not_share_text` |
+| `def` | `test_typed_functions_are_chunks_of_their_own` |
+| `def` | `test_lines_are_counted_like_an_editor_counts_them` |
+| `def` | `test_the_signature_shows_only_the_declaration` |
+| `def` | `test_a_long_class_is_split_into_blocks` |
+| `def` | `test_imports_are_recognized` |
+| `def` | `test_other_statements_are_not_imports` |
+| `def` | `test_an_apostrophe_in_jsx_does_not_hide_the_end_of_a_function` |
+| `def` | `test_a_function_starts_in_its_own_line` |
+| `def` | `test_incomplete_code_is_split_in_a_short_time` |
 
 #### `test_code_compression_adapter.py`
 
@@ -1064,6 +1144,14 @@ Tests for the control-flow and data-flow summary of a function and the check of 
 | `def` | `test_branch_swap_and_dfg_expression_swap_detected_within_latency_budget` |
 | `def` | `test_verify_code_flow_delta_strict_expected_changes_validation` |
 | `def` | `test_multiline_unreachable_edit_and_unknown_constraint_key` |
+| `def` | `test_functions_with_the_same_name_are_compared_separately` |
+| `def` | `test_functions_inside_compound_statements_are_compared` |
+| `def` | `test_code_after_a_block_that_suppresses_exceptions_can_run` |
+| `def` | `test_unreachable_code_is_found_in_every_exception_handler` |
+| `def` | `test_code_that_is_nested_too_deeply_gives_no_server_error` |
+| `def` | `test_cases_of_a_match_statement_are_branches` |
+| `def` | `test_unreachable_code_in_and_after_a_match_statement` |
+| `def` | `test_code_with_very_long_expressions_gives_a_clear_error` |
 
 #### `test_code_graph_memory_bound.py`
 
@@ -1118,12 +1206,21 @@ Tests for the gc_compress_manifest handler.
 
 #### `test_compression_advisor_honesty.py`
 
-The estimated ratio follows the number of nodes that the engine keeps.
+The estimated size of a skeleton is close to the size of the skeleton that the engine creates.
 
 | Kind | Name |
 |------|------|
 | `def` | `_prose` |
-| `class` | `TestEstimateMirrorsAdaptiveCurve` |
+| `def` | `_markdown` |
+| `def` | `_code` |
+| `class` | `_UnrelatedTexts` |
+| `def` | `engine` |
+| `def` | `test_the_estimate_is_close_to_the_skeleton_of_the_engine` |
+| `def` | `test_all_tools_use_the_same_estimate` |
+| `def` | `test_a_text_with_many_short_sections_is_better_read_directly` |
+| `def` | `test_a_tiny_text_is_better_sent_unchanged` |
+| `def` | `test_longer_documents_have_a_higher_estimate` |
+| `def` | `test_a_skeleton_has_at_least_one_anchor_and_at_most_all_nodes` |
 
 #### `test_compression_correctness.py`
 
@@ -1197,6 +1294,7 @@ Tests for the MCP handlers of the compression tools.
 | `async def` | `test_search_code_rejects_out_of_tree_directory` |
 | `async def` | `test_compress_codebase_requires_a_path_validator` |
 | `async def` | `test_search_code_requires_a_path_validator` |
+| `async def` | `test_search_code_separates_failures_from_searches_without_matches` |
 | `async def` | `test_a_present_validator_still_admits_an_in_tree_directory` |
 
 #### `test_compression_pipeline.py`
@@ -1296,7 +1394,8 @@ The example settings must describe what the server does without them.
 | Kind | Name |
 |------|------|
 | `def` | `test_every_example_setting_is_read` |
-| `def` | `test_example_values_do_not_change_the_constants` |
+| `def` | `test_an_unchanged_copy_sets_nothing` |
+| `def` | `test_example_values_and_empty_values_are_the_defaults` |
 
 #### `test_connector_handlers.py`
 
@@ -1572,6 +1671,11 @@ Forms of imports that the dead code detector must resolve.
 | `def` | `test_code_that_cannot_be_parsed_still_marks_its_imports` |
 | `def` | `test_entry_points_match_the_complete_file_name` |
 | `def` | `test_names_that_only_contain_a_test_pattern_are_examined` |
+| `def` | `test_absolute_imports_are_resolved_from_the_directory_above_the_package` |
+| `def` | `test_imports_from_another_directory_find_a_package_in_src` |
+| `def` | `test_a_script_can_import_the_files_next_to_it` |
+| `def` | `test_packages_with_the_same_name_are_kept_apart` |
+| `def` | `test_a_module_in_a_package_is_not_used_by_an_import_of_the_standard_library` |
 
 #### `test_declared_dependencies.py`
 
@@ -1843,6 +1947,16 @@ Tests for the key entities and the summary line of a node.
 | `class` | `TestEntityMarkdownLinkStrip` |
 | `class` | `TestSummaryMarkdownStrip` |
 
+#### `test_env_settings.py`
+
+Numbers from environment variables.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_a_missing_or_empty_variable_has_the_default` |
+| `def` | `test_values_are_converted` |
+| `def` | `test_an_error_names_the_variable` |
+
 #### `test_error_helpers.py`
 
 (No module docstring.)
@@ -1871,7 +1985,7 @@ The estimated compression ratio is positive for every skeleton ratio.
 | Kind | Name |
 |------|------|
 | `def` | `test_estimate_ratio_stays_positive_for_high_skeleton_ratio` |
-| `def` | `test_estimate_designed_band_boost_preserved` |
+| `def` | `test_a_lower_skeleton_ratio_gives_a_higher_estimate` |
 | `def` | `test_medium_doc_never_predicts_expansion` |
 
 #### `test_evidence_bundle.py`
@@ -1973,6 +2087,7 @@ Graph exports may only create new files inside the export directory (CWE-22, CWE
 | `async def` | `test_exports_require_the_matching_extension` |
 | `async def` | `test_failed_export_leaves_nothing_behind` |
 | `def` | `test_default_export_directory_sits_with_the_engine_data` |
+| `def` | `test_the_export_directory_can_start_with_the_home_directory` |
 
 #### `test_extractive_anchor.py`
 
@@ -2028,6 +2143,8 @@ Recommendations of a fidelity level for a token budget.
 |------|------|
 | `def` | `test_lowest_level_is_recommended_if_no_level_fits` |
 | `def` | `test_recommendation_stays_within_a_budget_that_some_level_fits` |
+| `def` | `test_tasks_that_need_the_original_text_get_it_for_every_model` |
+| `def` | `test_a_small_budget_gives_a_warning_if_the_task_needs_the_original_text` |
 
 #### `test_file_id_prefix_isolation.py`
 
@@ -2089,6 +2206,7 @@ Tests for the MCP handlers of file synchronization.
 | `class` | `TestHandleRefreshDocument` |
 | `class` | `TestHandleGetVersionHistory` |
 | `class` | `TestFileSyncHandlersIntegration` |
+| `async def` | `test_rereading_a_file_is_tracked_for_each_account` |
 
 #### `test_file_sync_manager.py`
 
@@ -2315,7 +2433,7 @@ Markdown documents with headings are split into one chunk per section.
 | `def` | `compressor` |
 | `def` | `test_header_section_surfaces_at_top_with_matching_query` |
 | `def` | `test_structured_gate_triggers_on_headings_without_list_items` |
-| `def` | `test_oversized_section_retains_heading_prefix` |
+| `def` | `test_later_parts_of_a_long_section_are_found_by_its_heading` |
 | `def` | `test_list_structured_doc_still_splits` |
 | `def` | `test_heading_metadata_stored_on_nodes` |
 
@@ -2361,6 +2479,8 @@ Markdown documents with headings are split into one chunk per section.
 | `async def` | `test_high_value_tools_have_help_entries` |
 | `async def` | `test_tool_list_response_mentions_real_workflow_tools` |
 | `async def` | `test_check_environment_names_the_configured_models` |
+| `def` | `test_every_example_matches_the_schema_of_its_tool` |
+| `async def` | `test_an_example_without_a_stored_document_succeeds` |
 
 #### `test_history_compaction.py`
 
@@ -2432,6 +2552,10 @@ Ingest keeps every word of a document and nothing of its previous version.
 | `def` | `test_near_duplicates_do_not_crowd_distinct_passages_out_of_the_skeleton` |
 | `def` | `test_pick_diverse_leaves_near_duplicates_until_last` |
 | `def` | `test_oversized_section_keeps_the_text_right_after_its_heading` |
+| `def` | `_assert_exact_slices` |
+| `async def` | `test_nodes_are_exact_slices_of_the_source` |
+| `def` | `test_records_are_exact_slices_of_the_source` |
+| `async def` | `test_every_type_of_line_ending_separates_paragraphs` |
 | `def` | `_reingest_sync` |
 | `def` | `_reingest_diff` |
 | `def` | `test_reingest_leaves_nothing_of_the_old_version` |
@@ -2461,6 +2585,31 @@ The ingest_context response contains the estimate of the compression advisor.
 | `async def` | `test_ingest_small_doc_returns_note` |
 | `def` | `test_hidden_boilerplate_hoisted_to_header_once` |
 
+#### `test_ingestion_paths.py`
+
+Every way to ingest a document keeps its facts, its file name and its link to the source.
+
+| Kind | Name |
+|------|------|
+| `async def` | `call` |
+| `def` | `context` |
+| `def` | `active_text` |
+| `async def` | `test_directory_and_batch_ingestion_record_facts` |
+| `async def` | `test_an_update_replaces_the_facts` |
+| `async def` | `test_files_with_unusual_names_are_ingested` |
+| `def` | `test_the_id_of_a_path_is_valid_and_unique` |
+| `async def` | `test_an_invalid_feed_name_is_rejected` |
+| `async def` | `test_a_change_during_the_ingestion_is_reported` |
+| `async def` | `test_windows_line_endings_are_not_a_change` |
+| `async def` | `test_a_document_without_an_access_can_be_stale` |
+| `async def` | `test_a_search_survives_the_replacement_of_a_document` |
+| `async def` | `test_the_timeline_lists_an_access_once` |
+| `async def` | `test_a_result_does_not_repeat_the_skeleton` |
+| `async def` | `test_levels_and_rewrite_prompts_follow_the_order_of_the_text` |
+| `async def` | `test_a_rewrite_prompt_needs_an_existing_document` |
+| `async def` | `test_versions_are_numbered_and_measured` |
+| `async def` | `test_a_feed_continues_after_a_document_that_fails` |
+
 #### `test_installer_files.py`
 
 The installer writes files that clients read and leaves everything else as it was.
@@ -2488,6 +2637,11 @@ The installer writes files that clients read and leaves everything else as it wa
 | `def` | `test_python_3_10_gets_no_option_that_it_does_not_know` |
 | `def` | `test_agent_option_uses_the_given_file` |
 | `def` | `test_agent_option_refuses_a_server_key` |
+| `def` | `test_settings_of_the_user_survive_a_second_installation` |
+| `def` | `test_uninstall_removes_the_entry_from_a_linked_file` |
+| `def` | `_printed_config` |
+| `def` | `test_printed_configuration_is_the_one_that_would_be_written` |
+| `def` | `test_printed_configuration_for_codex_is_its_toml_entry` |
 
 #### `test_integration_workflows.py`
 
@@ -2567,6 +2721,7 @@ JavaScript and TypeScript functions are extracted with their nested blocks.
 | `async def` | `test_compile_knowledge_rejects_traversal_output_dir` |
 | `async def` | `test_get_knowledge_index_handler` |
 | `async def` | `test_lint_knowledge_handler` |
+| `async def` | `test_lint_knowledge_does_not_block_other_requests` |
 | `async def` | `test_lint_knowledge_invalid_stale_days` |
 | `async def` | `test_search_memory_index_handler` |
 | `async def` | `test_search_memory_index_no_match` |
@@ -2613,6 +2768,7 @@ The Kubernetes manifests run a server that MCP clients can use, and keep its dat
 | `def` | `test_alerts_use_metrics_that_exist` |
 | `def` | `test_alerts_link_to_instructions_that_exist` |
 | `def` | `test_manifests_make_no_promises_about_savings` |
+| `def` | `test_prometheus_reads_the_metrics_of_the_pod_once` |
 
 #### `test_lazy_docs_and_runtime_defaults.py`
 
@@ -2711,6 +2867,7 @@ MCP over HTTP: access with a token, local files, and concurrent requests.
 | `def` | `http_env` |
 | `async def` | `running_endpoint` |
 | `async def` | `test_a_standard_client_with_the_token_can_call_tools` |
+| `async def` | `test_requests_are_logged_by_the_handlers_of_the_process` |
 | `async def` | `test_requests_without_the_token_are_refused` |
 | `async def` | `test_a_call_needs_no_earlier_session` |
 | `async def` | `test_browser_oversized_and_misdirected_requests_are_refused` |
@@ -2887,6 +3044,8 @@ Tests for the ONNX and TF-IDF embeddings, the embedding cache and the choice of 
 | `def` | `test_add_list_search_and_delete_memory` |
 | `def` | `test_scope_isolation_matches_phase_one_tenancy_rules` |
 | `def` | `test_user_summary_and_profile_are_derived_from_explicit_memories` |
+| `def` | `test_search_finds_words_in_any_script` |
+| `def` | `test_search_scores_of_english_text_are_stable` |
 
 #### `test_meta_tokens.py`
 
@@ -3271,6 +3430,7 @@ Include and exclude patterns apply to paths inside the scanned directory.
 | `def` | `test_excluded_directories_are_not_entered` |
 | `def` | `test_ingest_directory_leaves_out_dependencies_by_default` |
 | `def` | `test_schema_lists_the_exclusions_that_apply` |
+| `def` | `test_source_files_of_a_directory_with_special_characters_in_its_name` |
 
 #### `test_path_validator.py`
 
@@ -3322,6 +3482,25 @@ Storage without ChromaDB, with a mocked ChromaDB client, and with damaged or old
 | `class` | `TestPersistenceLoadDocJSON` |
 | `class` | `TestPersistence` |
 | `def` | `test_lists_of_documents_and_sessions_are_sorted` |
+
+#### `test_persistence_chroma.py`
+
+Documents in ChromaDB keep the same data as in JSON files, and both storages work side by side.
+
+| Kind | Name |
+|------|------|
+| `def` | `_document` |
+| `def` | `_json_manager` |
+| `def` | `test_a_document_has_the_same_content_in_both_storages` |
+| `def` | `test_a_document_can_have_more_nodes_than_one_batch_of_chromadb` |
+| `def` | `test_json_documents_stay_available_after_chromadb_is_installed` |
+| `def` | `test_the_newer_version_is_used_after_chromadb_was_not_installed_for_a_time` |
+| `def` | `test_documents_of_earlier_versions_can_be_loaded` |
+| `def` | `test_deleted_text_is_removed_from_the_database_file` |
+| `def` | `_index_folders` |
+| `def` | `test_replaced_and_deleted_documents_leave_no_index_folder` |
+| `def` | `test_index_folders_of_earlier_versions_are_removed` |
+| `def` | `test_index_folders_are_kept_if_their_names_have_an_unknown_meaning` |
 
 #### `test_persistence_orchestration_service.py`
 
@@ -3453,6 +3632,7 @@ Expected cache hits are recorded and compared with the usage that a provider rep
 | `def` | `test_record_session_telemetry_uses_gemini_cached_content_token_count` |
 | `def` | `test_record_session_telemetry_adds_degradation_warning_for_repeated_misses` |
 | `def` | `test_record_expectation_tracks_cross_template_prefix_collisions` |
+| `def` | `test_repeated_renders_of_one_template_are_no_collision` |
 | `def` | `test_record_session_telemetry_establishes_label_cache_health_baseline` |
 | `def` | `test_record_session_telemetry_flags_cache_health_degradation` |
 | `def` | `test_record_session_telemetry_does_not_flag_small_cache_health_variance` |
@@ -3517,6 +3697,9 @@ Prompt templates: versions, deployment labels, comparison and rendering.
 | `def` | `test_compare_versions_identifies_volatile_only_changes` |
 | `def` | `test_render_prompt_template_builds_cache_friendly_sections` |
 | `def` | `test_render_prompt_template_rejects_missing_variables` |
+| `def` | `test_render_keeps_braces_that_are_no_placeholder` |
+| `def` | `test_render_refuses_a_format_that_creates_a_very_long_text` |
+| `def` | `test_render_names_the_placeholders_without_a_value` |
 | `def` | `test_deploy_version_reports_prefix_change_when_repointing_label` |
 | `def` | `test_deploy_version_rejects_prefix_change_without_explicit_acknowledgement` |
 
@@ -3592,6 +3775,8 @@ Tests for ResponseInterceptor, SchemaCompressor, ToolIndex, ProxyServer and Prox
 | `class` | `TestProxyServer` |
 | `def` | `test_the_tool_count_leaves_out_blocked_tools` |
 | `def` | `test_a_call_through_invoke_tool_is_counted_once` |
+| `def` | `test_savings_are_counted_in_tokens_and_not_estimated_from_characters` |
+| `def` | `test_a_result_that_would_not_need_fewer_tokens_is_unchanged` |
 
 #### `test_proxy_fidelity.py`
 
@@ -3607,7 +3792,10 @@ The proxy returns tool results unchanged in meaning and starts any upstream comm
 | `def` | `test_ordinary_text_with_a_rule_is_not_mistaken_for_a_dictionary` |
 | `def` | `test_tool_list_without_schema_compression_hides_refused_tools` |
 | `class` | `TestCommandLine` |
+| `def` | `_call_through_proxy` |
 | `def` | `test_proxy_forwards_environment_and_ends_slow_calls` |
+| `def` | `test_calls_after_the_end_of_the_upstream_server_explain_the_problem` |
+| `def` | `test_summary_covers_only_the_current_session` |
 
 #### `test_proxy_read_guard.py`
 
@@ -3747,6 +3935,7 @@ Tools that read caller-supplied paths must stay inside the allowed directories (
 | `async def` | `test_create_dataset_fails_closed_without_a_validator` |
 | `async def` | `test_detect_dead_code_scans_only_allowed_directories` |
 | `async def` | `test_detect_dead_code_fails_closed_without_a_validator` |
+| `async def` | `test_directory_scans_do_not_block_other_calls` |
 
 #### `test_read_skeleton_auto_fidelity.py`
 
@@ -3966,6 +4155,18 @@ Size limits and metadata of tool responses.
 | `def` | `test_response_with_list_value` |
 | `def` | `test_proportional_truncation_keeps_the_start_and_the_end_within_the_limit` |
 
+#### `test_result_pages.py`
+
+A long original is returned completely, in parts that fit into a tool result.
+
+| Kind | Name |
+|------|------|
+| `def` | `pages` |
+| `def` | `test_the_pages_contain_the_complete_text` |
+| `def` | `test_a_page_ends_after_a_line` |
+| `async def` | `test_a_long_original_can_be_read_completely` |
+| `async def` | `test_an_offset_needs_one_key` |
+
 #### `test_retrieval_fixture_corpus.py`
 
 Queries and documents for the comparison of rankers, and the harness that runs them.
@@ -4095,6 +4296,7 @@ Savings of each operation, totals, projections, model prices and the session jou
 | `class` | `TestModelPricing` |
 | `class` | `TestJournalPersistence` |
 | `class` | `TestJSONSerialisable` |
+| `def` | `test_a_report_for_another_model_uses_its_prices` |
 
 #### `test_scar_alignment_scores.py`
 
@@ -4511,6 +4713,7 @@ The skill converts LangChain, LlamaIndex and JSON input to text and metadata.
 | `def` | `test_normalize_llamaindex_like_objects` |
 | `def` | `test_infer_adapter_for_json_shapes` |
 | `def` | `test_adapt_input_to_text_auto_and_metadata` |
+| `def` | `test_json_input_stays_json` |
 
 #### `test_skill_pipeline.py`
 
@@ -4545,6 +4748,8 @@ The command-line scripts of the skill run without the package ``src``.
 | `def` | `test_skill_benchmark_toon_vs_json_guard_contract` |
 | `def` | `test_skill_scripts_are_self_contained_without_project_src_imports` |
 | `def` | `test_portable_skill_compress_context_accepts_langchain_json_adapter` |
+| `def` | `test_an_unreadable_input_file_is_a_usage_error` |
+| `def` | `test_invalid_input_does_not_look_like_insufficient_evidence` |
 
 #### `test_skill_structured_controls.py`
 
@@ -4555,6 +4760,7 @@ Tags in the text control which segments the skill keeps and how much it compress
 | `def` | `test_structured_preserve_tag_keeps_segment` |
 | `def` | `test_structured_rate_tag_overrides_global_ratio_for_tagged_block` |
 | `def` | `test_structured_invalid_marker_raises_clear_error` |
+| `def` | `test_a_question_finds_its_sentence_in_every_script` |
 
 #### `test_source_order_render_surfaces.py`
 
@@ -4588,6 +4794,7 @@ file_id and session_id cannot point outside their storage directory.
 | `class` | `TestBatchIngestDocumentsFileIdEscapeRejected` |
 | `class` | `TestPersistenceManagerRejectsEscapingFileId` |
 | `class` | `TestSessionJournalRejectsUnsafeSessionId` |
+| `class` | `TestIdsThatNameAnotherDocument` |
 
 #### `test_structural_summary.py`
 
@@ -4618,6 +4825,11 @@ Structural summaries of code: imports, classes, signatures and fields without fu
 | `def` | `test_signature_contains_every_kind_of_parameter` |
 | `def` | `test_signature_with_variable_arguments_before_keywords` |
 | `def` | `test_imports_are_listed_once_and_keep_their_level` |
+| `def` | `test_deeply_nested_code_gets_a_generic_summary` |
+| `def` | `test_the_outline_of_other_languages_has_all_declarations` |
+| `def` | `test_words_in_imports_are_not_counted_as_symbols` |
+| `def` | `test_a_form_feed_does_not_start_a_line` |
+| `def` | `test_the_language_of_every_tested_file_is_known` |
 
 #### `test_structured_bundles.py`
 
@@ -4640,7 +4852,8 @@ Detection of structured content and splitting into records.
 |------|------|
 | `class` | `TestDetectStructuredContent` |
 | `class` | `TestSplitJsonRecords` |
-| `class` | `TestGroupRecordsBySize` |
+| `class` | `TestGroupPartsBySize` |
+| `class` | `TestCutBeforeRecords` |
 | `class` | `TestSplitJsonlRecords` |
 | `class` | `TestSplitCsvRecords` |
 
@@ -4665,6 +4878,9 @@ Structured logging.
 | `class` | `TestLogLevelFiltering` |
 | `class` | `TestRequestIDGeneration` |
 | `class` | `TestEdgeCases` |
+| `def` | `test_records_of_other_loggers_are_json_without_secrets` |
+| `def` | `test_libraries_with_their_own_handler_write_only_json` |
+| `def` | `test_progress_bars_of_libraries_are_switched_off` |
 
 #### `test_summary_admonition_strip.py`
 
@@ -4699,9 +4915,15 @@ Facts are recorded, become invalid and can be searched in the timeline.
 |------|------|
 | `def` | `test_record_document_state_and_invalidation` |
 | `def` | `test_reingest_invalidates_removed_facts` |
+| `def` | `test_a_replaced_text_is_returned_for_the_time_when_it_was_valid` |
+| `def` | `test_a_fact_is_not_valid_before_its_first_observation` |
+| `def` | `test_a_removed_fact_is_returned_for_the_time_before_its_removal` |
+| `def` | `test_new_metadata_does_not_hide_an_unchanged_text` |
 | `def` | `test_search_timeline_filters_by_query` |
 | `def` | `test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings` |
 | `def` | `test_an_invalid_time_is_named_in_the_error` |
+| `def` | `test_a_time_outside_the_supported_range_does_not_change_a_fact` |
+| `def` | `test_the_history_has_a_limit` |
 
 #### `test_temporal_handlers.py`
 
@@ -4711,6 +4933,7 @@ Tools for the history of facts, and filters of the timeline.
 |------|------|
 | `async def` | `test_temporal_handlers_round_trip` |
 | `async def` | `test_temporal_handlers_include_invalidated_when_requested` |
+| `async def` | `test_tools_do_not_return_a_text_from_after_the_time_as_of` |
 | `async def` | `test_timeline_filters_apply_to_access_and_replay_events` |
 | `async def` | `test_timeline_without_a_scope_contains_only_events_without_a_scope` |
 
@@ -4757,6 +4980,21 @@ Calls of the command tg of tensor-grep and parsing of its output.
 | `class` | `TestASTSearch` |
 | `class` | `TestGetContextRender` |
 | `class` | `TestScanRuleset` |
+
+#### `test_text_files.py`
+
+Files with a byte order mark, as written by Windows editors and PowerShell.
+
+| Kind | Name |
+|------|------|
+| `class` | `_AnyPath` |
+| `def` | `test_the_byte_order_mark_selects_the_encoding` |
+| `def` | `test_big_endian_text_and_short_files` |
+| `def` | `test_invalid_bytes_are_replaced_or_reported` |
+| `def` | `test_an_imported_file_is_not_dead_if_the_importing_file_starts_with_a_mark` |
+| `def` | `test_code_with_a_mark_is_parsed` |
+| `def` | `test_filter_rules_with_a_mark_are_used` |
+| `def` | `test_a_mark_is_not_a_change_of_the_file` |
 
 #### `test_token_estimation.py`
 
@@ -4806,6 +5044,7 @@ Removal of filler words.
 | `class` | `TestRefineCompressionRatio` |
 | `class` | `TestRefinedResult` |
 | `class` | `TestCustomConfiguration` |
+| `def` | `test_words_that_express_possibility_or_duty_are_kept` |
 
 #### `test_token_savings.py`
 
@@ -4813,9 +5052,25 @@ Token counts of skeletons, fidelity levels and searches on small synthetic docum
 
 | Kind | Name |
 |------|------|
+| `def` | `_node_tokens` |
 | `class` | `TestTokenSavings` |
 | `class` | `TestSCARTokenSavings` |
 | `class` | `TestEndToEndSavings` |
+
+#### `test_tool_arguments.py`
+
+Values that JSON allows, but that cannot be stored or used in a calculation.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_text_is_valid_after_cleaning` |
+| `def` | `test_numbers_that_cannot_be_used_are_reported` |
+| `def` | `test_deeply_nested_values_are_reported` |
+| `def` | `call` |
+| `def` | `test_a_cut_message_does_not_make_the_conversation_unusable` |
+| `def` | `test_a_huge_number_does_not_make_the_budget_unusable` |
+| `def` | `test_ratios_outside_their_range_are_refused` |
+| `def` | `test_a_session_id_can_be_longer_than_a_file_name` |
 
 #### `test_tool_call_metrics.py`
 
@@ -4953,6 +5208,7 @@ The output of toon_encode can be read back without changes.
 | `def` | `test_dataset_contracts_and_synthetic_data_shapes` |
 | `def` | `test_trainer_compressor_train_eval_checkpoint` |
 | `def` | `test_trainer_alignment_train_eval` |
+| `def` | `test_a_training_with_fewer_than_three_steps_can_use_the_step_scheduler` |
 
 #### `test_transcript_extractor.py`
 
@@ -5002,6 +5258,10 @@ Protection against SSRF, allowed content types, size limit and errors of the URL
 | `async def` | `test_an_http_error_is_not_reported_as_a_private_address` |
 | `async def` | `test_a_failed_connection_is_not_reported_as_a_private_address` |
 | `def` | `test_an_unknown_host_is_not_reported_as_a_private_address` |
+| `def` | `_resolve_to` |
+| `async def` | `test_the_next_address_is_used_if_one_does_not_accept_a_connection` |
+| `async def` | `test_an_answer_of_the_first_address_is_final` |
+| `async def` | `test_the_encoding_named_in_the_document_is_used` |
 
 #### `test_url_fetcher_deadline.py`
 
@@ -5113,6 +5373,7 @@ Output of graphs as text, JSON, GraphML and HTML, and explanations of compressio
 | `def` | `test_unknown_document_is_reported_with_a_suggestion` |
 | `def` | `test_invalid_graph_options_are_not_reported_as_a_missing_document` |
 | `def` | `test_omitted_edges_are_those_of_the_listed_nodes` |
+| `def` | `test_exports_of_a_document_with_control_characters_and_markup` |
 
 #### `test_web_connector.py`
 
@@ -5140,6 +5401,16 @@ Optional modules in the compression pipeline and in the tools, and the texts of 
 | `class` | `TestIntraDocRepetition` |
 | `class` | `TestQueryAdaptive` |
 | `class` | `TestWorkflowGuidance` |
+
+#### `test_word_split.py`
+
+Words of texts in different scripts, and the functions that compare them.
+
+| Kind | Name |
+|------|------|
+| `def` | `test_words_of_every_script` |
+| `def` | `test_the_keyword_search_finds_words_of_every_script` |
+| `def` | `test_frequent_topics_contain_words_of_every_script` |
 
 ---
 

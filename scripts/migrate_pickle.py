@@ -84,7 +84,7 @@ def convert(path: Path, manager: PersistenceManager) -> bool:
         data = _read(path)
         if "chunks" in data:
             if (manager.documents_dir / f"{name}.json").exists() or (
-                manager.use_chromadb and manager.has_persisted_document(name)
+                manager.use_chromadb and manager.is_in_chromadb(name)
             ):
                 return False
             stored = manager.save_document(

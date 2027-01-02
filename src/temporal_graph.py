@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import deque
 from dataclasses import dataclass, field
 import sys
 from datetime import datetime, timezone
@@ -16,6 +17,11 @@ else:
 from threading import RLock
 from typing import Any
 
+from .constants import MAX_FACT_VERSIONS, MAX_TIMELINE_EVENTS
+
+# Reason for the invalidation of a fact that a new version of its document no longer contains.
+_REMOVED_FROM_DOCUMENT = "removed_from_document_state"
+
 
 def coerce_timestamp(value: float | int | str | None = None) -> float:
     """Return a time as Unix seconds.
@@ -25,12 +31,20 @@ def coerce_timestamp(value: float | int | str | None = None) -> float:
             zone is in UTC. None means the current time.
 
     Raises:
-        ValueError: If the text has another format
+        ValueError: If the text has another format, or the year is not between 1 and 9999
     """
     if value is None:
         return time.time()
-    if isinstance(value, (int, float)):
-        return float(value)
+    seconds = float(value) if isinstance(value, (int, float)) else _parse_time(value)
+    try:
+        format_timestamp(seconds)
+    except (ValueError, OverflowError, OSError):
+        raise ValueError(f"The time '{value}' is outside the supported range") from None
+    return seconds
+
+
+def _parse_time(value: str) -> float:
+    """Return a time in text form as Unix seconds."""
 
     normalized = value.strip()
     if normalized.endswith("Z"):
@@ -124,13 +138,14 @@ class TemporalGraph:
     """Store the versions of the facts and a timeline of events in memory.
 
     Times can have any format that ``coerce_timestamp`` accepts. Several threads can use a graph.
+    It keeps the last ``MAX_TIMELINE_EVENTS`` events and ``MAX_FACT_VERSIONS`` versions of a fact.
     """
 
     def __init__(self):
         self._lock = RLock()
         self._fact_history: dict[str, list[TemporalFactVersion]] = {}
         self._doc_fact_ids: dict[str, set[str]] = {}
-        self._timeline: list[TemporalEvent] = []
+        self._timeline: deque[TemporalEvent] = deque(maxlen=MAX_TIMELINE_EVENTS)
         self._next_event_id = 1
 
     def forget_document(self, doc_id: str) -> None:
@@ -140,7 +155,10 @@ class TemporalGraph:
             for fact_id, history in list(self._fact_history.items()):
                 if history and history[0].doc_id == doc_id:
                     del self._fact_history[fact_id]
-            self._timeline = [event for event in self._timeline if event.doc_id != doc_id]
+            self._timeline = deque(
+                (event for event in self._timeline if event.doc_id != doc_id),
+                maxlen=self._timeline.maxlen,
+            )
 
     def record_event(
         self,
@@ -235,10 +253,11 @@ class TemporalGraph:
                     doc_id=doc_id,
                     content=content,
                     observed_at=observed_at,
-                    version=len(history) + 1,
+                    version=history[-1].version + 1 if history else 1,
                     metadata=fact_metadata,
                 )
                 history.append(new_version)
+                del history[:-MAX_FACT_VERSIONS]
                 self._append_event(
                     "fact_observed" if new_version.version == 1 else "fact_updated",
                     doc_id=doc_id,
@@ -254,7 +273,7 @@ class TemporalGraph:
                     continue  # Invalidated earlier.
                 self._invalidate_active_fact_locked(
                     removed_fact_id,
-                    reason="removed_from_document_state",
+                    reason=_REMOVED_FROM_DOCUMENT,
                     timestamp=observed_at,
                     metadata={"doc_id": doc_id},
                 )
@@ -354,21 +373,32 @@ class TemporalGraph:
         as_of: float | int | str | None = None,
         include_invalidated: bool = False,
     ) -> list[dict[str, Any]]:
-        """Return the latest version of each fact in the last recorded state of a document.
+        """Return the facts of a document at a time, by default those of its last recorded state.
 
-        Versions that are not valid at the time ``as_of`` are left out unless
-        ``include_invalidated`` is set.
+        Each fact has the text that it had at the time ``as_of``. Facts that were not valid at
+        this time are left out unless ``include_invalidated`` is set. Facts that the document no
+        longer contained are always left out.
         """
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
+            if reference is None:
+                fact_ids = self._doc_fact_ids.get(doc_id, set())
+            else:
+                fact_ids = {
+                    fact_id
+                    for fact_id, history in self._fact_history.items()
+                    if any(version.doc_id == doc_id for version in history)
+                }
             active: list[dict[str, Any]] = []
-            for fact_id in sorted(self._doc_fact_ids.get(doc_id, set())):
+            for fact_id in sorted(fact_ids):
                 version = self._latest_version_before(
                     self._fact_history.get(fact_id, []), reference
                 )
-                if version is None:
+                if version is None or version.doc_id != doc_id:
                     continue
-                if not include_invalidated and not version.is_active(reference):
+                if not version.is_active(reference) and (
+                    not include_invalidated or version.invalidation_reason == _REMOVED_FROM_DOCUMENT
+                ):
                     continue
                 active.append(version.to_dict(reference))
 
@@ -378,26 +408,25 @@ class TemporalGraph:
             return active
 
     def is_fact_active(self, fact_id: str, *, as_of: float | int | str | None = None) -> bool:
-        """Return whether a fact is valid at a time. The result is True for an unknown fact."""
+        """Return whether the newest text of a fact is valid at a time.
+
+        The result is True for an unknown fact.
+        """
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
-            version = self._latest_version_before(self._fact_history.get(fact_id, []), reference)
-            return version.is_active(reference) if version is not None else True
+            return self._is_newest_text_valid(self._fact_history.get(fact_id, []), reference)
 
     def get_invalidated_fact_ids(
         self, doc_id: str, *, as_of: float | int | str | None = None
     ) -> set[str]:
-        """Return the facts in the last recorded state of a document that are not valid."""
+        """Return the facts in the last recorded state of a document whose text is not valid."""
         reference = None if as_of is None else coerce_timestamp(as_of)
         with self._lock:
-            invalidated: set[str] = set()
-            for fact_id in self._doc_fact_ids.get(doc_id, set()):
-                version = self._latest_version_before(
-                    self._fact_history.get(fact_id, []), reference
-                )
-                if version is not None and not version.is_active(reference):
-                    invalidated.add(fact_id)
-            return invalidated
+            return {
+                fact_id
+                for fact_id in self._doc_fact_ids.get(doc_id, set())
+                if not self._is_newest_text_valid(self._fact_history.get(fact_id, []), reference)
+            }
 
     def search_timeline(
         self,
@@ -512,6 +541,19 @@ class TemporalGraph:
             timestamp=timestamp,
         )
         return active_version
+
+    def _is_newest_text_valid(
+        self, history: list[TemporalFactVersion], reference: float | None
+    ) -> bool:
+        """Return whether the newest text of a fact was valid at a time.
+
+        Documents store only the newest text. A new version can have the same text, because a
+        change of the metadata also creates a version.
+        """
+        if not history:
+            return True
+        version = self._latest_version_before(history, reference, active_only=True)
+        return version is not None and version.content == history[-1].content
 
     @staticmethod
     def _latest_version_before(

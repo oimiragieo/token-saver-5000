@@ -240,3 +240,180 @@ def test_multiline_unreachable_edit_and_unknown_constraint_key():
 
     with pytest.raises(ValueError, match="Unknown constraint keys"):
         verify_code_flow_delta(before, before, expected_changes={"f": {"min_branch": 99}})
+
+
+def test_functions_with_the_same_name_are_compared_separately():
+    account = """
+class Account:
+    @property
+    def balance(self):
+        {getter}
+
+    @balance.setter
+    def balance(self, value):
+        if value < 0:
+            raise ValueError(value)
+        self._balance = value
+"""
+    before = account.format(getter="return self._balance")
+    after = account.format(getter="return 0")
+
+    flow = extract_code_flow(before)
+    assert set(flow) == {"Account.balance", "Account.balance.setter"}
+    assert flow["Account.balance"].returns == 1
+    assert flow["Account.balance.setter"].branches == 1
+    assert verify_code_flow_delta(before, after).changed_functions == ["Account.balance"]
+    setter_removed = verify_code_flow_delta(before, before.split("    @balance.setter")[0])
+    assert setter_removed.removed_functions == ["Account.balance.setter"]
+
+    overloaded = """
+@overload
+def parse(value: int) -> int: ...
+@overload
+def parse(value: str) -> str: ...
+def parse(value):
+    return value
+"""
+    flow = extract_code_flow(overloaded)
+    # The last definition is the one that Python uses. It keeps the plain name.
+    assert set(flow) == {"parse", "parse#1", "parse#2"}
+    assert flow["parse"].returns == 1
+    assert flow["parse#1"].name == "parse#1"
+
+
+def test_functions_inside_compound_statements_are_compared():
+    before = """
+if FAST:
+    def load(path):
+        return check(path)
+else:
+    def load_slow(path):
+        return path
+try:
+    import tomllib
+except ImportError:
+    def read_toml(path):
+        return path
+with registry:
+    def register(name):
+        return name
+match MODE:
+    case "a":
+        def run():
+            return 1
+def outer():
+    for item in items:
+        def callback():
+            return item
+"""
+    assert set(extract_code_flow(before)) == {
+        "load",
+        "load_slow",
+        "read_toml",
+        "register",
+        "run",
+        "outer",
+        "outer.callback",
+    }
+    report = verify_code_flow_delta(before, before.replace("check(path)", "path"))
+    assert report.changed_functions == ["load"]
+    assert report.missing_expected_changes == ["dropped_call:load:check"]
+
+
+def test_code_after_a_block_that_suppresses_exceptions_can_run():
+    code = """
+def read(path):
+    with {manager}:
+        return path.read_text()
+    return ""
+"""
+    suppressed = extract_code_flow(code.format(manager="contextlib.suppress(OSError)"))
+    assert suppressed["read"].unreachable_lines == []
+    assert extract_code_flow(code.format(manager="lock"))["read"].unreachable_lines == [5]
+
+
+def test_unreachable_code_is_found_in_every_exception_handler():
+    code = """
+def read(path):
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        log(path)
+    except OSError:
+        raise
+        log(path)
+"""
+    assert extract_code_flow(code)["read"].unreachable_lines == [9]
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError])
+def test_code_that_is_nested_too_deeply_gives_no_server_error(monkeypatch, tmp_path, error):
+    """The parser of Python raises these errors, depending on its version."""
+    from src.code_budget_knapsack import compress_code_with_knapsack
+    from src.dead_code_detector import detect_dead_files
+
+    def parse(*_args, **_kwargs):
+        raise error
+
+    (tmp_path / "a.py").write_text("import b\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr("ast.parse", parse)
+
+    with pytest.raises(ValueError, match="nested too deeply"):
+        extract_code_flow("x = 1")
+    assert compress_code_with_knapsack("x = 1\n", budget_tokens=100).reconstructed_code
+    assert detect_dead_files(str(tmp_path)).total_files == 2
+
+
+def test_cases_of_a_match_statement_are_branches():
+    before = """
+def reply(message):
+    match message:
+        case {"id": number} if number > 0:
+            return number
+        case str():
+            return 0
+        case _:
+            raise ValueError
+"""
+    summary = extract_code_flow(before)["reply"]
+    assert summary.branches == 3
+    assert summary.branch_conditions == [
+        "message matches {'id': number} if number > 0",
+        "message matches str()",
+        "message matches _",
+    ]
+    shorter = before.replace("        case str():\n            return 0\n", "")
+    report = verify_code_flow_delta(before, shorter)
+    assert report.changed_functions == ["reply"]
+    assert "missing_branch:reply" in report.missing_expected_changes
+
+
+@pytest.mark.parametrize(
+    ("last_case", "unreachable"), [("_", [5, 8]), ("other", [5, 8]), ("2", [5]), ("_ if x", [5])]
+)
+def test_unreachable_code_in_and_after_a_match_statement(last_case, unreachable):
+    code = f"""def reply(x):
+    match x:
+        case 1:
+            return 1
+            x = 2
+        case {last_case}:
+            return 2
+    x = 3
+"""
+    assert extract_code_flow(code)["reply"].unreachable_lines == unreachable
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f(x):\n    return " + " + ".join(["x"] * 3000),
+        "def f(x):\n    return x" + ".a()" * 3000,
+        "def f(x):\n    if x:\n        pass\n" + "    elif x:\n        pass\n" * 3000,
+    ],
+    ids=["sum", "calls", "elif"],
+)
+def test_code_with_very_long_expressions_gives_a_clear_error(code):
+    with pytest.raises(ValueError, match="too deeply, or an expression is too long"):
+        extract_code_flow(code)

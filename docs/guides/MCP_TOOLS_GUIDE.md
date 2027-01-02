@@ -24,9 +24,9 @@ The usual order is ingest, read, search, expand. The sample output below comes f
      "file_id": "queue",
      "total_nodes": 37,
      "total_tokens": 4062,
-     "skeleton_tokens": 1777,
-     "compression_ratio": 2.285875070343275,
-     "token_savings_percent": 56.3
+     "skeleton_tokens": 1826,
+     "compression_ratio": 2.2245345016429354,
+     "token_savings_percent": 55.0
    }
    ```
 
@@ -176,6 +176,8 @@ Splits a document into nodes, calculates their embeddings and importance, stores
 | `chunking_strategy` | string | No | `auto` | `auto`, `fixed` (headings, paragraphs and sentences) or `semantic` (changes of topic) |
 | `query` | string | No |  | Also returns a `query_skeleton` for this query. Ignored for documents with fewer than three nodes |
 
+A `file_id` can contain folders, such as `docs/guide.md`. It cannot contain `.` or an empty name between slashes, as in `./guide.md` or `docs//guide.md`.
+
 The text must have at least 20 characters. When `skeleton_ratio` is omitted, the ratio depends on the length of the document: 0.8 below 8,000 words, 0.5 below 32,000, 0.2 below 100,000 and 0.1 above that.
 
 ### `read_skeleton`
@@ -192,6 +194,8 @@ Returns the skeleton: a summary and the key entities for each anchor node, and a
 | `anchored_keywords` | array of strings | No |  | Nodes that contain these keywords are always shown |
 | `as_of` | string | No |  | Reference time, ISO 8601 or Unix |
 | `include_invalidated` | boolean | No | `false` | Includes invalidated facts |
+| `cache_stable_prefix` | boolean | No | `false` | Also returns a skeleton that does not depend on the query. See [Prompt caching](PROMPT_CACHING.md#use-tool-results-in-a-cached-prefix) |
+| `node_map` | boolean | No | `false` | Also returns an object with a short description for each node identifier |
 
 ### `search_semantic`
 
@@ -317,7 +321,7 @@ Returns a skeleton in which 10% to 30% of the nodes are anchors. The share grows
 
 ### `multilevel_encode`
 
-Returns the top 15% of the nodes, and adds the next 25% and then the remaining nodes when `available_tokens` allows it.
+Returns summaries of the nodes by importance. The top 15% of the nodes are always included. The others are added until `available_tokens` is reached.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -342,7 +346,7 @@ Returns a system instruction and a user prompt that ask a language model to shor
 | --- | --- | --- | --- | --- |
 | `doc_id` | string | No |  | Identifier of a stored document |
 | `text` | string | No |  | Text to shorten |
-| `target_ratio` | number | No | `0.5` | Target length as a share of the original |
+| `target_ratio` | number | No | `0.5` | Target length as a share of the original, 0 to 1 |
 | `preserve_keywords` | array of strings | No |  | Keywords to keep |
 
 ### `get_compression_presets`
@@ -421,18 +425,20 @@ These tools read Python, JavaScript and other source files directly. For ingeste
 
 ### `compress_codebase`
 
-Lists the Python, JavaScript and TypeScript files in a directory. With `budget_tokens`, it also returns their code without comments and docstrings, reduced to the most important parts that fit the budget.
+Lists the Python, JavaScript and TypeScript files in a directory. With `budget_tokens`, it also returns their code, reduced to the most important parts that fit the budget. Docstrings and the comments between statements of Python code are left out.
+
+A [result of more than 49,000 characters](#results-and-errors) is replaced by a short preview. This is about 11,000 tokens of code, so use a smaller budget, or select fewer files with `query` and `max_files`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `directory` | string | Yes |  | Directory to scan. It must be inside the readable directories |
-| `query` | string | No |  | Prefers files that match the query |
+| `query` | string | No |  | Selects the files that contain words of the query, if there are any, and prefers code blocks with these words |
 | `max_files` | integer | No | `50` | Maximum number of files, 1 to 100 |
 | `budget_tokens` | integer | No |  | Token budget, 1 to 200,000 |
 
 ### `generate_structural_summary`
 
-Returns the imports, classes and function signatures of a source file and replaces the function bodies with `...`.
+Returns the imports, classes and function signatures of a source file and replaces the function bodies with `...`. For languages other than Python, the result contains only the names of the classes and functions. Methods are found if they start with a keyword such as `func` or a modifier such as `public`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -441,7 +447,7 @@ Returns the imports, classes and function signatures of a source file and replac
 
 ### `search_code`
 
-Searches source files for a pattern and returns paths and matching lines. It needs the optional `code` extra (`tensor-grep`). Without it, the tool returns `"status": "fallback"` and no matches.
+Searches source files for a pattern and returns paths and matching lines. It needs the optional `code` extra (`tensor-grep`). Without it, the tool returns `"status": "fallback"` and no matches. If the search fails or takes longer than 30 seconds, the tool returns `"status": "error"` with the reason. The result contains at most 50 matches. `total_matches` counts all that were found, and `overflow` is true if the search stopped early because there were too many.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -459,6 +465,8 @@ Lists Python files that no other file in the directory imports. Entry points suc
 ### `verify_code_flow_delta`
 
 Compares two versions of Python code and reports changed functions, missing branches, removed returns and dropped calls. The code is parsed and is not executed.
+
+Functions have qualified names such as `Account.close`. The name of a property setter ends with `.setter`. If a name is defined several times, the last definition keeps the name, and the earlier ones are `name#1`, `name#2` and so on.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -534,7 +542,7 @@ Files are written to the export directory (`GOTCONTEXT_EXPORT_DIR`, by default `
 
 ### `visualize_graph_html`
 
-Writes an interactive HTML view of the document graph. It needs the optional `vis` extra (`pyvis`).
+Writes an interactive HTML view of the document graph. It needs the optional `vis` extra (`pyvis`). The page is a single file of about 700 KB and works without a network connection.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -621,7 +629,7 @@ Agentic Context Engineering (ACE) keeps a list of short guidelines, called bulle
 
 ### `ace_grow_context`
 
-Adds bullets to the playbook. Bullets that are similar to an existing one (0.85 or higher) are merged.
+Adds bullets to the playbook. A bullet that says the same as an existing one (similarity above 0.85) replaces it and keeps the higher confidence. `bullets_merged` is the number of these bullets. Bullets that differ in a word such as `never` or `disable`, in a number or in the order of their words are not merged, because they can contradict each other.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -818,18 +826,20 @@ Returns tokens, compression ratios and estimated cost for the session, for each 
 
 ### `calculate_roi`
 
-Estimates monthly cost with and without compression for 22 working days, from the values you supply. The result includes the price of the hosted product and is not based on measured usage. `payback_working_days` is null when the savings are lower than this price.
+Estimates monthly cost with and without compression for 22 working days, from the values you supply. The result includes the price of the hosted product and is not based on measured usage. `payback_working_days` is null when the savings are lower than this price. `price_is_known` is false for a model without a known price. The estimate then uses $3 per million input tokens.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `model` | string | No |  | Model identifier |
 | `tokens_per_day` | integer | No | `500000` | Input tokens per user and day |
 | `team_size` | integer | No | `1` | Number of users |
-| `compression_ratio` | number | No | `0.85` | Assumed share of tokens saved, 0 to 1 |
+| `compression_ratio` | number | No | `0.7` | Assumed share of tokens saved, 0 to 1 |
 
 ### `check_budget`
 
 Records token usage and compares it with session, daily and monthly limits. It reports an alert level. It does not block requests.
+
+The projected usage assumes 8 working hours per day and 22 working days per month while the server has run for less than a day. After that, it is the average per day, and 30 days per month. It is never lower than the usage of the current day or month.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -841,7 +851,7 @@ Records token usage and compares it with session, daily and monthly limits. It r
 
 ### `discover_savings`
 
-Estimates which files or texts would benefit most from compression. Supply either `directory` or `items`.
+Estimates which files or texts would benefit most from compression. Supply either `directory` or `items`. The estimate splits each text into nodes, because the size of a skeleton depends on their number. It does not depend on `file_ext`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -922,12 +932,12 @@ Shortens the output of a command. It removes ANSI codes and progress bars, and k
 
 ### `compress_meta_tokens`
 
-Replaces repeated phrases with short symbols and returns the dictionary. The original text can be restored from both.
+Replaces repeated phrases with short symbols and returns the dictionary. The original text can be restored from both. A text that would not need fewer tokens is returned unchanged, with an empty dictionary. Token counts use the encoding `cl100k_base`. The `savings` of a dictionary entry is a number of words.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `text` | string | Yes |  | Text to compress |
-| `min_length` | integer | No | `2` | Minimum phrase length in tokens |
+| `min_length` | integer | No | `2` | Minimum phrase length in words |
 | `min_frequency` | integer | No | `2` | Minimum number of occurrences |
 | `max_entries` | integer | No | `50` | Maximum number of dictionary entries |
 
@@ -939,14 +949,18 @@ Hides tool outputs behind short handles or restores the exact originals.
 | --- | --- | --- | --- | --- |
 | `enable` | array of strings | No |  | Keys to restore, up to 100 |
 | `disable` | array of strings | No |  | Keys to hide, up to 100 |
+| `offset` | integer | No | `0` | Character to start from, if `enable` has one key |
+
+An original that does not fit into the result is returned in parts. `next_offsets` contains its key and the `offset` of the next part.
 
 ### `get_original_output`
 
-Returns the complete text of a command output that `filter_cli_output` shortened. The server saves an original when at least 80% of the text was removed (`TEE_COMPRESSION_THRESHOLD`). Set `TEE_MODE` to `always` to save every original, or to `never` to save none. Saved originals are files in the data directory. Known credential formats are removed from the files, so a text that is read after a restart can differ from the original.
+Returns the text of a command output that `filter_cli_output` shortened. A long text is returned in parts: call the tool again with the value of `next_offset` until it is null. The server saves an original when at least 80% of the text was removed (`TEE_COMPRESSION_THRESHOLD`). Set `TEE_MODE` to `always` to save every original, or to `never` to save none. Saved originals are files in the data directory. Known credential formats are removed from the files, so a text that is read after a restart can differ from the original.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `entry_id` | string | Yes |  | Entry identifier from `filter_cli_output` or `list_tee_entries` |
+| `offset` | integer | No | `0` | Character to start from |
 
 ### `list_tee_entries`
 
@@ -976,7 +990,7 @@ Creates a template with version 1.
 | `name` | string | Yes |  | Unique name |
 | `description` | string | Yes |  | Description |
 | `system_prompt` | string | Yes |  | System prompt |
-| `user_prompt_template` | string | Yes |  | User prompt with `{variable}` placeholders |
+| `user_prompt_template` | string | Yes |  | User prompt with `{variable}` placeholders. Other braces, such as those of a JSON example, stay as they are. Write `{{name}}` for the literal text `{name}` |
 | `variables` | array of strings | No |  | Names of the variables in the user prompt |
 | `metadata` | object | No |  | Additional data |
 | `deployment_label` | string | No |  | Label for version 1, such as `production` |
@@ -1193,7 +1207,7 @@ Returns one feed definition.
 
 ### `sync_connector_feed`
 
-Converts the content of a feed to documents and ingests them.
+Converts the content of a feed to documents and ingests them. If some of them fail, the status is `partial` and the results contain the errors.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -1205,7 +1219,7 @@ A bundle packages a skeleton and selected evidence from one document for another
 
 ### `create_handoff_bundle`
 
-Creates a bundle from a document, with an audit record and a hash.
+Creates a bundle from a document. Returns its identifier, an audit record with a hash, and the token counts.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -1226,11 +1240,12 @@ Lists the bundles in a scope.
 
 ### `get_handoff_bundle`
 
-Returns one bundle with its contents.
+Returns the structured data of a bundle: the skeleton, the search results, the facts and the audit record.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `bundle_id` | string | Yes |  | Identifier of the bundle |
+| `format` | string | No | `json` | `json`, or `toon` for a shorter text format |
 
 ### `replay_handoff_bundle`
 
@@ -1243,6 +1258,8 @@ Returns a bundle as text for the receiving agent.
 ## Timeline and facts
 
 Every ingested node is recorded as a fact with the time it was observed. Searches and skeletons leave out invalidated facts unless `include_invalidated` is true. The timeline is kept in memory.
+
+Use `as_of` to ask for an earlier time. A document stores only its current text, so searches and skeletons leave out nodes whose text was not valid at that time. `get_context_block` and `list_fact_history` return the earlier text from the recorded history.
 
 ### `get_context_block`
 
@@ -1414,7 +1431,7 @@ These tools are for evaluation. Their results carry `"experimental": true`. Do n
 
 ### `toon_encode`
 
-Writes an object or a list of objects as a table in the style of Token-Oriented Object Notation (TOON). The output is not always shorter than compact JSON. Check `savings_percent`.
+Writes an object or a list of objects as a table in the style of Token-Oriented Object Notation (TOON). The output is not always shorter than compact JSON. Check `savings_percent`. An object whose only field is a list of objects named `results` is written as this list. Any other object is one row.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

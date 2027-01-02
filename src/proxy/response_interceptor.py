@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable
 
+from ..token_estimation import TokenEstimator
 from ..token_refiner import TokenRefiner
 from ..meta_tokens import MetaTokenCompressor
 from ..cli_output_optimizer import CLIOutputOptimizer
@@ -64,12 +65,17 @@ def _refine_prose(refiner: TokenRefiner, text: str, ratio: float) -> tuple[str, 
 
 @dataclass
 class InterceptionStats:
-    """Statistics of one compressed result."""
+    """Statistics of one compressed result.
+
+    ``original_tokens`` and ``compressed_tokens`` are None for a result that was not changed.
+    """
 
     original_chars: int
     compressed_chars: int
     tokens_saved_estimate: int
     pipeline_stages: list[str] = field(default_factory=list)
+    original_tokens: int | None = None
+    compressed_tokens: int | None = None
 
     @property
     def savings_pct(self) -> float:
@@ -80,13 +86,15 @@ class InterceptionStats:
 
     @property
     def original_tokens_estimate(self) -> int:
-        """Estimated tokens of the original text (one per four characters)."""
-        return self.original_chars // 4
+        """Tokens of the original text, or one per four characters if they were not counted."""
+        return self.original_chars // 4 if self.original_tokens is None else self.original_tokens
 
     @property
     def compressed_tokens_estimate(self) -> int:
-        """Estimated tokens of the compressed text (one per four characters)."""
-        return self.compressed_chars // 4
+        """Tokens of the compressed text, or one per four characters if they were not counted."""
+        if self.compressed_tokens is None:
+            return self.compressed_chars // 4
+        return self.compressed_tokens
 
 
 class ResponseInterceptor:
@@ -101,11 +109,11 @@ class ResponseInterceptor:
        dictionary in the text. This step is reversible.
 
     JSON results only lose insignificant whitespace, so they still parse to the same value.
-    A result that would not get shorter is returned unchanged.
+    A result that would not get shorter and need fewer tokens is returned unchanged.
 
     Args:
-        refiner_ratio: Fraction of words to keep in prose. Filler words include modal verbs such
-            as "may" and "should", so values below ``1.0`` can change the meaning of a text.
+        refiner_ratio: Fraction of words to keep in prose. Values below ``1.0`` can change the
+            meaning of a text.
         enable_meta_tokens: Whether to replace repeated phrases.
         enable_cli_filters: Whether to filter command-line output.
         preserve_identifiers: Whether to append file paths, error codes, symbols and similar
@@ -219,15 +227,19 @@ class ResponseInterceptor:
                 stages.append(f"identifier_guard:{len(reinjected)}")
 
         if len(current) >= original_len:
-            current, stages = text, []
-        compressed_len = len(current)
-        tokens_saved = max(0, (original_len - compressed_len) // 4)
+            return text, InterceptionStats(original_len, original_len, 0, [])
+        count_tokens = TokenEstimator().count_tokens
+        original_tokens, compressed_tokens = count_tokens(text), count_tokens(current)
+        if compressed_tokens >= original_tokens:
+            return text, InterceptionStats(original_len, original_len, 0, [])
 
         return current, InterceptionStats(
             original_chars=original_len,
-            compressed_chars=compressed_len,
-            tokens_saved_estimate=tokens_saved,
+            compressed_chars=len(current),
+            tokens_saved_estimate=original_tokens - compressed_tokens,
             pipeline_stages=stages,
+            original_tokens=original_tokens,
+            compressed_tokens=compressed_tokens,
         )
 
     def intercept_mcp_result(
@@ -247,8 +259,7 @@ class ResponseInterceptor:
             return dict(result), InterceptionStats(0, 0, 0, [])
 
         new_items: list[Any] = []
-        total_orig = 0
-        total_comp = 0
+        all_stats: list[InterceptionStats] = []
         stages: list[str] = []
         for item in items:
             if (
@@ -263,8 +274,7 @@ class ResponseInterceptor:
                     is_error=bool(result.get("isError")),
                     structured_content=result.get("structuredContent"),
                 )
-                total_orig += item_stats.original_chars
-                total_comp += item_stats.compressed_chars
+                all_stats.append(item_stats)
                 for st in item_stats.pipeline_stages:
                     if st not in stages:
                         stages.append(st)
@@ -278,12 +288,13 @@ class ResponseInterceptor:
 
         new_result = dict(result)
         new_result["content"] = new_items
-        tokens_saved = max(0, (total_orig - total_comp) // 4)
         return new_result, InterceptionStats(
-            original_chars=total_orig,
-            compressed_chars=total_comp,
-            tokens_saved_estimate=tokens_saved,
+            original_chars=sum(stats.original_chars for stats in all_stats),
+            compressed_chars=sum(stats.compressed_chars for stats in all_stats),
+            tokens_saved_estimate=sum(stats.tokens_saved_estimate for stats in all_stats),
             pipeline_stages=stages,
+            original_tokens=sum(stats.original_tokens_estimate for stats in all_stats),
+            compressed_tokens=sum(stats.compressed_tokens_estimate for stats in all_stats),
         )
 
     def intercept_tool_descriptions(self, tools: list[dict]) -> list[dict]:

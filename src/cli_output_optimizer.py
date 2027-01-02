@@ -4,9 +4,9 @@ The optimizer detects the type of the output and applies a strategy for it:
 
     git_diff        summary per file with insertions and deletions
     git_status      files grouped by type of change
-    test_output     failures and the summary line
-    install_output  warnings and the summary, without progress lines
-    lint_output     issues grouped by rule code, with counts
+    test_output     failures and the summary lines
+    install_output  warnings, errors and the summary, without progress lines
+    lint_output     issues grouped by rule code, with counts and locations
     json_output     keys and types, with a preview of arrays
     ansi_output     text without ANSI escape codes and carriage returns
     progress_output text without percentage, spinner and ellipsis lines
@@ -16,6 +16,9 @@ The optimizer detects the type of the output and applies a strategy for it:
     generic         conservative rules for output of unknown type, applied only
                     with ``filter(..., fallback_strategy="generic")``
     unknown         no change, unless ``fallback_strategy`` is set
+
+The filters for tests, installations, Git, linters, Docker, trees and progress are in
+``cli_output_filters``. They keep every line that reports a problem.
 
 If the optional external program ``rtk`` is installed, texts of more than
 500 characters are first passed to ``rtk --json``. The strategies above apply
@@ -31,12 +34,11 @@ import shutil
 import subprocess
 import threading
 import time
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .cli_generic_cleanup import (
-    _SPINNER_CHARS,
     _char_savings_pct,
     _collapse_blank_runs,
     _collapse_exact_dup_runs,
@@ -44,6 +46,18 @@ from .cli_generic_cleanup import (
     _drop_timestamp_only_lines,
     _elide_stack_frame_blocks,
     _strip_progress_noise_lines,
+)
+from .cli_output_filters import (
+    PYTEST_PASSED_RE,
+    filter_docker_tables,
+    filter_git_diff,
+    filter_git_status,
+    filter_install_output,
+    filter_lint_output,
+    filter_progress,
+    filter_test_output,
+    filter_tree,
+    is_path_list,
 )
 from .filter_rules import FilterRuleEngine
 
@@ -64,8 +78,7 @@ class FilterResult:
         command_detected: Detected (or hinted) command type string.
         strategy_applied: Name of the strategy method that was applied,
                           or ``"passthrough"`` when no strategy was needed.
-        compression_pct: ``(1 - filtered_lines / original_lines) * 100``.
-                         0.0 when *original_lines* is 0.
+        compression_pct: Percentage of the characters that were removed. 0.0 for an empty text.
     """
 
     original_text: str
@@ -78,10 +91,7 @@ class FilterResult:
     metadata: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if self.original_lines > 0:
-            self.compression_pct = (1.0 - self.filtered_lines / self.original_lines) * 100.0
-        else:
-            self.compression_pct = 0.0
+        self.compression_pct = _char_savings_pct(self.original_text, self.filtered_text)
 
 
 # Shorter texts are not filtered unless the caller gives a command hint.
@@ -106,53 +116,39 @@ STRATEGY_MAP: dict[str, str] = {
     "generic": "_generic_conservative",
 }
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+# Colors and cursor movements, titles and links, character sets, and single-character codes
+_ANSI_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78A-Z\\^_])"
+)
 
 
 _DETECT_DOCKER_RE = re.compile(r"CONTAINER\s+ID|IMAGE\s+COMMAND|REPOSITORY\s+TAG")
-# The last line of pytest, for example "=== 12 passed, 1 warning in 0.34s ==="
+# The summary line of pytest, for example "=== 12 passed, 1 warning in 0.34s ==="
 _PYTEST_SUMMARY_RE = re.compile(
     r"^=+ (?:\d+ [a-z]+, ){0,8}\d+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed)\b"
-    r"[^\n=]{0,200} =+\s*\Z",
+    r"[^\n=]{0,200} =+\s*$",
     re.MULTILINE,
 )
 _DETECT_TEST_PAIR_RE = re.compile(r"\b(PASSED|FAILED)\b.*\b(PASSED|FAILED)\b")
 _DETECT_TEST_COUNT_RE = re.compile(r"\d\s+(?:passed|failed)", re.IGNORECASE)
 _DETECT_TEST_SUMMARY_RE = re.compile(r"(?:passed|failed).*(?:passed|failed)", re.IGNORECASE)
 _DETECT_LINT_RE = re.compile(
-    r"^\S+:\d+:\d+:(?:.*(?:error|warning)|[ \t]+[A-Z]\d+)",
-    re.MULTILINE | re.IGNORECASE,
+    r"^(?:[A-Za-z]:)?[^\s:]+:\d+:\d+:(?:.*(?i:error|warning)|[ \t]+[A-Z]+\d+\b)", re.MULTILINE
 )
+_DETECT_GIT_STATUS_RE = re.compile(
+    r"^Untracked files:|^Changes (?:to be committed|not staged for commit):|^Unmerged paths:"
+    r"|^[ \t]+(?:modified|new file|deleted|renamed|both modified):[ \t]+\S",
+    re.MULTILINE,
+)
+_DETECT_INSTALL_RE = re.compile(
+    r"^added \d+ packages?\b|\bpackages? in \d|^Successfully installed |^up to date\b"
+    r"|^Requirement already satisfied:",
+    re.MULTILINE,
+)
+# JSON keys whose values are shown in full, up to the number of characters
+_ERROR_KEY_RE = re.compile(r"error|exception|failure", re.IGNORECASE)
+_MAX_ERROR_CHARS = 1000
 _DETECT_PROGRESS_RE = re.compile(r"\d%|\r|⠋|⠙|⠹")
-
-_TEST_FAILURES_HEADER_RE = re.compile(r"^=+\s*FAILURES\s*=+$")
-_TEST_FAILURES_END_RE = re.compile(r"^=+\s*(?:short test summary|warnings)")
-_TEST_BANNER_SUMMARY_RE = re.compile(r"^[^=]{0,80}={5}.*(?:passed|failed)", re.IGNORECASE)
-_TEST_NAME_DELIM_RE = re.compile(r"^_+\s+(.+?)\s+_+$")
-
-_INSTALL_SUMMARY_RES = (
-    re.compile(r"\badded\s+\d+\s+(?:\w+\s+)?packages?\b", re.IGNORECASE),
-    re.compile(r"Successfully installed", re.IGNORECASE),
-    re.compile(r"up to date", re.IGNORECASE),
-    re.compile(r"already satisfied", re.IGNORECASE),
-    re.compile(r"found \d+ vulnerabilit", re.IGNORECASE),
-)
-_INSTALL_WARNING_RES = (
-    re.compile(r"\bwarn\b", re.IGNORECASE),
-    re.compile(r"\bwarning\b", re.IGNORECASE),
-    re.compile(r"\bdeprecated\b", re.IGNORECASE),
-)
-_INSTALL_SKIP_RES = (
-    re.compile(r"⸨", re.IGNORECASE),
-    re.compile(r"^\s*\u280b", re.IGNORECASE),
-    re.compile(r"timing\s", re.IGNORECASE),
-    re.compile(r"^npm timing", re.IGNORECASE),
-    re.compile(r"idealTree", re.IGNORECASE),
-)
-
-_LINT_LINE_RE = re.compile(r"^(\S+):(\d+):(\d+):\s+([A-Z]\d+)\s+(.*)", re.MULTILINE)
-_PROGRESS_PCT_LINE_RE = re.compile(r"^\s*\d+%\s*$")
-_PROGRESS_DOTS_LINE_RE = re.compile(r"^\s*[.·]+\s*$")
 
 # Results of shutil.which("rtk") by search path, kept for a limited time
 _RTK_WHICH_LOCK = threading.Lock()
@@ -384,15 +380,17 @@ class CLIOutputOptimizer:
         """
         if "diff --git" in text:
             return "git_diff"
-        if _PYTEST_SUMMARY_RE.search(text[-400:]):
+        if _PYTEST_SUMMARY_RE.search(text):
             return "test_output"
-        if any(p in text for p in ["modified:", "new file:", "deleted:", "Untracked files:"]):
+        if _DETECT_GIT_STATUS_RE.search(text):
             return "git_status"
         if (
             "CONTAINER" in text or "IMAGE" in text or "REPOSITORY" in text
         ) and _DETECT_DOCKER_RE.search(text):
             return "docker_output"
-        if ("PASSED" in text or "FAILED" in text) and _DETECT_TEST_PAIR_RE.search(text):
+        if ("PASSED" in text or "FAILED" in text) and (
+            _DETECT_TEST_PAIR_RE.search(text) or len(PYTEST_PASSED_RE.findall(text)) >= 3
+        ):
             return "test_output"
         if (
             (not text.isascii() or "passed" in text.lower() or "failed" in text.lower())
@@ -400,7 +398,7 @@ class CLIOutputOptimizer:
             and _DETECT_TEST_SUMMARY_RE.search(text)
         ):
             return "test_output"
-        if any(p in text for p in ["added", "packages in", "Successfully installed", "up to date"]):
+        if _DETECT_INSTALL_RE.search(text):
             return "install_output"
         # Lint comes before tree and JSON, because "file:line:col: CODE" lines can match those.
         if ":" in text and _DETECT_LINT_RE.search(text):
@@ -417,279 +415,21 @@ class CLIOutputOptimizer:
             "%" in text or "\r" in text or "⠋" in text or "⠙" in text or "⠹" in text
         ) and _DETECT_PROGRESS_RE.search(text):
             return "progress_output"
-        if any(c in text for c in ["├──", "└──"]) or (
-            text.count("/") > 3 and text.count("/") > text.count("\n") * 0.8
-        ):
+        if "├─" in text or "└─" in text or is_path_list(text):
             return "tree_output"
         return "unknown"
 
     def _strip_ansi(self, text: str) -> str:
-        """Remove ANSI escape codes and carriage returns from *text*."""
-        text = _ANSI_RE.sub("", text)
-        text = text.replace("\r", "")
-        return text
+        """Remove ANSI escape codes, and replace carriage returns with line breaks."""
+        return _ANSI_RE.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
 
-    def _git_diff_stats(self, text: str) -> str:
-        """Summarize a ``git diff`` as a preview of the changes per file."""
-        files: list[dict] = []
-        current_file: dict | None = None
-        insertions = 0
-        deletions = 0
-
-        for line in text.splitlines():
-            if line.startswith("diff --git "):
-                parts = line.split(" b/", 1)
-                current_file = {
-                    "name": parts[1].strip() if len(parts) == 2 else "?",
-                    "adds": 0,
-                    "dels": 0,
-                    "lines": [],
-                }
-                files.append(current_file)
-            elif line.startswith("rename from ") and current_file:
-                current_file["rename_from"] = line[len("rename from ") :]
-            elif line.startswith("+") and not line.startswith("+++"):
-                insertions += 1
-                if current_file:
-                    current_file["adds"] += 1
-                    if len(current_file["lines"]) < 3:
-                        current_file["lines"].append(line)
-            elif line.startswith("-") and not line.startswith("---"):
-                deletions += 1
-                if current_file:
-                    current_file["dels"] += 1
-                    if len(current_file["lines"]) < 3:
-                        current_file["lines"].append(line)
-
-        file_count = len(files)
-        noun = "file" if file_count == 1 else "files"
-        output_parts: list[str] = []
-
-        for f in files:
-            rename = f" (renamed from {f['rename_from']})" if "rename_from" in f else ""
-            header = f"[{f['name']}] (+{f['adds']} -{f['dels']}){rename}"
-            output_parts.append(header)
-            for ln in f["lines"]:
-                output_parts.append(f"  {ln}")
-            extra = (f["adds"] + f["dels"]) - len(f["lines"])
-            if extra > 0:
-                output_parts.append(f"  ... +{extra} more changes")
-
-        output_parts.append(
-            f"{file_count} {noun} changed, +{insertions} insertions, -{deletions} deletions"
-        )
-        return "\n".join(output_parts)
-
-    def _git_status_compact(self, text: str) -> str:
-        """Group ``git status`` output by modification type."""
-        groups: dict[str, list[str]] = {
-            "Modified": [],
-            "New": [],
-            "Deleted": [],
-            "Renamed": [],
-        }
-
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("modified:"):
-                path = stripped[len("modified:") :].strip()
-                groups["Modified"].append(path)
-            elif stripped.startswith("new file:"):
-                path = stripped[len("new file:") :].strip()
-                groups["New"].append(path)
-            elif stripped.startswith("deleted:"):
-                path = stripped[len("deleted:") :].strip()
-                groups["Deleted"].append(path)
-            elif stripped.startswith("renamed:"):
-                path = stripped[len("renamed:") :].strip()
-                groups["Renamed"].append(path)
-
-        output_lines: list[str] = []
-        for label, paths in groups.items():
-            if paths:
-                names = ", ".join(paths)
-                output_lines.append(f"{label} ({len(paths)}): {names}")
-        return "\n".join(output_lines) if output_lines else text
-
-    def _test_failure_focus(self, text: str) -> str:
-        """Keep the failures and the summary of test output.
-
-        For pytest, the failures come from the ``FAILURES`` section: the test name and the
-        assertion lines (``E`` and ``>``). At most 5 failures are listed.
-        """
-        lines = text.splitlines()
-
-        in_failures = False
-        failures: list[dict] = []
-        current_failure: dict | None = None
-        summary_line: str | None = None
-
-        for line in lines:
-            stripped = line.strip()
-            if _TEST_FAILURES_HEADER_RE.match(stripped):
-                in_failures = True
-                continue
-            if in_failures and _TEST_FAILURES_END_RE.match(stripped):
-                in_failures = False
-                continue
-            if _TEST_BANNER_SUMMARY_RE.search(stripped):
-                summary_line = line
-                continue
-            if _DETECT_TEST_COUNT_RE.search(stripped):
-                summary_line = line
-                continue
-
-            if in_failures:
-                m = _TEST_NAME_DELIM_RE.match(stripped)
-                if m:
-                    current_failure = {"name": m.group(1), "assertions": []}
-                    failures.append(current_failure)
-                    continue
-                if current_failure is not None:
-                    if stripped.startswith("E ") or stripped.startswith("> "):
-                        if len(current_failure["assertions"]) < 5:
-                            current_failure["assertions"].append(stripped)
-
-        if failures:
-            result_parts: list[str] = []
-            shown = failures[:5]
-            for f in shown:
-                result_parts.append(f"FAILED {f['name']}")
-                for a in f["assertions"]:
-                    result_parts.append(f"  {a}")
-            if len(failures) > 5:
-                result_parts.append(f"... +{len(failures) - 5} more failures")
-            if summary_line:
-                result_parts.append(summary_line)
-            return "\n".join(result_parts)
-
-        # Other test runners: keep the lines that report a failure.
-        failure_lines: list[str] = []
-        is_pytest = any("PASSED" in ln or "FAILED" in ln for ln in lines)
-        is_jest = any("✓" in ln or "✗" in ln for ln in lines)
-        is_cargo = any(" ok" in ln or "FAILED" in ln for ln in lines)
-
-        for line in lines:
-            if is_pytest and "FAILED" in line:
-                failure_lines.append(line)
-            elif is_jest and "✗" in line:
-                failure_lines.append(line)
-            elif is_cargo and "FAILED" in line:
-                failure_lines.append(line)
-
-        result_parts = failure_lines[:5]
-        if len(failure_lines) > 5:
-            result_parts.append(f"... +{len(failure_lines) - 5} more failures")
-        if summary_line:
-            result_parts.append(summary_line)
-
-        if not result_parts:
-            return text
-
-        return "\n".join(result_parts)
-
-    def _install_summary(self, text: str) -> str:
-        """Keep the warnings and the summary line of a package installation."""
-        lines = text.splitlines()
-        kept: list[str] = []
-
-        for line in lines:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            if any(p.search(stripped) for p in _INSTALL_SKIP_RES):
-                continue
-            if any(p.search(stripped) for p in _INSTALL_SUMMARY_RES):
-                kept.append(line)
-                continue
-            if any(p.search(stripped) for p in _INSTALL_WARNING_RES):
-                kept.append(line)
-                continue
-
-        return "\n".join(kept) if kept else text
-
-    def _lint_group(self, text: str) -> str:
-        """Group lint output by rule code, with counts per file.
-
-        Accepts the JSON format of ruff and ESLint and ``file:line:col: CODE message`` lines.
-        """
-        try:
-            data = json.loads(text)
-            if isinstance(data, list) and data and all(isinstance(item, dict) for item in data):
-                code_counts: Counter = Counter()
-                file_counts: Counter = Counter()
-                code_desc: dict[str, str] = {}
-                fixable_count = 0
-                issues: list[dict] = []
-                for item in data:
-                    if isinstance(item.get("messages"), list):  # ESLint groups by file.
-                        path = item.get("filePath")
-                        issues += [{"filePath": path, **message} for message in item["messages"]]
-                    else:
-                        issues.append(item)
-                for item in issues:
-                    code = item.get("code") or item.get("ruleId") or "unknown"
-                    msg = item.get("message", "")
-                    filename = item.get("filename") or item.get("filePath") or "?"
-                    code_counts[code] += 1
-                    file_counts[filename] += 1
-                    if code not in code_desc:
-                        code_desc[code] = msg[:80]
-                    if item.get("fix") or item.get("fixable"):
-                        fixable_count += 1
-
-                output_lines: list[str] = []
-                output_lines.append(f"Lint: {len(issues)} issues in {len(file_counts)} files")
-                output_lines.append("")
-                output_lines.append("By rule:")
-                for code, count in code_counts.most_common():
-                    output_lines.append(f"  {code} ({count}x): {code_desc.get(code, '')}")
-                output_lines.append("")
-                output_lines.append("By file:")
-                for filename, count in file_counts.most_common(10):
-                    output_lines.append(f"  {filename}: {count} issues")
-                if len(file_counts) > 10:
-                    output_lines.append(f"  ... +{len(file_counts) - 10} more files")
-                if fixable_count:
-                    output_lines.append(f"\n{fixable_count} auto-fixable (use --fix)")
-                return "\n".join(output_lines)
-        except (ValueError, TypeError, RecursionError):
-            pass
-
-        matches = _LINT_LINE_RE.findall(text)
-
-        if not matches:
-            return text
-
-        code_counts = Counter()
-        file_counts = Counter()
-        code_desc = {}
-        for filename, _line, _col, code, desc in matches:
-            code_counts[code] += 1
-            file_counts[filename] += 1
-            if code not in code_desc:
-                code_desc[code] = desc.strip()[:80]
-
-        output_lines = []
-        output_lines.append(f"Lint: {len(matches)} issues in {len(file_counts)} files")
-        output_lines.append("")
-        output_lines.append("By rule:")
-        for code, count in code_counts.most_common():
-            output_lines.append(f"  {code} ({count}x): {code_desc[code]}")
-        output_lines.append("")
-        output_lines.append("By file:")
-        for filename, count in file_counts.most_common(10):
-            output_lines.append(f"  {filename}: {count} issues")
-        if len(file_counts) > 10:
-            output_lines.append(f"  ... +{len(file_counts) - 10} more files")
-
-        for line in text.splitlines():
-            if not _LINT_LINE_RE.match(line) and line.strip():
-                if not any(line.strip().startswith(p) for p in ["Found ", "All checks"]):
-                    continue
-                output_lines.append(line)
-
-        return "\n".join(output_lines)
+    _git_diff_stats = staticmethod(filter_git_diff)
+    _git_status_compact = staticmethod(filter_git_status)
+    _test_failure_focus = staticmethod(filter_test_output)
+    _install_summary = staticmethod(filter_install_output)
+    _lint_group = staticmethod(filter_lint_output)
+    _tree_compress = staticmethod(filter_tree)
+    _progress_strip = staticmethod(filter_progress)
 
     def _log_dedup(self, text: str) -> str:
         """Collapse consecutive identical lines."""
@@ -720,56 +460,13 @@ class CLIOutputOptimizer:
         return "\n".join(output)
 
     def _docker_compact(self, text: str) -> str:
-        """Compact the output of ``docker ps``, ``docker images`` and ``docker logs``.
-
-        Containers are listed with name, image and status, images with tag and size.
-        Repeated log lines are collapsed.
-        """
-        lines = text.splitlines()
-        if not lines:
-            return text
-
-        header = lines[0]
-
-        # docker ps: CONTAINER ID  IMAGE  COMMAND  CREATED  STATUS  PORTS  NAMES
-        if "CONTAINER ID" in header and "IMAGE" in header:
-            output_parts: list[str] = [f"Docker containers ({len(lines) - 1}):"]
-            for row in lines[1:]:
-                cols = row.split()
-                if len(cols) >= 7:
-                    name = cols[-1]
-                    image = cols[1]
-                    status_start = row.find("Up") if "Up" in row else row.find("Exited")
-                    if status_start >= 0:
-                        status_end = row.find("  ", status_start + 1)
-                        status = row[status_start : status_end if status_end > 0 else None].strip()
-                    else:
-                        status = "?"
-                    output_parts.append(f"  {name}: {image} [{status}]")
-                elif row.strip():
-                    output_parts.append(f"  {row.strip()}")
-            return "\n".join(output_parts)
-
-        # docker images: REPOSITORY  TAG  IMAGE ID  CREATED  SIZE
-        if "REPOSITORY" in header and "TAG" in header:
-            output_parts = [f"Docker images ({len(lines) - 1}):"]
-            for row in lines[1:]:
-                cols = row.split()
-                if len(cols) >= 5:
-                    repo = cols[0]
-                    tag = cols[1]
-                    size = cols[-1]
-                    output_parts.append(f"  {repo}:{tag} ({size})")
-                elif row.strip():
-                    output_parts.append(f"  {row.strip()}")
-            return "\n".join(output_parts)
-
-        return self._log_dedup(text)
+        """Compact the output of ``docker ps`` and ``docker images``, and repeated log lines."""
+        return filter_docker_tables(text) or self._log_dedup(text)
 
     def _json_structure(self, text: str) -> str:
         """Describe JSON by its keys and types.
 
-        Arrays show the first item and the number of items.
+        Arrays show the first item and the number of items. Errors are shown with their content.
         """
         try:
             data = json.loads(text)
@@ -795,7 +492,11 @@ class CLIOutputOptimizer:
                     return f"{indent}{{}} (empty)"
                 lines: list[str] = []
                 for key, value in obj.items():
-                    if isinstance(value, str):
+                    if value and isinstance(value, (dict, list)) and _ERROR_KEY_RE.search(key):
+                        content = json.dumps(value, ensure_ascii=False)
+                        suffix = "..." if len(content) > _MAX_ERROR_CHARS else ""
+                        lines.append(f"{indent}{key}: {content[:_MAX_ERROR_CHARS]}{suffix}")
+                    elif isinstance(value, str):
                         val_preview = value[:80] + ("..." if len(value) > 80 else "")
                         lines.append(f'{indent}{key}: "{val_preview}"')
                     elif isinstance(value, bool):
@@ -825,55 +526,6 @@ class CLIOutputOptimizer:
             return f"{indent}{obj}"
 
         return _schema(data)
-
-    def _tree_compress(self, text: str) -> str:
-        """Group the files of tree-like output by directory."""
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        clean_paths: list[str] = []
-        for line in lines:
-            path = line.lstrip("├─└│ \t")
-            if path:
-                clean_paths.append(path)
-
-        if not clean_paths:
-            return text
-
-        dir_files: dict[str, list[str]] = {}
-        for path in clean_paths:
-            if "/" in path:
-                parts = path.rsplit("/", 1)
-                directory = parts[0] + "/"
-                filename = parts[1]
-            else:
-                directory = "./"
-                filename = path
-            dir_files.setdefault(directory, []).append(filename)
-
-        output_lines: list[str] = []
-        for directory, files in sorted(dir_files.items()):
-            if len(files) == 1:
-                output_lines.append(f"{directory}{files[0]}")
-            else:
-                output_lines.append(f"{directory} ({len(files)} files): {', '.join(files)}")
-
-        return "\n".join(output_lines)
-
-    def _progress_strip(self, text: str) -> str:
-        """Remove lines that show a percentage, a spinner or only dots."""
-        result_lines: list[str] = []
-        for line in text.splitlines():
-            stripped = line.strip()
-            if _PROGRESS_PCT_LINE_RE.match(line):
-                continue
-            if stripped and all(c in _SPINNER_CHARS or c.isspace() for c in stripped):
-                continue
-            if stripped and stripped[0] in _SPINNER_CHARS:
-                continue
-            if _PROGRESS_DOTS_LINE_RE.match(line):
-                continue
-            result_lines.append(line)
-
-        return "\n".join(result_lines)
 
     def _generic_conservative(self, text: str) -> str:
         """Filter output of unknown type with conservative rules.

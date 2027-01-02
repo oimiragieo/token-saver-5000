@@ -7,7 +7,7 @@ import os
 import pytest
 
 from src.handlers import compression_handlers_extended as handlers
-from src.path_patterns import find_files, matches
+from src.path_patterns import find_files, find_source_files, matches
 
 
 @pytest.mark.parametrize(
@@ -92,3 +92,21 @@ def test_schema_lists_the_exclusions_that_apply():
     schema = tool.inputSchema["properties"]["exclude_patterns"]
     assert schema["default"] == list(handlers.DEFAULT_EXCLUDES)
     assert all(pattern in json.dumps(schema["description"]) for pattern in schema["default"])
+
+
+def test_source_files_of_a_directory_with_special_characters_in_its_name(tmp_path):
+    """Frameworks use names such as ``app/[id]``, which are patterns for ``glob``."""
+    from src.dead_code_detector import detect_dead_files
+    from src.handlers.compression_handlers_code_flow import _select_source_files
+    from src.search_compress_pipeline import search_then_compress
+
+    root = tmp_path / "app[id]"
+    for name in ("main.py", "sub/billing.py", "node_modules/dep/index.js", ".cache/a.py"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("billing = 1\n", encoding="utf-8")
+    expected = [str(root / "main.py"), str(root / "sub" / "billing.py")]
+
+    assert find_source_files(root, ["*.py", "*.js"]) == expected
+    assert search_then_compress(str(root), "billing").matched_files == expected
+    assert detect_dead_files(str(root)).total_files == 2
+    assert _select_source_files(str(root), None, 5, None)["selected_files"] == expected

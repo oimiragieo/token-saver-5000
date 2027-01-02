@@ -171,9 +171,18 @@ def merge_mcp_server(
     server_config: dict[str, Any],
     servers_field: str = "mcpServers",
 ) -> dict[str, Any]:
+    """Return *config* with the server entry. An existing entry keeps its environment variables."""
     existing_servers = config.get(servers_field) or {}
     if not isinstance(existing_servers, dict):
         raise ValueError(f"The field '{servers_field}' in the configuration must be an object.")
+    existing = existing_servers.get(server_key)
+    settings = existing.get("env") if isinstance(existing, dict) else None
+    if isinstance(settings, dict):
+        # An outdated PYTHONPATH could load the code of a project instead of the server.
+        env = {name: value for name, value in settings.items() if name != "PYTHONPATH"}
+        env.update(server_config.get("env", {}))
+        if env:
+            server_config = {**server_config, "env": env}
     return {**config, servers_field: {**existing_servers, server_key: server_config}}
 
 
@@ -289,7 +298,7 @@ def remove_mcp_server_from_file(
     updated = remove_mcp_server(existing, server_key, servers_field)
     if updated == existing:
         return False
-    if updated:
+    if updated or config_path.is_symlink():  # Deleting a link would leave the entry in its target.
         _write_config(config_path, updated)
     else:
         config_path.unlink(missing_ok=True)
@@ -462,6 +471,10 @@ def codex_registration() -> str:
     return "\n".join(lines)
 
 
+def _vscode_server_config(root: Path, portable: bool = False) -> dict[str, Any]:
+    return {"type": "stdio", **build_server_config(root, portable=portable)}
+
+
 def install_agent_config(
     agent: str,
     root: Path | None = None,
@@ -481,7 +494,7 @@ def install_agent_config(
     elif fmt == "vscode_json":
         # VS Code reads "servers" and ignores "mcpServers".
         config = remove_mcp_server(load_existing_config(target_path), SERVER_KEY)
-        entry = {"type": "stdio", **build_server_config(project_root, portable=portable)}
+        entry = _vscode_server_config(project_root, portable)
         _write_config(target_path, merge_mcp_server(config, SERVER_KEY, entry, "servers"))
     elif agent == "claude-project":
         install_project_mcp(config_path, project_root, portable=portable)
@@ -579,7 +592,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--print-config",
         action="store_true",
-        help="Print the JSON configuration and do not change a file.",
+        help="Print the configuration for the selected client and do not change a file.",
     )
     parser.add_argument(
         "--doctor",
@@ -632,9 +645,28 @@ def main() -> None:
         raise SystemExit(f"Error: {exc}") from exc
 
 
+def _print_config(args: argparse.Namespace) -> None:
+    """Print what the other options would write to a new file, or the config.toml entry of Codex."""
+    if args.agent == "codex":
+        print(codex_registration())
+        return
+    root = args.project_root
+    if args.agent or args.project_config:
+        root = resolve_project_root_for_cli(root)
+    if args.agent and AGENT_CONFIGS[args.agent]["format"] == "vscode_json":
+        config = {"servers": {SERVER_KEY: _vscode_server_config(root)}}
+    else:
+        portable = args.portable_project_config and not (args.agent or args.project_config)
+        config = render_mcp_config(root, args.server_key, portable=portable)
+    print(json.dumps(config, indent=2))
+
+
 def _run(args: argparse.Namespace) -> None:
+    if args.agent and args.server_key != SERVER_KEY:
+        raise ValueError("--server-key cannot be used with --agent")
+
     if args.print_config:
-        print(json.dumps(render_mcp_config(args.project_root, args.server_key), indent=2))
+        _print_config(args)
         return
 
     if args.doctor_all:
@@ -656,8 +688,6 @@ def _run(args: argparse.Namespace) -> None:
         return
 
     if args.agent:
-        if args.server_key != SERVER_KEY:
-            raise ValueError("--server-key cannot be used with --agent")
         project_root = resolve_project_root_for_cli(args.project_root)
         if args.uninstall:
             changed = uninstall_agent_config(args.agent, project_root, args.config_path)

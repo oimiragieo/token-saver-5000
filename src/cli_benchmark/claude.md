@@ -42,6 +42,8 @@ Prices of models and the cost of token counts.
 |------|------|
 | `def` | `compute_cost` |
 | `def` | `get_model_rates` |
+| `def` | `is_known_model` |
+| `def` | `list_priced_models` |
 
 #### `project_scaffold.py`
 

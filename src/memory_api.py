@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from copy import deepcopy
 from dataclasses import dataclass, field
 import sys
@@ -22,8 +21,7 @@ from .constants import MAX_MEMORY_ENTRIES
 from .identity_scope import SCOPE_FIELDS
 from .memory_classifier import classify_insight
 from .personalization import build_user_profile, summarize_user_memories
-
-_WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
+from .word_split import split_words
 
 
 def _utc_now() -> str:
@@ -66,10 +64,6 @@ def _scope_matches(
         if value is not None and getattr(entry, scope_field) != value:
             return False
     return True
-
-
-def _tokenize(text: str) -> set[str]:
-    return {token.lower() for token in _WORD_RE.findall(text)}
 
 
 @dataclass(frozen=True)
@@ -203,7 +197,7 @@ class MemoryAPI:
         agent_id: str | None = None,
         session_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        query_tokens = _tokenize(query)
+        query_words = set(split_words(query))
         results: list[dict[str, Any]] = []
         for memory in self.list_memories(
             category=category,
@@ -213,8 +207,7 @@ class MemoryAPI:
             session_id=session_id,
         ):
             text = str(memory["text"])
-            memory_tokens = _tokenize(text)
-            overlap = len(query_tokens & memory_tokens) / max(1, len(query_tokens))
+            overlap = len(query_words.intersection(split_words(text))) / max(1, len(query_words))
             sequence = SequenceMatcher(None, query.lower(), text.lower()).ratio()
             score = round((overlap * 0.7) + (sequence * 0.3), 4)
             if score <= 0:

@@ -15,7 +15,6 @@ from .compression_handlers_common import (
     chunks_for_file,
     classify_estimate_accuracy,
     collect_file_ids,
-    compute_adaptive_ratio,
     display_file_id,
     fetch_url,
     logger,
@@ -201,7 +200,6 @@ def _query_skeleton(
             "skeleton_tokens": skeleton.skeleton_tokens,
             "compression_ratio": skeleton.compression_ratio,
             "skeleton_text": skeleton.skeleton_text,
-            "node_map": skeleton.node_map,
             "selection_mode_resolved": payload.get(
                 "selection_mode_resolved", payload["final_stage"]
             ),
@@ -258,22 +256,19 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     # Estimate with the ratio that the engine will use.
     estimate = CompressionAdvisor().estimate_compression(
         text,
-        skeleton_ratio=(
-            compute_adaptive_ratio(len(text.split()))
-            if skeleton_ratio in (None, "auto")
-            else skeleton_ratio
-        ),
+        skeleton_ratio="auto" if skeleton_ratio is None else skeleton_ratio,
     )
 
     # Reserve capacity before the ingestion, so that parallel calls cannot exceed the limits.
     reservation_token = await reserve_capacity(context, scoped_file_id, text)
     try:
         chunking_strategy, chunking_strategy_used = _resolve_chunking_strategy(args, text)
-        # ingest_file_async also generates the baseline skeleton for cache_stable_prefix,
-        # so the ratio of this document must be set first.
-        context["compressor"].set_file_skeleton_ratio(scoped_file_id, skeleton_ratio)
         skeleton = await context["compressor"].ingest_file_async(
-            text, scoped_file_id, metadata, chunking_strategy=chunking_strategy
+            text,
+            scoped_file_id,
+            metadata,
+            chunking_strategy=chunking_strategy,
+            skeleton_ratio=skeleton_ratio,
         )
         await commit_capacity(context, reservation_token, scoped_file_id, text)
     except BaseException as e:
@@ -285,7 +280,7 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
         ) from e
 
     doc_persisted = await save_document(context, scoped_file_id)
-    await record_source(
+    version = await record_source(
         context, scoped_file_id, text, skeleton, file_path=file_path, metadata=metadata
     )
     sync_persisted = await save_sync_metadata(context)
@@ -307,7 +302,7 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     if file_path:
         response["file_sync_enabled"] = True
         response["file_path"] = file_path
-        response["version"] = 1
+        response["version"] = version
     if source_url is not None:
         response["source_url"] = source_url
     if args.get("query") and skeleton.total_nodes >= 3:

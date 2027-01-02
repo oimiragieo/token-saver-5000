@@ -20,7 +20,7 @@ The proxy supports servers that use standard input and output. It forwards tools
 }
 ```
 
-The separator `--` makes clear which options belong to the proxy. `token-saver-proxy` is another name for the same command.
+The separator `--` makes clear which options belong to the proxy. A `--` after arguments of the upstream command, as in `npm exec my-server -- --stdio`, is passed on to that command. `token-saver-proxy` is another name for the same command.
 
 To check a configuration without starting the upstream server, add `--dry-run`:
 
@@ -56,7 +56,9 @@ By default, the proxy changes only the representation of a result. No informatio
 - In JSON, whitespace without meaning is removed. Numbers and strings keep their spelling.
 - In other text, repeated phrases are replaced by markers such as `§1`. A list at the beginning of the result explains the markers. Use `--no-meta-tokens` if the model or a program has problems with this form.
 
-With a `--refiner-ratio` below `1.0`, the proxy also removes filler words from prose, including words such as "may" and "should". **This can change the meaning of a text.** Code, tables and indented lines are not changed, and file paths, error codes and symbols are kept.
+A result that would not need fewer tokens stays as it is. The proxy counts the tokens with `tiktoken`, which downloads its encoding at the first use and stores it. If this is not possible, the proxy estimates the count from the number of characters.
+
+With a `--refiner-ratio` below `1.0`, the proxy also removes filler words such as "the" and "was" from prose. **This can change the meaning of a text.** Code, tables and indented lines are not changed, and file paths, error codes and symbols are kept.
 
 These results are never changed:
 
@@ -87,7 +89,7 @@ Modes that select tools save the most tokens when a server has many tools. They 
 
 `--blocklist` and `--allowlist` apply to every tool, including pinned tools, and to calls through `invoke_tool` and `internal_router`. Names are compared without case. A prefix before `:`, `.` or `/` is ignored, so `bash` also matches `local:bash`.
 
-The proxy checks the arguments of a call against the schema of the tool before it forwards the call.
+The proxy checks the arguments of a call against the schema of the tool before it forwards the call. It does not evaluate the regular expressions in `pattern` and `patternProperties`. The upstream server checks them.
 
 The former names `--blacklist` and `--whitelist` still work.
 
@@ -95,7 +97,11 @@ These lists reduce what a model can call. They do not replace the access control
 
 ## Savings
 
-When the client disconnects, the proxy writes a summary to standard error with the number of calls, the estimated tokens saved and the values for each tool. Token counts are estimates with four characters per token.
+When the client disconnects, the proxy writes a summary to standard error with the number of calls, the estimated tokens saved and the values for each tool. The summary covers only this session. Tokens are counted with the encoding `cl100k_base`, so the numbers are estimates for models that use another one. For the values of all sessions, use [`gotcontext-stats`](TOKEN_ECONOMY.md#reports-for-several-sessions).
+
+## Problems
+
+If the upstream server stops, every call returns an error that says so. Reconnect the proxy in the client to start the upstream server again.
 
 ## Use the proxy in Python
 

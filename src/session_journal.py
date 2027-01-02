@@ -6,6 +6,7 @@ Each session has its own SQLite file in the ``sessions`` folder of the data dire
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
 import json
 import sqlite3
 import threading
@@ -18,6 +19,8 @@ from .data_dir import data_path
 from .safe_identifier import validate_safe_storage_id
 
 _INGEST_TOOLS = {"ingest_context", "ingest_directory", "batch_ingest_documents", "ingest_file"}
+# File systems allow 255 bytes. SQLite adds up to 8 characters to the names of its temporary files.
+_MAX_FILE_NAME_BYTES = 240
 
 
 def default_journal_dir() -> Path:
@@ -91,6 +94,14 @@ class SessionSummary:
         )[:800]
 
 
+def _journal_file_name(session_id: str) -> str:
+    """Return the name of the database file. A session ID that is too long for it is hashed."""
+    name = f"{session_id}.db"
+    if len(name.encode("utf-8")) > _MAX_FILE_NAME_BYTES:
+        name = f"{hashlib.sha256(session_id.encode('utf-8')).hexdigest()}.db"
+    return name
+
+
 class SessionJournal:
     """Journal of one session. Events are only added."""
 
@@ -107,7 +118,7 @@ class SessionJournal:
         self._session_id = session_id
         self._storage_dir = Path(storage_dir) if storage_dir is not None else default_journal_dir()
         self._storage_dir.mkdir(parents=True, exist_ok=True)
-        db_path = self._storage_dir / f"{session_id}.db"
+        db_path = self._storage_dir / _journal_file_name(session_id)
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -223,8 +234,8 @@ class SessionJournal:
             if event.event_type == "expansion_debit":
                 summary.total_tokens_saved -= record["expanded_tokens"]
             else:
-                summary.total_tokens_saved += max(
-                    0, record["original_tokens"] - record["compressed_tokens"]
+                summary.total_tokens_saved += (
+                    record["original_tokens"] - record["compressed_tokens"]
                 )
         return summary
 

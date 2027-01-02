@@ -207,7 +207,7 @@ class HandoffBundleRegistry:
         agent_id: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
-        """Return the content of a bundle without its metadata and timestamps.
+        """Return the text of a bundle and its audit summary. ``get_bundle`` returns all data.
 
         Raises:
             ValueError: If the bundle does not exist in the scope of the caller
@@ -223,8 +223,6 @@ class HandoffBundleRegistry:
             "bundle_id": record["bundle_id"],
             "doc_id": record["doc_id"],
             "replay_text": record["replay_text"],
-            "artifact": record["artifact"],
-            "artifact_toon": record["artifact_toon"],
             "audit": deepcopy(record["audit"]),
         }
 

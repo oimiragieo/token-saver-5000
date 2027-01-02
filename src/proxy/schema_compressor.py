@@ -28,7 +28,6 @@ from .schema_levels import RouterPolicy, SchemaCompressionLevel
 _DEFAULT_TOP_K = 5
 _DEFAULT_PINNED_TOP_K = 5
 _MAX_VALIDATION_DEPTH = 16
-_MAX_VALIDATION_NODES = 1024
 _MAX_VALIDATION_ERRORS = 32
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
@@ -195,6 +194,8 @@ def _matches_json_type(value: Any, expected_type: str) -> bool:
     if expected_type == "boolean":
         return isinstance(value, bool)
     if expected_type == "integer":
+        if isinstance(value, float):
+            return value.is_integer()
         return isinstance(value, int) and not isinstance(value, bool)
     if expected_type == "number":
         return (
@@ -225,16 +226,13 @@ def _enum_contains(enum_values: list[Any], value: Any) -> bool:
 @dataclass
 class _ValidationState:
     errors: list[str]
-    node_count: int = 0
     max_depth: int = _MAX_VALIDATION_DEPTH
-    max_nodes: int = _MAX_VALIDATION_NODES
     max_errors: int = _MAX_VALIDATION_ERRORS
-    budget_exceeded: bool = False
 
     @property
     def is_finished(self) -> bool:
-        """Whether the validation stops because of too many errors or nodes."""
-        return len(self.errors) >= self.max_errors or self.budget_exceeded
+        """Whether the validation stops because of too many errors."""
+        return len(self.errors) >= self.max_errors
 
     def add_error(self, message: str) -> None:
         if len(self.errors) < self.max_errors:
@@ -253,12 +251,6 @@ def _validate_node(
 
     if depth > state.max_depth:
         state.add_error(f"{path}: maximum validation depth ({state.max_depth}) exceeded")
-        return
-
-    state.node_count += 1
-    if state.node_count > state.max_nodes:
-        state.budget_exceeded = True
-        state.add_error(f"{path}: validation node budget exceeded ({state.max_nodes})")
         return
 
     if not isinstance(schema, dict):
@@ -346,7 +338,7 @@ def _validate_object(
     props = schema.get("properties")
     if not isinstance(props, dict):
         return
-    if schema.get("additionalProperties") is False:
+    if schema.get("additionalProperties") is False and not schema.get("patternProperties"):
         for key in value:
             if key not in props:
                 state.add_error(f"{path}: unexpected additional property '{key}'")
@@ -363,21 +355,20 @@ def validate_tool_arguments(
     schema: dict[str, Any],
     *,
     max_depth: int = _MAX_VALIDATION_DEPTH,
-    max_nodes: int = _MAX_VALIDATION_NODES,
     max_errors: int = _MAX_VALIDATION_ERRORS,
 ) -> dict[str, Any]:
     """Validate tool arguments against the input schema of a tool.
 
     Checks required fields, types, enums, limits for numbers and lengths, and
     ``additionalProperties: false``. Other keywords are ignored. ``pattern`` is not checked,
-    because some regular expressions take very long to evaluate.
+    because some regular expressions take very long to evaluate. For the same reason, additional
+    properties are accepted if the schema has ``patternProperties``.
 
     Args:
         tool_name: Name of the tool for the error messages
         arguments: Arguments to validate
         schema: JSON Schema of the arguments
         max_depth: Maximum nesting depth. Deeper values are reported as errors
-        max_nodes: Maximum number of values to check. More values are reported as an error
         max_errors: Maximum number of errors to collect
 
     Returns:
@@ -391,7 +382,6 @@ def validate_tool_arguments(
     state = _ValidationState(
         errors=errors,
         max_depth=max_depth,
-        max_nodes=max_nodes,
         max_errors=max_errors,
     )
     _validate_node(arguments, schema or {}, tool_name, state, depth=0)
@@ -424,7 +414,7 @@ class ToolIndex:
         entries = [
             ToolEntry(
                 name=t.get("name", ""),
-                description=t.get("description", ""),
+                description=t.get("description") or "",
                 input_schema=t.get("inputSchema", {}),
             )
             for t in tools

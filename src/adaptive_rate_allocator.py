@@ -316,6 +316,7 @@ class MultiLevelSemanticEncoder:
 
     def __init__(self, compressor):
         self.compressor = compressor
+        self._token_estimator = TokenEstimator()
 
     def encode_multilevel(self, file_id: str, available_tokens: int):
         """Group the nodes of a document by importance.
@@ -348,53 +349,34 @@ class MultiLevelSemanticEncoder:
         }
 
     def generate_adaptive_skeleton(self, file_id: str, available_tokens: int) -> str:
-        """Return summaries of the nodes that fit into the free context window.
+        """Return summaries of the most important nodes that fit into ``available_tokens``.
 
-        The main nodes are always included. The other groups are added while enough tokens
-        remain. The calculation assumes 50 tokens for each node.
+        The main nodes are always included. The other nodes are added by importance until the next
+        one does not fit.
         """
         levels = self.encode_multilevel(file_id, available_tokens)
+        labels = {"main": "[MAIN] MAIN", "auxiliary": "[AUX] AUX", "detail": "[DETAIL] DETAIL"}
+        total = sum(len(levels[name]) for name in labels)
 
-        included_nodes = list(levels["main"])
-
-        main_token_estimate = len(levels["main"]) * 50
-
-        if available_tokens - main_token_estimate > 2000:
-            included_nodes.extend(levels["auxiliary"])
-
-            auxiliary_token_estimate = len(levels["auxiliary"]) * 50
-
-            if available_tokens - main_token_estimate - auxiliary_token_estimate > 5000:
-                included_nodes.extend(levels["detail"])
-
-        skeleton_lines = []
-        skeleton_lines.append(f"=== MULTI-LEVEL SEMANTIC SKELETON: {file_id} ===")
-        skeleton_lines.append(f"Context budget: {available_tokens:,} tokens")
-        skeleton_lines.append(
-            f"Included: {len(included_nodes)} / {len(levels['main']) + len(levels['auxiliary']) + len(levels['detail'])} nodes"
-        )
-        skeleton_lines.append("")
-
-        for node_id in included_nodes:
-            node = self.compressor.chunks[node_id]
-
-            if node_id in levels["main"]:
-                level = "MAIN"
-                marker = "[MAIN]"
-            elif node_id in levels["auxiliary"]:
-                level = "AUX"
-                marker = "[AUX]"
-            else:
-                level = "DETAIL"
-                marker = "[DETAIL]"
-
-            summary = self.compressor._generate_summary(node.text, max_length=100)
-            skeleton_lines.append(
-                f"[{node_id}] {marker} {level} (importance: {node.importance:.3f})"
+        def header(included: int) -> str:
+            return (
+                f"=== MULTI-LEVEL SEMANTIC SKELETON: {file_id} ===\n"
+                f"Context budget: {available_tokens:,} tokens\n"
+                f"Included: {included} / {total} nodes\n"
             )
-            skeleton_lines.append(f"  {summary}\n")
 
-        return "\n".join(skeleton_lines)
+        entries: list[str] = []
+        used = self._token_estimator.count_tokens(header(total))
+        for name, label in labels.items():
+            for node_id in levels[name]:
+                node = self.compressor.chunks[node_id]
+                summary = self.compressor._generate_summary(node.text, max_length=100)
+                entry = f"[{node_id}] {label} (importance: {node.importance:.3f})\n  {summary}\n"
+                used += self._token_estimator.count_tokens(entry)
+                if name != "main" and used > available_tokens:
+                    return "\n".join([header(len(entries)), *entries])
+                entries.append(entry)
+        return "\n".join([header(len(entries)), *entries])
 
 
 def __getattr__(name):

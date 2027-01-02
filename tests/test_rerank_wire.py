@@ -10,7 +10,7 @@ from src.semantic_compressor import SemanticCompressor
 
 class _Chunk:
     def __init__(self, text: str) -> None:
-        self.text = text
+        self.text = self.search_text = text
 
 
 def _bare() -> SemanticCompressor:

@@ -7,6 +7,55 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .text_files import without_byte_order_mark
+
+_LANGUAGES = {
+    extension: language
+    for language, extensions in {
+        "python": ".py .pyi",
+        "javascript": ".js .jsx .mjs .cjs",
+        "typescript": ".ts .tsx .mts .cts",
+        "go": ".go",
+        "rust": ".rs",
+        "java": ".java",
+        "kotlin": ".kt .kts",
+        "csharp": ".cs",
+        "php": ".php",
+        "swift": ".swift",
+        "c": ".c .h",
+        "cpp": ".cpp .cc .cxx .hpp",
+    }.items()
+    for extension in extensions.split()
+}
+
+# Words that can come before a declaration in languages such as Java, C#, TypeScript, Rust or Kotlin.
+_MODIFIERS = (
+    r"(?:(?:export|default|declare|public|private|protected|internal|fileprivate|static|final|"
+    r"abstract|sealed|partial|open|data|inline|override|virtual|async|suspend|unsafe|extern|const|"
+    r"pub(?:\([^()\n]{1,40}\))?)[ \t]+)"
+)
+_CLASS_WORDS = r"(?:class|struct|interface|type|enum|trait|record|object|protocol)"
+_CLASS_RE = re.compile(
+    rf"^[ \t]*{_MODIFIERS}*{_CLASS_WORDS}[ \t]+(\w+)",
+    re.MULTILINE,
+)
+_FUNCTION_RE = re.compile(
+    # A keyword, such as "def load" or "func (s *Server) Start"
+    rf"^[ \t]*{_MODIFIERS}*(?:def|function[ \t]*\*?|func|fun|fn)[ \t]+(?:\([^()\n]*\)[ \t]*)?(\w+)|"
+    # A function with a name in JavaScript: "const load = async (id) =>"
+    rf"^[ \t]*{_MODIFIERS}?(?:const|let|var)[ \t]+(\w+)[ \t]*=[ \t]*(?:async\b[ \t]*)?"
+    r"(?:function\b|\w+[ \t]*=>|\([^()\n]*\)[ \t]*(?::[^=\n]{1,200})?=>)|"
+    # A method with a modifier in Java or C#: "public static int load("
+    rf"^[ \t]*{_MODIFIERS}+(?!{_CLASS_WORDS}\b)(?:[\w<>\[\],.? ]{{1,100}}[ \t])?(\w+)[ \t]*\(",
+    re.MULTILINE,
+)
+_IMPORT_RE = re.compile(
+    r"^(?:(?:import|from|use|using|require|include|#[ \t]*include)\b[^\n]+|"
+    r"(?:const|let|var)[ \t][^=\n]{1,200}=[ \t]*require[ \t]*\([^\n]+)",
+    re.MULTILINE,
+)
+_SYMBOL_RE = re.compile(r"^[ \t]*(?:async )?(?:def|class) \w", re.MULTILINE)
+
 
 @dataclass
 class StructuralSummary:
@@ -34,8 +83,9 @@ def generate_structural_summary(code: str, file_path: str = "") -> StructuralSum
         code: Content of the file
         file_path: Path of the file. Its extension selects the language.
     """
+    code = without_byte_order_mark(code)
     language = _detect_language(file_path)
-    line_count = len(code.splitlines())
+    line_count = _count_lines(code)
     original_tokens = len(code) // 4
 
     if language == "python":
@@ -44,7 +94,7 @@ def generate_structural_summary(code: str, file_path: str = "") -> StructuralSum
         summary_text = _summarize_generic(code, file_path)
 
     summary_tokens = len(summary_text) // 4
-    symbol_count = summary_text.count("def ") + summary_text.count("class ")
+    symbol_count = len(_SYMBOL_RE.findall(summary_text))
     savings_pct = round((original_tokens - summary_tokens) / max(1, original_tokens) * 100, 1)
 
     return StructuralSummary(
@@ -59,26 +109,22 @@ def generate_structural_summary(code: str, file_path: str = "") -> StructuralSum
     )
 
 
+def _count_lines(code: str) -> int:
+    """Count lines like an editor. A form feed or U+2028 does not start a line."""
+    parts = re.split(r"\r\n|\r|\n", code)
+    return len(parts) if parts[-1] else len(parts) - 1
+
+
 def _detect_language(file_path: str) -> str:
     ext = Path(file_path).suffix.lower() if file_path else ""
-    return {
-        ".py": "python",
-        ".js": "javascript",
-        ".ts": "typescript",
-        ".go": "go",
-        ".rs": "rust",
-        ".java": "java",
-        ".c": "c",
-        ".cpp": "cpp",
-        ".h": "c",
-    }.get(ext, "unknown")
+    return _LANGUAGES.get(ext, "unknown")
 
 
 def _summarize_python(code: str, file_path: str) -> str:
     """Return the outline of Python code."""
     try:
         tree = ast.parse(code)
-    except SyntaxError:
+    except (SyntaxError, RecursionError, MemoryError, ValueError):
         return _summarize_generic(code, file_path)
 
     lines = []
@@ -214,24 +260,10 @@ def _summarize_generic(code: str, file_path: str) -> str:
     """
     lines = []
     name = Path(file_path).name if file_path else "file"
-    line_count = len(code.splitlines())
-    lines.append(f"# {name} ({line_count} lines)")
+    lines.append(f"# {name} ({_count_lines(code)} lines)")
     lines.append("")
 
-    func_pattern = re.compile(
-        r"^[ \t]*(?:export\s+)?(?:async\s+)?(?:def|function|func|fn|pub fn|pub async fn)\s+(\w+)",
-        re.MULTILINE,
-    )
-    class_pattern = re.compile(
-        r"^[ \t]*(?:export\s+)?(?:class|struct|interface|type|enum)\s+(\w+)",
-        re.MULTILINE,
-    )
-    import_pattern = re.compile(
-        r"^(?:import|from|use|require|include)\s+.+$",
-        re.MULTILINE,
-    )
-
-    imports = import_pattern.findall(code)
+    imports = _IMPORT_RE.findall(code)
     if imports:
         for imp in imports[:10]:
             lines.append(imp.strip())
@@ -239,12 +271,10 @@ def _summarize_generic(code: str, file_path: str) -> str:
             lines.append(f"# ... and {len(imports) - 10} more imports")
         lines.append("")
 
-    classes = class_pattern.findall(code)
-    for cls in classes:
+    for cls in _CLASS_RE.findall(code):
         lines.append(f"class {cls}: ...")
 
-    funcs = func_pattern.findall(code)
-    for func in funcs:
-        lines.append(f"def {func}(...): ...")
+    for match in _FUNCTION_RE.finditer(code):
+        lines.append(f"def {match.group(match.lastindex or 0)}(...): ...")
 
     return "\n".join(lines).strip()

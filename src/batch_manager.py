@@ -12,6 +12,7 @@ from typing import Any
 from collections.abc import Callable
 
 from src.semantic_compressor import SemanticCompressor, SkeletonResponse
+from src.text_files import read_text_file
 
 logger = logging.getLogger(__name__)
 
@@ -123,9 +124,14 @@ class BatchCompressionManager:
         self,
         compressor: SemanticCompressor,
         max_concurrent: int = 4,
+        skeleton_ratio: float | str | None = None,
     ):
+        """Create a manager. Without a ``skeleton_ratio``, each document keeps its own."""
         self.compressor = compressor
         self.max_concurrent = max_concurrent
+        self._options: dict[str, Any] = (
+            {} if skeleton_ratio is None else {"skeleton_ratio": skeleton_ratio}
+        )
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
     async def _ingest_single_document(
@@ -144,6 +150,7 @@ class BatchCompressionManager:
                     text=document.text,
                     file_id=document.file_id,
                     metadata=document.metadata,
+                    **self._options,
                 )
 
                 processing_time = time.time() - start_time
@@ -363,8 +370,7 @@ async def batch_ingest_from_files(
             continue
 
         try:
-            with open(file_path, encoding="utf-8") as f:
-                content = f.read()
+            content = read_text_file(file_path, errors="strict")
 
             name = os.path.basename(file_path)
             file_id = name if names[name] == 1 else file_path

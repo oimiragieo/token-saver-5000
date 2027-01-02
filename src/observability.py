@@ -12,6 +12,7 @@ from typing import Any, Optional
 from collections.abc import Generator
 
 from . import __version__
+from .env_settings import env_float
 
 try:
     from opentelemetry import trace
@@ -398,16 +399,11 @@ def configure_observability(
         enable_console_export: Write the spans to standard output as well
     """
     if environment is None:
-        environment = os.getenv("ENVIRONMENT", "development")
+        environment = os.getenv("ENVIRONMENT") or "development"
 
     if sampling_rate is None:
-        sampling_rate_env = os.getenv("OTEL_SAMPLING_RATE")
-        if sampling_rate_env:
-            sampling_rate = float(sampling_rate_env)
-        elif environment == "production":
-            sampling_rate = 0.1
-        else:
-            sampling_rate = 1.0
+        default_rate = 0.1 if environment == "production" else 1.0
+        sampling_rate = env_float("OTEL_SAMPLING_RATE", default_rate)
 
     return ObservabilityManager.get_observability(
         service_name=service_name,

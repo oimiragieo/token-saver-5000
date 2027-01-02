@@ -1,13 +1,23 @@
 """Shared fixtures: compressors, handler contexts, sample documents and temporary files.
 
-Rate limiters and other shared state are reset between the tests.
+Rate limiters and other shared state are reset between the tests. The data directory is a temporary
+one, so that tests do not read or change the documents in the checkout.
 """
 
 import json
+import os
+import sys
 import tempfile
 import threading
 from pathlib import Path
 import pytest
+
+# Some modules create their stores during the import, so this must come before the other imports.
+if not os.environ.get("GOTCONTEXT_DATA_DIR"):
+    _DATA_DIRECTORY = tempfile.TemporaryDirectory(
+        prefix="gotcontext-tests-", ignore_cleanup_errors=True
+    )
+    os.environ["GOTCONTEXT_DATA_DIR"] = _DATA_DIRECTORY.name
 
 from src.semantic_compressor import SemanticCompressor
 from src.resource_manager import ResourceManager
@@ -24,7 +34,7 @@ _RESET_SHARED_STATE_LOCK = threading.Lock()
 
 @pytest.fixture(autouse=True)
 def _reset_shared_state():
-    """Reset the rate limiters and the shared EmbeddingManager before and after each test."""
+    """Reset the state that the tests of one process share."""
     from src.rate_limiter import RATE_LIMITERS, RateLimiter
     from src.embeddings import EmbeddingManager
 
@@ -43,6 +53,12 @@ def _reset_shared_state():
 
         for limiter in RATE_LIMITERS.values():
             limiter.reset()
+
+        # A profile or model that one test sets for a session must not apply to the next test.
+        options = sys.modules.get("src.handlers.token_optimization_handlers")
+        if options is not None:
+            options._profile_manager = type(options._profile_manager)()
+            options._session_config_store = type(options._session_config_store)()
 
         yield
 
@@ -95,13 +111,13 @@ def file_sync_manager():
 
 
 @pytest.fixture
-def version_manager():
-    return VersionManager()
+def version_manager(tmp_path):
+    return VersionManager(storage_dir=tmp_path / "data" / "versions")
 
 
 @pytest.fixture
-def persistence_manager():
-    return PersistenceManager()
+def persistence_manager(tmp_path):
+    return PersistenceManager(storage_dir=tmp_path / "data")
 
 
 @pytest.fixture

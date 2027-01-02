@@ -6,9 +6,11 @@ import logging
 import os
 from typing import Any
 from ..account_registry import registry_account
+from ..compression_advisor import estimate_skeleton_tokens
 from ..data_dir import data_disk_path
 from ..identity_scope import display_file_id, scope_matches
 from ..node_identity import extract_file_id_from_node
+from ..semantic_compressor_types import compute_adaptive_ratio
 from ..types import HandlerContext
 
 logger = logging.getLogger("semantic-modulator")
@@ -622,13 +624,14 @@ def _recommendation_for_size(size: int, tokens: int) -> tuple[str, str]:
     )
 
 
-def _assumed_compression_ratio(tokens: int) -> float:
-    """Return a typical ratio for a document of this size. The actual ratio depends on the text."""
-    if tokens < 500:
-        return 2.0
-    if tokens < 2000:
-        return 5.0
-    return 10.0 if tokens < 10000 else 15.0
+def _assumed_compression_ratio(tokens: int, content_type: str) -> float:
+    """Return a typical ratio for a document of this size. The actual ratio depends on the text.
+
+    The assumed size of a node is an average. Markdown with many headings has smaller nodes.
+    """
+    nodes = max(1, tokens // (400 if content_type == "code" else 200))
+    ratio = compute_adaptive_ratio(int(tokens * 0.75))  # A word has about 1.3 tokens.
+    return round(max(1.0, tokens / estimate_skeleton_tokens(nodes, ratio)), 1)
 
 
 async def handle_should_compress(context: HandlerContext, args: dict[str, Any]) -> str:
@@ -701,7 +704,7 @@ async def handle_should_compress(context: HandlerContext, args: dict[str, Any]) 
     chars_per_token, detected_type = _token_density(content_type, ext)
     estimated_tokens = int(file_size_bytes / chars_per_token)
     recommendation, reason = _recommendation_for_size(file_size_bytes, estimated_tokens)
-    compression_ratio = _assumed_compression_ratio(estimated_tokens)
+    compression_ratio = _assumed_compression_ratio(estimated_tokens, detected_type)
     potential_savings = int(estimated_tokens * (1 - 1 / compression_ratio))
 
     return json.dumps(

@@ -5,8 +5,9 @@ import os
 from typing import Any
 
 from . import __version__
+from .env_settings import env_float, env_int
 
-DEFAULT_TEXT_MODEL = os.environ.get("DEFAULT_TEXT_MODEL", "BAAI/bge-small-en-v1.5")
+DEFAULT_TEXT_MODEL = os.environ.get("DEFAULT_TEXT_MODEL") or "BAAI/bge-small-en-v1.5"
 """
 Embedding model for text, with 384 dimensions.
 
@@ -97,7 +98,7 @@ A chunk can be longer, for example when it contains a long sentence. 512 tokens 
 paragraphs and match the input length of common embedding models.
 """
 
-MAX_TEXT_LENGTH_BYTES = int(os.getenv("MAX_TEXT_LENGTH_BYTES", str(1_000_000)))
+MAX_TEXT_LENGTH_BYTES = env_int("MAX_TEXT_LENGTH_BYTES", 1_000_000)
 """
 Maximum size in bytes of the text that one ingest request may contain.
 
@@ -131,7 +132,7 @@ The least recently used entry is evicted first, so a long-running server does no
 limit. 0 removes the limit.
 """
 
-MAX_ACE_CONTEXTS = int(os.getenv("MAX_ACE_CONTEXTS", "100"))
+MAX_ACE_CONTEXTS = env_int("MAX_ACE_CONTEXTS", 100)
 """
 Maximum number of ACE (Agentic Context Engineering) contexts kept for each account.
 
@@ -145,53 +146,63 @@ if MAX_ACE_CONTEXTS < 1:
 # Limits for the in-memory registries. Each registry evicts its oldest entry when it is full,
 # so a long-running server does not grow without a limit.
 
-MAX_MEMORY_ENTRIES = int(os.getenv("MAX_MEMORY_ENTRIES", "1000"))
+MAX_MEMORY_ENTRIES = env_int("MAX_MEMORY_ENTRIES", 1000)
 if MAX_MEMORY_ENTRIES < 1:
     raise ValueError("MAX_MEMORY_ENTRIES must be at least 1")
 
-MAX_PROMPT_TEMPLATES = int(os.getenv("MAX_PROMPT_TEMPLATES", "500"))
+MAX_PROMPT_TEMPLATES = env_int("MAX_PROMPT_TEMPLATES", 500)
 if MAX_PROMPT_TEMPLATES < 1:
     raise ValueError("MAX_PROMPT_TEMPLATES must be at least 1")
 
-MAX_CONNECTOR_FEEDS = int(os.getenv("MAX_CONNECTOR_FEEDS", "200"))
+MAX_CONNECTOR_FEEDS = env_int("MAX_CONNECTOR_FEEDS", 200)
 if MAX_CONNECTOR_FEEDS < 1:
     raise ValueError("MAX_CONNECTOR_FEEDS must be at least 1")
 
-MAX_DATASETS = int(os.getenv("MAX_DATASETS", "200"))
+MAX_DATASETS = env_int("MAX_DATASETS", 200)
 if MAX_DATASETS < 1:
     raise ValueError("MAX_DATASETS must be at least 1")
 
-MAX_EXPERIMENT_RUNS = int(os.getenv("MAX_EXPERIMENT_RUNS", "1000"))
+MAX_EXPERIMENT_RUNS = env_int("MAX_EXPERIMENT_RUNS", 1000)
 if MAX_EXPERIMENT_RUNS < 1:
     raise ValueError("MAX_EXPERIMENT_RUNS must be at least 1")
 
-MAX_SAVINGS_TRACKERS = int(os.getenv("MAX_SAVINGS_TRACKERS", "500"))
+MAX_SAVINGS_TRACKERS = env_int("MAX_SAVINGS_TRACKERS", 500)
 if MAX_SAVINGS_TRACKERS < 1:
     raise ValueError("MAX_SAVINGS_TRACKERS must be at least 1")
 
 # Limits for the evidence, multimodal, handoff and replay stores, which also evict the oldest entry. The
 # evidence store is a hash chain. Each bundle refers only to the bundle before it, so the remaining
 # chain stays verifiable.
-MAX_EVIDENCE_BUNDLES = int(os.getenv("MAX_EVIDENCE_BUNDLES", "1000"))
+MAX_EVIDENCE_BUNDLES = env_int("MAX_EVIDENCE_BUNDLES", 1000)
 if MAX_EVIDENCE_BUNDLES < 1:
     raise ValueError("MAX_EVIDENCE_BUNDLES must be at least 1")
 
-MAX_MULTIMODAL_DOCUMENTS = int(os.getenv("MAX_MULTIMODAL_DOCUMENTS", "200"))
+MAX_MULTIMODAL_DOCUMENTS = env_int("MAX_MULTIMODAL_DOCUMENTS", 200)
 if MAX_MULTIMODAL_DOCUMENTS < 1:
     raise ValueError("MAX_MULTIMODAL_DOCUMENTS must be at least 1")
 
-MAX_HANDOFF_BUNDLES = int(os.getenv("MAX_HANDOFF_BUNDLES", "500"))
+MAX_HANDOFF_BUNDLES = env_int("MAX_HANDOFF_BUNDLES", 500)
 if MAX_HANDOFF_BUNDLES < 1:
     raise ValueError("MAX_HANDOFF_BUNDLES must be at least 1")
 
-MAX_REPLAY_LOG_ENTRIES = int(os.getenv("MAX_REPLAY_LOG_ENTRIES", "1000"))
+MAX_REPLAY_LOG_ENTRIES = env_int("MAX_REPLAY_LOG_ENTRIES", 1000)
 if MAX_REPLAY_LOG_ENTRIES < 1:
     raise ValueError("MAX_REPLAY_LOG_ENTRIES must be at least 1")
+
+# Limits for the history of the facts in documents. The oldest events and versions are removed
+# first. An event uses about 1 KB, and a version contains the text of a passage.
+MAX_TIMELINE_EVENTS = env_int("MAX_TIMELINE_EVENTS", 50_000)
+if MAX_TIMELINE_EVENTS < 1:
+    raise ValueError("MAX_TIMELINE_EVENTS must be at least 1")
+
+MAX_FACT_VERSIONS = env_int("MAX_FACT_VERSIONS", 20)
+if MAX_FACT_VERSIONS < 1:
+    raise ValueError("MAX_FACT_VERSIONS must be at least 1")
 
 VERSION = __version__
 """Installed version of the package."""
 
-TOOL_RESULT_SOFT_LIMIT_CHARS = int(os.getenv("TOOL_RESULT_SOFT_LIMIT", "40000"))
+TOOL_RESULT_SOFT_LIMIT_CHARS = env_int("TOOL_RESULT_SOFT_LIMIT", 40000)
 """
 Size in characters from which a tool result loses its debug metadata.
 
@@ -199,7 +210,7 @@ Size in characters from which a tool result loses its debug metadata.
 TOOL_RESULT_SOFT_LIMIT environment variable changes the limit.
 """
 
-TOOL_RESULT_HARD_LIMIT_CHARS = int(os.getenv("TOOL_RESULT_HARD_LIMIT", "49000"))
+TOOL_RESULT_HARD_LIMIT_CHARS = env_int("TOOL_RESULT_HARD_LIMIT", 49000)
 """
 Size in characters from which a tool result is truncated or split into pages.
 
@@ -207,7 +218,7 @@ Size in characters from which a tool result is truncated or split into pages.
 environment variable changes the limit.
 """
 
-TOOL_RESULT_PREVIEW_CHARS = int(os.getenv("TOOL_RESULT_PREVIEW", "2000"))
+TOOL_RESULT_PREVIEW_CHARS = env_int("TOOL_RESULT_PREVIEW", 2000)
 """
 Number of characters shown in the preview of a paginated result.
 
@@ -362,7 +373,7 @@ Named presets of the skeleton ratio and the fidelity level. ``chunk_size`` is no
 Explicit arguments take precedence over the values of a profile.
 """
 
-MIG_DEFAULT_LAMBDA = float(os.getenv("MIG_DEFAULT_LAMBDA", "0.5"))
+MIG_DEFAULT_LAMBDA = env_float("MIG_DEFAULT_LAMBDA", 0.5)
 """
 Weight (0.0 to 1.0) of the redundancy penalty in Marginal Information Gain scoring.
 
@@ -370,23 +381,23 @@ Weight (0.0 to 1.0) of the redundancy penalty in Marginal Information Gain scori
 MIG_DEFAULT_LAMBDA environment variable changes the weight.
 """
 
-QUALITY_ENTITY_WEIGHT = float(os.getenv("QUALITY_ENTITY_WEIGHT", "0.4"))
+QUALITY_ENTITY_WEIGHT = env_float("QUALITY_ENTITY_WEIGHT", 0.4)
 """
 Weight of retained entities in the quality prediction.
 
 Entities carry the largest weight because a lost name or number is hard to recover from context.
 """
 
-QUALITY_COVERAGE_WEIGHT = float(os.getenv("QUALITY_COVERAGE_WEIGHT", "0.3"))
+QUALITY_COVERAGE_WEIGHT = env_float("QUALITY_COVERAGE_WEIGHT", 0.3)
 """Weight of sentence coverage in the quality prediction."""
 
-QUALITY_RELEVANCE_WEIGHT = float(os.getenv("QUALITY_RELEVANCE_WEIGHT", "0.3"))
+QUALITY_RELEVANCE_WEIGHT = env_float("QUALITY_RELEVANCE_WEIGHT", 0.3)
 """
 Weight of query relevance in the quality prediction. Coverage takes its place when there is no
 query.
 """
 
-_RRF_K = int(os.getenv("_RRF_K", "60"))
+_RRF_K = env_int("_RRF_K", 60)
 """
 Constant k of Reciprocal Rank Fusion (Cormack, Clarke and Buettcher, SIGIR 2009).
 
@@ -398,7 +409,7 @@ larger k flattens the difference. The _RRF_K environment variable changes it.
 # search reads RERANK_POOL_SIZE candidates and the model in cross_encoder_scorer orders them
 # before the result is cut to top_k.
 RERANK_ENABLED = os.getenv("GOTCONTEXT_RERANK_ENABLED", "0").strip() == "1"
-RERANK_POOL_SIZE = int(os.getenv("GOTCONTEXT_RERANK_POOL_SIZE", "50"))
+RERANK_POOL_SIZE = env_int("GOTCONTEXT_RERANK_POOL_SIZE", 50)
 
 # Optional splitting of JSON arrays, JSON Lines and CSV files at record boundaries, disabled by
 # default. Records then become separate nodes that search can find. Without it, the text chunker

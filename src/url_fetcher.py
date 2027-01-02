@@ -8,7 +8,7 @@ request forgery (SSRF):
 3. All addresses of the host must be public. An IPv6 address that contains an IPv4 address is
    checked as the IPv4 address.
 4. The host is resolved twice, and the addresses must be the same. The connection then uses the
-   checked address, so that the HTTP client does not resolve the name again.
+   checked addresses, so that the HTTP client does not resolve the name again.
 5. Redirects are not followed.
 6. Responses are limited to 10 MB. Both the Content-Length header and the received bytes are
    checked.
@@ -20,6 +20,7 @@ request forgery (SSRF):
 
 import asyncio
 import ipaddress
+import re
 import socket
 import time
 from threading import BoundedSemaphore, Thread
@@ -44,6 +45,9 @@ _TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
 _DNS_RESOLVE_TIMEOUT_S = 5.0
 _FETCH_TOTAL_TIMEOUT_S = 30.0
 _DNS_SLOTS = BoundedSemaphore(8)
+
+_HTML_CHARSET_RE = re.compile(rb"<meta\s[^>]{0,300}?charset\s*=\s*[\"']?\s*([\w.:-]{1,40})", re.I)
+_XML_ENCODING_RE = re.compile(rb"^<\?xml\s[^>]{0,200}?encoding\s*=\s*[\"']([\w.:-]{1,40})", re.I)
 
 _BLOCKED_HOSTNAMES: frozenset[str] = frozenset(
     {
@@ -169,6 +173,11 @@ def _check_dns_rebinding(host: str, first_ips: set[str]) -> None:
         )
 
 
+def _connection_order(ips: set[str]) -> list[str]:
+    """Return the addresses in a fixed order. IPv4 comes first, because IPv6 is often missing."""
+    return sorted(ips, key=lambda ip: (":" in ip, ip))
+
+
 def _pin_request(
     url: str, host: str, validated_ips: set[str]
 ) -> tuple[httpx.URL, dict[str, str], dict[str, str]]:
@@ -184,7 +193,7 @@ def _pin_request(
     Returns:
         (pinned_url, headers, extensions) for ``httpx.AsyncClient.stream``
     """
-    pinned_ip = sorted(validated_ips)[0]  # The same address on every call
+    pinned_ip = _connection_order(validated_ips)[0]
     parsed = httpx.URL(url)
     pinned_url = parsed.copy_with(host=pinned_ip)
     port = parsed.port  # None for the default port
@@ -330,8 +339,39 @@ async def _stream_response_body(
                     )
                 chunks.append(chunk)
             body_bytes = b"".join(chunks)
-        encoding = response.encoding or "utf-8"
-        return body_bytes, encoding
+        return body_bytes, response.charset_encoding or _declared_encoding(body_bytes, ct_base)
+
+
+def _declared_encoding(body: bytes, content_type: str) -> str:
+    """Return the encoding that an HTML or XML document names at its beginning, or UTF-8."""
+    start = body[:1024]
+    match = None
+    if content_type.endswith("html"):
+        match = _HTML_CHARSET_RE.search(start)
+    elif content_type.endswith("xml"):
+        match = _XML_ENCODING_RE.match(start)
+    encoding = match.group(1).decode("ascii").lower() if match else "utf-8"
+    # The name was found as ASCII text, so the document cannot use UTF-16 or UTF-32.
+    return "utf-8" if encoding.startswith(("utf-16", "utf-32")) else encoding
+
+
+async def _download(
+    client: httpx.AsyncClient,
+    requests: list[tuple[httpx.URL | str, dict[str, str], dict[str, str] | None]],
+    **options: Any,
+) -> tuple[bytes, str]:
+    """Send the first of the requests whose address accepts a connection."""
+    for request_url, headers, extensions in requests[:-1]:
+        try:
+            return await _stream_response_body(
+                client, request_url, headers=headers, extensions=extensions, **options
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            pass  # The next request uses another address of the host.
+    request_url, headers, extensions = requests[-1]
+    return await _stream_response_body(
+        client, request_url, headers=headers, extensions=extensions, **options
+    )
 
 
 # --- Download ---
@@ -354,7 +394,8 @@ async def fetch_url(
         _skip_dns: Whether tests disable the DNS lookups (default: if ``_transport`` is set).
 
     Returns:
-        Body of the response, decoded with its charset or as UTF-8.
+        Body of the response. Its encoding comes from the Content-Type header, or else from the
+        beginning of an HTML or XML document. The default is UTF-8.
 
     Raises:
         URLFetchError: If the URL is not allowed or the download fails.
@@ -443,9 +484,8 @@ async def _fetch_url(
         client_kwargs["transport"] = _transport
 
     async with httpx.AsyncClient(**client_kwargs) as client:
-        request_url: httpx.URL | str = url
-        request_headers: dict[str, str] = {"Accept-Encoding": "identity"}
-        request_extensions: dict[str, str] | None = None
+        requests: list[tuple[httpx.URL | str, dict[str, str], dict[str, str] | None]] = []
+        base_headers = {"Accept-Encoding": "identity"}
         if not skip_dns and first_ips is not None:
             # Check the addresses again shortly before the connection.
             try:
@@ -458,19 +498,17 @@ async def _fetch_url(
                     f"DNS rebinding check for host '{host}' timed out after {_DNS_RESOLVE_TIMEOUT_S}s.",
                     code="timeout",
                 ) from exc
-            request_url, pinned_headers, request_extensions = _pin_request(url, host, first_ips)
-            if pinned_headers:
-                request_headers.update(pinned_headers)
+            for ip in _connection_order(first_ips):
+                request_url, pinned_headers, extensions = _pin_request(url, host, {ip})
+                requests.append(
+                    (request_url, {**base_headers, **(pinned_headers or {})}, extensions)
+                )
+        else:
+            requests.append((url, base_headers, None))
 
         try:
-            body_bytes, encoding = await _stream_response_body(
-                client,
-                request_url,
-                url=url,
-                headers=request_headers,
-                extensions=request_extensions,
-                deadline=deadline,
-                total_timeout_s=total_timeout_s,
+            body_bytes, encoding = await _download(
+                client, requests, url=url, deadline=deadline, total_timeout_s=total_timeout_s
             )
         except (TimeoutError, asyncio.TimeoutError) as exc:
             raise URLFetchError(
@@ -489,6 +527,7 @@ async def _fetch_url(
             ) from exc
 
     try:
-        return body_bytes.decode(encoding)
-    except (UnicodeDecodeError, LookupError):
-        return body_bytes.decode("utf-8", errors="replace")
+        text = body_bytes.decode(encoding)
+    except (UnicodeError, LookupError):
+        text = body_bytes.decode("utf-8", errors="replace")
+    return text.removeprefix("\ufeff")  # The byte order mark is not part of the text.

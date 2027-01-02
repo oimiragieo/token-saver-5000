@@ -24,9 +24,13 @@ The summaries are extracted from the text. The server does not call a language m
 
 | Strategy | Behavior |
 | --- | --- |
-| `fixed` | Splits Markdown at second-level and third-level headings. Other text is split at paragraphs and sentences. The target size is 512 tokens. A section that is much larger is split again, and each part repeats the heading |
-| `semantic` | Places a boundary where the similarity between neighboring paragraphs drops. Used for texts with at least 400 tokens and three paragraphs |
-| `auto` (default) | Uses `fixed` for Markdown with headings and `semantic` for other text |
+| `fixed` | Splits Markdown at second-level and third-level headings. Other text is split at paragraphs and sentences. The target size is 512 tokens. A section that is much larger is split again at paragraphs |
+| `semantic` | Places a boundary where the similarity between neighboring paragraphs drops. If this gives more nodes than `fixed`, the nodes of `fixed` are used, because every node makes the skeleton longer |
+| `auto` (default) | Uses `fixed` for Markdown with headings and lists, and for texts with fewer than 400 tokens or three paragraphs. Uses `semantic` for other text |
+
+The text of a node is an exact part of the document, with its indentation and line breaks. Only whitespace is left out between two nodes. If a node does not start with a heading, search also compares the query with the heading of its section.
+
+The strategy and a `skeleton_ratio` from `ingest_context` are saved with the document. `diff_reingest`, `refresh_document` and `ingest_directory` use them again.
 
 When `GOTCONTEXT_STRUCTURED_CHUNKING=1` is set, JSON arrays, JSON Lines and CSV files are split at the boundaries between records.
 
@@ -82,7 +86,7 @@ Set `skeleton_ratio` in `ingest_context` to choose a fixed share for one documen
 
 When `read_skeleton` receives a query, the server first removes the less relevant half of the nodes from the result. It then ranks the others with a combination of relevance, importance and content type, and avoids near-duplicates. The fields `total_nodes` and `total_tokens` describe the remaining nodes. The removed nodes are still stored and can be found with `search_semantic`. The [selection modes](MCP_TOOLS_GUIDE.md#selection-modes) control this behavior.
 
-The field `cache_stable_prefix` contains the skeleton without the effect of the query. Place it at the start of a prompt to keep the [provider cache](PROMPT_CACHING.md) valid when the query changes.
+Set `cache_stable_prefix` to also receive the skeleton without the effect of the query. Place it at the start of a prompt to keep the [provider cache](PROMPT_CACHING.md) valid when the query changes.
 
 ### Search
 

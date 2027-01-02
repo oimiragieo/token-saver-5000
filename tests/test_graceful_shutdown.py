@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -25,14 +26,14 @@ INITIALIZE = {
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows cannot send these signals to a process")
 @pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGINT])
-@pytest.mark.parametrize("http_enabled", ["false", "true"])
-def test_stdio_server_saves_its_state_and_ends(tmp_path, stop_signal, http_enabled):
+@pytest.mark.parametrize("health_port", [None, "free", "in use"])
+def test_stdio_server_saves_its_state_and_ends(tmp_path, stop_signal, health_port):
+    occupied = socket.create_server(("127.0.0.1", 0))
     env = {
         **os.environ,
         "GOTCONTEXT_DATA_DIR": str(tmp_path),
-        "EMBEDDING_TIER": "tfidf",
-        "HTTP_ENABLED": http_enabled,
-        "HTTP_PORT": "0",
+        "HTTP_ENABLED": "true" if health_port else "false",
+        "HTTP_PORT": str(occupied.getsockname()[1]) if health_port == "in use" else "0",
     }
     with open(tmp_path / "stderr.log", "w+", encoding="utf-8") as log:
         process = subprocess.Popen(
@@ -56,7 +57,10 @@ def test_stdio_server_saves_its_state_and_ends(tmp_path, stop_signal, http_enabl
         finally:
             process.kill()
             process.communicate()
+            occupied.close()
         log.seek(0)
         output = log.read()
     assert "state_persisted" in output
     assert "Traceback" not in output
+    assert ("The HTTP server stopped with an error" in output) == (health_port == "in use")
+    assert all(json.loads(line)["level"] for line in output.splitlines())

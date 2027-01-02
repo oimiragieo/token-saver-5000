@@ -489,7 +489,8 @@ async def test_http_metrics_bearer_auth_matrix(monkeypatch):
         assert resp_empty.status == 200
 
         secret = "metrics-secret-token-42"
-        monkeypatch.setenv("HTTP_METRICS_TOKEN", secret)
+        # A token that is read from a file often ends with a line break.
+        monkeypatch.setenv("HTTP_METRICS_TOKEN", secret + "\n")
 
         resp_missing = await client.get("/metrics")
         assert resp_missing.status == 401

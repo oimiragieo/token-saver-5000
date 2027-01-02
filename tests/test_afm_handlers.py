@@ -232,7 +232,7 @@ class TestHandleAfmBuildContext:
         )
 
     @pytest.mark.asyncio
-    async def test_build_context_truncates_long_messages(self, mock_context):
+    async def test_build_context_returns_complete_messages(self, mock_context):
         long_message = "A" * 200
         ctx = [("user", long_message)]
         stats = MockPackingStats(
@@ -251,10 +251,7 @@ class TestHandleAfmBuildContext:
 
         result = await handle_afm_build_context(mock_context, args)
 
-        # The output shows the first 150 characters.
-        assert "..." in result
-        assert "A" * 150 in result
-        assert "A" * 200 not in result
+        assert long_message in result
 
     @pytest.mark.asyncio
     async def test_build_context_truncates_long_query(self, mock_context):

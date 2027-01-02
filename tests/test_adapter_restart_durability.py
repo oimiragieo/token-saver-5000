@@ -21,10 +21,12 @@ from src.code_compression_adapter import CodeCompressionAdapter
 from src.connector_registry import ConnectorRegistry
 from src.file_sync_manager import FileSyncManager
 from src.handlers.compression_handlers import (
+    handle_batch_ingest,
     handle_delete_document,
     handle_diff_reingest,
     handle_get_stats,
     handle_ingest,
+    handle_ingest_directory,
     handle_list_documents,
     handle_read_skeleton,
 )
@@ -583,3 +585,117 @@ async def test_delete_storage_error_allows_immediate_retry(tmp_path, monkeypatch
     reopened.use_chromadb = chroma
     assert reopened.load_document(key) is None
     assert key not in reopened.list_documents()
+
+
+MARKDOWN = "# Payment guide\n\n" + "\n\n".join(
+    f"## Step {i}\n\n- Send the payment {i} to the bank.\n- Wait for the payment receipt {i}.\n\n"
+    f"The bank confirms the payment {i}. The payment service stores the receipt {i}. " * 3
+    for i in range(10)
+)
+
+
+def _restart(storage_root: Path) -> dict:
+    context = _make_adapter_context(storage_root)
+    PersistenceOrchestrationService.load_persisted_documents(
+        compressor=context["compressor"],
+        persistence=context["persistence"],
+        resource_manager=context["resource_manager"],
+        logger=Mock(),
+    )
+    PersistenceOrchestrationService.load_file_sync_metadata(
+        persistence=context["persistence"], sync_manager=context["sync_manager"], logger=Mock()
+    )
+    return context
+
+
+async def _skeleton(context: dict) -> dict:
+    return json.loads(await handle_read_skeleton(context, {"file_id": "guide.md"}))
+
+
+async def _update(context: dict, name: str, source: Path) -> None:
+    text = source.read_text(encoding="utf-8")
+    if name == "diff_reingest":
+        result = json.loads(
+            await handle_diff_reingest(context, {"file_id": "guide.md", "text": text})
+        )
+        assert result["chunks_unchanged"] == len(context["compressor"].chunks)
+        assert result["chunks_updated"] == result["chunks_added"] == result["chunks_removed"] == 0
+    elif name == "refresh_document":
+        assert "[OK]" in await handle_refresh_document(context, {"file_id": "guide.md"})
+    elif name == "ingest_directory":
+        arguments = {"directory": str(source.parent), "patterns": ["*.md"]}
+        assert json.loads(await handle_ingest_directory(context, arguments))["successful"] == 1
+    else:
+        documents = [{"file_id": "guide.md", "text": text}]
+        result = json.loads(await handle_batch_ingest(context, {"documents": documents}))
+        assert result["successful"] == 1
+
+
+@pytest.mark.parametrize(
+    "update", ["diff_reingest", "refresh_document", "ingest_directory", "batch_ingest_documents"]
+)
+@pytest.mark.parametrize("options", [{}, {"skeleton_ratio": 0.9}], ids=["default", "ratio"])
+@pytest.mark.asyncio
+async def test_strategy_and_ratio_survive_restarts_and_updates(tmp_path, update, options):
+    source = tmp_path / "source" / "guide.md"
+    source.parent.mkdir()
+    source.write_text(MARKDOWN, encoding="utf-8")
+    context = _make_adapter_context(tmp_path)
+    arguments = {"text": MARKDOWN, "file_id": "guide.md", "file_path": str(source), **options}
+    result = json.loads(await handle_ingest(context, arguments))
+    assert result["chunking_strategy_used"] == "auto-detected: fixed"
+    before = await _skeleton(context)
+    assert before["total_nodes"] == 11
+
+    for _ in range(2):
+        context = _restart(tmp_path)
+        assert await _skeleton(context) == before
+        await _update(context, update, source)
+        assert await _skeleton(context) == before
+    assert await _skeleton(_restart(tmp_path)) == before
+
+    metadata = context["compressor"].file_metadata["guide.md"]
+    assert not {"chunking_strategy", "skeleton_ratio"} & set(metadata)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_ingestion_does_not_change_the_document(tmp_path, monkeypatch):
+    context = _make_adapter_context(tmp_path)
+    document = {"text": MARKDOWN, "file_id": "guide.md"}
+    await handle_ingest(context, {**document, "skeleton_ratio": 0.9})
+    before = await _skeleton(context)
+
+    with monkeypatch.context() as patch:
+        encode = AsyncMock(side_effect=RuntimeError("the model is not available"))
+        patch.setattr(context["compressor"]._text_compressor, "_encode_async", encode)
+        with pytest.raises(RuntimeError, match="not available"):
+            await handle_ingest(context, {**document, "skeleton_ratio": 0.1})
+        text = MARKDOWN + "More text."
+        patch.setattr("src.handlers.compression_handlers_extended._profile_ratio", lambda *_: 0.1)
+        batch = {"documents": [{"file_id": "guide.md", "text": text}]}
+        assert json.loads(await handle_batch_ingest(context, batch))["failed"] == 1
+
+    assert await _skeleton(context) == before
+    assert await _skeleton(_restart(tmp_path)) == before
+
+    # A new ingestion without a ratio uses the default again.
+    await handle_ingest(context, document)
+    default = await _skeleton(context)
+    assert default["skeleton_tokens"] < before["skeleton_tokens"]
+    assert await _skeleton(_restart(tmp_path)) == default
+
+
+@pytest.mark.asyncio
+async def test_statistics_are_the_same_after_a_restart(tmp_path):
+    context = _make_adapter_context(tmp_path)
+    await handle_ingest(context, {"text": MARKDOWN, "file_id": "guide.md"})
+    before = await handle_get_stats(context, {"file_id": "guide.md"})
+    documents = await handle_list_documents(context, {})
+
+    context = _restart(tmp_path)
+    assert await handle_get_stats(context, {"file_id": "guide.md"}) == before
+    assert await handle_list_documents(context, {}) == documents
+    skeleton = await _skeleton(context)
+    stats = context["compressor"].get_stats("guide.md")
+    for key in ("total_nodes", "total_tokens", "skeleton_tokens", "compression_ratio"):
+        assert stats[key] == skeleton[key]

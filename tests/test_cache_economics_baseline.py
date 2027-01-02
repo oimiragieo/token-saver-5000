@@ -36,7 +36,7 @@ def test_compression_advisor_baseline_estimate():
     advisor = CompressionAdvisor()
     small_est = advisor.estimate_compression("Hello world. Short text.")
     assert isinstance(small_est, CompressionEstimate)
-    assert small_est.compression_ratio == 1.0
+    assert small_est.compression_ratio < 1.0  # A skeleton is longer than such a short text.
     assert small_est.confidence == "high"
 
     medium_text = ("Quantum computing uses superposition and entanglement. " * 40).strip()

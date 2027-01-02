@@ -663,7 +663,6 @@ class TestHandleIngestF6InlineQuery:
             "skeleton_tokens",
             "compression_ratio",
             "skeleton_text",
-            "node_map",
             "selection_mode_resolved",
             "pipeline",
         ):
@@ -744,7 +743,7 @@ class TestHandleReadSkeletonRecordsSavings:
             "src.handlers.compression_handlers_read.run_read_skeleton_pipeline",
             side_effect=fake_pipeline,
         ):
-            await ch.handle_read_skeleton(
+            result = await ch.handle_read_skeleton(
                 {
                     "compressor": compressor,
                     "sync_manager": sync_manager,
@@ -766,8 +765,9 @@ class TestHandleReadSkeletonRecordsSavings:
         ev = events[0]
         assert ev.tool_name == "read_skeleton"
         assert ev.original_tokens == 1000
-        assert ev.compressed_tokens == 120
-        assert ev.tokens_saved == 880
+        # The agent receives the complete result, not only the skeleton.
+        assert ev.compressed_tokens == toh._token_estimator.count_tokens(result)
+        assert ev.tokens_saved == 1000 - ev.compressed_tokens
 
     @pytest.mark.asyncio
     async def test_read_skeleton_succeeds_when_tracker_record_fails(self, mock_validate_file):
@@ -1521,6 +1521,31 @@ async def test_search_code_requires_a_path_validator():
     result = _json.loads(await ch.handle_search_code({}, {"pattern": "x", "directory": "/etc"}))
     assert result["status"] == "error"
     assert "path_validator" in result["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "found, expected",
+    [
+        ({"error": "regex parse error"}, {"status": "error", "error": "regex parse error"}),
+        ({}, {"status": "success", "total_matches": 0, "overflow": False}),
+        (
+            {"matches": [{"file": "a.py"}], "total_matches": 1, "overflow": True},
+            {"status": "success", "total_matches": 1, "overflow": True},
+        ),
+    ],
+)
+async def test_search_code_separates_failures_from_searches_without_matches(found, expected):
+    from src.tensor_grep_integration import CodeSearchResult
+
+    context = {"path_validator": SimpleNamespace(validate=str)}
+    with (
+        patch("src.tensor_grep_integration.is_available", return_value=True),
+        patch("src.tensor_grep_integration.code_search", return_value=CodeSearchResult(**found)),
+    ):
+        result = json.loads(await ch.handle_search_code(context, {"pattern": "x"}))
+    assert {key: result.get(key) for key in expected} == expected
+    assert ("total_matches" in result) == (expected["status"] == "success")
 
 
 @pytest.mark.asyncio

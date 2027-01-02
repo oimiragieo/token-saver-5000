@@ -22,6 +22,7 @@ from .constants import DEFAULT_VERSION_RETENTION
 from .data_dir import data_path
 from .identity_scope import SCOPE_PREFIX, parse_scoped_file_id_strict, storage_key_for_canonical_id
 from .safe_identifier import validate_safe_storage_id
+from .text_files import read_text_file, without_byte_order_mark
 
 logger = logging.getLogger("version_manager")
 
@@ -214,6 +215,7 @@ class VersionManager:
                     "checksum": v.checksum,
                     "file_path": v.file_path,
                     "content_length": len(v.content),
+                    "size_bytes": len(v.content.encode("utf-8", "surrogatepass")),
                     "compression_stats": v.compression_stats,
                 }
                 for v in self.versions[doc_id]
@@ -311,8 +313,7 @@ class VersionManager:
             )
 
         try:
-            with open(cached.file_path, encoding="utf-8") as f:
-                current_content = f.read()
+            current_content = read_text_file(cached.file_path, errors="strict")
         except PermissionError:
             return (
                 f"Permission denied: {cached.file_path}\n"
@@ -337,7 +338,7 @@ class VersionManager:
             )
 
         diff = difflib.unified_diff(
-            cached.content.splitlines(keepends=True),
+            without_byte_order_mark(cached.content).splitlines(keepends=True),
             current_content.splitlines(keepends=True),
             fromfile=f"{doc_id} (cached v{cached.version_id})",
             tofile=f"{cached.file_path} (current on disk)",

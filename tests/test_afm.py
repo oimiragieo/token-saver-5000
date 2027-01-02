@@ -9,6 +9,7 @@ import sys
 
 import pytest
 from src.afm import (
+    HashingEmbedder,
     FocusManager,
     AFMConfig,
     Message,
@@ -472,3 +473,35 @@ def test_hashing_embedder_gives_the_same_vectors_in_every_process():
         for seed in ("1", "2")
     }
     assert len(outputs) == 1
+
+
+def test_a_short_message_is_never_replaced_by_a_longer_summary():
+    manager = FocusManager()
+    texts = ["OK.", "Use port 8080.", "Thanks!", "The sky is blue.", "Deploy on Friday."]
+    for text in texts:
+        manager.add_message("user", text)
+
+    messages, stats = manager.build_context("When do we deploy?", budget_tokens=60)
+    assert [content for _, content in messages] == texts
+    assert stats.full_count == len(texts)
+
+
+def test_the_embeddings_of_all_messages_are_calculated_in_one_call():
+    class CountingEmbedder(HashingEmbedder):
+        calls: list[int] = []
+
+        def encode(self, texts):
+            self.calls.append(len(texts))
+            return super().encode(texts)
+
+    manager = FocusManager(AFMConfig())
+    manager.embedder = CountingEmbedder()
+    messages = [manager.add_message("user", f"Note {index} about printers") for index in range(20)]
+    manager.build_context("printers", 500)
+    assert manager.embedder.calls == [1, 20]  # The query, then the messages
+    single = HashingEmbedder().encode([messages[7].content])[0]
+    assert messages[7].embedding.tolist() == single.tolist()
+
+    manager.add_message("user", "A new note")
+    manager.build_context("printers", 500)
+    assert manager.embedder.calls == [1, 20, 1, 1]

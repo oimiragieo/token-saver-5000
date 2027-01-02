@@ -11,6 +11,7 @@ from typing import Any
 from .model_optimizer import summarize_provider_cache_usage
 from .prompt_cache_audit import CANONICAL_SECTION_ORDER
 from .provider_profiles import get_provider_profile
+from .token_estimation import TokenEstimator
 
 _UUID_PATTERN = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b"
@@ -19,6 +20,8 @@ _TIMESTAMP_PATTERN = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)
 _SECTION_HEADER_PATTERN = re.compile(r"^\[(?P<name>[^\]\n]+)\]$", re.MULTILINE)
 _INPUT_TOKEN_FIELDS = ("input_tokens", "prompt_tokens", "promptTokenCount")
 _OUTPUT_TOKEN_FIELDS = ("output_tokens", "completion_tokens", "candidatesTokenCount")
+_CACHE_BLOCK_TOKENS = 128
+_ESTIMATE_ERROR = 0.2  # The tokenizer of the provider can differ from the local one.
 _VOLATILE_SECTIONS = {"metadata", "user_query"}
 
 
@@ -293,6 +296,17 @@ def detect_section_interleaving(
     }
 
 
+def _cache_shortfall(expected_tokens: int, cached_tokens: int) -> int:
+    """Return how many expected tokens the provider did not read from its cache.
+
+    Providers reuse blocks of 128 tokens or more, and the expected number is an estimate. If a part
+    of the prefix was reused, a small difference therefore counts as 0.
+    """
+    missing = max(expected_tokens - cached_tokens, 0)
+    tolerance = max(_CACHE_BLOCK_TOKENS, expected_tokens * _ESTIMATE_ERROR)
+    return 0 if cached_tokens > 0 and missing <= tolerance else missing
+
+
 def diagnose_cache_miss(
     *,
     expectation: dict[str, Any],
@@ -394,10 +408,13 @@ def diagnose_cache_miss(
         )
 
     actual_cached_tokens = int(telemetry.get(profile.cache_read_field, 0))
-    expected_cached_tokens = (
-        telemetry["total_input_tokens"] if expectation.get("expected_cache_hit") else 0
-    )
-    cache_shortfall_tokens = max(expected_cached_tokens - actual_cached_tokens, 0)
+    expected_cached_tokens = 0
+    if expectation.get("expected_cache_hit"):
+        stable_prefix = (
+            expected_prefix if isinstance(expected_prefix, str) else actual_rendered_prefix
+        )
+        expected_cached_tokens = TokenEstimator().count_tokens(stable_prefix)
+    cache_shortfall_tokens = _cache_shortfall(expected_cached_tokens, actual_cached_tokens)
     partial_reuse_detected = (
         bool(expectation.get("expected_cache_hit"))
         and actual_cached_tokens > 0

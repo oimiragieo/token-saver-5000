@@ -42,7 +42,7 @@ python -m pip check
 <details>
 <summary>Optional storage, code search, graph and ONNX support</summary>
 
-The server stores documents as JSON files. To store them in ChromaDB, use Python 3.10 to 3.12 and run `python -m pip install -e ".[chromadb]"`. The `code` extra adds `tensor-grep` for the `search_code` tool, and the `vis` extra adds `pyvis` for HTML graphs.
+The server stores documents as JSON files. To store them in ChromaDB, use Python 3.10 to 3.12 and run `python -m pip install -e ".[chromadb]"`. Existing JSON documents stay available and move to ChromaDB when they are saved again. The `code` extra adds `tensor-grep` for the `search_code` tool, and the `vis` extra adds `pyvis` for HTML graphs.
 
 To export ONNX models locally, start in a new virtual environment. Install the requirements and the ONNX extra in one command, so that pip selects compatible versions of Transformers and Hugging Face Hub.
 

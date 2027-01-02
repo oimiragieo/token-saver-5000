@@ -13,8 +13,10 @@ from datetime import datetime
 from typing import Any
 
 from ..identity_scope import compose_scoped_file_id
+from ..text_files import read_text_file
 from ..types import HandlerContext
 from .ingest_state import replacement_capacity, save_document, save_sync_metadata
+from .ingest_tracking import record_ingest_history
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -61,7 +63,7 @@ async def handle_check_file_sync(context: HandlerContext, args: dict[str, Any]) 
     if "current_checksum" in status:
         response["current_checksum"] = status["current_checksum"]
 
-    if "cached_mtime" in status:
+    if status.get("cached_mtime") is not None:
         response["cached_mtime"] = status["cached_mtime"]
         response["cached_time"] = datetime.fromtimestamp(status["cached_mtime"]).strftime(
             "%Y-%m-%d %H:%M:%S"
@@ -73,7 +75,7 @@ async def handle_check_file_sync(context: HandlerContext, args: dict[str, Any]) 
             "%Y-%m-%d %H:%M:%S"
         )
 
-    if args.get("diff_on_reread"):
+    if args.get("diff_on_reread") and status.get("has_source_file"):
         metadata = sync_manager.file_metadata.get(scoped_file_id)
         file_path = status.get("file_path") or (metadata.file_path if metadata else None)
         if file_path:
@@ -81,10 +83,9 @@ async def handle_check_file_sync(context: HandlerContext, args: dict[str, Any]) 
             path_validator = context.get("path_validator")
             if path_validator is not None:
                 read_path = path_validator.validate(read_path)
-            with open(read_path, encoding="utf-8", newline="") as f:
-                content = f.read()
+            content = read_text_file(read_path, newline="")
             response["reread"] = sync_manager.track_or_diff_reread(
-                session_id=args.get("session_id") or "default",
+                session_id=scoped_file_id,  # Differs for each account and session.
                 file_path=file_path,
                 content=content,
                 force_full=bool(args.get("force_full", False)),
@@ -174,8 +175,7 @@ async def handle_refresh_document(context: HandlerContext, args: dict[str, Any])
             )
 
     try:
-        with open(read_path, encoding="utf-8") as f:
-            content = f.read()
+        content = read_text_file(read_path, errors="strict")
     except Exception as e:
         return (
             f"[ERROR] Error reading source file\n"
@@ -210,6 +210,7 @@ async def handle_refresh_document(context: HandlerContext, args: dict[str, Any])
 
     doc_persisted = await save_document(context, scoped_file_id)
     sync_persisted = doc_persisted and await save_sync_metadata(context)
+    await record_ingest_history(context, scoped_file_id, content, skeleton, args)
 
     await version_manager.add_version_async(
         doc_id=scoped_file_id,

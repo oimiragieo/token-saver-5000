@@ -571,7 +571,10 @@ class TestHandleShouldCompress:
 
             assert "potential_token_savings" in data
             assert data["potential_token_savings"] > 0
-            assert data["estimated_compression_ratio"] in ["5.0x", "10.0x", "15.0x", "2.0x"]
+            ratio = float(data["estimated_compression_ratio"].removesuffix("x"))
+            assert 2.0 <= ratio <= 6.0
+            saved = data["estimated_tokens"] * (1 - 1 / ratio)
+            assert data["potential_token_savings"] == pytest.approx(saved, abs=2)
         finally:
             os.unlink(temp_path)
 

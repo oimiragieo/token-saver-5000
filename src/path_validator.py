@@ -53,7 +53,8 @@ def local_access_rules(cwd: str, home_dir: str) -> dict[str, Any]:
     def is_hidden_home_entry(path: str) -> bool:
         if not _is_within(path, home) or path == home:
             return False
-        if workspace != home and _is_within(path, workspace):
+        # A workspace above the home directory, such as "/", does not allow its hidden entries.
+        if workspace != home and _is_within(workspace, home) and _is_within(path, workspace):
             return False
         return os.path.relpath(path, home).startswith(".")
 
@@ -130,10 +131,7 @@ class PathValidator:
                 f"Invalid file path: {e}\n" f"Check that the path exists and can be read."
             ) from e
 
-        is_allowed = any(
-            abs_path.startswith(base_dir + os.sep) or abs_path == base_dir
-            for base_dir in self.allowed_base_dirs
-        )
+        is_allowed = any(_is_within(abs_path, base_dir) for base_dir in self.allowed_base_dirs)
 
         if not self.allowed_base_dirs:
             raise ValueError(

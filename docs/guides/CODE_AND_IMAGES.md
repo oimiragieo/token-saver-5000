@@ -47,7 +47,7 @@ Python is parsed. Other languages are read with patterns, so the outline can be 
 
 ### Directory within a token budget
 
-`compress_codebase` reads `.py`, `.js` and `.ts` files. Without `budget_tokens` it only lists them. With a budget, each file receives an equal share. The tool removes comments and docstrings and selects the functions and blocks that fit. Pass `query` to prefer files that match a question.
+`compress_codebase` reads `.py`, `.js` and `.ts` files. Without `budget_tokens` it only lists them. With a budget, each file receives an equal share. The tool selects the functions and blocks that fit. Docstrings and the comments between statements of Python code are left out. Pass `query` to select files that contain its words. Use a budget of at most about 11,000 tokens, because a longer result is replaced by a [short preview](MCP_TOOLS_GUIDE.md#results-and-errors).
 
 ### Ingested source files
 

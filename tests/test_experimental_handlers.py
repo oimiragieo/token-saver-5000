@@ -88,6 +88,32 @@ class TestTOONEncode:
         assert "toon_output" in result
         assert result.get("experimental") is True
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "data, rows",
+        [
+            ({"results": [{"id": 1}, {"id": 2}]}, [{"id": 1}, {"id": 2}]),
+            (
+                {"total": 2, "next_page": "b7", "results": [{"id": 1}, {"id": 2}]},
+                [{"total": 2, "next_page": "b7", "results": [{"id": 1}, {"id": 2}]}],
+            ),
+            ({"results": ["a", "b"]}, [{"results": ["a", "b"]}]),
+        ],
+    )
+    async def test_decode_returns_all_fields_of_the_encoded_object(
+        self, mock_handler_context, data, rows
+    ):
+        from src.handlers.experimental_handlers import handle_toon_decode, handle_toon_encode
+
+        encoded = json.loads(await handle_toon_encode(mock_handler_context, {"data": data}))
+        decoded = json.loads(
+            await handle_toon_decode(
+                mock_handler_context, {"toon_input": encoded.get("toon_output")}
+            )
+        )
+
+        assert decoded.get("data") == rows
+
 
 class TestTOONDecode:
     @pytest.mark.asyncio

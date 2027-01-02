@@ -232,6 +232,8 @@ COMPRESSION_BATCH_TOOLS: list = [
                 "keep_ratio": {
                     "type": "number",
                     "description": "Fraction of nodes to keep (0.0-1.0)",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.5,
                 },
                 **SCOPE_PROPERTIES,
@@ -339,7 +341,9 @@ COMPRESSION_BATCH_TOOLS: list = [
                 },
                 "target_ratio": {
                     "type": "number",
-                    "description": "Length of the result as a fraction of the original",
+                    "description": "Length of the result as a fraction of the original (0.0-1.0)",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.5,
                 },
                 "preserve_keywords": {
@@ -354,8 +358,9 @@ COMPRESSION_BATCH_TOOLS: list = [
     Tool(
         name="compress_codebase",
         description=(
-            "Create a skeleton of the code in a directory. Uses tensor-grep to read the structure "
-            "of the code if it is installed, and otherwise reads the files directly."
+            "List the source files of a directory. With budget_tokens, also return their most "
+            "important code blocks. Uses tensor-grep to read the structure of the code if it is "
+            "installed, and otherwise reads the files directly."
         ),
         inputSchema={
             "type": "object",
@@ -363,7 +368,10 @@ COMPRESSION_BATCH_TOOLS: list = [
                 "directory": {"type": "string", "description": "Directory with the code"},
                 "query": {
                     "type": "string",
-                    "description": "Query that selects the relevant code",
+                    "description": (
+                        "Words to look for. Only files that match are selected, if there are any, "
+                        "and code blocks with these words are preferred."
+                    ),
                 },
                 "max_files": {
                     "type": "integer",
@@ -377,8 +385,9 @@ COMPRESSION_BATCH_TOOLS: list = [
                     "minimum": 1,
                     "maximum": 200000,
                     "description": (
-                        "Maximum number of tokens in the result. The most relevant code blocks "
-                        "that fit are kept."
+                        "Maximum number of tokens of the code. The most relevant code blocks that "
+                        "fit are kept. A result of more than 49,000 characters, which is about "
+                        "11,000 tokens of code, is replaced by a short preview."
                     ),
                 },
                 **SCOPE_PROPERTIES,

@@ -7,11 +7,15 @@ the MCP validation hook, ``PersistenceManager`` and ``SessionJournal`` with real
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from src.persistence import PersistenceManager
 from src.safe_identifier import validate_safe_storage_id
+from src.semantic_compressor_types import SemanticNode
 from src.session_journal import SessionJournal
 from src.validation_hooks import validate_tool_input
 
@@ -225,3 +229,55 @@ class TestSessionJournalRejectsUnsafeSessionId:
             SessionJournal(session_id="../escape", storage_dir=storage_dir)
         # No database was created in the parent directory.
         assert not (tmp_path / "escape.db").exists()
+
+
+class TestIdsThatNameAnotherDocument:
+    """The ids "./a.md", "x//a.md" and "a.md/" would share a file with "a.md"."""
+
+    @pytest.mark.parametrize(
+        ("file_id", "suggestion"),
+        [
+            ("./src/main.py", "'src/main.py'"),
+            ("docs//guide.md", "'docs/guide.md'"),
+            ("docs/./guide.md", "'docs/guide.md'"),
+            ("notes/", "'notes'"),
+            (".", "must not"),
+        ],
+    )
+    def test_new_documents_with_such_an_id_are_rejected(self, file_id, suggestion):
+        document = {"file_id": file_id, "text": "Some text for the document."}
+        errors = validate_tool_input("ingest_context", document)
+        assert len(errors) == 1 and suggestion in errors[0]
+        errors = validate_tool_input("batch_ingest_documents", {"documents": [document]})
+        assert len(errors) == 1 and suggestion in errors[0]
+
+    @pytest.mark.parametrize("file_id", [".env", "src/.hidden/a.md", "a.b/c.d", "-", "a/b/c"])
+    def test_other_ids_with_dots_and_slashes_are_valid(self, file_id):
+        document = {"file_id": file_id, "text": "Some text for the document."}
+        assert validate_tool_input("ingest_context", document) == []
+
+    @pytest.mark.parametrize("file_id", ["./src/main.py", "docs//guide.md", "notes/", "plain"])
+    def test_a_stored_document_keeps_its_id_after_a_restart(self, tmp_path, file_id):
+        manager = PersistenceManager(storage_dir=str(tmp_path))
+        manager.use_chromadb = False
+        nodes = {f"{file_id}_n0": SemanticNode(f"{file_id}_n0", "text", np.ones(2), 1.0, {})}
+        assert manager.save_document(file_id, nodes, {"nodes": [], "links": []}, {})
+
+        manager = PersistenceManager(storage_dir=str(tmp_path))
+        manager.use_chromadb = False
+        assert manager.list_documents() == [file_id]
+        loaded = manager.load_document(file_id)
+        assert loaded is not None and list(loaded["chunks"]) == list(nodes)
+        assert validate_tool_input("delete_document", {"file_id": file_id}) == []
+        assert manager.delete_document(file_id)
+        assert manager.list_documents() == []
+
+    def test_a_wrong_id_in_a_file_is_ignored(self, tmp_path):
+        manager = PersistenceManager(storage_dir=str(tmp_path))
+        manager.use_chromadb = False
+        for file_id in ("one", "two"):
+            assert manager.save_document(file_id, {}, {"nodes": [], "links": []}, {})
+        path = manager.documents_dir / "two.json"
+        for wrong in ("one", "three", "../one", "scope__u=a__f=two", "", 3):
+            path.write_text(json.dumps({**json.loads(path.read_text()), "file_id": wrong}))
+            assert sorted(manager.list_documents()) == ["one", "two"]

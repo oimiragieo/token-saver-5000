@@ -240,3 +240,65 @@ def test_agent_option_refuses_a_server_key(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="--server-key"):
         mcp_install.main()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_settings_of_the_user_survive_a_second_installation(tmp_path, launcher):
+    """The guides tell users to put GOTCONTEXT_DATA_DIR into the entry."""
+    for name, field in (("cursor", "mcpServers"), ("vscode-copilot", "servers")):
+        path = install_agent_config(name, root=tmp_path)
+        written = path.read_text()
+        config = json.loads(written)
+        # Earlier releases set PYTHONPATH to the project, whose code could replace the server.
+        config[field][SERVER_KEY]["env"] = {"GOTCONTEXT_DATA_DIR": "/data", "PYTHONPATH": "/app"}
+        config[field][SERVER_KEY]["command"] = "/old/venv/bin/token-saver-mcp"
+        path.write_text(json.dumps(config))
+
+        install_agent_config(name, root=tmp_path)
+        entry = json.loads(path.read_text())[field][SERVER_KEY]
+        assert entry.pop("env") == {"GOTCONTEXT_DATA_DIR": "/data"}
+        assert entry == json.loads(written)[field][SERVER_KEY]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need extra rights on Windows")
+def test_uninstall_removes_the_entry_from_a_linked_file(tmp_path):
+    shared = tmp_path / "dotfiles.json"
+    shared.write_text("{}")
+    link = tmp_path / ".cursor" / "mcp.json"
+    link.parent.mkdir()
+    link.symlink_to(shared)
+    install_agent_config("cursor", root=tmp_path)
+    assert uninstall_agent_config("cursor", root=tmp_path) is True
+    assert json.loads(shared.read_text()) == {}
+    assert link.is_symlink()
+
+
+def _printed_config(monkeypatch, capsys, *options):
+    monkeypatch.setattr(sys, "argv", ["install", *options, "--print-config"])
+    mcp_install.main()
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "options, file",
+    [
+        (["--project-config"], ".mcp.json"),
+        (["--portable-project-config"], ".mcp.json"),
+        (["--project-config", "--server-key", "context"], ".mcp.json"),
+        (["--agent", "cursor"], ".cursor/mcp.json"),
+        (["--agent", "vscode-copilot"], ".vscode/mcp.json"),
+    ],
+)
+def test_printed_configuration_is_the_one_that_would_be_written(
+    options, file, tmp_path, monkeypatch, capsys, launcher
+):
+    monkeypatch.chdir(tmp_path)
+    printed = _printed_config(monkeypatch, capsys, *options)
+    assert list(tmp_path.iterdir()) == []
+    monkeypatch.setattr(sys, "argv", ["install", *options])
+    mcp_install.main()
+    assert json.loads(printed) == json.loads((tmp_path / file).read_text())
+
+
+def test_printed_configuration_for_codex_is_its_toml_entry(monkeypatch, capsys):
+    printed = _printed_config(monkeypatch, capsys, "--agent", "codex")
+    assert printed == mcp_install.codex_registration() + "\n"

@@ -133,21 +133,8 @@ class TFIDFEmbeddingManager:
         Returns:
             Array of the shape (number of texts, vocabulary size)
         """
-        logger.info(f"Fitting the TF-IDF vectorizer and encoding {len(texts)} texts")
-
-        embeddings = self.vectorizer.fit_transform(texts)
-        self._fitted = True
-
-        self._embedding_dim = len(self.vectorizer.vocabulary_)
-
-        embeddings = embeddings.toarray()
-
-        logger.info(
-            f"Encoded {embeddings.shape[0]} texts with the TF-IDF vectorizer. "
-            f"Vector size: {embeddings.shape[1]}"
-        )
-
-        return embeddings
+        self.fit(texts)
+        return self.encode(texts)
 
     def get_embedding_dim(self) -> int:
         """Return the size of the vectors, or max_features before the vectorizer is fitted."""

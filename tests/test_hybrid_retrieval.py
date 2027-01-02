@@ -66,10 +66,10 @@ def _make_compressor_with_chunks(
 
 
 class TestBM25Utils:
-    def test_bm25_tokenize_lowercases(self):
-        from src.bm25_utils import bm25_tokenize
+    def test_split_words_lowercases(self):
+        from src.word_split import split_words
 
-        tokens = bm25_tokenize("Hello World_foo BAR123")
+        tokens = split_words("Hello World_foo BAR123")
         assert "hello" in tokens
         assert "world_foo" in tokens
         assert "bar123" in tokens

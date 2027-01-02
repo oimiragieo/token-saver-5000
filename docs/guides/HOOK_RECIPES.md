@@ -108,7 +108,7 @@ During the session, these tools work with the memories. Pass the same `workspace
 
 | Tool | Purpose |
 | --- | --- |
-| `search_memory` | Finds memories by meaning |
+| `search_memory` | Finds memories by shared words |
 | `search_memory_index` | Finds compiled articles by title or index entry |
 | `get_knowledge_index` | Returns the index without writing files |
 | `lint_knowledge` | Reports old, similar and contradictory memories |

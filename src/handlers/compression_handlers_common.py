@@ -45,15 +45,20 @@ _ESTIMATE_BAND_EPSILON = 1e-9
 
 
 def chunks_for_file(chunks: dict, scoped_file_id: str) -> list:
-    """Return the chunks of a document, sorted by node ID.
+    """Return the chunks of a document in the order of its text.
 
     A prefix test is not enough to find them, because "doc-large_n0" also starts with "doc".
-    Sorting puts the first chunk of the document first, which the heading heuristic needs.
+    The heading heuristic needs the first chunk of the document first.
     """
     from src.semantic_compressor import _node_belongs_to_file
 
+    def position(item: tuple) -> tuple[int, str]:
+        value = item[1].metadata.get("position")
+        return (value if isinstance(value, int) else 0, item[0])
+
     return sorted(
-        (nid, node) for nid, node in chunks.items() if _node_belongs_to_file(nid, scoped_file_id)
+        (item for item in chunks.items() if _node_belongs_to_file(item[0], scoped_file_id)),
+        key=position,
     )
 
 
@@ -383,10 +388,11 @@ READ_SKELETON_RESPONSE_TEMPLATE: dict[str, Any] = {
     "skeleton_tokens": 0,
     "compression_ratio": 0.0,
     "skeleton_text": "",
-    # Skeleton text that does not depend on the query, so that a client can use it as a stable
-    # prompt prefix. None means that no such text is available. In that case
-    # skeleton_text can depend on the query and is not a stable prefix either.
+    # Only if the argument cache_stable_prefix is true: skeleton text that does not depend on the
+    # query, so that a client can use it as a stable prompt prefix. None means that no such text is
+    # available. In that case skeleton_text can depend on the query and is not a stable prefix either.
     "cache_stable_prefix": "",
+    # Only if the argument node_map is true.
     "node_map": {},
     "selection_mode": "baseline",
     "query": "",

@@ -10,6 +10,7 @@ from .help_tool_registry import (
     TOOL_HELP_REGISTRY,
     _AUTO_CATEGORY_BY_PREFIX,
     _AUTO_CATEGORY_BY_TOOL,
+    _AUTO_EXAMPLE_ARGS,
     _AUTO_RELATED_TOOLS,
 )
 
@@ -122,7 +123,7 @@ def get_tool_help_registry() -> dict[str, dict[str, Any]]:
 
         category = _infer_tool_category(tool.name)
         parameters = _schema_parameters(tool.inputSchema)
-        example_args = _schema_example_args(tool.inputSchema)
+        example_args = _AUTO_EXAMPLE_ARGS.get(tool.name) or _schema_example_args(tool.inputSchema)
 
         registry[tool.name] = {
             "category": category,

@@ -19,11 +19,11 @@ def test_estimate_ratio_stays_positive_for_high_skeleton_ratio(skeleton_ratio):
     assert est.estimated_compressed > 0
 
 
-def test_estimate_designed_band_boost_preserved():
+def test_a_lower_skeleton_ratio_gives_a_higher_estimate():
     a = CompressionAdvisor()
-    # Between 0.05 and 0.2, a lower skeleton ratio gives a higher estimate.
-    r_low = a.estimate_compression(_TXT, skeleton_ratio=0.05).compression_ratio
-    r_center = a.estimate_compression(_TXT, skeleton_ratio=0.2).compression_ratio
+    text = "\n\n".join(f"## Part {i}\n\n{_TXT}" for i in range(20))
+    r_low = a.estimate_compression(text, skeleton_ratio=0.05).compression_ratio
+    r_center = a.estimate_compression(text, skeleton_ratio=0.2).compression_ratio
     assert r_low > r_center > 0
 
 

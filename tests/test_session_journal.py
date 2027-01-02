@@ -6,6 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from src.savings_tracker import SavingsTracker
 from src.session_journal import JournalEvent, SessionJournal, SessionSummary
 
 
@@ -141,6 +142,15 @@ class TestRecover:
 
         # (1,000 - 100) + (500 - 50) = 1,350
         assert summary.total_tokens_saved == 1350
+
+    def test_recovered_savings_match_the_savings_report(self, tmp_path: Path) -> None:
+        """An operation that made a text longer is a loss in both."""
+        tracker = SavingsTracker("losses", storage_dir=tmp_path)
+        tracker.record("ingest_context", 100, 150, file_id="short")
+        tracker.record("ingest_context", 100, 90, file_id="long")
+        summary = tracker._journal.recover()
+        tracker._journal.close()
+        assert summary.total_tokens_saved == tracker.get_report().total_tokens_saved == -40
 
     def test_last_configure_wins(self, tmp_path: Path) -> None:
         """The last of several configure events is used."""

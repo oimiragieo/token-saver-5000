@@ -205,3 +205,98 @@ async def test_mcp_compress_codebase_rejects_invalid_max_files(tmp_path: Path, b
     payload = json.loads(raw)
     assert payload["status"] == "error"
     assert "max_files" in payload["error"]
+
+
+async def _compress_codebase(directory: Path, **arguments) -> dict:
+    validator = PathValidator(allowed_base_dirs=[str(directory)])
+    with patch("src.tensor_grep_integration.is_available", return_value=False):
+        raw = await route_tool_call(
+            "compress_codebase",
+            {"directory": str(directory), **arguments},
+            context={"path_validator": validator},
+        )
+    return json.loads(raw)
+
+
+@pytest.mark.asyncio
+async def test_mcp_compress_codebase_handles_a_file_that_is_too_large_for_the_exact_solver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import src.code_budget_knapsack as knapsack
+
+    (tmp_path / "large.py").write_text("\n".join(f"value_{i} = call({i})" for i in range(200)))
+    (tmp_path / "small.py").write_text("answer = 42\n")
+    monkeypatch.setattr(knapsack, "_MAX_DP_CELLS", 1000)
+
+    payload = await _compress_codebase(tmp_path, budget_tokens=400, query="value_150 answer")
+
+    assert payload["status"] == "success"
+    assert payload["selected_files"] == ["large.py", "small.py"]
+    assert "value_150 = call(150)" in payload["compressed_code"]
+    assert 150 < payload["compressed_tokens"] <= 400
+
+
+@pytest.mark.asyncio
+async def test_mcp_compress_codebase_uses_the_query_without_tensor_grep(tmp_path: Path):
+    for number in range(5):
+        (tmp_path / f"a{number}.py").write_text("x = 1\n")
+    (tmp_path / "jobs.py").write_text("def schedule():\n    return RetryPolicy(attempts=3)\n")
+    (tmp_path / "payment_retry.py").write_text("LIMIT = 3\n")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "payment.py").write_text("retry(payment)\n")
+    (tmp_path / "z_payment.py").write_text("def charge():\n    retry(payment)\n")
+
+    payload = await _compress_codebase(tmp_path, query="retry payment?", max_files=2)
+
+    assert payload["files_found"] == 8
+    assert payload["query_matched_files"] == 3
+    names = [Path(name).name for name in payload["selected_files"]]
+    assert names == ["payment_retry.py", "z_payment.py"]
+    assert "2 of 8 files" in payload["message"]
+
+    unmatched = await _compress_codebase(tmp_path, query="kubernetes", max_files=2)
+    assert unmatched["query_matched_files"] == 0
+    assert [Path(name).name for name in unmatched["selected_files"]] == ["a0.py", "a1.py"]
+    assert "No file matches the query" in unmatched["message"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_compress_codebase_does_not_search_files_outside_the_allowed_directory(
+    tmp_path: Path,
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    (tmp_path / "secret.py").write_text("password = 'retry'\n")
+    (project / "link.py").symlink_to(tmp_path / "secret.py")
+    (project / "main.py").write_text("x = 1\n")
+
+    payload = await _compress_codebase(project, query="retry")
+
+    assert payload["query_matched_files"] == 0
+
+
+def test_blocks_contain_every_line_of_the_code_once():
+    code = (
+        '"""Module text."""\n'
+        "import os; import sys\n"
+        "\f\n"
+        "class Shop:\n"
+        '    """Class text."""\n'
+        "    @dataclass\n"
+        "    class Item:\n"
+        "        name: str\n"
+        "    def sell(self):\n"
+        '        """Method text."""\n'
+        "        # A comment.\n"
+        "        @cached\n"
+        "        class Receipt:\n"
+        "            total = 1\n"
+        "        a = 1; b = 2\n"
+        "        return a + b\n"
+    )
+    result = compress_code_with_knapsack(code, budget_tokens=1000)
+    removed = ('"""', "\f", "# A comment.")
+    expected = [
+        line for line in code.split("\n") if line and not any(part in line for part in removed)
+    ]
+    assert result.reconstructed_code.split("\n") == expected

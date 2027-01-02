@@ -688,16 +688,20 @@ class TestCompressionHandlersModulate:
         assert "doc" in ctx["retrieval_history"]
 
     @pytest.mark.asyncio
-    async def test_modulate_staleness_warning(self):
+    @pytest.mark.parametrize("profile", ["full", "core_stable"])
+    async def test_modulate_staleness_warning(self, profile):
         from src.handlers.compression_handlers import handle_modulate_region
 
         ctx = _make_mock_context()
+        if profile == "core_stable":
+            ctx["enabled_tool_names"] = ["ingest_context", "modulate_region"]
         ctx["compressor"].chunks = {"doc_n0": MagicMock()}
         ctx["compressor"].modulate_region.return_value = "content"
         ctx["sync_manager"].file_metadata = {"doc": {"file_path": "/tmp/test.py"}}
         ctx["sync_manager"].check_file_sync.return_value = {
             "in_sync": False,
             "reason": "File modified",
+            "has_source_file": True,
         }
         ctx["retrieval_history"] = {}
 
@@ -707,6 +711,26 @@ class TestCompressionHandlersModulate:
 
         assert "may be stale" in result
         assert "content" in result
+        assert "ingest_context" in result
+        assert ("refresh_document" in result) == (profile == "full")
+
+    @pytest.mark.asyncio
+    async def test_modulate_does_not_warn_if_the_source_file_is_not_on_this_machine(self):
+        from src.handlers.compression_handlers import handle_modulate_region
+
+        ctx = _make_mock_context()
+        ctx["compressor"].chunks = {"doc_n0": MagicMock()}
+        ctx["compressor"].modulate_region.return_value = "content"
+        ctx["sync_manager"].file_metadata = {"doc": {"file_path": "/tmp/test.py"}}
+        ctx["sync_manager"].check_file_sync.return_value = {
+            "in_sync": False,
+            "reason": "Source file deleted: /tmp/test.py",
+            "has_source_file": False,
+        }
+        ctx["retrieval_history"] = {}
+
+        result = await handle_modulate_region(ctx, {"node_ids": ["doc_n0"]})
+        assert "stale" not in result
 
     @pytest.mark.asyncio
     async def test_read_skeleton_exception(self):

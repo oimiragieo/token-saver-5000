@@ -16,7 +16,8 @@ from .data_dir import data_path
 
 def export_dir() -> Path:
     """Return the only directory for exports, set with ``GOTCONTEXT_EXPORT_DIR``."""
-    return Path(os.getenv("GOTCONTEXT_EXPORT_DIR") or data_path("exports")).resolve()
+    configured = os.getenv("GOTCONTEXT_EXPORT_DIR")
+    return (Path(configured).expanduser() if configured else data_path("exports")).resolve()
 
 
 @contextmanager

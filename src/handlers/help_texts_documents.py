@@ -188,10 +188,10 @@ HELP_TEXTS: dict[str, dict[str, Any]] = {
             "content_type": "Optional: auto, prose or code (default: auto)",
         },
         "examples": [
-            {"description": "Check a text file", "args": {"file_path": "C:\\project\\README.md"}},
+            {"description": "Check a text file", "args": {"file_path": "/path/to/README.md"}},
             {
                 "description": "Check a source file",
-                "args": {"file_path": "C:\\project\\main.py", "content_type": "code"},
+                "args": {"file_path": "/path/to/main.py", "content_type": "code"},
             },
         ],
         "tips": [

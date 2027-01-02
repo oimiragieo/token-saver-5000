@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import csv
 import io
 import json
@@ -21,13 +22,23 @@ async def test_calculate_roi_defaults():
     assert result["model"] == "claude-sonnet-4-6"
     assert result["tokens_per_day"] == 500_000
     assert result["team_size"] == 1
-    assert result["compression_ratio"] == 0.85
+    assert result["compression_ratio"] == 0.7
     assert result["cost_without_monthly"] > 0
     assert result["cost_with_monthly"] < result["cost_without_monthly"]
     assert result["dollars_saved_monthly"] > 0
     assert result["roi_multiplier"] > 0
     assert "comparison" in result
-    assert "available_models" in result
+    assert result["model"] in result["available_models"]
+    assert result["price_is_known"] is True
+
+
+@pytest.mark.asyncio
+async def test_calculate_roi_says_when_the_price_of_a_model_is_unknown():
+    from src.handlers.token_optimization_handlers import handle_calculate_roi
+
+    result = json.loads(await handle_calculate_roi({}, {"model": "unknown-model"}))
+    assert result["price_is_known"] is False
+    assert result["price_per_million_tokens"] == 3.0
 
 
 @pytest.mark.asyncio
@@ -478,3 +489,34 @@ def test_reset_clears_the_tokens_of_each_tool():
     assert monitor.check_budget().tokens_by_tool == {"ingest_context": 10}
     monitor.reset("session")
     assert monitor.check_budget().tokens_by_tool == {}
+
+
+def test_the_projection_includes_nights_and_is_never_below_the_recorded_usage(monkeypatch):
+    now = [calendar.timegm((2027, 1, 4, 9, 0, 0))]
+    monkeypatch.setattr("src.budget_monitor.time.time", lambda: now[0])
+    monitor = TokenBudgetMonitor(monthly_limit=40_000_000)
+
+    def work(hours: int) -> tuple[int, int]:
+        """Use 125,000 tokens per hour and return the projection for a day and a month."""
+        for _ in range(hours):
+            now[0] += 3600
+            monitor.record_usage(125_000)
+        result = monitor.check_budget()
+        return result.projected_daily_tokens, result.projected_monthly_tokens
+
+    assert work(4) == (1_000_000, 22_000_000)
+    assert work(4) == (1_000_000, 22_000_000)
+    now[0] += 6 * 3600  # 23:00 on the first day
+    assert work(0) == (1_000_000, 22_000_000)
+
+    for _ in range(9):
+        now[0] += 10 * 3600  # 09:00 on the next day
+        work(8)
+        now[0] += 6 * 3600
+    daily, monthly = work(0)
+    assert 1_000_000 <= daily < 1_100_000
+    assert monthly == daily * 30
+
+    now[0] += 10 * 3600
+    monitor.record_usage(50_000_000)
+    assert monitor.check_budget().projected_daily_tokens == 50_000_000

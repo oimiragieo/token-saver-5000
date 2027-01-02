@@ -18,6 +18,7 @@ import networkx as nx
 from .bm25_utils import (
     query_has_lexical_shape as _gate_query_has_lexical_shape,
 )
+from .env_settings import env_int
 from .node_identity import extract_file_id_from_node
 
 if TYPE_CHECKING:
@@ -27,11 +28,11 @@ logger = logging.getLogger(__name__)
 
 # Number of rows per block when the similarity graph is built. Memory use grows with the block
 # size times the number of chunks, not with the square of the number of chunks.
-_SIMILARITY_BLOCK_SIZE: int = int(os.environ.get("SIMILARITY_BLOCK_SIZE", "256"))
+_SIMILARITY_BLOCK_SIZE: int = env_int("SIMILARITY_BLOCK_SIZE", 256)
 
 # Maximum number of chunks that get similarity edges. Later chunks of a very large document are
 # still stored as nodes, but without edges, which limits the time and memory for the graph.
-_MAX_GRAPH_CHUNKS: int = int(os.environ.get("MAX_GRAPH_CHUNKS", "2500"))
+_MAX_GRAPH_CHUNKS: int = env_int("MAX_GRAPH_CHUNKS", 2500)
 
 
 def _node_belongs_to_file(node_id: str, file_id: str) -> bool:
@@ -67,11 +68,6 @@ def _strip_admonition_markers(text: str) -> str:
     )
 
 
-# Sentence boundaries. An ASCII mark counts only when a space follows, so that "Fly.io" stays
-# whole. The full-width marks of Chinese and Japanese need no space.
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])")
-
-
 class FidelityLevel(Enum):
     """Levels of detail at which a node can be returned."""
 
@@ -95,6 +91,15 @@ class SemanticNode:
     def __post_init__(self):
         if self.metadata is None:
             self.metadata = {}
+
+    @property
+    def search_text(self) -> str:
+        """The text that is compared with queries: the heading of the section and the node.
+
+        A later part of a long section does not contain the heading, so it is stored separately.
+        """
+        heading = self.metadata.get("section_heading")
+        return f"{heading}\n\n{self.text}" if heading else self.text
 
 
 class _TextEncoder(Protocol):
@@ -157,7 +162,7 @@ class CompressorState:
             self,
             file_id: str,
             file_nodes: list[tuple[str, "SemanticNode"]],
-            requested_ratio: float | None = None,
+            requested_ratio: float | str | None = None,
         ) -> tuple[float, int]: ...
 
     def model_for_file(self, file_id: str) -> _TextEncoder:
@@ -203,7 +208,7 @@ class CompressorState:
             for candidate, document in nodes.items():
                 graph = self.graphs.get(candidate)
                 if document:
-                    vectors = self.model.encode([node.text for node in document])
+                    vectors = self.model.encode([node.search_text for node in document])
                     for node, vector in zip(document, vectors, strict=True):
                         node.embedding = np.asarray(vector)
                 if graph is not None:
@@ -266,6 +271,7 @@ class DiffReingestionResult:
     chunks_updated: int
     chunks_added: int
     chunks_removed: int
+    skeleton: SkeletonResponse  # Skeleton of the new version
 
 
 def compute_adaptive_ratio(total_tokens: int) -> float:

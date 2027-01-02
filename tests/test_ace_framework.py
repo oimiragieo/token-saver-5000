@@ -5,6 +5,7 @@ a complete cycle.
 """
 
 import pytest
+from unittest.mock import Mock
 
 from src.ace_framework import (
     BulletType,
@@ -14,8 +15,10 @@ from src.ace_framework import (
     ACEReflector,
     ACECurator,
     ACEFramework,
+    _is_same_guideline,
 )
 from src.embeddings import EmbeddingManager
+from src.similarity import cosine_similarity
 
 
 @pytest.fixture
@@ -323,6 +326,14 @@ def test_reflector_failure_insights(embedding_manager):
         assert insight["confidence"] < 0.7
 
 
+@pytest.mark.parametrize("step", [{}, {"confidence": "high"}, {"confidence": None}, "step"])
+@pytest.mark.parametrize("success", [True, False])
+def test_reflector_names_the_step_that_has_no_confidence(step, success):
+    reflector = ACEReflector(embedding_manager=Mock())
+    with pytest.raises(ValueError, match="Step 2 of the trajectory .* ace_generate"):
+        reflector.reflect_on_trajectory([{"confidence": 0.9}, step], "Done", success)
+
+
 def test_curator_creation(embedding_manager):
     curator = ACECurator(embedding_manager, deduplication_threshold=0.85)
     assert curator.embedding_manager is not None
@@ -430,6 +441,66 @@ def test_curator_deduplication(embedding_manager):
     curator._deduplicate_bullets(context)
 
     assert len(context.bullets) < initial_count
+
+
+def _insight(text: str) -> dict:
+    return {"text": text, "bullet_type": "constraint", "confidence": 0.5}
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (
+            "Always enable the cache for anonymous users.",
+            "Never enable the cache for anonymous users.",
+        ),
+        ("Enable debug logging in production.", "Disable debug logging in production."),
+        ("Use tabs for indentation.", "Avoid tabs for indentation."),
+        ("Do store tokens in the log file.", "Don't store tokens in the log file."),
+        ("You should squash the commits first.", "You should not squash the commits first."),
+        ("You must log the request body.", "You must not log the request body."),
+        ("Run linters before merging to main.", "Run linters after merging to main."),
+        ("Keep the retry limit at 3 for the API.", "Keep the retry limit at 10 for the API."),
+        ("Deploy on Tuesday, not on Friday.", "Deploy on Friday, not on Tuesday."),
+    ],
+)
+def test_contradicting_bullets_are_no_duplicates(first, second, embedding_manager):
+    curator = ACECurator(embedding_manager)
+    embeddings = curator.text_model.encode([first, second], convert_to_numpy=True)
+    assert cosine_similarity(embeddings[:1], embeddings[1:])[0, 0] > 0.85
+
+    integrated = curator.curate_insights(ACEContext(), [_insight(first), _insight(second)])
+    assert [bullet.text for bullet in integrated.bullets.values()] == [first, second]
+
+    stored = ACEContext()
+    for text, embedding in zip((first, second), embeddings, strict=True):
+        stored.add_bullet(ACEBullet(text, BulletType.CONSTRAINT, embedding))
+    curator.curate_insights(stored, [])
+    assert [bullet.text for bullet in stored.bullets.values()] == [first, second]
+
+
+def test_an_insight_replaces_its_duplicate_and_not_the_opposite_bullet(embedding_manager):
+    curator = ACECurator(embedding_manager)
+    context = curator.curate_insights(
+        ACEContext(),
+        [
+            _insight("Never run the unit tests before each commit."),
+            _insight("Run the unit tests before each commit."),
+            _insight("Run the unit tests before every commit."),
+        ],
+    )
+    assert [bullet.text for bullet in context.bullets.values()] == [
+        "Never run the unit tests before each commit.",
+        "Run the unit tests before every commit.",
+    ]
+
+
+def test_outcomes_with_different_numbers_are_merged(embedding_manager):
+    """Otherwise reports about results would push the guidelines out of the playbook."""
+    text = "High-confidence bullets (5 steps) led to success: Done, {} tests pass"
+    insights = [{"text": text.format(count), "bullet_type": "learned"} for count in (12, 14)]
+    context = ACECurator(embedding_manager).curate_insights(ACEContext(), insights)
+    assert [bullet.text for bullet in context.bullets.values()] == [text.format(14)]
 
 
 def test_curator_pruning(sample_context, embedding_manager):
@@ -643,3 +714,16 @@ def test_deduplication_prevents_bloat(embedding_manager):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("Verwende den Cache.", "Verwende den Cache nicht."),
+        ("Используйте кэш для запросов.", "Отключите кэш для запросов."),
+        ("始终使用缓存", "始终不使用缓存"),
+    ],
+)
+def test_guidelines_in_other_languages_are_not_merged_if_they_can_contradict(first, second):
+    bullets = [ACEBullet(text, BulletType.CONSTRAINT, None) for text in (first, second)]
+    assert not _is_same_guideline(*bullets)

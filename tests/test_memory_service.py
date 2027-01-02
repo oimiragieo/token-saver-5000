@@ -1,3 +1,5 @@
+import pytest
+
 from src.memory_api import MemoryAPI
 
 
@@ -54,3 +56,54 @@ def test_user_summary_and_profile_are_derived_from_explicit_memories():
     assert "pytest fixtures for isolation" in " ".join(profile["preferences"]).lower()
     assert profile["user_id"] == "alice"
     assert profile["category_breakdown"]["pattern"] >= 1
+
+
+@pytest.mark.parametrize(
+    "query, text, others",
+    [
+        (
+            "копия",
+            "Резервная копия базы данных создаётся каждую ночь и хранится тридцать дней",
+            ["Копать нельзя", "Обед в час"],
+        ),
+        (
+            "café",
+            "The team meets every Friday morning in the café next to the main office",
+            ["A cafe", "CAF form"],
+        ),
+        (
+            "数据库备份",
+            "运维团队每天晚上三点创建数据库的完整备份，并且保留三十天",
+            ["数学课", "备忘录"],
+        ),
+        (
+            "データベース",
+            "毎晩三時にデータベースのバックアップを作成し、三十日間保存します",
+            ["データ", "ベース音"],
+        ),
+        (
+            "ฐานข้อมูล",
+            "ทีมงานสำรองฐานข้อมูลทุกคืนเวลาตีสามและเก็บไว้สามสิบวัน",
+            ["ข้อสอบ", "ฐานะ"],
+        ),
+    ],
+)
+def test_search_finds_words_in_any_script(query, text, others):
+    api = MemoryAPI.get_api()
+    for other in others:
+        api.add_memory(text=other)
+    expected = api.add_memory(text=text)
+    for other in others:
+        api.add_memory(text=other)
+
+    found = api.search_memory(query=query, top_k=5)
+
+    assert found[0]["memory_id"] == expected["memory_id"]
+    assert found[0]["score"] > 0.5
+
+
+def test_search_scores_of_english_text_are_stable():
+    api = MemoryAPI.get_api()
+    api.add_memory(text="Prefer pytest fixtures for state_isolation in 3 tests.")
+
+    assert api.search_memory(query="Pytest fixtures, for 4 tests")[0]["score"] == 0.7502

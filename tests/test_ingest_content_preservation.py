@@ -4,16 +4,19 @@ Compression hides text behind node identifiers, and modulate_region returns the 
 encoder is a stub without a model, so the tests can make all passages near duplicates.
 """
 
+import json
 from collections import Counter
 
 import numpy as np
 import pytest
 
+import src.constants
 from src.code_compression_adapter import CodeCompressionAdapter
 from src.code_compressor import CodeSemanticCompressor
 from src.embeddings import EmbeddingManager
 from src.intra_doc_dedup import pick_diverse
 from src.semantic_compressor import SemanticCompressor
+from src.semantic_compressor_types import FidelityLevel
 
 
 class _KeywordEncoder:
@@ -132,6 +135,87 @@ def test_oversized_section_keeps_the_text_right_after_its_heading(compressor, ga
     _assert_nothing_lost(compressor, "limits", text)
     first = next(n.text for n in _nodes(compressor, "limits") if "5 retries" in n.text)
     assert first.split()[:4] == ["##", "Limits", "5", "retries,"]
+
+
+def _assert_exact_slices(compressor, file_id, source):
+    """The nodes are consecutive parts of the source with only whitespace between them."""
+    position = 0
+    for node in _nodes(compressor, file_id):
+        start = source.index(node.text, position)
+        gap = source[position:start]
+        assert not gap.strip(), f"lost before {node.node_id}: {gap!r}"
+        assert gap[-1:] in {"", "\n", "\r"} or not set(gap) & {"\n", "\r"}, "indentation lost"
+        assert node.text in compressor.modulate_region([node.node_id], FidelityLevel.RAW)
+        position = start + len(node.text)
+    assert not source[position:].strip()
+
+
+CODE = "\n\n".join(
+    f"    def step_{i}(self):\n        # alpha\n        for x in y:\n\n            call(x,  {i})\n"
+    for i in range(60)
+)
+SECTIONS = "# Guide\n\n" + "\n\n".join(
+    f"## Part {i}\n- item\n    - nested {i}\n\n" + "\n\n".join(["    code  line. " * 60] * i)
+    for i in range(8)
+)
+SOURCES = {
+    "code": f"class Job:\n{CODE}",
+    "indented start": f"\n\n{CODE}\n\n",
+    "sections": SECTIONS,
+    "yaml": "".join(f"job{i}:\n  run: |\n    echo  {i}.\n    exit 0\n" for i in range(200)),
+    "one line": "One sentence.  Another one!   " * 200,
+    "chinese": "第一句话。  第二句话！\n　　第三句话？" * 100,
+}
+
+
+@pytest.mark.parametrize("strategy", ["auto", "fixed", "semantic"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r", " \t\n"], ids=repr)
+@pytest.mark.parametrize("name", SOURCES)
+@pytest.mark.asyncio
+async def test_nodes_are_exact_slices_of_the_source(compressor, name, newline, strategy):
+    text = SOURCES[name].replace("\n", newline)
+
+    await compressor.ingest_file_async(text, "doc", chunking_strategy=strategy)
+
+    _assert_exact_slices(compressor, "doc", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        json.dumps([{"id": i, "note": "alpha,  ]"} for i in range(200)], indent=4),
+        "\n[" + " ,\n\n ".join(str(i) for i in range(900)) + " ]\n",
+        "\r\n\r\n".join(f'  {{"id": {i},  "v": [1, {i}]}}' for i in range(200)),
+        "id, name\n\n" + "\n".join(f'{i % 3}, "a,  {i}"' for i in range(400)) + "\n",
+    ],
+    ids=["json", "numbers", "jsonl", "csv"],
+)
+def test_records_are_exact_slices_of_the_source(compressor, monkeypatch, text):
+    monkeypatch.setattr(src.constants, "STRUCTURED_CHUNKING_ENABLED", True)
+    compressor.ingest_file(text, "doc")
+
+    assert len(_nodes(compressor, "doc")) > 1
+    _assert_exact_slices(compressor, "doc", text)
+
+
+@pytest.mark.parametrize("strategy", ["auto", "fixed", "semantic"])
+@pytest.mark.parametrize("newline", ["\r\n", "\r", " \t\n"], ids=repr)
+@pytest.mark.asyncio
+async def test_every_type_of_line_ending_separates_paragraphs(compressor, newline, strategy):
+    for name in ("code", "sections"):
+        text = SOURCES[name]
+        await compressor.ingest_file_async(text, name, chunking_strategy=strategy)
+        await compressor.ingest_file_async(
+            text.replace("\n", newline), f"{name}-other", chunking_strategy=strategy
+        )
+        sizes = [node.metadata["tokens"] for node in _nodes(compressor, f"{name}-other")]
+        assert len(sizes) > 1
+        assert max(sizes) <= 768
+
+    unix, other = _nodes(compressor, "sections"), _nodes(compressor, "sections-other")
+    assert [node.text.split() for node in other] == [node.text.split() for node in unix]
+    headings = [[node.metadata.get("heading_text") for node in nodes] for nodes in (unix, other)]
+    assert headings[0] == headings[1]
 
 
 LONG = "\n\n".join(f"## Section {i}\n\nOld secret number {i}." for i in range(8))

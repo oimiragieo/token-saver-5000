@@ -399,7 +399,7 @@ HELP_TEXTS: dict[str, dict[str, Any]] = {
                 "description": "Render a prompt for a provider call",
                 "args": {
                     "name": "review-default",
-                    "variables": {"diff": "print('hi')"},
+                    "variables": {"language": "Python", "diff": "print('hi')"},
                     "metadata": {"request_id": "req-123"},
                 },
             }

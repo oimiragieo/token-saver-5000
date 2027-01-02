@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
@@ -19,8 +20,10 @@ else:
     UTC = timezone.utc
 
 from .memory_api import MemoryAPI
+from .word_split import split_words
 
-_WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
+# Texts of this length or more are compared by words, because a comparison by characters is slow.
+_LONG_TEXT_CHARACTERS = 200
 
 # Two memories of a category may contradict each other if one matches the first expression of a pair
 # and the other matches the second one. The expressions compare words, not meaning.
@@ -33,8 +36,25 @@ _NEGATION_PAIRS: list[tuple[re.Pattern[str], re.Pattern[str]]] = [
 ]
 
 
-def _similarity(a: str, b: str) -> float:
-    return SequenceMatcher(None, a.lower(), b.lower()).ratio()
+def _similarity(a: Sequence[str], b: Sequence[str], minimum: float) -> float:
+    """Return the similarity of two sequences. A value below ``minimum`` can be too low."""
+    matcher = SequenceMatcher(None, a, b, autojunk=False)
+    # The quick ratio is an upper bound and needs much less time.
+    return matcher.ratio() if matcher.quick_ratio() >= minimum else 0.0
+
+
+def _letter_groups(text: str) -> set[str]:
+    """Return all groups of two and three adjacent characters."""
+    padded = f" {text} "
+    return {padded[i : i + size] for size in (2, 3) for i in range(len(padded) - size + 1)}
+
+
+def _negation_sides(text: str) -> tuple[set[int], set[int]]:
+    """Return the negation pairs whose first and whose second expression occurs in a text."""
+    return (
+        {i for i, (positive, _) in enumerate(_NEGATION_PAIRS) if positive.search(text)},
+        {i for i, (_, negative) in enumerate(_NEGATION_PAIRS) if negative.search(text)},
+    )
 
 
 def _parse_iso(ts: str) -> datetime | None:
@@ -195,15 +215,28 @@ class KnowledgeLinter:
 
     def _check_duplicates(self, memories: list[dict[str, Any]]) -> list[LintFinding]:
         findings: list[LintFinding] = []
-        texts = [(str(m.get("memory_id", "")), str(m.get("text", ""))) for m in memories]
+        texts = [(str(m.get("memory_id", "")), str(m.get("text", "")).lower()) for m in memories]
+        words = [split_words(text) for _, text in texts]
+        groups = [_letter_groups(text) for _, text in texts]
         seen_pairs: set[tuple[str, str]] = set()
         for i, (id_a, text_a) in enumerate(texts):
             for j in range(i + 1, len(texts)):
+                # Most pairs have too few letter groups in common to be similar. This test is much
+                # faster than a full comparison.
+                common = len(groups[i] & groups[j])
+                if common < self._dup_threshold / 4 * (len(groups[i]) + len(groups[j])):
+                    continue
                 id_b, text_b = texts[j]
                 pair = (min(id_a, id_b), max(id_a, id_b))
                 if pair in seen_pairs:
                     continue
-                if _similarity(text_a, text_b) >= self._dup_threshold:
+                is_long = max(len(text_a), len(text_b)) >= _LONG_TEXT_CHARACTERS
+                similarity = _similarity(
+                    words[i] if is_long else text_a,
+                    words[j] if is_long else text_b,
+                    self._dup_threshold,
+                )
+                if similarity >= self._dup_threshold:
                     seen_pairs.add(pair)
                     findings.append(
                         LintFinding(
@@ -211,45 +244,41 @@ class KnowledgeLinter:
                             check="duplicate",
                             message=f"Memories '{id_a}' and '{id_b}' are near-duplicates",
                             memory_ids=[id_a, id_b],
-                            details={
-                                "similarity": round(_similarity(text_a, text_b), 3),
-                            },
+                            details={"similarity": round(similarity, 3)},
                         )
                     )
         return findings
 
     def _check_contradictions(self, memories: list[dict[str, Any]]) -> list[LintFinding]:
         findings: list[LintFinding] = []
+        sides = [_negation_sides(str(mem.get("text", ""))) for mem in memories]
         for i, mem_a in enumerate(memories):
-            text_a = str(mem_a.get("text", ""))
-            cat_a = mem_a.get("category", "")
+            positive_a, negative_a = sides[i]
             for j in range(i + 1, len(memories)):
                 mem_b = memories[j]
-                text_b = str(mem_b.get("text", ""))
-                cat_b = mem_b.get("category", "")
-                if cat_a != cat_b:
+                positive_b, negative_b = sides[j]
+                if not (positive_a & negative_b or positive_b & negative_a):
                     continue
-                for pos_re, neg_re in _NEGATION_PAIRS:
-                    a_pos = bool(pos_re.search(text_a)) and bool(neg_re.search(text_b))
-                    b_pos = bool(pos_re.search(text_b)) and bool(neg_re.search(text_a))
-                    if a_pos or b_pos:
-                        findings.append(
-                            LintFinding(
-                                severity="error",
-                                check="contradiction",
-                                message=(
-                                    f"Possible contradiction between "
-                                    f"'{mem_a.get('memory_id')}' and '{mem_b.get('memory_id')}'"
-                                ),
-                                memory_ids=[
-                                    str(mem_a.get("memory_id", "")),
-                                    str(mem_b.get("memory_id", "")),
-                                ],
-                                details={"text_a": text_a[:100], "text_b": text_b[:100]},
-                            )
-                        )
-                        # One finding for a pair of memories is sufficient.
-                        break
+                if mem_a.get("category", "") != mem_b.get("category", ""):
+                    continue
+                findings.append(
+                    LintFinding(
+                        severity="error",
+                        check="contradiction",
+                        message=(
+                            f"Possible contradiction between "
+                            f"'{mem_a.get('memory_id')}' and '{mem_b.get('memory_id')}'"
+                        ),
+                        memory_ids=[
+                            str(mem_a.get("memory_id", "")),
+                            str(mem_b.get("memory_id", "")),
+                        ],
+                        details={
+                            "text_a": str(mem_a.get("text", ""))[:100],
+                            "text_b": str(mem_b.get("text", ""))[:100],
+                        },
+                    )
+                )
         return findings
 
     def _check_ace_decay(self, bullets: list[dict[str, Any]]) -> list[LintFinding]:

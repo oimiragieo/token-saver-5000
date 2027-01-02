@@ -30,11 +30,11 @@ class TrainingConfig:
     preservation_weight: float = 1.0  # Weight of L_pres (Eq. 4)
     alignment_weight: float = 0.5  # Weight of L_align (Eq. 8)
 
-    warmup_epochs: int = 2
+    warmup_epochs: int = 2  # Stored but has no effect
     scheduler_type: str = "cosine"  # "cosine" or "step"
 
     log_interval: int = 10
-    eval_interval: int = 100
+    eval_interval: int = 100  # Stored but has no effect. The evaluation follows each epoch
 
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -146,7 +146,7 @@ class SCARTrainer:
             )
         elif self.config.scheduler_type == "step":
             self.scheduler = optim.lr_scheduler.StepLR(
-                self.optimizer, step_size=num_training_steps // 3, gamma=0.1
+                self.optimizer, step_size=max(1, num_training_steps // 3), gamma=0.1
             )
 
     def train_compressor(

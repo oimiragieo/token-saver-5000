@@ -41,6 +41,64 @@ def _search_ranking() -> str:
     return SEARCH_RANKING
 
 
+async def _stable_prefix(
+    compressor: Any, scoped_file_id: str, excluded_node_ids: set[str]
+) -> str | None:
+    """Return the skeleton that does not depend on the query, for use as a cached prompt prefix.
+
+    Nodes with facts that are not valid are left out. This skeleton is not kept, because other calls
+    can ask for another time.
+
+    If the skeleton from the ingestion is missing, for example after a restart, it is generated
+    again. If that fails, the result is None instead of a text that depends on the query.
+    """
+    cache = getattr(compressor, "_baseline_skeleton_cache", None)
+    if not isinstance(cache, dict):
+        return None
+    if excluded_node_ids:
+        cache = {}
+    if scoped_file_id not in cache:
+        try:
+            options = {"exclude_node_ids": excluded_node_ids} if excluded_node_ids else {}
+            baseline = await asyncio.to_thread(
+                compressor._generate_skeleton, scoped_file_id, **options
+            )
+        except Exception as exc:
+            logger.warning(f"The stable prefix could not be generated: {exc}", exc_info=True)
+            return None
+        cache[scoped_file_id] = baseline.skeleton_text
+    return cache[scoped_file_id]
+
+
+def _staleness_warning(
+    context: HandlerContext, scoped_file_id: str, file_id: str
+) -> dict[str, Any] | None:
+    """Return a warning if the source file of a document changed after it was ingested.
+
+    Without a source file on this machine there is no warning, because the document cannot be
+    updated from it. This is the case when a remote client sends the path of its own file.
+    """
+    if scoped_file_id not in context["sync_manager"].file_metadata:
+        return None
+    status = context["sync_manager"].check_file_sync(scoped_file_id)
+    if status["in_sync"] or not status.get("has_source_file", False):
+        return None
+
+    recommendation = "Ingest the file again with ingest_context."
+    if "refresh_document" in context.get("enabled_tool_names", ["refresh_document"]):
+        recommendation = (
+            f"Update the document with refresh_document('{file_id}'), or ingest the file again "
+            "with ingest_context."
+        )
+    return {
+        "is_stale": True,
+        "reason": status["reason"],
+        "cached_time": status.get("cached_mtime"),
+        "current_time": status.get("current_mtime"),
+        "recommendation": recommendation,
+    }
+
+
 async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the skeleton of a document.
 
@@ -81,19 +139,7 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
 
     logger.info(f"Reading skeleton: {scoped_file_id}")
 
-    # Without a source file on this machine there is nothing to refresh from, for example
-    # when a remote client sends the path of its own file. In that case there is no warning.
-    staleness_warning = None
-    if scoped_file_id in context["sync_manager"].file_metadata:
-        status = context["sync_manager"].check_file_sync(scoped_file_id)
-        if not status["in_sync"] and status.get("has_source_file", False):
-            staleness_warning = {
-                "is_stale": True,
-                "reason": status["reason"],
-                "cached_time": status.get("cached_mtime"),
-                "current_time": status.get("current_mtime"),
-                "recommendation": f"Use refresh_document('{file_id}') to update the document, or diff_cached_file('{file_id}') to see the changes",
-            }
+    staleness_warning = _staleness_warning(context, scoped_file_id, file_id)
 
     try:
         compressor = context["compressor"]
@@ -148,30 +194,6 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
         except Exception as exc:
             logger.warning(f"Access tracking failed for '{file_id}': {exc}")
 
-        # `cache_stable_prefix` must not depend on the query: callers use it as a stable
-        # prefix for prompt caching (arXiv 2607.15516). If the cached baseline is missing, for
-        # example after a restart, it is generated again from the graph. If that fails, the
-        # value is None instead of a query-dependent text.
-        cache_stable_prefix = skeleton_response.skeleton_text
-        if selection_mode != "baseline":
-            baseline_cache = getattr(compressor, "_baseline_skeleton_cache", None)
-            if isinstance(baseline_cache, dict) and scoped_file_id in baseline_cache:
-                cache_stable_prefix = baseline_cache[scoped_file_id]
-            elif isinstance(baseline_cache, dict):
-                try:
-                    baseline_response = await asyncio.to_thread(
-                        compressor._generate_skeleton, scoped_file_id
-                    )
-                    cache_stable_prefix = baseline_response.skeleton_text
-                    if isinstance(baseline_cache, dict):
-                        baseline_cache[scoped_file_id] = cache_stable_prefix
-                except Exception as exc:
-                    logger.warning(
-                        f"cache_stable_prefix baseline recompute failed for '{file_id}': {exc}",
-                        exc_info=True,
-                    )
-                    cache_stable_prefix = None
-
         response = {
             "file_id": file_id,
             "total_nodes": skeleton_response.total_nodes,
@@ -179,8 +201,6 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
             "skeleton_tokens": skeleton_response.skeleton_tokens,
             "compression_ratio": skeleton_response.compression_ratio,
             "skeleton_text": skeleton_response.skeleton_text,
-            "cache_stable_prefix": cache_stable_prefix,
-            "node_map": skeleton_response.node_map,
             "selection_mode": args.get("selection_mode", "auto"),
             "selection_mode_resolved": pipeline.get(
                 "selection_mode_resolved", pipeline["final_stage"]
@@ -198,6 +218,15 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
             },
         }
 
+        # These two fields repeat most of the skeleton, so they are returned only on request.
+        if args.get("cache_stable_prefix"):
+            response["cache_stable_prefix"] = (
+                skeleton_response.skeleton_text
+                if selection_mode == "baseline"
+                else await _stable_prefix(compressor, scoped_file_id, excluded_node_ids)
+            )
+        if args.get("node_map"):
+            response["node_map"] = skeleton_response.node_map
         if anchored_keywords:
             response["anchored_nodes"] = sorted(anchored_node_ids)
         if query:
@@ -212,22 +241,23 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
         if staleness_warning:
             response["staleness_warning"] = staleness_warning
 
+        result = json.dumps(response, indent=2)
         try:
-            from .token_optimization_handlers import _get_tracker
+            from .token_optimization_handlers import _get_tracker, _token_estimator
 
             _sid = args.get("session_id") or "default"
             _model = args.get("model") or None
             _get_tracker(_sid, _model).record(
                 tool_name="read_skeleton",
                 original_tokens=skeleton_response.total_tokens,
-                compressed_tokens=skeleton_response.skeleton_tokens,
+                compressed_tokens=_token_estimator.count_tokens(result),
                 model=_model,
                 file_id=file_id,
             )
         except Exception as exc:
             logger.warning(f"SavingsTracker.record failed for read_skeleton '{file_id}': {exc}")
 
-        return json.dumps(response, indent=2)
+        return result
     except Exception as e:
         raise RuntimeError(
             f"Failed to read skeleton for '{file_id}': {str(e)}\n"
@@ -277,16 +307,15 @@ async def handle_modulate_region(context: HandlerContext, args: dict[str, Any]) 
 
     file_id = extract_file_id_from_node(node_ids[0]) if node_ids else None
     warning = ""
-    if file_id and file_id in context["sync_manager"].file_metadata:
-        status = context["sync_manager"].check_file_sync(file_id)
-        if not status["in_sync"]:
-            visible_id = display_file_id(file_id)
+    if file_id:
+        visible_id = display_file_id(file_id)
+        if stale := _staleness_warning(context, file_id, visible_id):
             warning = f"""
 Warning: The cached version of '{visible_id}' may be stale.
 
-{status['reason']}
+{stale['reason']}
 
-Tip: Use refresh_document('{visible_id}') to update it.
+Tip: {stale['recommendation']}
 
 The cached version is used.
 ---
@@ -431,7 +460,10 @@ async def handle_search_semantic(context: HandlerContext, args: dict[str, Any]) 
 
     results = []
     for node_id, similarity_score in search_results:
-        node = context["compressor"].chunks[node_id]
+        node = context["compressor"].chunks.get(node_id)
+        if node is None:
+            # The document was replaced or deleted during the search.
+            continue
         summary = context["compressor"]._generate_summary(node.text, max_length=100)
         results.append(
             {

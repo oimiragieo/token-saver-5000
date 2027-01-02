@@ -42,9 +42,10 @@ async def route_tool_call(
             "Set MCP_TOOL_PROFILE=full on the server to enable all tools."
         )
 
-    from ...validation_hooks import validate_tool_input
+    from ...validation_hooks import clean_arguments, validate_tool_input
 
-    validation_errors = validate_tool_input(name, args)
+    args, validation_errors = clean_arguments(args)
+    validation_errors = validation_errors or validate_tool_input(name, args)
     if validation_errors:
         import json
 

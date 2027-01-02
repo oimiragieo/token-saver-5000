@@ -120,6 +120,12 @@ class TestTFIDFEmbeddings:
         assert embeddings.shape[0] == 2
         assert embeddings.shape[1] <= 100  # the value of max_features
 
+    def test_tfidf_fit_transform_with_one_text(self):
+        from src.embeddings_tfidf import TFIDFEmbeddingManager
+
+        manager = TFIDFEmbeddingManager()
+        assert manager.fit_transform(["hello world"]).shape == (1, manager.get_embedding_dim())
+
     def test_tfidf_fit_transform(self):
         manager = TFIDFEmbeddingManager(max_features=100)
 

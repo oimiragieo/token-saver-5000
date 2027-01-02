@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -73,3 +74,10 @@ def test_adapt_input_to_text_auto_and_metadata():
     assert "beta" in adapted_text
     assert meta["adapter"] == "langchain_json"
     assert meta["document_count"] == 2
+
+
+def test_json_input_stays_json():
+    payload = {"active": True, "note": None, "city": "Z\u00fcrich"}
+    text, _ = adapt_input_to_text(payload, adapter="raw_json")
+    assert json.loads(text) == payload
+    assert "Z\u00fcrich" in text

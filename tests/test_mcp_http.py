@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
 import socket
-import time
 
 import httpx
 import pytest
@@ -94,6 +94,16 @@ async def test_a_standard_client_with_the_token_can_call_tools():
 
     assert result.content[0].text == "hello"
     assert calls == ["hello"]
+
+
+@pytest.mark.asyncio
+async def test_requests_are_logged_by_the_handlers_of_the_process(caplog, capsys):
+    """The handlers of uvicorn would write plain text to standard output."""
+    async with running_endpoint() as (url, _), httpx.AsyncClient() as http:
+        await http.post(url, json=CALL, headers=AUTHORIZED)
+
+    assert any('"POST /mcp HTTP/1.1" 200' in record.getMessage() for record in caplog.records)
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.asyncio
@@ -243,28 +253,28 @@ async def test_the_server_keeps_answering_while_a_document_is_ingested(monkeypat
 
     compressor = SemanticCompressor()
     encode = compressor.model.encode
+    loop = asyncio.get_running_loop()
+    answered = []
 
-    def slow_encode(texts, **kwargs):
-        time.sleep(0.5)
+    def encode_when_the_loop_answers(texts, **kwargs):
+        """Ask the event loop for an answer, which it cannot give if it runs this function itself.
+
+        The test does not measure time, because Python can pause a large test process for longer.
+        """
+        try:
+            asyncio.run_coroutine_threadsafe(asyncio.sleep(0), loop).result(timeout=10)
+            answered.append(True)
+        except concurrent.futures.TimeoutError:  # Not the built-in class in Python 3.10
+            answered.append(False)
         return encode(texts, **kwargs)
 
-    monkeypatch.setattr(
-        compressor, "model", type("Slow", (), {"encode": staticmethod(slow_encode)})
-    )
+    model = type("Model", (), {"encode": staticmethod(encode_when_the_loop_answers)})
+    monkeypatch.setattr(compressor, "model", model)
     text = "\n\n".join(f"Paragraph {n} describes harbour number {n}. " * 20 for n in range(12))
-    longest = 0.0
 
-    async def heartbeat():
-        nonlocal longest
-        while True:
-            started = time.perf_counter()
-            await asyncio.sleep(0.01)
-            longest = max(longest, time.perf_counter() - started)
-
-    pulse = asyncio.create_task(heartbeat())
-    await asyncio.sleep(0.05)
     await compressor.ingest_file_async(text, "doc")
+    calls = len(answered)
     await compressor.diff_reingest_async("doc", text + "\n\nOne more paragraph about orbits.")
-    pulse.cancel()
 
-    assert longest < 0.4, f"the event loop was blocked for {longest:.2f}s"
+    assert 0 < calls < len(answered)
+    assert all(answered), "the model ran in the thread of the event loop"

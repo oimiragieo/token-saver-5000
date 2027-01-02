@@ -12,7 +12,8 @@ from _pipeline import PipelineExecutionError, PipelineStage, run_pipeline
 from _token_utils import count_tokens
 
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
-TOKEN_SPLIT = re.compile(r"[A-Za-z0-9_]+")
+# Chinese and Japanese have no spaces between words, so each of their characters counts as a word.
+TOKEN_SPLIT = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\u3040-\u30ff\u3400-\u9fff]+")
 LLMLINGUA_TAG = re.compile(r"<(/?)llmlingua([^>]*)>", re.IGNORECASE)
 
 

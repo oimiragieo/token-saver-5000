@@ -95,6 +95,15 @@ class PromptCacheExpectation:
         return payload
 
 
+def _is_same_template(entry: dict[str, Any], expectation: PromptCacheExpectation) -> bool:
+    """Return whether an entry of the prefix collisions has the same template, version and labels."""
+    return (
+        entry["template_name"] == expectation.template_name
+        and entry["template_version"] == expectation.template_version
+        and entry["resolved_labels"] == list(expectation.resolved_labels)
+    )
+
+
 class PromptCacheMiddleware:
     """Records rendered prompts and compares them with the responses of the provider.
 
@@ -200,8 +209,11 @@ class PromptCacheMiddleware:
             expectation.cacheable_prefix_hash,
             {"prefix_hash": expectation.cacheable_prefix_hash, "templates": []},
         )
+        # Keep only the last render of a template, or the list would grow with every render.
         collision_bucket["templates"] = [
-            item for item in collision_bucket["templates"] if item["prompt_id"] != prompt_id
+            item
+            for item in collision_bucket["templates"]
+            if not _is_same_template(item, expectation)
         ]
         collision_bucket["templates"].append(
             {
@@ -639,7 +651,7 @@ class PromptCacheMiddleware:
 
     @classmethod
     def get_prefix_collision_map(cls) -> dict[str, Any]:
-        """Return the stable prefixes that are shared by more than one rendered prompt."""
+        """Return the stable prefixes that several templates, versions or labels share."""
         return {
             prefix_hash: {
                 "prefix_hash": payload["prefix_hash"],
@@ -652,13 +664,13 @@ class PromptCacheMiddleware:
 
     @classmethod
     def get_cache_siblings(cls, prompt_id: str) -> list[dict[str, Any]]:
-        """Return the other rendered prompts with the same stable prefix."""
+        """Return the last renders of the other templates with the same stable prefix."""
         expectation = cls._expectations.get(prompt_id)
         if expectation is None:
             return []
         collision_bucket = cls._prefix_collisions.get(expectation.cacheable_prefix_hash, {})
         templates = collision_bucket.get("templates", [])
-        return [dict(item) for item in templates if item["prompt_id"] != prompt_id]
+        return [dict(item) for item in templates if not _is_same_template(item, expectation)]
 
     @classmethod
     def build_sibling_coherence(cls, prompt_id: str) -> dict[str, Any] | None:
