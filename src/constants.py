@@ -154,12 +154,16 @@ MAX_SAVINGS_TRACKERS = int(os.getenv("MAX_SAVINGS_TRACKERS", "500"))
 if MAX_SAVINGS_TRACKERS < 1:
     raise ValueError("MAX_SAVINGS_TRACKERS must be at least 1")
 
-# Limits for the evidence, handoff and replay stores, which also evict the oldest entry. The
+# Limits for the evidence, multimodal, handoff and replay stores, which also evict the oldest entry. The
 # evidence store is a hash chain. Each bundle refers only to the bundle before it, so the remaining
 # chain stays verifiable.
 MAX_EVIDENCE_BUNDLES = int(os.getenv("MAX_EVIDENCE_BUNDLES", "1000"))
 if MAX_EVIDENCE_BUNDLES < 1:
     raise ValueError("MAX_EVIDENCE_BUNDLES must be at least 1")
+
+MAX_MULTIMODAL_DOCUMENTS = int(os.getenv("MAX_MULTIMODAL_DOCUMENTS", "200"))
+if MAX_MULTIMODAL_DOCUMENTS < 1:
+    raise ValueError("MAX_MULTIMODAL_DOCUMENTS must be at least 1")
 
 MAX_HANDOFF_BUNDLES = int(os.getenv("MAX_HANDOFF_BUNDLES", "500"))
 if MAX_HANDOFF_BUNDLES < 1:

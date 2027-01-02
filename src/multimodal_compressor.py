@@ -135,6 +135,8 @@ class MultiModalCompressor:
     ) -> dict:
         """Build the graph of a project from text, code and image items.
 
+        An earlier version of the project is replaced.
+
         The first two arguments can be passed in either order.
 
         Args:
@@ -205,8 +207,9 @@ class MultiModalCompressor:
             )
 
             nodes.append(node)
-            self.nodes[node.node_id] = node
 
+        self.remove_project(project_id)
+        self.nodes.update((node.node_id, node) for node in nodes)
         graph = nx.Graph()
 
         for i, node_i in enumerate(nodes):
@@ -257,6 +260,11 @@ class MultiModalCompressor:
         )
 
         return stats
+
+    def remove_project(self, project_id: str) -> None:
+        """Remove the graph and the nodes of a project. An unknown project is ignored."""
+        for node_id in self.graphs.pop(project_id, ()):
+            self.nodes.pop(node_id, None)
 
     def search_cross_modal(
         self,

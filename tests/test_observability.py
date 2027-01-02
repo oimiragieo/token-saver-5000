@@ -7,7 +7,7 @@ and the behavior without OpenTelemetry.
 import asyncio
 import os
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import MagicMock, Mock, call, patch
 
 from src.observability import (
     get_observability,
@@ -630,9 +630,11 @@ class TestAdvancedFeatures:
     def test_shutdown(self, observability_enabled):
         obs = observability_enabled
 
-        result = obs.shutdown(timeout=1.0)
+        provider = Mock()
+        with patch("src.observability.trace.get_tracer_provider", return_value=provider):
+            assert obs.shutdown(timeout=1.5) is True
 
-        assert isinstance(result, bool)
+        assert provider.mock_calls == [call.force_flush(1500), call.shutdown()]
 
     @pytest.mark.skipif(not OPENTELEMETRY_AVAILABLE, reason="OpenTelemetry not installed")
     def test_shutdown_when_disabled(self):

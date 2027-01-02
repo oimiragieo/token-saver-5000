@@ -82,8 +82,9 @@ Documents are stored as JSON files. When the `chromadb` package is installed, th
 | Prompt templates | 500 | `MAX_PROMPT_TEMPLATES` |
 | Connector feeds | 200 | `MAX_CONNECTOR_FEEDS` |
 | Handoff bundles | 500 | `MAX_HANDOFF_BUNDLES` |
+| Multimodal documents | 200 | `MAX_MULTIMODAL_DOCUMENTS` |
 
-When saved originals, memories, prompt templates, connector feeds or handoff bundles reach their limit, the server removes the oldest ones. For playbooks, it removes the one that was not used for the longest time.
+When saved originals, memories, prompt templates, connector feeds, handoff bundles or multimodal documents reach their limit, the server removes the oldest ones. For playbooks, it removes the one that was not used for the longest time.
 
 The memory use of the process is measured and not limited. `check_resource_health` reports a warning at 2,048 MB. Use the limits of the container or the operating system to enforce a maximum.
 

@@ -347,7 +347,7 @@ class ObservabilityManager:
         """Export the remaining spans and stop the tracer provider.
 
         Args:
-            timeout: Not used
+            timeout: Seconds to wait for the export of the remaining spans
 
         Returns:
             False if the shutdown failed
@@ -357,7 +357,8 @@ class ObservabilityManager:
 
         try:
             provider = trace.get_tracer_provider()
-            if hasattr(provider, "shutdown"):
+            if hasattr(provider, "force_flush") and hasattr(provider, "shutdown"):
+                provider.force_flush(int(timeout * 1000))
                 provider.shutdown()
                 logger.info("OpenTelemetry shutdown completed")
                 return True

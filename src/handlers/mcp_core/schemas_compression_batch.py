@@ -292,8 +292,8 @@ COMPRESSION_BATCH_TOOLS: list = [
                 "model": {
                     "type": "string",
                     "description": (
-                        "Model or cache profile for the cost estimate (e.g. 'claude-sonnet-4-6', "
-                        "'gpt-5.1-codex', 'deepseek-v3', 'gemini-flash')"
+                        "Model for the cost estimate, for example claude-sonnet-5, gpt-5.4 "
+                        "or gemini-3.5-flash"
                     ),
                 },
                 "expected_hit_rate": {

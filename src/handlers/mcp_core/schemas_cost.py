@@ -57,7 +57,7 @@ COST_TOOLS: list = [
                 "model": {
                     "type": "string",
                     "description": (
-                        "Model ID, for example claude-sonnet-4-6, gpt-4o or gemini-2.5-pro"
+                        "Model ID, for example claude-sonnet-5, gpt-5.4 or gemini-3.5-flash"
                     ),
                 },
                 "tokens_per_day": {

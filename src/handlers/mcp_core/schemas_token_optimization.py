@@ -35,7 +35,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
             "properties": {
                 "model_id": {
                     "type": "string",
-                    "description": "Model ID, for example claude-opus-4-6, gpt-4o or gemini-2.0-pro",
+                    "description": "Model ID, for example claude-sonnet-5, gpt-5.4 or gemini-3.5-flash",
                 },
                 "context_window_tokens": {
                     "type": "integer",
@@ -231,7 +231,7 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 "model_id": {
                     "type": "string",
                     "description": (
-                        "Model ID, for example claude-sonnet-4-6, gpt-4.1 or gemini-2.5-flash"
+                        "Model ID, for example claude-sonnet-5, gpt-5.4 or gemini-3.5-flash"
                     ),
                 },
                 **SCOPE_PROPERTIES,

@@ -8,6 +8,7 @@ from threading import RLock
 from typing import Any
 
 from .account_registry import AccountObjects
+from .constants import MAX_MULTIMODAL_DOCUMENTS
 from .media_metadata import inspect_media_path, summarize_payload_bytes
 from .multimodal_compressor import MultiModalCompressor
 
@@ -36,7 +37,8 @@ class MultimodalIngestionService:
     """Store of multimodal documents, which are kept only while the process runs.
 
     The image model is not loaded, so images themselves cannot be found. Their captions and OCR
-    texts are stored as text.
+    texts are stored as text. When the store is full, the document with the oldest ingestion is
+    removed.
     """
 
     _instances: AccountObjects[MultimodalIngestionService]
@@ -69,7 +71,12 @@ class MultimodalIngestionService:
                 manifest=manifest,
                 stats=stats,
             )
+            self._projects.pop(doc_id, None)
             self._projects[doc_id] = record
+            while len(self._projects) > MAX_MULTIMODAL_DOCUMENTS:
+                oldest = next(iter(self._projects))
+                del self._projects[oldest]
+                self._compressor.remove_project(oldest)
             return record.to_dict()
 
     def search(

@@ -54,6 +54,9 @@ version.
 - Source files with the extensions `.pyw`, `.mjs`, `.cjs`, `.mts` and `.cts` are recognized.
 - Empty or invalid input to the compression estimate, the benchmark and the verification gives a
   result instead of an exception.
+- Multimodal documents are limited to `MAX_MULTIMODAL_DOCUMENTS` (200) for each account, and a new
+  version of a document releases the memory of the previous one.
+- The shutdown of tracing waits for the remaining spans no longer than its `timeout`.
 - An evidence store in the context is used also while it is empty.
 - The circuit breaker counts consecutive failures, and training checkpoints can be loaded again.
 - `compile_knowledge` writes one file for each category inside the output directory, whatever the

@@ -2813,6 +2813,7 @@ MCP over HTTP: access with a token, local files, and concurrent requests.
 | `def` | `test_registered_tool_rejects_non_coroutine_handler` |
 | `def` | `test_every_tool_states_whether_it_changes_data` |
 | `def` | `test_clients_receive_the_effects_of_every_tool` |
+| `def` | `test_models_named_in_tool_descriptions_have_a_profile` |
 | `def` | `test_effect_lists_contain_only_registered_tools` |
 | `def` | `test_clearing_the_history_is_marked_as_destructive` |
 
@@ -3118,6 +3119,9 @@ The vectorized MMR selection returns the same nodes in the same order as a simpl
 | `def` | `test_build_multimodal_request_requires_audio_transcripts` |
 | `def` | `test_build_multimodal_request_requires_supported_content` |
 | `def` | `test_estimate_multimodal_payload_bytes_counts_binary_and_text` |
+| `def` | `_texts` |
+| `def` | `test_a_new_version_replaces_every_part_of_the_document` |
+| `def` | `test_the_store_removes_the_document_that_was_ingested_first` |
 
 #### `test_node_identity.py`
 
