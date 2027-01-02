@@ -315,6 +315,26 @@ Remove repetition from command output whose type is unknown.
 | `def` | `_collapse_blank_runs` |
 | `def` | `_drop_timestamp_only_lines` |
 
+#### `cli_output_filters.py`
+
+Filters for the output of test runners, package managers, linters, Git, Docker and ``tree``.
+
+| Kind | Name |
+|------|------|
+| `def` | `filter_test_output` |
+| `def` | `_take_entry` |
+| `def` | `filter_install_output` |
+| `def` | `filter_lint_output` |
+| `def` | `_json_lint_issues` |
+| `def` | `filter_git_diff` |
+| `def` | `_describe_file` |
+| `def` | `_diff_name` |
+| `def` | `filter_git_status` |
+| `def` | `filter_docker_tables` |
+| `def` | `is_path_list` |
+| `def` | `filter_tree` |
+| `def` | `filter_progress` |
+
 #### `cli_output_optimizer.py`
 
 Filter the output of command-line programs before it enters the context window.
@@ -324,6 +344,17 @@ Filter the output of command-line programs before it enters the context window.
 | `class` | `FilterResult` |
 | `def` | `_cached_which_rtk` |
 | `class` | `CLIOutputOptimizer` |
+
+#### `cli_problem_lines.py`
+
+Find the lines of command output that report a problem.
+
+| Kind | Name |
+|------|------|
+| `def` | `is_problem` |
+| `def` | `find_problems` |
+| `def` | `missing_problems` |
+| `def` | `shorten` |
 
 #### `client_config.py`
 
@@ -1149,6 +1180,7 @@ Storage of documents, AFM conversations and file sync metadata.
 
 | Kind | Name |
 |------|------|
+| `class` | `NameInUseError` |
 | `class` | `PersistenceManager` |
 
 #### `persistence_afm.py`
@@ -1158,6 +1190,15 @@ Store AFM conversations as JSON files.
 | Kind | Name |
 |------|------|
 | `class` | `AFMHistoryFiles` |
+
+#### `persistence_chroma.py`
+
+Store documents in ChromaDB.
+
+| Kind | Name |
+|------|------|
+| `def` | `_node_metadata` |
+| `class` | `ChromaDocuments` |
 
 #### `persistence_files.py`
 

@@ -44,6 +44,24 @@ version.
 
 ### Fixed
 
+- **ChromaDB storage** (extra `chromadb`): documents stored as JSON stay available after ChromaDB is
+  installed and move to it when they are saved again. Documents with lists or dictionaries in their
+  metadata, or with more than 5,461 passages, are saved. Headings and other passage data are kept
+  after a restart. Deleting a document also removes its text from the unused pages of the database
+  file. The server logs a warning if documents are in ChromaDB and it is not installed. The extra
+  requires ChromaDB 1.0 or later.
+- **`filter_cli_output` and the output proxy** keep every line that reports a problem, also if it
+  comes from a second command. Before, a build error after successful tests, a missed coverage limit,
+  a dependency conflict, a merge conflict or an error between progress lines could be removed.
+  - Failed tests are listed with their name, file and message, for pytest, Jest, Vitest, Cargo and Go.
+  - `git status` shows conflicts and untracked files. Diffs are counted by their hunks, and the
+    message of a commit is kept.
+  - Lint output is grouped for every rule code and shows locations. Directory trees keep their levels.
+  - Text with the word "added" or with many slashes is no longer treated as the output of an
+    installation or as a tree.
+  - `compression_pct` is the percentage of removed characters. It was calculated from lines, so the
+    original of JSON in one line was not saved.
+  - Very long lines are processed in well under a second.
 - `search_semantic` returns the best results of the caller's scope with every compressor, and messages
   about documents or hidden outputs refer only to that scope.
 - Proportional truncation stays within `hard_limit`.

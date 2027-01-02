@@ -910,6 +910,31 @@ Tests for the cli_benchmark package. They make no API calls.
 | `class` | `TestProjectScaffold` |
 | `class` | `TestRunBenchmarkDryRun` |
 
+#### `test_cli_output_filters.py`
+
+The output filters keep every problem that a command reports.
+
+| Kind | Name |
+|------|------|
+| `def` | `_filter` |
+| `def` | `test_pytest_failures_and_errors_are_named` |
+| `def` | `test_pytest_failures_without_a_summary_are_named` |
+| `def` | `test_every_failure_of_a_long_run_is_listed` |
+| `def` | `test_problems_outside_the_test_details_are_kept` |
+| `def` | `test_installation_problems_are_kept` |
+| `def` | `test_other_output_is_not_an_installation` |
+| `def` | `test_git_status_shows_conflicts_and_untracked_files` |
+| `def` | `test_git_diff_counts_every_change` |
+| `def` | `test_lint_output_keeps_all_rules_locations_and_other_lines` |
+| `def` | `test_text_with_slashes_is_not_a_tree` |
+| `def` | `test_tree_keeps_the_directories` |
+| `def` | `test_docker_output_keeps_the_status_and_following_logs` |
+| `def` | `test_progress_keeps_errors_and_separates_overwritten_lines` |
+| `def` | `test_json_shows_the_content_of_errors` |
+| `def` | `test_terminal_codes_are_removed` |
+| `def` | `test_problem_lines` |
+| `def` | `test_long_lines_are_processed_quickly` |
+
 #### `test_cli_output_optimizer.py`
 
 Tests for CLIOutputOptimizer.
@@ -3322,6 +3347,21 @@ Storage without ChromaDB, with a mocked ChromaDB client, and with damaged or old
 | `class` | `TestPersistenceLoadDocJSON` |
 | `class` | `TestPersistence` |
 | `def` | `test_lists_of_documents_and_sessions_are_sorted` |
+
+#### `test_persistence_chroma.py`
+
+Documents in ChromaDB keep the same data as in JSON files, and both storages work side by side.
+
+| Kind | Name |
+|------|------|
+| `def` | `_document` |
+| `def` | `_json_manager` |
+| `def` | `test_a_document_has_the_same_content_in_both_storages` |
+| `def` | `test_a_document_can_have_more_nodes_than_one_batch_of_chromadb` |
+| `def` | `test_json_documents_stay_available_after_chromadb_is_installed` |
+| `def` | `test_the_newer_version_is_used_after_chromadb_was_not_installed_for_a_time` |
+| `def` | `test_documents_of_earlier_versions_can_be_loaded` |
+| `def` | `test_deleted_text_is_removed_from_the_database_file` |
 
 #### `test_persistence_orchestration_service.py`
 
