@@ -341,11 +341,11 @@ class StructuredLogger:
 
 
 def configure_process_logs() -> None:
-    """Write the warnings of all modules and libraries as JSON and without secrets.
+    """Write the warnings of the modules and libraries as JSON and without secrets.
 
     Otherwise, Python writes the records of other loggers than ``get_logger`` as plain text. The
     server calls this function when it starts. If the root logger has a handler already, that handler
-    receives the records.
+    receives the records. PyTorch keeps its own handlers, which write plain text.
     """
     handler = logging.StreamHandler(sys.stderr)
     environment = os.getenv("ENVIRONMENT") or "development"
