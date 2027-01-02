@@ -120,6 +120,47 @@ class TestDuplicateCheck:
         dup_findings = [f for f in report.findings if f.check == "duplicate"]
         assert len(dup_findings) == 0
 
+    def test_long_near_duplicates_detected(self):
+        text = (
+            "When a customer reports a failed payment, first check the dashboard of the payment "
+            "provider, then compare the invoice number with the entry in the ledger, and only then "
+            "contact the customer with the result of the check and the date of the next attempt."
+        )
+        edited = text.replace("a customer reports", "a client reports").replace("only then", "then")
+        report = KnowledgeLinter().lint([_make_memory("m1", text), _make_memory("m2", edited)])
+        assert [f.check for f in report.findings] == ["duplicate"]
+
+    def test_unrelated_memories_need_no_full_comparison(self, monkeypatch):
+        import src.knowledge_lint as knowledge_lint
+
+        compared = []
+
+        class CountingMatcher(knowledge_lint.SequenceMatcher):
+            def __init__(self, *args, **kwargs):
+                compared.append(1)
+                super().__init__(*args, **kwargs)
+
+        monkeypatch.setattr(knowledge_lint, "SequenceMatcher", CountingMatcher)
+        texts = [
+            "The billing service restarts after a timeout of thirty seconds.",
+            "Use tabs for indentation in Makefiles.",
+            "Customers in Norway pay the invoice within fourteen days.",
+            "Our Kafka cluster has three brokers and a replication factor of two.",
+            "Never log the tokens of a session.",
+            "The nightly export writes a CSV file to the archive bucket.",
+            "Each pull request needs two reviews before the merge.",
+            "Alice prefers short answers with a code example.",
+            "Migration 42 renamed the column user_name to login.",
+            "The staging environment is deleted every Sunday evening.",
+            "Feature flags are stored in Redis and cached for a minute.",
+            "The billing service restarts after a time-out of 30 seconds.",
+        ]
+        report = KnowledgeLinter().lint(
+            [_make_memory(f"m{number}", text) for number, text in enumerate(texts)]
+        )
+        assert [f.memory_ids for f in report.findings] == [["m0", "m11"]]
+        assert len(compared) <= 3  # There are 66 pairs.
+
     def test_empty_list(self):
         linter = KnowledgeLinter()
         report = linter.lint([])

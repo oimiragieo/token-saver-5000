@@ -1,9 +1,60 @@
 """Handlers that select and compress the files of a code base and compare two code versions."""
 
+import asyncio
+import glob
+import re
 from pathlib import Path as _Path
 from typing import Any
 
 from .compression_handlers_common import HandlerContext, json, logger
+
+_SOURCE_PATTERNS = ("*.py", "*.js", "*.ts")
+
+
+def _count_query_words(
+    path: str, directory: str, query_words: set[str], path_validator: Any
+) -> int:
+    """Return how many words of the query occur in the path or the text of a file.
+
+    The text of a link to a file outside the allowed directories is not read.
+    """
+    text = str(_Path(path).relative_to(directory))
+    try:
+        text += "\n" + _Path(path_validator.validate(path)).read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except (ValueError, OSError):
+        pass
+    text = text.lower()
+    return sum(word in text for word in query_words)
+
+
+def _select_source_files(
+    directory: str, query: str | None, max_files: int, path_validator: Any
+) -> dict[str, Any]:
+    """Select source files without tensor-grep.
+
+    Files with the most words of the query come first. Without a query or a match, the files are
+    selected in alphabetical order.
+    """
+    files = sorted(
+        {
+            path
+            for pattern in _SOURCE_PATTERNS
+            for path in glob.glob(str(_Path(directory) / "**" / pattern), recursive=True)
+        }
+    )
+    result: dict[str, Any] = {"files_found": len(files), "selected_files": files[:max_files]}
+    query_words = set(re.findall(r"\w+", (query or "").lower()))
+    if query_words:
+        counts = {
+            path: _count_query_words(path, directory, query_words, path_validator) for path in files
+        }
+        matched = sorted((path for path in files if counts[path]), key=lambda path: -counts[path])
+        result["query_matched_files"] = len(matched)
+        if matched:
+            result["selected_files"] = matched[:max_files]
+    return result
 
 
 def _apply_codebase_budget(
@@ -112,11 +163,9 @@ async def handle_compress_codebase(context: HandlerContext, args: dict[str, Any]
     """Select source files of a directory and optionally compress them to a token budget.
 
     With tensor-grep, the files that match the query are selected, or the first files of the
-    repository map if there is no query or no match. Without it, the Python, JavaScript and
-    TypeScript files are selected in alphabetical order.
+    repository map if there is no query or no match. ``_select_source_files`` describes the
+    selection without it.
     """
-    import glob
-
     from ..tensor_grep_integration import code_search, get_repo_map, is_available
 
     directory = args.get("directory", ".")
@@ -200,12 +249,12 @@ async def handle_compress_codebase(context: HandlerContext, args: dict[str, Any]
             files = matched_files[:max_files] if matched_files else files
         result["selected_files"] = files
     else:
-        py_files = glob.glob(str(_Path(directory) / "**/*.py"), recursive=True)
-        js_files = glob.glob(str(_Path(directory) / "**/*.js"), recursive=True)
-        ts_files = glob.glob(str(_Path(directory) / "**/*.ts"), recursive=True)
-        files = sorted(set(py_files + js_files + ts_files))[:max_files]
-        result["files_found"] = len(files)
-        result["selected_files"] = files
+        # Reading many files takes time. A worker thread keeps the event loop responsive.
+        result.update(
+            await asyncio.to_thread(
+                _select_source_files, directory, query, max_files, path_validator
+            )
+        )
 
     if budget_tokens is not None:
         _apply_codebase_budget(
@@ -217,9 +266,11 @@ async def handle_compress_codebase(context: HandlerContext, args: dict[str, Any]
         )
 
     result["message"] = (
-        f"Found {len(result.get('selected_files', []))} files. "
+        f"Selected {len(result['selected_files'])} of {result['files_found']} files. "
         "Use ingest_context on individual files to compress them."
     )
+    if result.get("query_matched_files") == 0:
+        result["message"] += " No file matches the query, so it did not select the files."
     return json.dumps(result, default=str)
 
 

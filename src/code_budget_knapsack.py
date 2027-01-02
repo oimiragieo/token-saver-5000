@@ -67,6 +67,10 @@ class CodeBlockItem:
     importance_score: float
 
 
+class KnapsackTooLargeError(ValueError):
+    """The table for an exact selection would need too much memory."""
+
+
 @dataclass(frozen=True)
 class KnapsackResult:
     """Selected blocks in source order and the code that they form."""
@@ -84,8 +88,9 @@ def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> 
     Blocks without a positive score are never selected. A negative budget selects nothing.
 
     Raises:
-        ValueError: If a token cost is negative, or if the number of blocks multiplied by the budget
-            exceeds ``_MAX_DP_CELLS``
+        ValueError: If a token cost is negative
+        KnapsackTooLargeError: If the number of blocks multiplied by the budget exceeds
+            ``_MAX_DP_CELLS``
     """
     if budget_tokens < 0 or not items:
         return KnapsackResult(
@@ -119,7 +124,7 @@ def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> 
             n_pos = len(pos_items)
             dp_cells = n_pos * (budget_tokens + 1)
             if dp_cells > _MAX_DP_CELLS:
-                raise ValueError(
+                raise KnapsackTooLargeError(
                     f"{n_pos} blocks with a budget of {budget_tokens + 1} tokens exceed the limit "
                     f"of {_MAX_DP_CELLS} table cells. Reduce budget_tokens."
                 )
@@ -155,6 +160,18 @@ def solve_knapsack_exact(items: Sequence[CodeBlockItem], budget_tokens: int) -> 
         budget_tokens=budget_tokens,
         reconstructed_code=reconstructed_code,
     )
+
+
+def _select_by_density(items: Sequence[CodeBlockItem], budget_tokens: int) -> KnapsackResult:
+    """Select the blocks with the highest score for each token until the budget is used."""
+    selected: list[CodeBlockItem] = []
+    remaining = budget_tokens
+    for item in sorted(items, key=lambda b: -b.importance_score / max(1, b.token_cost)):
+        if item.token_cost <= remaining:
+            selected.append(item)
+            remaining -= item.token_cost
+    # All selected blocks fit, so this only puts them into the order of the source.
+    return solve_knapsack_exact(selected, budget_tokens)
 
 
 def _classify_stmt(node: ast.AST) -> str:
@@ -228,6 +245,10 @@ def _collect_block(
     end_line: int,
     node: ast.AST | None,
 ) -> None:
+    if pending and start_line <= pending[-1][3]:
+        # Two statements on one line, such as "a = 1; b = 2", belong to one block.
+        kind, name, start_line, previous_end, _, node = pending.pop()
+        end_line = max(previous_end, end_line)
     code = _slice_lines(lines, start_line, end_line)
     if not code.strip():
         return
@@ -312,42 +333,58 @@ def _shares_line_with_signature(
     return _first_line(first) == first.lineno and bool(line[: first.col_offset].strip())
 
 
+def _partition_body(
+    pending: list[tuple[str, str, int, int, str, ast.AST | None]],
+    lines: list[str],
+    body: list[ast.stmt],
+    qualname: str,
+) -> None:
+    """Add the functions and the other statements of a function or class, without docstrings."""
+    for stmt in body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _partition_function(pending, lines, stmt, f"{qualname}.{stmt.name}")
+        elif not _is_docstring(stmt):
+            end_line = stmt.end_lineno or stmt.lineno
+            kind = _classify_stmt(stmt)
+            _collect_block(pending, lines, kind, qualname, _first_line(stmt), end_line, stmt)
+
+
+def _is_docstring(stmt: ast.stmt) -> bool:
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Constant)
+        and isinstance(stmt.value.value, str)
+    )
+
+
 def _partition_function(
     pending: list[tuple[str, str, int, int, str, ast.AST | None]],
     lines: list[str],
     fn_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
 ) -> None:
-    if not _collect_signature(pending, lines, fn_node, qualname):
-        return
-
-    for stmt in fn_node.body:
-        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            _partition_function(pending, lines, stmt, f"{qualname}.{stmt.name}")
-            continue
-        kind = _classify_stmt(stmt)
-        s_line = stmt.lineno
-        e_line = stmt.end_lineno or s_line
-        _collect_block(pending, lines, kind, qualname, s_line, e_line, stmt)
+    if _collect_signature(pending, lines, fn_node, qualname):
+        _partition_body(pending, lines, fn_node.body, qualname)
 
 
 def partition_ast_blocks(source_code: str, query: str = "") -> list[CodeBlockItem]:
     """Split Python code into blocks and score them.
 
     A block is the first lines of a function or class up to its body, or one statement. Statements
-    get a higher score if they contain words of the query. Code that cannot be parsed is split into
-    blocks of 10 lines.
+    get a higher score if they contain words of the query. Docstrings and comments between statements
+    are left out. Code that cannot be parsed is split into blocks of 10 lines.
     """
     if not source_code or not source_code.strip():
         return []
 
-    lines = source_code.splitlines()
+    # Only these line breaks count in the syntax tree. str.splitlines() also splits at form feeds.
+    lines = re.split(r"\r\n|\r|\n", source_code)
     query_terms = _tokenize_terms(query) if query else set()
     pending: list[tuple[str, str, int, int, str, ast.AST | None]] = []
 
     try:
         tree = ast.parse(source_code)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         chunk_size = 10
         for start in range(1, len(lines) + 1, chunk_size):
             end = min(len(lines), start + chunk_size - 1)
@@ -358,17 +395,9 @@ def partition_ast_blocks(source_code: str, query: str = "") -> list[CodeBlockIte
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             _partition_function(pending, lines, stmt, stmt.name)
         elif isinstance(stmt, ast.ClassDef):
-            if not _collect_signature(pending, lines, stmt, stmt.name):
-                continue
-            for member in stmt.body:
-                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    _partition_function(pending, lines, member, f"{stmt.name}.{member.name}")
-                else:
-                    kind = _classify_stmt(member)
-                    s_line = member.lineno
-                    e_line = member.end_lineno or s_line
-                    _collect_block(pending, lines, kind, stmt.name, s_line, e_line, member)
-        else:
+            if _collect_signature(pending, lines, stmt, stmt.name):
+                _partition_body(pending, lines, stmt.body, stmt.name)
+        elif not _is_docstring(stmt):
             kind = _classify_stmt(stmt)
             s_line = stmt.lineno
             e_line = stmt.end_lineno or s_line
@@ -384,11 +413,17 @@ def compress_code_with_knapsack(
 ) -> KnapsackResult:
     """Return the most valuable blocks of Python code within a token budget.
 
+    If the code has too many blocks for an exact selection, the blocks with the highest score for
+    each token are selected.
+
     Line breaks between blocks can add tokens. Blocks with the lowest score are then removed until
     the joined code fits.
     """
     blocks = partition_ast_blocks(source_code, query=query)
-    result = solve_knapsack_exact(blocks, budget_tokens)
+    try:
+        result = solve_knapsack_exact(blocks, budget_tokens)
+    except KnapsackTooLargeError:
+        result = _select_by_density(blocks, budget_tokens)
     selected = list(result.selected_blocks)
     estimator = _get_estimator()
     reconstructed_code = result.reconstructed_code

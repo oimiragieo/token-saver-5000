@@ -27,7 +27,10 @@ PROMPT_TOOLS: list = [
                 },
                 "user_prompt_template": {
                     "type": "string",
-                    "description": "User prompt with optional {variables}",
+                    "description": (
+                        "User prompt with optional {variables}. Other braces, such as those of "
+                        "JSON, stay as they are"
+                    ),
                 },
                 "variables": {
                     "type": "array",

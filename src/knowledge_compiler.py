@@ -15,14 +15,9 @@ from typing import Any
 
 from .account_registry import full_scope, scope_directory
 from .data_dir import data_path
-from .memory_api import MemoryAPI
+from .memory_api import MemoryAPI, split_words
 
-_WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
 _MAX_FILE_NAME_CHARACTERS = 60  # A character can need four bytes, and file systems allow 255.
-
-
-def _tokenize(text: str) -> set[str]:
-    return {t.lower() for t in _WORD_RE.findall(text)}
 
 
 def _normalize(text: str) -> str:
@@ -186,17 +181,17 @@ class KnowledgeCompiler:
 
     def _cross_link(self, articles: list[ConceptArticle]) -> None:
         """Link two articles if more than 10 percent of their combined words occur in both."""
-        article_tokens: list[set[str]] = []
+        article_words: list[set[str]] = []
         for article in articles:
             combined = " ".join(m.get("text", "") for m in article.memories)
-            article_tokens.append(_tokenize(combined))
+            article_words.append(set(split_words(combined)))
 
         for i, article in enumerate(articles):
             for j, other in enumerate(articles):
                 if i == j:
                     continue
-                overlap = len(article_tokens[i] & article_tokens[j])
-                union = len(article_tokens[i] | article_tokens[j])
+                overlap = len(article_words[i] & article_words[j])
+                union = len(article_words[i] | article_words[j])
                 if union > 0 and overlap / union > 0.1:
                     article.related[other.file_name] = other.title
 

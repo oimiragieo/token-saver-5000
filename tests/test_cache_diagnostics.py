@@ -10,6 +10,7 @@ from src.cache_diagnostics import (
 )
 from src.handlers.mcp_core import route_tool_call
 from src.prompt_cache_middleware import PromptCacheMiddleware
+from src.token_estimation import TokenEstimator
 
 
 def setup_function():
@@ -197,36 +198,64 @@ def test_diagnose_cache_miss_detects_json_serialization_semantic_drift():
     assert diagnostic["semantic_equivalence"]["json_serialization_changed"] is True
 
 
-def test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance():
-    expectation = {
-        "template_name": "review-default",
-        "cacheable_prefix": "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.",
-        "cacheable_prefix_hash": hashlib.sha256(
-            b"[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs."
-        ).hexdigest(),
-        "expected_cache_hit": True,
-        "expected_section_order": ["system_instructions", "rag_context", "user_query"],
-    }
-
-    diagnostic = diagnose_cache_miss(
-        expectation=expectation,
-        actual_rendered_prefix="[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.",
+def _diagnose_reuse(prefix: str, *, input_tokens: int, cached_tokens: int) -> dict:
+    return diagnose_cache_miss(
+        expectation={
+            "template_name": "review-default",
+            "cacheable_prefix": prefix,
+            "cacheable_prefix_hash": hashlib.sha256(prefix.encode()).hexdigest(),
+            "expected_cache_hit": True,
+            "expected_section_order": ["system_instructions", "rag_context", "user_query"],
+        },
+        actual_rendered_prefix=prefix,
         model="claude-sonnet-4.6",
         api_response={
             "usage": {
-                "input_tokens": 420,
+                "input_tokens": input_tokens,
                 "output_tokens": 100,
-                "cache_read_input_tokens": 80,
+                "cache_read_input_tokens": cached_tokens,
             }
         },
     )
 
+
+LONG_PREFIX = "[system_instructions]\nBe accurate.\n\n[rag_context]\n" + "Static docs. " * 1000
+
+
+def test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance():
+    prefix_tokens = TokenEstimator().count_tokens(LONG_PREFIX)
+    diagnostic = _diagnose_reuse(LONG_PREFIX, input_tokens=9000, cached_tokens=80)
+
     assert diagnostic["probable_cause"] == "partial_cache_reuse_underperformance"
     assert diagnostic["partial_reuse"]["partial_reuse_detected"] is True
     assert diagnostic["partial_reuse"]["actual_cached_tokens"] == 80
-    assert diagnostic["partial_reuse"]["expected_cached_tokens"] == 500
-    assert diagnostic["partial_reuse"]["cache_shortfall_tokens"] == 420
+    assert diagnostic["partial_reuse"]["expected_cached_tokens"] == prefix_tokens
+    assert diagnostic["partial_reuse"]["cache_shortfall_tokens"] == prefix_tokens - 80
     assert "less than half of the expected tokens" in diagnostic["suggested_remediation"].lower()
+
+
+def test_a_completely_cached_prefix_is_no_partial_reuse():
+    prefix_tokens = TokenEstimator().count_tokens(LONG_PREFIX)
+    # The query after the prefix is long. Providers reuse only whole blocks of the prefix.
+    diagnostic = _diagnose_reuse(
+        LONG_PREFIX, input_tokens=9000, cached_tokens=prefix_tokens // 128 * 128
+    )
+
+    assert diagnostic["partial_reuse"]["expected_cached_tokens"] == prefix_tokens
+    assert diagnostic["partial_reuse"]["partial_reuse_detected"] is False
+    assert diagnostic["partial_reuse"]["cache_shortfall_tokens"] == 0
+    assert diagnostic["metrics"]["estimated_missed_cache_cost_usd"] == 0
+
+
+def test_a_cache_miss_costs_the_tokens_of_the_prefix():
+    diagnostic = _diagnose_reuse(
+        "[system_instructions]\nBe accurate.", input_tokens=9000, cached_tokens=0
+    )
+
+    expected = TokenEstimator().count_tokens("[system_instructions]\nBe accurate.")
+    assert diagnostic["probable_cause"] == "provider_cache_eviction_or_miss"
+    assert diagnostic["partial_reuse"]["partial_reuse_detected"] is False
+    assert diagnostic["partial_reuse"]["cache_shortfall_tokens"] == expected
 
 
 @pytest.mark.asyncio

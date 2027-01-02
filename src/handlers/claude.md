@@ -88,6 +88,8 @@ Handlers that select and compress the files of a code base and compare two code 
 
 | Kind | Name |
 |------|------|
+| `def` | `_count_query_words` |
+| `def` | `_select_source_files` |
 | `def` | `_apply_codebase_budget` |
 | `async def` | `handle_compress_codebase` |
 | `async def` | `handle_verify_code_flow_delta` |

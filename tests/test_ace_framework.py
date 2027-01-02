@@ -16,6 +16,7 @@ from src.ace_framework import (
     ACEFramework,
 )
 from src.embeddings import EmbeddingManager
+from src.similarity import cosine_similarity
 
 
 @pytest.fixture
@@ -430,6 +431,66 @@ def test_curator_deduplication(embedding_manager):
     curator._deduplicate_bullets(context)
 
     assert len(context.bullets) < initial_count
+
+
+def _insight(text: str) -> dict:
+    return {"text": text, "bullet_type": "constraint", "confidence": 0.5}
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (
+            "Always enable the cache for anonymous users.",
+            "Never enable the cache for anonymous users.",
+        ),
+        ("Enable debug logging in production.", "Disable debug logging in production."),
+        ("Use tabs for indentation.", "Avoid tabs for indentation."),
+        ("Do store tokens in the log file.", "Don't store tokens in the log file."),
+        ("You should squash the commits first.", "You should not squash the commits first."),
+        ("You must log the request body.", "You must not log the request body."),
+        ("Run linters before merging to main.", "Run linters after merging to main."),
+        ("Keep the retry limit at 3 for the API.", "Keep the retry limit at 10 for the API."),
+        ("Deploy on Tuesday, not on Friday.", "Deploy on Friday, not on Tuesday."),
+    ],
+)
+def test_contradicting_bullets_are_no_duplicates(first, second, embedding_manager):
+    curator = ACECurator(embedding_manager)
+    embeddings = curator.text_model.encode([first, second], convert_to_numpy=True)
+    assert cosine_similarity(embeddings[:1], embeddings[1:])[0, 0] > 0.85
+
+    integrated = curator.curate_insights(ACEContext(), [_insight(first), _insight(second)])
+    assert [bullet.text for bullet in integrated.bullets.values()] == [first, second]
+
+    stored = ACEContext()
+    for text, embedding in zip((first, second), embeddings, strict=True):
+        stored.add_bullet(ACEBullet(text, BulletType.CONSTRAINT, embedding))
+    curator.curate_insights(stored, [])
+    assert [bullet.text for bullet in stored.bullets.values()] == [first, second]
+
+
+def test_an_insight_replaces_its_duplicate_and_not_the_opposite_bullet(embedding_manager):
+    curator = ACECurator(embedding_manager)
+    context = curator.curate_insights(
+        ACEContext(),
+        [
+            _insight("Never run the unit tests before each commit."),
+            _insight("Run the unit tests before each commit."),
+            _insight("Run the unit tests before every commit."),
+        ],
+    )
+    assert [bullet.text for bullet in context.bullets.values()] == [
+        "Never run the unit tests before each commit.",
+        "Run the unit tests before every commit.",
+    ]
+
+
+def test_outcomes_with_different_numbers_are_merged(embedding_manager):
+    """Otherwise reports about results would push the guidelines out of the playbook."""
+    text = "High-confidence bullets (5 steps) led to success: Done, {} tests pass"
+    insights = [{"text": text.format(count), "bullet_type": "learned"} for count in (12, 14)]
+    context = ACECurator(embedding_manager).curate_insights(ACEContext(), insights)
+    assert [bullet.text for bullet in context.bullets.values()] == [text.format(14)]
 
 
 def test_curator_pruning(sample_context, embedding_manager):

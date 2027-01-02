@@ -8,9 +8,11 @@ The method is based on Agentic Context Engineering (arXiv:2510.04618v1).
 """
 
 import logging
+import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
 
@@ -20,6 +22,17 @@ from .similarity import cosine_similarity
 from .embeddings import EmbeddingManager
 
 logger = logging.getLogger(__name__)
+
+# Cosine similarity above which two bullets can be duplicates
+DEDUPLICATION_THRESHOLD = 0.85
+
+# English words that can reverse a guideline. One word of each pair is enough, for example "never"
+# and not "always".
+_REVERSING_WORD_RE = re.compile(
+    r"^(?:never|not|no|nor|cannot|\w+n['’]t|without|only|rarely|except|unless|after|less|fewer"
+    r"|(?:avoid|ban|block|decreas|delet|disabl|disallow|exclud|fail|forbid|ignor|lower|prohibit"
+    r"|reduc|refus|reject|remov|skip|stop)\w*|den(?:y|ied))"
+)
 
 
 class BulletType(Enum):
@@ -499,8 +512,77 @@ class ACEReflector:
         return insights
 
 
+def _is_same_guideline(a: ACEBullet, b: ACEBullet) -> bool:
+    """Return whether one of two similar bullets can replace the other.
+
+    Embeddings of opposite guidelines are also similar. Bullets are therefore kept apart if they
+    differ in the order of their words, in a reversing word or in a number. Numbers are not
+    compared for two learned bullets, because these describe results.
+    """
+    words_a, words_b = (re.findall(r"\w+(?:['’]\w+)?", bullet.text.lower()) for bullet in (a, b))
+    if words_a == words_b:
+        return True
+    counts_a, counts_b = Counter(words_a), Counter(words_b)
+    different = (counts_a - counts_b) + (counts_b - counts_a)
+    learned = a.bullet_type is b.bullet_type is BulletType.LEARNED
+    return bool(different) and not any(
+        _REVERSING_WORD_RE.fullmatch(word) or (not learned and re.search(r"\d", word))
+        for word in different
+    )
+
+
+def add_or_merge_bullet(
+    context: ACEContext, bullet: ACEBullet, threshold: float, delta_description: str
+) -> bool:
+    """Add a bullet, or replace its most similar duplicate in the playbook.
+
+    The replaced bullet passes on its ID, its use counts and its time of creation. The higher
+    confidence is kept.
+
+    Args:
+        context: The playbook, which is changed in place
+        bullet: The new bullet
+        threshold: Cosine similarity above which two bullets can be duplicates
+        delta_description: Description of an added bullet for the history
+
+    Returns:
+        True if the playbook has one more bullet, False if the bullet replaced another
+    """
+    existing = list(context.bullets.values())
+    if existing:
+        similarities = cosine_similarity(
+            bullet.embedding.reshape(1, -1), np.stack([other.embedding for other in existing])
+        )[0]
+        for index in np.argsort(-similarities, kind="stable"):
+            if similarities[index] <= threshold:
+                break
+            similar = existing[index]
+            if _is_same_guideline(similar, bullet):
+                logger.info(f"Replacing a similar bullet (similarity: {similarities[index]:.3f})")
+                merged = replace(
+                    bullet,
+                    confidence=max(similar.confidence, bullet.confidence),
+                    success_count=similar.success_count,
+                    failure_count=similar.failure_count,
+                    created_at=similar.created_at,
+                    bullet_id=similar.bullet_id,
+                )
+                context.update_bullet(
+                    similar.bullet_id,
+                    merged,
+                    delta_description=f"Refined bullet based on {bullet.source}",
+                )
+                return False
+
+    logger.info("Adding new bullet to context")
+    context.add_bullet(bullet, delta_description=delta_description)
+    return True
+
+
 class ACECurator:
     """Adds insights to a playbook and replaces similar bullets.
+
+    Bullets that contradict each other are kept.
 
     Args:
         embedding_manager: Provides the embedding model that compares the bullets
@@ -510,7 +592,7 @@ class ACECurator:
     def __init__(
         self,
         embedding_manager: EmbeddingManager | None = None,
-        deduplication_threshold: float = 0.85,
+        deduplication_threshold: float = DEDUPLICATION_THRESHOLD,
     ):
         self.embedding_manager = embedding_manager or EmbeddingManager()
         self.text_model = self.embedding_manager.get_text_embedder()
@@ -567,65 +649,21 @@ class ACECurator:
         except ValueError:
             logger.warning("Skipping insight with unrecognized bullet_type %r", raw_bullet_type)
             return
-        confidence = insight.get("confidence", 0.5)
         source = insight.get("source", "reflection")
-
-        embedding = self.text_model.encode(text, convert_to_numpy=True)
-
-        similar_bullet, similarity = self._find_similar_bullet(context, embedding)
-
-        if similar_bullet and similarity > self.deduplication_threshold:
-            logger.info(f"Replacing a similar bullet (similarity: {similarity:.3f})")
-            updated_bullet = ACEBullet(
-                text=text,
-                bullet_type=bullet_type,
-                embedding=embedding,
-                confidence=max(similar_bullet.confidence, confidence),
-                success_count=similar_bullet.success_count,
-                failure_count=similar_bullet.failure_count,
-                created_at=similar_bullet.created_at,
-                updated_at=time.time(),
-                source=source,
-                bullet_id=similar_bullet.bullet_id,
-                metadata=insight.get("metadata", {}),
-            )
-            context.update_bullet(
-                similar_bullet.bullet_id,
-                updated_bullet,
-                delta_description=f"Refined bullet based on {source}",
-            )
-        else:
-            logger.info("Adding new bullet to context")
-            new_bullet = ACEBullet(
-                text=text,
-                bullet_type=bullet_type,
-                embedding=embedding,
-                confidence=confidence,
-                source=source,
-                metadata=insight.get("metadata", {}),
-            )
-            context.add_bullet(new_bullet, delta_description=f"Added insight from {source}")
-
-    def _find_similar_bullet(
-        self, context: ACEContext, embedding: np.ndarray
-    ) -> tuple[ACEBullet | None, float]:
-        """Return the most similar bullet and its similarity."""
-        if not context.bullets:
-            return None, 0.0
-
-        max_similarity = 0.0
-        most_similar = None
-
-        for bullet in context.bullets.values():
-            sim = cosine_similarity(embedding.reshape(1, -1), bullet.embedding.reshape(1, -1))[0, 0]
-            if sim > max_similarity:
-                max_similarity = sim
-                most_similar = bullet
-
-        return most_similar, max_similarity
+        bullet = ACEBullet(
+            text=text,
+            bullet_type=bullet_type,
+            embedding=self.text_model.encode(text, convert_to_numpy=True),
+            confidence=insight.get("confidence", 0.5),
+            source=source,
+            metadata=insight.get("metadata", {}),
+        )
+        add_or_merge_bullet(
+            context, bullet, self.deduplication_threshold, f"Added insight from {source}"
+        )
 
     def _deduplicate_bullets(self, context: ACEContext) -> None:
-        """Remove the bullet with the lower confidence from each pair of similar bullets."""
+        """Remove the bullet with the lower confidence from each pair of duplicates."""
         if len(context.bullets) < 2:
             return
 
@@ -645,7 +683,9 @@ class ACECurator:
                     bullets_list[j].embedding.reshape(1, -1),
                 )[0, 0]
 
-                if sim > self.deduplication_threshold:
+                if sim > self.deduplication_threshold and _is_same_guideline(
+                    bullets_list[i], bullets_list[j]
+                ):
                     if bullets_list[i].confidence >= bullets_list[j].confidence:
                         to_remove.add(bullets_list[j].bullet_id)
                         logger.info(f"Deduplicating: removing similar bullet (sim={sim:.3f})")
@@ -686,7 +726,7 @@ class ACEFramework:
     def __init__(
         self,
         embedding_manager: EmbeddingManager | None = None,
-        deduplication_threshold: float = 0.85,
+        deduplication_threshold: float = DEDUPLICATION_THRESHOLD,
         max_bullets: int = 100,
     ):
         self.embedding_manager = embedding_manager or EmbeddingManager()

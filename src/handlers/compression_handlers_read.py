@@ -41,8 +41,13 @@ def _search_ranking() -> str:
     return SEARCH_RANKING
 
 
-async def _stable_prefix(compressor: Any, scoped_file_id: str) -> str | None:
+async def _stable_prefix(
+    compressor: Any, scoped_file_id: str, excluded_node_ids: set[str]
+) -> str | None:
     """Return the skeleton that does not depend on the query, for use as a cached prompt prefix.
+
+    Nodes with facts that are not valid are left out. This skeleton is not kept, because other calls
+    can ask for another time.
 
     If the skeleton from the ingestion is missing, for example after a restart, it is generated
     again. If that fails, the result is None instead of a text that depends on the query.
@@ -50,9 +55,14 @@ async def _stable_prefix(compressor: Any, scoped_file_id: str) -> str | None:
     cache = getattr(compressor, "_baseline_skeleton_cache", None)
     if not isinstance(cache, dict):
         return None
+    if excluded_node_ids:
+        cache = {}
     if scoped_file_id not in cache:
         try:
-            baseline = await asyncio.to_thread(compressor._generate_skeleton, scoped_file_id)
+            options = {"exclude_node_ids": excluded_node_ids} if excluded_node_ids else {}
+            baseline = await asyncio.to_thread(
+                compressor._generate_skeleton, scoped_file_id, **options
+            )
         except Exception as exc:
             logger.warning(f"The stable prefix could not be generated: {exc}", exc_info=True)
             return None
@@ -199,7 +209,7 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
             response["cache_stable_prefix"] = (
                 skeleton_response.skeleton_text
                 if selection_mode == "baseline"
-                else await _stable_prefix(compressor, scoped_file_id)
+                else await _stable_prefix(compressor, scoped_file_id, excluded_node_ids)
             )
         if args.get("node_map"):
             response["node_map"] = skeleton_response.node_map

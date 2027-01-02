@@ -320,6 +320,7 @@ def test_validate_provider_response_reports_semantic_equivalence_drift():
 
 
 def test_validate_provider_response_reports_partial_cache_reuse_underperformance():
+    prefix = "[system_instructions]\nBe accurate.\n\n[rag_context]\n" + "Static docs. " * 200
     prompt_id = PromptCacheMiddleware.record_expectation(
         "review-default",
         {
@@ -331,7 +332,7 @@ def test_validate_provider_response_reports_partial_cache_reuse_underperformance
                 "is_cache_friendly": True,
                 "present_order": ["system_instructions", "rag_context", "user_query"],
             },
-            "cacheable_prefix": "[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.",
+            "cacheable_prefix": prefix,
             "volatile_suffix": "[user_query]\nWhat changed?",
         },
     )
@@ -341,12 +342,12 @@ def test_validate_provider_response_reports_partial_cache_reuse_underperformance
         model="claude-sonnet-4.6",
         api_response={
             "usage": {
-                "input_tokens": 500,
+                "input_tokens": 900,
                 "output_tokens": 100,
                 "cache_read_input_tokens": 80,
             }
         },
-        actual_rendered_prefix="[system_instructions]\nBe accurate.\n\n[rag_context]\nStatic docs.",
+        actual_rendered_prefix=prefix,
     )
 
     assert validation["cache_hit_detected"] is True
@@ -601,6 +602,33 @@ def test_record_expectation_tracks_cross_template_prefix_collisions():
             "prompt_id": prompt_id_b,
         }
     ]
+
+
+def test_repeated_renders_of_one_template_are_no_collision():
+    def render(name: str) -> str:
+        return PromptCacheMiddleware.record_expectation(
+            name,
+            {
+                "template": {"name": name},
+                "resolved_version": {"version": 1},
+                "resolved_labels": ["production"],
+                "audit": {"score": 100, "is_cache_friendly": True},
+                "cacheable_prefix": "[system_instructions]\nBe accurate.",
+                "volatile_suffix": "",
+            },
+        )
+
+    first, *_, last = [render("review-default") for _ in range(5)]
+
+    assert PromptCacheMiddleware.get_prefix_collision_map() == {}
+    assert PromptCacheMiddleware.get_cache_siblings(first) == []
+    assert PromptCacheMiddleware.get_cache_siblings(last) == []
+
+    other = render("review-security")
+
+    (collision,) = PromptCacheMiddleware.get_prefix_collision_map().values()
+    assert collision["collision_count"] == 2
+    assert [item["prompt_id"] for item in collision["templates"]] == [last, other]
 
 
 def test_record_session_telemetry_establishes_label_cache_health_baseline():

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from src.cache_economics import ANTHROPIC_SONNET_4_6, ExplainAnalyzeTrace
 from src.compression_advisor import CompressionAdvisor
 from src.prompt_cache_stability_guard import cache_align_sections
@@ -83,8 +85,6 @@ def test_advise_with_cache_economics_abstains_above_crossover_hit_rate():
 
 
 def test_advise_with_cache_economics_uses_capc_net_savings_formula():
-    import pytest
-
     advisor = CompressionAdvisor()
     doc = (
         "Semantic graph compression preserves key structural anchors in large docs. " * 950
@@ -99,6 +99,21 @@ def test_advise_with_cache_economics_uses_capc_net_savings_formula():
     beta = ANTHROPIC_SONNET_4_6.cache_read_mult
     expected = round(100.0 * (1.0 - (1.0 / r) / (alpha * (1.0 - h) + beta * h)), 2)
     assert trace.estimated_net_savings_pct == pytest.approx(expected, abs=1e-2)
+
+
+@pytest.mark.parametrize("hit_rate", [0.0, 0.5, 0.95])
+def test_a_document_below_the_cache_minimum_has_savings_without_a_cache(hit_rate):
+    doc = "Semantic graph compression preserves key structural anchors in large docs. " * 100
+    trace = CompressionAdvisor().advise_with_cache_economics(
+        doc, profile=ANTHROPIC_SONNET_4_6, expected_hit_rate=hit_rate
+    )
+    assert trace.decision == "compress"
+    assert trace.estimated_net_savings_pct == pytest.approx(
+        100 * (1 - 1 / trace.recommended_ratio), abs=0.1
+    )
+    assert trace.estimated_net_savings_pct > 0
+    assert trace.crossover_hit_rate == 1.0
+    assert "too short for the provider cache" in trace.reason
 
 
 def test_cache_align_sections_detects_volatile_prefix_leak_and_suppresses_breakpoints():

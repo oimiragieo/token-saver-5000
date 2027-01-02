@@ -167,6 +167,26 @@ async def test_lint_knowledge_handler(memory_context):
 
 
 @pytest.mark.asyncio
+async def test_lint_knowledge_does_not_block_other_requests(memory_context, monkeypatch):
+    import threading
+
+    from src.handlers.memory_handlers import handle_lint_knowledge
+    from src.knowledge_lint import KnowledgeLinter
+
+    threads = []
+    lint = KnowledgeLinter.lint
+
+    def recording_lint(self, memories):
+        threads.append(threading.current_thread())
+        return lint(self, memories)
+
+    monkeypatch.setattr(KnowledgeLinter, "lint", recording_lint)
+    await handle_lint_knowledge(memory_context, {})
+
+    assert threads and threads[0] is not threading.main_thread()
+
+
+@pytest.mark.asyncio
 async def test_lint_knowledge_invalid_stale_days(memory_context):
     from src.handlers.memory_handlers import handle_lint_knowledge
 

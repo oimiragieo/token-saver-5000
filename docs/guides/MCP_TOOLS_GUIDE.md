@@ -423,12 +423,14 @@ These tools read Python, JavaScript and other source files directly. For ingeste
 
 ### `compress_codebase`
 
-Lists the Python, JavaScript and TypeScript files in a directory. With `budget_tokens`, it also returns their code without comments and docstrings, reduced to the most important parts that fit the budget.
+Lists the Python, JavaScript and TypeScript files in a directory. With `budget_tokens`, it also returns their code, reduced to the most important parts that fit the budget. Docstrings and the comments between statements of Python code are left out.
+
+A [result of more than 49,000 characters](#results-and-errors) is replaced by a short preview. This is about 11,000 tokens of code, so use a smaller budget, or select fewer files with `query` and `max_files`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `directory` | string | Yes |  | Directory to scan. It must be inside the readable directories |
-| `query` | string | No |  | Prefers files that match the query |
+| `query` | string | No |  | Selects the files that contain words of the query, if there are any, and prefers code blocks with these words |
 | `max_files` | integer | No | `50` | Maximum number of files, 1 to 100 |
 | `budget_tokens` | integer | No |  | Token budget, 1 to 200,000 |
 
@@ -461,6 +463,8 @@ Lists Python files that no other file in the directory imports. Entry points suc
 ### `verify_code_flow_delta`
 
 Compares two versions of Python code and reports changed functions, missing branches, removed returns and dropped calls. The code is parsed and is not executed.
+
+Functions have qualified names such as `Account.close`. The name of a property setter ends with `.setter`. If a name is defined several times, the last definition keeps the name, and the earlier ones are `name#1`, `name#2` and so on.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -536,7 +540,7 @@ Files are written to the export directory (`GOTCONTEXT_EXPORT_DIR`, by default `
 
 ### `visualize_graph_html`
 
-Writes an interactive HTML view of the document graph. It needs the optional `vis` extra (`pyvis`).
+Writes an interactive HTML view of the document graph. It needs the optional `vis` extra (`pyvis`). The page is a single file of about 700 KB and works without a network connection.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -623,7 +627,7 @@ Agentic Context Engineering (ACE) keeps a list of short guidelines, called bulle
 
 ### `ace_grow_context`
 
-Adds bullets to the playbook. Bullets that are similar to an existing one (0.85 or higher) are merged.
+Adds bullets to the playbook. A bullet that says the same as an existing one (similarity above 0.85) replaces it and keeps the higher confidence. `bullets_merged` is the number of these bullets. Bullets that differ in a word such as `never` or `disable`, in a number or in the order of their words are not merged, because they can contradict each other.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -833,6 +837,8 @@ Estimates monthly cost with and without compression for 22 working days, from th
 
 Records token usage and compares it with session, daily and monthly limits. It reports an alert level. It does not block requests.
 
+The projected usage assumes 8 working hours per day and 22 working days per month while the server has run for less than a day. After that, it is the average per day, and 30 days per month. It is never lower than the usage of the current day or month.
+
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `session_limit` | integer | No |  | Session limit in tokens. 0 means no limit |
@@ -982,7 +988,7 @@ Creates a template with version 1.
 | `name` | string | Yes |  | Unique name |
 | `description` | string | Yes |  | Description |
 | `system_prompt` | string | Yes |  | System prompt |
-| `user_prompt_template` | string | Yes |  | User prompt with `{variable}` placeholders |
+| `user_prompt_template` | string | Yes |  | User prompt with `{variable}` placeholders. Other braces, such as those of a JSON example, stay as they are. Write `{{name}}` for the literal text `{name}` |
 | `variables` | array of strings | No |  | Names of the variables in the user prompt |
 | `metadata` | object | No |  | Additional data |
 | `deployment_label` | string | No |  | Label for version 1, such as `production` |
@@ -1251,6 +1257,8 @@ Returns a bundle as text for the receiving agent.
 
 Every ingested node is recorded as a fact with the time it was observed. Searches and skeletons leave out invalidated facts unless `include_invalidated` is true. The timeline is kept in memory.
 
+Use `as_of` to ask for an earlier time. A document stores only its current text, so searches and skeletons leave out nodes whose text was not valid at that time. `get_context_block` and `list_fact_history` return the earlier text from the recorded history.
+
 ### `get_context_block`
 
 Returns active facts, recent events and a skeleton prefix for a document.
@@ -1421,7 +1429,7 @@ These tools are for evaluation. Their results carry `"experimental": true`. Do n
 
 ### `toon_encode`
 
-Writes an object or a list of objects as a table in the style of Token-Oriented Object Notation (TOON). The output is not always shorter than compact JSON. Check `savings_percent`.
+Writes an object or a list of objects as a table in the style of Token-Oriented Object Notation (TOON). The output is not always shorter than compact JSON. Check `savings_percent`. An object whose only field is a list of objects named `results` is written as this list. Any other object is one row.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

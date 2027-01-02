@@ -308,8 +308,21 @@ class CompressionAdvisor:
                 estimated_net_savings_pct=0.0,
             )
 
-        in_persistent_tier = doc_tokens >= tier_tokens
-        if in_persistent_tier and (doc_tokens / r_est) < tier_tokens:
+        if doc_tokens < tier_tokens:
+            return ExplainAnalyzeTrace(
+                decision="compress",
+                reason=(
+                    f"Compression at {r_est:.2f}x is recommended. The document ({doc_tokens} "
+                    f"tokens) is too short for the provider cache ({tier_tokens} tokens), so the "
+                    f"cache hit rate does not matter."
+                ),
+                recommended_ratio=round(r_est, 4),
+                crossover_hit_rate=1.0,
+                tier_preserving_max_ratio=r_max_safe,
+                estimated_net_savings_pct=round(100.0 * (1.0 - 1.0 / r_est), 2),
+            )
+
+        if (doc_tokens / r_est) < tier_tokens:
             if r_max_safe <= 1:
                 crossover = compute_crossover_hit_rate(
                     r_est, prof.cache_write_mult, prof.cache_read_mult
@@ -360,7 +373,7 @@ class CompressionAdvisor:
             )
 
         crossover = compute_crossover_hit_rate(r_est, prof.cache_write_mult, prof.cache_read_mult)
-        if in_persistent_tier and expected_hit_rate >= crossover:
+        if expected_hit_rate >= crossover:
             return ExplainAnalyzeTrace(
                 decision="abstain",
                 reason=(

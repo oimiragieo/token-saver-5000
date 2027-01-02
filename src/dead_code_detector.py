@@ -115,6 +115,57 @@ def _module_name_to_possible_files(module_name: str, directory: str) -> list[str
     return [path + ".py", os.path.join(path, "__init__.py")]
 
 
+def _find_module(module: str, roots: set[str], targets: dict[str, str]) -> set[str]:
+    """Return the examined files that a module name can mean.
+
+    Args:
+        module: Name with dots
+        roots: Directories in which the top-level name can be
+        targets: Examined files by their resolved path
+    """
+    found: set[str] = set()
+    for root in roots:
+        for possible in _module_name_to_possible_files(module, root):
+            if possible not in targets:
+                try:
+                    if not os.path.exists(possible):
+                        continue
+                    possible = str(Path(possible).resolve())
+                except OSError:
+                    continue
+            if possible in targets:
+                found.add(targets[possible])
+    return found
+
+
+def _is_package(folder: Path) -> bool:
+    return (folder / "__init__.py").is_file()
+
+
+def _above_package(folder: Path) -> Path:
+    """Return the directory that contains the top-level package of a folder.
+
+    This is the folder itself if it is not a package.
+    """
+    while _is_package(folder) and folder != folder.parent:
+        folder = folder.parent
+    return folder
+
+
+def _import_roots(folder: Path, directory: Path) -> set[str]:
+    """Return the directories from which a file in a folder can import top-level modules.
+
+    These are the directory of the scan, the directory above its package, and the folders around
+    the file that are not packages, such as ``src``.
+    """
+    roots = {str(directory), str(_above_package(directory))}
+    while folder != directory and directory in folder.parents:
+        if not _is_package(folder):
+            roots.add(str(folder))
+        folder = folder.parent
+    return roots
+
+
 def _is_entry_point(file_path: str, entry_patterns: list[str]) -> bool:
     """Return whether the last parts of a path are one of the entry point patterns."""
     path = "/" + file_path.replace("\\", "/")
@@ -140,7 +191,7 @@ def detect_dead_files(
     if only dead files import it.
 
     Args:
-        directory: Root directory that module names are resolved against
+        directory: Directory of the project or package
         files: Files to examine (default: all ``.py`` files in the directory)
         entry_patterns: Names of entry points, such as ``main.py`` or ``app/main.py`` (default:
             DEFAULT_ENTRY_PATTERNS)
@@ -183,26 +234,27 @@ def detect_dead_files(
             # Keep the original path of a broken link or a deleted file.
             resolved_targets.setdefault(fpath, fpath)
 
-    for fpath in files:
+    folders = {Path(path).parent for path in resolved_targets}
+    roots_by_folder = {folder: _import_roots(folder, Path(directory)) for folder in folders}
+    package_roots = {str(_above_package(folder)) for folder in folders if _is_package(folder)}
+
+    for resolved, fpath in resolved_targets.items():
         source = file_contents.get(fpath)
         if source is None:
             continue
 
+        folder = Path(resolved).parent
         try:
-            package = Path(fpath).resolve().relative_to(directory).parent.parts
+            package = folder.relative_to(directory).parts
         except ValueError:  # The file is outside the directory.
             package = ()
-        imports = _extract_imports(source, package)
-        for module in imports:
-            possible_files = _module_name_to_possible_files(module, directory)
-            for possible in possible_files:
-                try:
-                    key = str(Path(possible).resolve()) if os.path.exists(possible) else possible
-                except OSError:
-                    key = possible
-                imported = resolved_targets.get(key)
-                if imported is not None:
-                    imported_by[imported].add(fpath)
+        for module in _extract_imports(source, package):
+            # A file in another directory, such as a script, can import every package.
+            found = _find_module(module, roots_by_folder[folder], resolved_targets) or _find_module(
+                module, package_roots, resolved_targets
+            )
+            for imported in found - {fpath}:
+                imported_by[imported].add(fpath)
 
     always_live: set[str] = set()
     for fpath in files:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import json
 from typing import Any
 from collections.abc import Iterable, Iterator, Sequence
@@ -19,6 +19,9 @@ _TRY_TYPES: tuple[type, ...] = tuple(
     t for t in (ast.Try, getattr(ast, "TryStar", None)) if t is not None
 )
 _TERMINAL_TYPES: tuple[type, ...] = (ast.Return, ast.Raise, ast.Break, ast.Continue)
+# Context managers that handle an exception of their block.
+_SUPPRESSING_MANAGERS = frozenset({"suppress", "raises", "assertRaises", "assertRaisesRegex"})
+_PROPERTY_METHODS = frozenset({"getter", "setter", "deleter"})
 
 
 @dataclass(frozen=True)
@@ -109,6 +112,15 @@ def _collect_expr_names(expr: ast.AST | None, ctx_type: type) -> list[str]:
     ]
 
 
+def _suppresses_exceptions(stmt: ast.With | ast.AsyncWith) -> bool:
+    """Return whether the code after the block can run although the block returns or raises."""
+    return any(
+        isinstance(item.context_expr, ast.Call)
+        and _call_name(item.context_expr).rpartition(".")[2] in _SUPPRESSING_MANAGERS
+        for item in stmt.items
+    )
+
+
 def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: dict[int, str]) -> bool:
     """Collect unreachable statements by line. Return whether the end of ``stmts`` is unreachable."""
     terminated = False
@@ -130,13 +142,15 @@ def _find_unreachable_in_stmts(stmts: Sequence[ast.stmt], out: dict[int, str]) -
         elif isinstance(stmt, _TRY_TYPES):
             assert isinstance(stmt, ast.Try)
             body_term = _find_unreachable_in_stmts(stmt.body, out)
-            handlers_term = all(_find_unreachable_in_stmts(h.body, out) for h in stmt.handlers)
+            # A list, because every handler must be searched.
+            handlers_term = all([_find_unreachable_in_stmts(h.body, out) for h in stmt.handlers])
             else_term = (not stmt.orelse) or _find_unreachable_in_stmts(stmt.orelse, out)
             final_term = bool(stmt.finalbody) and _find_unreachable_in_stmts(stmt.finalbody, out)
             if final_term or (body_term and handlers_term and else_term):
                 terminated = True
         elif isinstance(stmt, (ast.With, ast.AsyncWith)):
-            if _find_unreachable_in_stmts(stmt.body, out):
+            body_term = _find_unreachable_in_stmts(stmt.body, out)
+            if body_term and not _suppresses_exceptions(stmt):
                 terminated = True
     return terminated
 
@@ -231,6 +245,22 @@ def _summarize_function(
     )
 
 
+def _property_method(fn_node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """Return ``.setter`` for a function with the decorator ``@name.setter``, or an empty text."""
+    for decorator in fn_node.decorator_list:
+        if isinstance(decorator, ast.Attribute) and decorator.attr in _PROPERTY_METHODS:
+            return f".{decorator.attr}"
+    return ""
+
+
+def _nested_statements(stmt: ast.stmt) -> Iterator[Sequence[ast.stmt]]:
+    """Yield the blocks of a compound statement, such as both branches of an ``if``."""
+    for block in ("body", "orelse", "finalbody"):
+        yield getattr(stmt, block, ())
+    for part in (*getattr(stmt, "handlers", ()), *getattr(stmt, "cases", ())):
+        yield part.body
+
+
 def _walk_functions(
     stmts: Sequence[ast.stmt],
     prefix: str,
@@ -238,16 +268,28 @@ def _walk_functions(
 ) -> None:
     for stmt in stmts:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            qual = f"{prefix}.{stmt.name}" if prefix else stmt.name
+            qual = (f"{prefix}.{stmt.name}" if prefix else stmt.name) + _property_method(stmt)
+            if qual in out:
+                number = 1
+                while f"{qual}#{number}" in out:
+                    number += 1
+                earlier = f"{qual}#{number}"
+                out[earlier] = replace(out[qual], name=earlier)
             out[qual] = _summarize_function(stmt, qual)
             _walk_functions(stmt.body, qual, out)
         elif isinstance(stmt, ast.ClassDef):
             qual = f"{prefix}.{stmt.name}" if prefix else stmt.name
             _walk_functions(stmt.body, qual, out)
+        else:
+            for block in _nested_statements(stmt):
+                _walk_functions(block, prefix, out)
 
 
 def extract_code_flow(source_code: str) -> dict[str, FunctionFlowSummary]:
     """Return the summary of every function in Python code by its qualified name.
+
+    The name of a property setter ends with ``.setter``. If a name is defined several times, the
+    last definition keeps the name, and the earlier ones are ``name#1``, ``name#2`` and so on.
 
     Raises:
         ValueError: If the code cannot be parsed

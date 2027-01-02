@@ -181,6 +181,10 @@ Unit tests for the ACE framework.
 | `def` | `test_curator_integrates_valid_insight_despite_malformed_sibling` |
 | `def` | `test_curator_update_similar_insight` |
 | `def` | `test_curator_deduplication` |
+| `def` | `_insight` |
+| `def` | `test_contradicting_bullets_are_no_duplicates` |
+| `def` | `test_an_insight_replaces_its_duplicate_and_not_the_opposite_bullet` |
+| `def` | `test_outcomes_with_different_numbers_are_merged` |
 | `def` | `test_curator_pruning` |
 | `def` | `test_curator_max_bullets_limit` |
 | `def` | `test_framework_creation` |
@@ -596,6 +600,7 @@ Tests for the ROI calculator, the budget monitor and the team export.
 | `async def` | `test_budget_handler_defaults_reconfiguration_and_scopes` |
 | `async def` | `test_budget_reports_the_tokens_of_each_tool_in_the_session` |
 | `def` | `test_reset_clears_the_tokens_of_each_tool` |
+| `def` | `test_the_projection_includes_nights_and_is_never_below_the_recorded_usage` |
 
 #### `test_bundle_golden_outputs.py`
 
@@ -638,6 +643,7 @@ Tests for the order of prompt sections and for advice that considers the cost of
 | `def` | `test_advise_with_cache_economics_caps_ratio_to_preserve_tier` |
 | `def` | `test_advise_with_cache_economics_abstains_above_crossover_hit_rate` |
 | `def` | `test_advise_with_cache_economics_uses_capc_net_savings_formula` |
+| `def` | `test_a_document_below_the_cache_minimum_has_savings_without_a_cache` |
 | `def` | `test_cache_align_sections_detects_volatile_prefix_leak_and_suppresses_breakpoints` |
 
 #### `test_cache_compatibility.py`
@@ -664,7 +670,10 @@ Tests for the order of prompt sections and for advice that considers the cost of
 | `def` | `test_diagnose_cache_miss_detects_section_interleaving_before_uuid_injection` |
 | `def` | `test_diagnose_cache_miss_detects_whitespace_only_semantic_drift` |
 | `def` | `test_diagnose_cache_miss_detects_json_serialization_semantic_drift` |
+| `def` | `_diagnose_reuse` |
 | `def` | `test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance` |
+| `def` | `test_a_completely_cached_prefix_is_no_partial_reuse` |
+| `def` | `test_a_cache_miss_costs_the_tokens_of_the_prefix` |
 | `async def` | `test_diagnose_cache_miss_handler_returns_actionable_diagnostic` |
 | `async def` | `test_route_tool_call_dispatches_diagnose_cache_miss` |
 
@@ -1006,6 +1015,11 @@ Tests for the selection of code blocks with a token budget (0/1 knapsack).
 | `def` | `test_code_compressor_wires_optional_budget_tokens` |
 | `def` | `test_solve_knapsack_exact_unit_blocks_budget_5` |
 | `async def` | `test_mcp_compress_codebase_rejects_invalid_max_files` |
+| `async def` | `_compress_codebase` |
+| `async def` | `test_mcp_compress_codebase_handles_a_file_that_is_too_large_for_the_exact_solver` |
+| `async def` | `test_mcp_compress_codebase_uses_the_query_without_tensor_grep` |
+| `async def` | `test_mcp_compress_codebase_does_not_search_files_outside_the_allowed_directory` |
+| `def` | `test_blocks_contain_every_line_of_the_code_once` |
 
 #### `test_code_compression_adapter.py`
 
@@ -1037,6 +1051,7 @@ Tests for the AST-based compression of code. The embedding model is a mock.
 |------|------|
 | `class` | `TestCodeLanguageDetection` |
 | `class` | `TestPythonCodeChunking` |
+| `def` | `test_decorators_are_kept_after_a_form_feed` |
 | `class` | `TestJavaScriptCodeChunking` |
 | `class` | `TestLineBasedChunking` |
 | `class` | `TestCodeIngestion` |
@@ -1095,6 +1110,10 @@ Tests for the control-flow and data-flow summary of a function and the check of 
 | `def` | `test_branch_swap_and_dfg_expression_swap_detected_within_latency_budget` |
 | `def` | `test_verify_code_flow_delta_strict_expected_changes_validation` |
 | `def` | `test_multiline_unreachable_edit_and_unknown_constraint_key` |
+| `def` | `test_functions_with_the_same_name_are_compared_separately` |
+| `def` | `test_functions_inside_compound_statements_are_compared` |
+| `def` | `test_code_after_a_block_that_suppresses_exceptions_can_run` |
+| `def` | `test_unreachable_code_is_found_in_every_exception_handler` |
 
 #### `test_code_graph_memory_bound.py`
 
@@ -1603,6 +1622,11 @@ Forms of imports that the dead code detector must resolve.
 | `def` | `test_code_that_cannot_be_parsed_still_marks_its_imports` |
 | `def` | `test_entry_points_match_the_complete_file_name` |
 | `def` | `test_names_that_only_contain_a_test_pattern_are_examined` |
+| `def` | `test_absolute_imports_are_resolved_from_the_directory_above_the_package` |
+| `def` | `test_imports_from_another_directory_find_a_package_in_src` |
+| `def` | `test_a_script_can_import_the_files_next_to_it` |
+| `def` | `test_packages_with_the_same_name_are_kept_apart` |
+| `def` | `test_a_module_in_a_package_is_not_used_by_an_import_of_the_standard_library` |
 
 #### `test_declared_dependencies.py`
 
@@ -2625,6 +2649,7 @@ JavaScript and TypeScript functions are extracted with their nested blocks.
 | `async def` | `test_compile_knowledge_rejects_traversal_output_dir` |
 | `async def` | `test_get_knowledge_index_handler` |
 | `async def` | `test_lint_knowledge_handler` |
+| `async def` | `test_lint_knowledge_does_not_block_other_requests` |
 | `async def` | `test_lint_knowledge_invalid_stale_days` |
 | `async def` | `test_search_memory_index_handler` |
 | `async def` | `test_search_memory_index_no_match` |
@@ -2945,6 +2970,8 @@ Tests for the ONNX and TF-IDF embeddings, the embedding cache and the choice of 
 | `def` | `test_add_list_search_and_delete_memory` |
 | `def` | `test_scope_isolation_matches_phase_one_tenancy_rules` |
 | `def` | `test_user_summary_and_profile_are_derived_from_explicit_memories` |
+| `def` | `test_search_finds_words_in_any_script` |
+| `def` | `test_search_scores_of_english_text_are_stable` |
 
 #### `test_meta_tokens.py`
 
@@ -3526,6 +3553,7 @@ Expected cache hits are recorded and compared with the usage that a provider rep
 | `def` | `test_record_session_telemetry_uses_gemini_cached_content_token_count` |
 | `def` | `test_record_session_telemetry_adds_degradation_warning_for_repeated_misses` |
 | `def` | `test_record_expectation_tracks_cross_template_prefix_collisions` |
+| `def` | `test_repeated_renders_of_one_template_are_no_collision` |
 | `def` | `test_record_session_telemetry_establishes_label_cache_health_baseline` |
 | `def` | `test_record_session_telemetry_flags_cache_health_degradation` |
 | `def` | `test_record_session_telemetry_does_not_flag_small_cache_health_variance` |
@@ -3590,6 +3618,9 @@ Prompt templates: versions, deployment labels, comparison and rendering.
 | `def` | `test_compare_versions_identifies_volatile_only_changes` |
 | `def` | `test_render_prompt_template_builds_cache_friendly_sections` |
 | `def` | `test_render_prompt_template_rejects_missing_variables` |
+| `def` | `test_render_keeps_braces_that_are_no_placeholder` |
+| `def` | `test_render_refuses_a_format_that_creates_a_very_long_text` |
+| `def` | `test_render_names_the_placeholders_without_a_value` |
 | `def` | `test_deploy_version_reports_prefix_change_when_repointing_label` |
 | `def` | `test_deploy_version_rejects_prefix_change_without_explicit_acknowledgement` |
 
@@ -4704,6 +4735,7 @@ Structural summaries of code: imports, classes, signatures and fields without fu
 | `def` | `test_signature_contains_every_kind_of_parameter` |
 | `def` | `test_signature_with_variable_arguments_before_keywords` |
 | `def` | `test_imports_are_listed_once_and_keep_their_level` |
+| `def` | `test_deeply_nested_code_gets_a_generic_summary` |
 
 #### `test_structured_bundles.py`
 
@@ -4785,6 +4817,10 @@ Facts are recorded, become invalid and can be searched in the timeline.
 |------|------|
 | `def` | `test_record_document_state_and_invalidation` |
 | `def` | `test_reingest_invalidates_removed_facts` |
+| `def` | `test_a_replaced_text_is_returned_for_the_time_when_it_was_valid` |
+| `def` | `test_a_fact_is_not_valid_before_its_first_observation` |
+| `def` | `test_a_removed_fact_is_returned_for_the_time_before_its_removal` |
+| `def` | `test_new_metadata_does_not_hide_an_unchanged_text` |
 | `def` | `test_search_timeline_filters_by_query` |
 | `def` | `test_timestamp_coercion_is_utc_for_naive_dates_and_accepts_unix_strings` |
 | `def` | `test_an_invalid_time_is_named_in_the_error` |
@@ -4797,6 +4833,7 @@ Tools for the history of facts, and filters of the timeline.
 |------|------|
 | `async def` | `test_temporal_handlers_round_trip` |
 | `async def` | `test_temporal_handlers_include_invalidated_when_requested` |
+| `async def` | `test_tools_do_not_return_a_text_from_after_the_time_as_of` |
 | `async def` | `test_timeline_filters_apply_to_access_and_replay_events` |
 | `async def` | `test_timeline_without_a_scope_contains_only_events_without_a_scope` |
 
@@ -4892,6 +4929,7 @@ Removal of filler words.
 | `class` | `TestRefineCompressionRatio` |
 | `class` | `TestRefinedResult` |
 | `class` | `TestCustomConfiguration` |
+| `def` | `test_words_that_express_possibility_or_duty_are_kept` |
 
 #### `test_token_savings.py`
 

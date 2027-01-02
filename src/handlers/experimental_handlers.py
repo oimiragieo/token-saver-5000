@@ -72,10 +72,16 @@ async def handle_toon_encode(context: HandlerContext, args: dict[str, Any]) -> s
     if data is None:
         return json.dumps({"error": "Missing required argument: data", "experimental": True})
 
+    rows = data
     if isinstance(data, dict):
-        rows = data["results"] if isinstance(data.get("results"), list) else [data]
-    else:
-        rows = data
+        results = data.get("results")
+        # Other fields next to "results" must not get lost, so the object is then one row.
+        only_rows = (
+            len(data) == 1
+            and isinstance(results, list)
+            and all(isinstance(row, dict) for row in results)
+        )
+        rows = results if only_rows else [data]
 
     try:
         toon_output = _get_toon_serializer().serialize_rows(rows)

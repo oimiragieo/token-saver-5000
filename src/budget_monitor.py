@@ -147,7 +147,8 @@ class TokenBudgetMonitor:
 
     def check_budget(self, *, session_id: str = "default") -> BudgetCheckResult:
         """Return the active limits of a session, the day and the month with their usage."""
-        limits = [replace(limit) for limit in self._limits_for(session_id) if limit.max_tokens > 0]
+        session, daily, monthly = self._limits_for(session_id)
+        limits = [replace(limit) for limit in (session, daily, monthly) if limit.max_tokens > 0]
         statuses = [lim.alert_level for lim in limits]
 
         if "critical" in statuses:
@@ -159,15 +160,18 @@ class TokenBudgetMonitor:
         else:
             overall = "ok"
 
-        # The projection assumes 8 working hours per day and 22 working days per month.
-        elapsed = time.time() - self._start_time
-        if elapsed > 60:
-            rate = self._total_tokens / (elapsed / 3600)  # tokens per hour
-            projected_daily = int(rate * 8)
-            projected_monthly = projected_daily * 22
-        else:
-            projected_daily = 0
-            projected_monthly = 0
+        projected_daily = 0
+        projected_monthly = 0
+        elapsed_hours = (time.time() - self._start_time) / 3600
+        if elapsed_hours > 1 / 60:
+            # On the first day, the projection assumes 8 working hours per day and 22 working days
+            # per month. After that, the average includes nights and days off.
+            days = max(elapsed_hours / 24, min(elapsed_hours, 8) / 8)
+            average = int(self._total_tokens / days)
+            projected_daily = max(average, daily.current_tokens)
+            projected_monthly = max(
+                average * (30 if elapsed_hours > 24 else 22), monthly.current_tokens
+            )
 
         return BudgetCheckResult(
             limits=limits,

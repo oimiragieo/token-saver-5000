@@ -1,4 +1,5 @@
 import json
+import re
 from unittest.mock import MagicMock, Mock, patch
 import pytest
 import numpy as np
@@ -261,6 +262,29 @@ class TestGraphVisualizerHtml:
                 mock_html.return_value = "Generated interactive visualization: out.html (3 nodes)"
                 result = viz.visualize_html("doc", "out.html")
         assert "out.html" in result
+
+    def test_the_page_works_offline_and_is_the_only_new_file(self, tmp_path, monkeypatch):
+        pytest.importorskip("pyvis")
+        from src.graph_visualizer import GraphVisualizer
+
+        working_directory = tmp_path / "project"
+        working_directory.mkdir()
+        monkeypatch.chdir(working_directory)
+        comp = _make_mock_compressor()
+        comp.chunks["doc_n0"].text = 'Größe: <script src="https://example.com/x.js"></script>'
+
+        GraphVisualizer(comp).visualize_html("doc", str(tmp_path / "graph.html"))
+
+        assert list(working_directory.iterdir()) == []
+        assert [path.name for path in tmp_path.iterdir() if path.is_file()] == ["graph.html"]
+        page = (tmp_path / "graph.html").read_text(encoding="utf-8")
+        assert re.findall(r"""<(?:script|link|img)\b[^>]*(?:src|href)=["'][^"']*["']""", page) == [
+            # The template contains these two in a comment.
+            '<link rel="stylesheet" href="../node_modules/vis/dist/vis.min.css"',
+            '<script type="text/javascript" src="../node_modules/vis/dist/vis.js"',
+        ]
+        assert "vis.Network(" in page and "neighbourhoodHighlight" in page
+        assert "https://example.com/x.js" in page  # The text of the node is complete.
 
     def test_visualize_html_no_graph(self):
         from src.graph_visualizer import GraphVisualizer

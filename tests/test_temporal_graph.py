@@ -46,6 +46,67 @@ def test_reingest_invalidates_removed_facts():
     assert graph.is_fact_active("doc2_n0", as_of=200.0) is False
 
 
+def test_a_replaced_text_is_returned_for_the_time_when_it_was_valid():
+    graph = TemporalGraph()
+    graph.record_document_state(
+        "doc", [{"fact_id": "doc_n0", "content": "The office is in Berlin."}], timestamp=100.0
+    )
+    graph.record_document_state(
+        "doc", [{"fact_id": "doc_n0", "content": "The office is in Paris."}], timestamp=200.0
+    )
+
+    facts = graph.get_active_facts("doc", as_of=150.0)
+
+    assert [fact["content"] for fact in facts] == ["The office is in Berlin."]
+    # Only the newest text is stored in the document, and it was not valid at this time.
+    assert graph.is_fact_active("doc_n0", as_of=150.0) is False
+    assert graph.get_invalidated_fact_ids("doc", as_of=150.0) == {"doc_n0"}
+    assert graph.is_fact_active("doc_n0", as_of=250.0) is True
+    assert graph.get_invalidated_fact_ids("doc", as_of=250.0) == set()
+
+
+def test_a_fact_is_not_valid_before_its_first_observation():
+    graph = TemporalGraph()
+    graph.record_document_state("doc", [{"fact_id": "doc_n0", "content": "alpha"}], timestamp=100.0)
+
+    assert graph.is_fact_active("doc_n0", as_of=50.0) is False
+    assert graph.get_invalidated_fact_ids("doc", as_of=50.0) == {"doc_n0"}
+    assert graph.get_active_facts("doc", as_of=50.0) == []
+    assert graph.is_fact_active("unknown_n0", as_of=50.0) is True
+
+
+def test_a_removed_fact_is_returned_for_the_time_before_its_removal():
+    graph = TemporalGraph()
+    alpha = {"fact_id": "doc_n0", "content": "alpha"}
+    beta = {"fact_id": "doc_n1", "content": "beta"}
+    graph.record_document_state("doc", [alpha, beta], timestamp=100.0)
+    graph.record_document_state(
+        "other", [{"fact_id": "other_n0", "content": "gamma"}], timestamp=100.0
+    )
+    graph.record_document_state("doc", [alpha], timestamp=200.0)
+
+    def contents(**options):
+        return sorted(fact["content"] for fact in graph.get_active_facts("doc", **options))
+
+    assert contents(as_of=150.0) == ["alpha", "beta"]
+    assert contents(as_of=250.0) == ["alpha"]
+    assert contents(as_of=250.0, include_invalidated=True) == ["alpha"]
+    assert contents() == ["alpha"]
+
+
+def test_new_metadata_does_not_hide_an_unchanged_text():
+    graph = TemporalGraph()
+    for importance, timestamp in ((0.1, 100.0), (0.2, 200.0)):
+        graph.record_document_state(
+            "doc",
+            [{"fact_id": "doc_n0", "content": "alpha", "metadata": {"importance": importance}}],
+            timestamp=timestamp,
+        )
+
+    assert graph.is_fact_active("doc_n0", as_of=150.0) is True
+    assert graph.get_invalidated_fact_ids("doc", as_of=150.0) == set()
+
+
 def test_search_timeline_filters_by_query():
     graph = TemporalGraph()
     graph.record_event(

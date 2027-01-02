@@ -466,6 +466,37 @@ class TestHandleAceGrowContext:
         assert parsed["bullets_added"] == 3
 
     @pytest.mark.asyncio
+    async def test_grow_context_merges_duplicates_and_keeps_contradictions(self, ace_framework):
+        context = {"ace_framework": ace_framework, "ace_contexts": {}}
+
+        async def grow(*bullets: tuple[str, float]) -> dict:
+            arguments = {
+                "bullets": [
+                    {"text": text, "bullet_type": "tactic", "confidence": confidence}
+                    for text, confidence in bullets
+                ]
+            }
+            result = json.loads(await handle_ace_grow_context(context, arguments))
+            return {k: result[k] for k in ("bullets_added", "bullets_merged", "total_bullets")}
+
+        rule = "Run the unit tests before each commit."
+        assert await grow((rule, 0.9), (rule, 0.4)) == {
+            "bullets_added": 1,
+            "bullets_merged": 1,
+            "total_bullets": 1,
+        }
+        assert await grow((rule, 0.5), ("Never run the unit tests before each commit.", 0.5)) == {
+            "bullets_added": 1,
+            "bullets_merged": 1,
+            "total_bullets": 2,
+        }
+        playbook = json.loads(await handle_ace_get_playbook(context, {}))
+        assert [(bullet["text"], bullet["confidence"]) for bullet in playbook["bullets"]] == [
+            (rule, 0.9),
+            ("Never run the unit tests before each commit.", 0.5),
+        ]
+
+    @pytest.mark.asyncio
     async def test_grow_context_error_handling(self, mock_context):
         mock_context["ace_framework"].text_model.encode.side_effect = Exception("Encoding failed")
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import re
 from copy import deepcopy
 from dataclasses import dataclass, field
 import sys
@@ -14,6 +15,7 @@ if sys.version_info >= (3, 11):
     from datetime import UTC
 else:
     UTC = timezone.utc
+from string import Formatter
 from threading import RLock
 from typing import Any
 
@@ -23,6 +25,9 @@ from .prompt_cache_stability_guard import cache_align_sections, evaluate_prompt_
 from .bounded_registry import BoundedDict
 from .account_registry import AccountMapping, full_scope, has_own_store, shared_store
 from .constants import MAX_PROMPT_TEMPLATES
+
+# "{name}", or "{{name}}" for a literal "{name}"
+_PLACEHOLDER_RE = re.compile(r"\{\{([^\W\d]\w*)\}\}|\{([^\W\d]\w*)\}")
 
 
 def _utc_now() -> str:
@@ -42,6 +47,47 @@ def _normalize_variables(variables: list[str] | None) -> tuple[str, ...]:
         seen.add(candidate)
         normalized.append(candidate)
     return tuple(normalized)
+
+
+def _has_wide_format(template: str, variables: dict[str, Any]) -> bool:
+    """Return whether the format of a placeholder, as in "{price:.2f}", allows a very long text."""
+    try:
+        fields = list(Formatter().parse(template))
+    except ValueError:  # The template contains other braces, so str.format is not used.
+        return False
+    return any(
+        re.split(r"[.\[]", name, maxsplit=1)[0] in variables and re.search(r"\d{4}|\{", spec or "")
+        for _, name, spec, _ in fields
+        if name
+    )
+
+
+def _fill_placeholders(template: str, variables: dict[str, Any]) -> str:
+    """Return the template with the values of its ``{name}`` placeholders.
+
+    A template with double braces for literal text is filled by ``str.format``. If it is not valid
+    for ``str.format``, for example because it contains JSON, its other braces stay as they are.
+
+    Raises:
+        ValueError: If a placeholder has no value, or a format that allows more than 999 characters
+    """
+    if _has_wide_format(template, variables):
+        raise ValueError(
+            "The format of a placeholder must not contain another placeholder or a number above 999"
+        )
+    try:
+        return template.format(**variables)
+    except (AttributeError, LookupError, TypeError, ValueError):
+        names = {match[2] for match in _PLACEHOLDER_RE.finditer(template) if match[2]}
+    missing = sorted(names - variables.keys())
+    if missing:
+        raise ValueError(
+            f"The user prompt has placeholders without a value: {', '.join(missing)}. "
+            "Pass the values in 'variables', or write {{name}} for the literal text {name}."
+        )
+    return _PLACEHOLDER_RE.sub(
+        lambda match: f"{{{match[1]}}}" if match[1] else str(variables[match[2]]), template
+    )
 
 
 def _stable_prefix_text(version: PromptVersion) -> str:
@@ -425,7 +471,9 @@ class PromptRegistry:
                     "Missing required prompt variables: " + ", ".join(sorted(missing_variables))
                 )
 
-            rendered_user_prompt = resolved.user_prompt_template.format(**provided_variables)
+            rendered_user_prompt = _fill_placeholders(
+                resolved.user_prompt_template, provided_variables
+            )
             sections: list[dict[str, str]] = []
 
             if tool_definitions:

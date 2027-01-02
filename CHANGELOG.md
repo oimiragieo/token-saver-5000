@@ -69,6 +69,27 @@ version.
   - `compression_pct` is the percentage of removed characters. It was calculated from lines, so the
     original of JSON in one line was not saved.
   - Very long lines are processed in well under a second.
+- **`as_of`** returns the facts that were valid at that time, including facts that were replaced or
+  removed later. The stable prefix of `read_skeleton` leaves out facts that are not valid.
+- **`verify_code_flow_delta`** compares functions with the same name separately, also checks functions
+  inside `if`, `try` and `with`, and no longer reports code after `contextlib.suppress` as unreachable.
+- **`detect_dead_code`** resolves absolute imports, also in projects with a `src` directory. Before, it
+  reported files that are in use.
+- **`compress_codebase`** handles large files, uses `query` without tensor-grep as well, and reports the
+  real number of files.
+- **`lint_knowledge`** took minutes for many memories and stopped all other requests. It now needs
+  seconds, runs next to them and finds long near-duplicates.
+- `search_memory` and `compile_knowledge` compare words in every script, not only in Latin letters.
+- **Playbooks** keep bullets that contradict each other, such as "always" and "never". `ace_grow_context`
+  merges duplicates, as documented, and returns their number as `bullets_merged`.
+- **Prompt templates** can contain JSON and other braces. The error for placeholders without a value
+  names them. Formats that could create a text of any length are refused.
+- `diagnose_cache_miss` compares the cached tokens with the stable prefix instead of the complete input.
+  `list_prefix_collisions` no longer reports several renders of one template.
+- `advise_context` states the real savings for documents that are too short for the provider cache.
+- `check_budget` no longer projects less than the recorded usage.
+- `toon_encode` keeps the fields next to `results`.
+- `visualize_graph_html` writes one page that works without a network connection, and no other files.
 - **Facts of a document** are replaced by every kind of update. After `diff_reingest`,
   `refresh_document`, a directory or batch ingestion and a feed synchronization, `get_context_block`
   still contained the facts of the previous version, or none.

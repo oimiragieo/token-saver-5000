@@ -50,6 +50,8 @@ Playbooks of short guidelines that change with reported results.
 | `class` | `ACEContext` |
 | `class` | `ACEGenerator` |
 | `class` | `ACEReflector` |
+| `def` | `_is_same_guideline` |
+| `def` | `add_or_merge_bullet` |
 | `class` | `ACECurator` |
 | `class` | `ACEFramework` |
 
@@ -261,6 +263,7 @@ Find the cause of a prompt cache miss by comparing the expected prefix with the 
 | `def` | `_normalize_text_content` |
 | `def` | `detect_semantic_equivalence_drift` |
 | `def` | `detect_section_interleaving` |
+| `def` | `_cache_shortfall` |
 | `def` | `diagnose_cache_miss` |
 
 #### `cache_economics.py`
@@ -377,8 +380,10 @@ Select the parts of a source file that are worth the most within a token budget.
 | `def` | `_get_estimator` |
 | `def` | `estimate_code_tokens` |
 | `class` | `CodeBlockItem` |
+| `class` | `KnapsackTooLargeError` |
 | `class` | `KnapsackResult` |
 | `def` | `solve_knapsack_exact` |
+| `def` | `_select_by_density` |
 | `def` | `_classify_stmt` |
 | `def` | `_tokenize_terms` |
 | `def` | `_score_block` |
@@ -388,6 +393,8 @@ Select the parts of a source file that are worth the most within a token budget.
 | `def` | `_first_line` |
 | `def` | `_collect_signature` |
 | `def` | `_shares_line_with_signature` |
+| `def` | `_partition_body` |
+| `def` | `_is_docstring` |
 | `def` | `_partition_function` |
 | `def` | `partition_ast_blocks` |
 | `def` | `compress_code_with_knapsack` |
@@ -428,8 +435,11 @@ Summarize the control flow and data flow of Python functions, and compare two ve
 | `def` | `_call_name` |
 | `def` | `_iter_enclosing_nodes` |
 | `def` | `_collect_expr_names` |
+| `def` | `_suppresses_exceptions` |
 | `def` | `_find_unreachable_in_stmts` |
 | `def` | `_summarize_function` |
+| `def` | `_property_method` |
+| `def` | `_nested_statements` |
 | `def` | `_walk_functions` |
 | `def` | `extract_code_flow` |
 | `def` | `_validate_non_negative_int` |
@@ -623,6 +633,10 @@ Find Python files that no other file in a directory imports.
 | `def` | `_extract_imports` |
 | `def` | `_extract_imports_from_text` |
 | `def` | `_module_name_to_possible_files` |
+| `def` | `_find_module` |
+| `def` | `_is_package` |
+| `def` | `_above_package` |
+| `def` | `_import_roots` |
 | `def` | `_is_entry_point` |
 | `def` | `_is_never_dead` |
 | `def` | `detect_dead_files` |
@@ -938,7 +952,6 @@ Compile stored memories into Markdown articles and an index.
 
 | Kind | Name |
 |------|------|
-| `def` | `_tokenize` |
 | `def` | `_normalize` |
 | `def` | `_file_name` |
 | `def` | `_utc_now_iso` |
@@ -953,6 +966,8 @@ Checks of stored memories and ACE bullets for quality problems.
 | Kind | Name |
 |------|------|
 | `def` | `_similarity` |
+| `def` | `_letter_groups` |
+| `def` | `_negation_sides` |
 | `def` | `_parse_iso` |
 | `class` | `LintFinding` |
 | `class` | `LintReport` |
@@ -1033,7 +1048,7 @@ Memories that a client stores, searches and deletes explicitly.
 | `def` | `_utc_now` |
 | `def` | `_scope_request` |
 | `def` | `_scope_matches` |
-| `def` | `_tokenize` |
+| `def` | `split_words` |
 | `class` | `MemoryEntry` |
 | `class` | `MemoryAPI` |
 
@@ -1249,6 +1264,7 @@ Comparison of rendered prompts with the cache use that a provider reports.
 | `def` | `_first_difference_index` |
 | `def` | `_extract_cached_tokens` |
 | `class` | `PromptCacheExpectation` |
+| `def` | `_is_same_template` |
 | `class` | `PromptCacheMiddleware` |
 
 #### `prompt_cache_stability_guard.py`
@@ -1269,6 +1285,8 @@ Registry of prompt templates with versions and deployment labels.
 |------|------|
 | `def` | `_utc_now` |
 | `def` | `_normalize_variables` |
+| `def` | `_has_wide_format` |
+| `def` | `_fill_placeholders` |
 | `def` | `_stable_prefix_text` |
 | `def` | `_stable_prefix_hash` |
 | `def` | `_initial_stable_prefix_analysis` |

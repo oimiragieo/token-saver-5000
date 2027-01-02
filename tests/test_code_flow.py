@@ -240,3 +240,107 @@ def test_multiline_unreachable_edit_and_unknown_constraint_key():
 
     with pytest.raises(ValueError, match="Unknown constraint keys"):
         verify_code_flow_delta(before, before, expected_changes={"f": {"min_branch": 99}})
+
+
+def test_functions_with_the_same_name_are_compared_separately():
+    account = """
+class Account:
+    @property
+    def balance(self):
+        {getter}
+
+    @balance.setter
+    def balance(self, value):
+        if value < 0:
+            raise ValueError(value)
+        self._balance = value
+"""
+    before = account.format(getter="return self._balance")
+    after = account.format(getter="return 0")
+
+    flow = extract_code_flow(before)
+    assert set(flow) == {"Account.balance", "Account.balance.setter"}
+    assert flow["Account.balance"].returns == 1
+    assert flow["Account.balance.setter"].branches == 1
+    assert verify_code_flow_delta(before, after).changed_functions == ["Account.balance"]
+    setter_removed = verify_code_flow_delta(before, before.split("    @balance.setter")[0])
+    assert setter_removed.removed_functions == ["Account.balance.setter"]
+
+    overloaded = """
+@overload
+def parse(value: int) -> int: ...
+@overload
+def parse(value: str) -> str: ...
+def parse(value):
+    return value
+"""
+    flow = extract_code_flow(overloaded)
+    # The last definition is the one that Python uses. It keeps the plain name.
+    assert set(flow) == {"parse", "parse#1", "parse#2"}
+    assert flow["parse"].returns == 1
+    assert flow["parse#1"].name == "parse#1"
+
+
+def test_functions_inside_compound_statements_are_compared():
+    before = """
+if FAST:
+    def load(path):
+        return check(path)
+else:
+    def load_slow(path):
+        return path
+try:
+    import tomllib
+except ImportError:
+    def read_toml(path):
+        return path
+with registry:
+    def register(name):
+        return name
+match MODE:
+    case "a":
+        def run():
+            return 1
+def outer():
+    for item in items:
+        def callback():
+            return item
+"""
+    assert set(extract_code_flow(before)) == {
+        "load",
+        "load_slow",
+        "read_toml",
+        "register",
+        "run",
+        "outer",
+        "outer.callback",
+    }
+    report = verify_code_flow_delta(before, before.replace("check(path)", "path"))
+    assert report.changed_functions == ["load"]
+    assert report.missing_expected_changes == ["dropped_call:load:check"]
+
+
+def test_code_after_a_block_that_suppresses_exceptions_can_run():
+    code = """
+def read(path):
+    with {manager}:
+        return path.read_text()
+    return ""
+"""
+    suppressed = extract_code_flow(code.format(manager="contextlib.suppress(OSError)"))
+    assert suppressed["read"].unreachable_lines == []
+    assert extract_code_flow(code.format(manager="lock"))["read"].unreachable_lines == [5]
+
+
+def test_unreachable_code_is_found_in_every_exception_handler():
+    code = """
+def read(path):
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        log(path)
+    except OSError:
+        raise
+        log(path)
+"""
+    assert extract_code_flow(code)["read"].unreachable_lines == [9]

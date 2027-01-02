@@ -23,10 +23,12 @@ from ..types import HandlerContext
 from ..rate_limiter import RATE_LIMITERS
 from ..error_types import RateLimitExceededError
 from ..ace_framework import (
+    DEDUPLICATION_THRESHOLD,
     ACEFramework,
     ACEContext,
     BulletType,
     ACEBullet,
+    add_or_merge_bullet,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,14 +78,21 @@ def _build_error_response(error_msg: str, operation: str = "ACE operation") -> s
 
 
 def _add_bullet_to_context(
-    ace_context: ACEContext, bullet_data: dict[str, Any], text_model: Any
-) -> None:
-    """Add a bullet to a playbook.
+    ace_context: ACEContext,
+    bullet_data: dict[str, Any],
+    text_model: Any,
+    threshold: float = DEDUPLICATION_THRESHOLD,
+) -> bool:
+    """Add a bullet to a playbook, or replace its duplicate.
 
     Args:
         ace_context: Playbook that receives the bullet
         bullet_data: Dictionary with ``text``, ``bullet_type`` and optionally ``confidence``
         text_model: Embedding model for the text of the bullet
+        threshold: Cosine similarity above which two bullets can be duplicates
+
+    Returns:
+        True if the bullet was added, False if it replaced a duplicate
 
     Raises:
         KeyError: If ``text`` is missing
@@ -105,7 +114,7 @@ def _add_bullet_to_context(
         confidence=confidence,
         source="manual",
     )
-    ace_context.add_bullet(bullet, delta_description=f"Manually added: {text[:50]}...")
+    return add_or_merge_bullet(ace_context, bullet, threshold, f"Manually added: {text[:50]}...")
 
 
 def _update_bullets_performance(
@@ -350,7 +359,8 @@ async def handle_ace_grow_context(context: HandlerContext, args: dict[str, Any])
             - context_id (str, optional): Playbook ID (default: "default")
 
     Returns:
-        JSON string with the number of added bullets and the size and version of the playbook
+        JSON string with the number of added bullets, the number of bullets that replaced a
+        duplicate, and the size and version of the playbook
     """
     try:
         await RATE_LIMITERS["compression"].acquire(blocking=True)
@@ -368,15 +378,20 @@ async def handle_ace_grow_context(context: HandlerContext, args: dict[str, Any])
             ace_framework = context["ace_framework"]
             ace_contexts = context["ace_contexts"]
             ace_context = _get_or_create_context(ace_contexts, ace_framework, context_id)
-            text_model = ace_framework.text_model
+            threshold = ace_framework.curator.deduplication_threshold
 
-            for bullet_data in bullets_data:
-                _add_bullet_to_context(ace_context, bullet_data, text_model)
+            added = sum(
+                _add_bullet_to_context(
+                    ace_context, bullet_data, ace_framework.text_model, threshold
+                )
+                for bullet_data in bullets_data
+            )
 
         return _build_success_response(
             {
                 "context_id": context_id,
-                "bullets_added": len(bullets_data),
+                "bullets_added": added,
+                "bullets_merged": len(bullets_data) - added,
                 "total_bullets": len(ace_context.bullets),
                 "version": ace_context.version,
             }
