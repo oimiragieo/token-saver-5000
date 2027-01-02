@@ -1034,6 +1034,26 @@ Tests for the selection of code blocks with a token budget (0/1 knapsack).
 | `async def` | `test_mcp_compress_codebase_does_not_search_files_outside_the_allowed_directory` |
 | `def` | `test_blocks_contain_every_line_of_the_code_once` |
 
+#### `test_code_chunks_keep_all_text.py`
+
+The chunks of a source file contain every character that is not white space.
+
+| Kind | Name |
+|------|------|
+| `def` | `split` |
+| `def` | `_characters` |
+| `def` | `test_no_text_is_lost` |
+| `def` | `test_functions_in_the_same_line_do_not_share_text` |
+| `def` | `test_typed_functions_are_chunks_of_their_own` |
+| `def` | `test_lines_are_counted_like_an_editor_counts_them` |
+| `def` | `test_the_signature_shows_only_the_declaration` |
+| `def` | `test_a_long_class_is_split_into_blocks` |
+| `def` | `test_imports_are_recognized` |
+| `def` | `test_other_statements_are_not_imports` |
+| `def` | `test_an_apostrophe_in_jsx_does_not_hide_the_end_of_a_function` |
+| `def` | `test_a_function_starts_in_its_own_line` |
+| `def` | `test_incomplete_code_is_split_in_a_short_time` |
+
 #### `test_code_compression_adapter.py`
 
 Tests for CodeCompressionAdapter: skeletons, fidelity levels, search and deletion.
@@ -1064,7 +1084,6 @@ Tests for the AST-based compression of code. The embedding model is a mock.
 |------|------|
 | `class` | `TestCodeLanguageDetection` |
 | `class` | `TestPythonCodeChunking` |
-| `def` | `test_decorators_are_kept_after_a_form_feed` |
 | `class` | `TestJavaScriptCodeChunking` |
 | `class` | `TestLineBasedChunking` |
 | `class` | `TestCodeIngestion` |

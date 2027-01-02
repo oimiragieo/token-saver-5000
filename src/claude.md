@@ -415,7 +415,10 @@ Semantic compression of source code.
 
 | Kind | Name |
 |------|------|
-| `def` | `_definition_source` |
+| `def` | `_jsdoc_before` |
+| `def` | `_source_lines` |
+| `def` | `_lines_text` |
+| `def` | `_definition_lines` |
 | `def` | `_signature` |
 | `def` | `_remaining_blocks` |
 | `def` | `_with_unique_ids` |

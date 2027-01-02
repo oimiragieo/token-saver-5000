@@ -75,6 +75,12 @@ version.
 - The chunking strategy and the skeleton ratio are saved with a document and used again when it is
   updated. A failed update no longer changes the stored document, and `get_stats` reports the same
   numbers before and after a restart.
+- **Source code in the Python API.** The chunks of `CodeSemanticCompressor` contain the complete file.
+  Before, everything else in the first and last line of a function was lost, such as comments and the
+  statements between the functions of minified JavaScript. The MCP tools do not use this class.
+  - Typed functions of TypeScript, CommonJS modules and imports over several lines are recognized.
+  - Code outside of functions, such as a JavaScript class, is split into blocks of up to 50 lines.
+  - Incomplete JavaScript no longer takes time that grows with the square of its size.
 - **Estimated savings.** The estimate of `ingest_context`, `discover_savings` and `should_compress`
   depends on the number of nodes of a text, and a text whose skeleton would be longer is recommended
   for direct reading. Before, `discover_savings` assumed savings of 80% to 92%, `should_compress`

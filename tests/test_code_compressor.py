@@ -1,6 +1,5 @@
 """Tests for the AST-based compression of code. The embedding model is a mock."""
 
-import ast
 
 import pytest
 import numpy as np
@@ -8,7 +7,6 @@ from unittest.mock import Mock, patch
 from src.code_compressor import (
     CodeSemanticCompressor,
     CodeLanguage,
-    _definition_source,
 )
 
 SAMPLE_PYTHON_CODE = '''
@@ -286,15 +284,6 @@ class TestPythonCodeChunking:
         assert len(set(meta_ids)) == 2
         assert "test_file::A.Meta" in meta_ids
         assert "test_file::B.Meta" in meta_ids
-
-
-def test_decorators_are_kept_after_a_form_feed():
-    """A form feed separates pages in some source files and does not end a line."""
-    code = "import functools\n\x0c\n@functools.cache\ndef first(value):\n    return value + 1\n"
-    node = ast.parse(code).body[1]
-    source, first_line = _definition_source(code, node)
-    assert source.startswith("@functools.cache\ndef first(value):")
-    assert first_line == 3
 
 
 class TestJavaScriptCodeChunking:
