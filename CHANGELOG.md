@@ -199,6 +199,8 @@ version.
 - Cost estimates know all models that have a provider profile, and other spellings such as
   `claude-opus-4.8`. `calculate_roi` returns `price_is_known`.
 - Python code that is nested too deeply for the parser gives no server error.
+- `modulate_region` warns about a changed source file only if the file is on the computer of the server,
+  as `read_skeleton` does. The warnings name `refresh_document` only if the tool is enabled.
 - Prometheus reads the metrics of the Kubernetes pod once and not twice.
 - The scripts of the compression skill compare words in every script and keep JSON input as JSON.
 - `refresh_document` keeps the connector of a document.

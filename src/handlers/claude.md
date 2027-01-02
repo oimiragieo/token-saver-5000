@@ -191,6 +191,7 @@ Handlers that read, expand and search documents.
 |------|------|
 | `def` | `_search_ranking` |
 | `async def` | `_stable_prefix` |
+| `def` | `_staleness_warning` |
 | `async def` | `handle_read_skeleton` |
 | `async def` | `handle_modulate_region` |
 | `async def` | `handle_search_semantic` |

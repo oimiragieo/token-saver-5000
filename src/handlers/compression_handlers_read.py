@@ -70,6 +70,35 @@ async def _stable_prefix(
     return cache[scoped_file_id]
 
 
+def _staleness_warning(
+    context: HandlerContext, scoped_file_id: str, file_id: str
+) -> dict[str, Any] | None:
+    """Return a warning if the source file of a document changed after it was ingested.
+
+    Without a source file on this machine there is no warning, because the document cannot be
+    updated from it. This is the case when a remote client sends the path of its own file.
+    """
+    if scoped_file_id not in context["sync_manager"].file_metadata:
+        return None
+    status = context["sync_manager"].check_file_sync(scoped_file_id)
+    if status["in_sync"] or not status.get("has_source_file", False):
+        return None
+
+    recommendation = "Ingest the file again with ingest_context."
+    if "refresh_document" in context.get("enabled_tool_names", ["refresh_document"]):
+        recommendation = (
+            f"Update the document with refresh_document('{file_id}'), or ingest the file again "
+            "with ingest_context."
+        )
+    return {
+        "is_stale": True,
+        "reason": status["reason"],
+        "cached_time": status.get("cached_mtime"),
+        "current_time": status.get("current_mtime"),
+        "recommendation": recommendation,
+    }
+
+
 async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) -> str:
     """Return the skeleton of a document.
 
@@ -110,22 +139,7 @@ async def handle_read_skeleton(context: HandlerContext, args: dict[str, Any]) ->
 
     logger.info(f"Reading skeleton: {scoped_file_id}")
 
-    # Without a source file on this machine there is nothing to refresh from, for example
-    # when a remote client sends the path of its own file. In that case there is no warning.
-    staleness_warning = None
-    if scoped_file_id in context["sync_manager"].file_metadata:
-        status = context["sync_manager"].check_file_sync(scoped_file_id)
-        if not status["in_sync"] and status.get("has_source_file", False):
-            staleness_warning = {
-                "is_stale": True,
-                "reason": status["reason"],
-                "cached_time": status.get("cached_mtime"),
-                "current_time": status.get("current_mtime"),
-                "recommendation": (
-                    f"Update the document with refresh_document('{file_id}'), or ingest the file "
-                    "again with ingest_context."
-                ),
-            }
+    staleness_warning = _staleness_warning(context, scoped_file_id, file_id)
 
     try:
         compressor = context["compressor"]
@@ -293,16 +307,15 @@ async def handle_modulate_region(context: HandlerContext, args: dict[str, Any]) 
 
     file_id = extract_file_id_from_node(node_ids[0]) if node_ids else None
     warning = ""
-    if file_id and file_id in context["sync_manager"].file_metadata:
-        status = context["sync_manager"].check_file_sync(file_id)
-        if not status["in_sync"]:
-            visible_id = display_file_id(file_id)
+    if file_id:
+        visible_id = display_file_id(file_id)
+        if stale := _staleness_warning(context, file_id, visible_id):
             warning = f"""
 Warning: The cached version of '{visible_id}' may be stale.
 
-{status['reason']}
+{stale['reason']}
 
-Tip: Update it with refresh_document('{visible_id}'), or ingest the file again with ingest_context.
+Tip: {stale['recommendation']}
 
 The cached version is used.
 ---

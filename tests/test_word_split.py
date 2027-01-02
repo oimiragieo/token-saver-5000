@@ -35,6 +35,13 @@ def test_the_keyword_search_finds_words_of_every_script(query, texts):
 
 
 def test_frequent_topics_contain_words_of_every_script():
-    memories = [{"memory_id": "m1", "text": "Развёртывание cafés 2026"}] * 2
+    memories = [
+        {
+            "memory_id": "m1",
+            "category": "general",
+            "created_at": "2026-01-01T00:00:00Z",
+            "text": "Развёртывание cafés 2026",
+        }
+    ] * 2
     topics = build_user_profile(memories, "u")["recurring_topics"]
     assert topics == ["развёртывание", "cafés"]
