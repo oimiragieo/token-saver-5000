@@ -73,13 +73,16 @@ class PersistenceManager(AFMHistoryFiles, ChromaDocuments):
             try:
                 self.chroma_client = chromadb.PersistentClient(
                     path=str(self.storage_dir / "chromadb"),
-                    settings=Settings(anonymized_telemetry=False, allow_reset=True),
+                    settings=Settings(anonymized_telemetry=False),
                 )
                 logger.info(f"ChromaDB initialized at {self.storage_dir}/chromadb")
             except Exception as e:
                 logger.warning(f"Could not initialize ChromaDB, using JSON files instead: {e}")
                 self.use_chromadb = False
                 self.chroma_client = None
+            else:
+                # Windows does not delete files that are open, so a folder can be left from before.
+                self._remove_unused_indexes()
 
         self.documents_dir = self.storage_dir / "documents"
         self.documents_dir.mkdir(exist_ok=True)
@@ -686,7 +689,7 @@ class PersistenceManager(AFMHistoryFiles, ChromaDocuments):
         """
         try:
             if self.use_chromadb and self.chroma_client:
-                self.chroma_client.reset()
+                self._clear_chromadb()
 
             for pattern in ["*.pkl", "*.json", "*.npz", "*.chroma"]:
                 for directory in (self.documents_dir, self.afm_dir):

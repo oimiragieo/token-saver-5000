@@ -143,3 +143,56 @@ def test_deleted_text_is_removed_from_the_database_file(tmp_path, caplog):
         assert manager.delete_document("plan")
     assert manager.load_document("plan") is None
     assert "Deleted text can still be in the ChromaDB file" in caplog.text
+
+
+def _index_folders(directory):
+    return {path.name for path in (directory / "chromadb").iterdir() if path.is_dir()}
+
+
+def test_replaced_and_deleted_documents_leave_no_index_folder(tmp_path):
+    """The index of ChromaDB contains embeddings. ChromaDB keeps it if a collection is deleted."""
+    manager = PersistenceManager(tmp_path)
+    for version in range(3):
+        assert manager.save_document("kept", *_document("kept", text=f"version {version}"), {})
+        assert manager.save_document("other", *_document("other"), {})
+    assert len(_index_folders(tmp_path)) == 2
+
+    assert manager.delete_document("other")
+    assert len(_index_folders(tmp_path)) == 1
+    assert manager.load_document("kept")["chunks"]["kept_n0"].text.startswith("version 2")
+
+    assert manager.delete_document("kept")
+    assert _index_folders(tmp_path) == set()
+
+    assert manager.save_document("kept", *_document("kept"), {})
+    assert manager.clear_all()
+    assert _index_folders(tmp_path) == set()
+    assert manager.list_documents() == []
+    assert b"passage" not in (tmp_path / "chromadb" / "chroma.sqlite3").read_bytes()
+    assert manager.save_document("kept", *_document("kept"), {})
+    assert len(manager.load_document("kept")["chunks"]) == 3
+
+
+def test_index_folders_of_earlier_versions_are_removed(tmp_path):
+    left_over = tmp_path / "chromadb" / "0b8f5c1e-7a57-4d8e-9d53-3a1f0f7f6c11"
+    manager = PersistenceManager(tmp_path)
+    assert manager.save_document("first", *_document("first"), {})
+    left_over.mkdir()
+    (left_over / "data_level0.bin").write_bytes(b"embeddings")
+    unrelated = tmp_path / "chromadb" / "backup"
+    unrelated.mkdir()
+    document = PersistenceManager(tmp_path).load_document("first")
+    assert not left_over.exists()
+    assert unrelated.exists()
+    assert document["chunks"]["first_n0"].embedding.tolist() == [0, 1.5]
+
+
+def test_index_folders_are_kept_if_their_names_have_an_unknown_meaning(tmp_path):
+    """Another version of ChromaDB could name the folders differently."""
+    manager = PersistenceManager(tmp_path)
+    assert manager.save_document("first", *_document("first"), {})
+    (folder,) = _index_folders(tmp_path)
+    renamed = "0b8f5c1e-7a57-4d8e-9d53-3a1f0f7f6c11"
+    (tmp_path / "chromadb" / folder).rename(tmp_path / "chromadb" / renamed)
+    manager._remove_unused_indexes()
+    assert _index_folders(tmp_path) == {renamed}

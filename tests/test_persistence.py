@@ -334,11 +334,13 @@ class TestClearAll:
 
             pm = PersistenceManager(storage_dir=str(tmp_path / "storage"))
         mock_client = MagicMock()
+        mock_client.list_collections.return_value = ["doc_a", "rev_b"]
         pm.use_chromadb = True
         pm.chroma_client = mock_client
         result = pm.clear_all()
         assert result is True
-        mock_client.reset.assert_called_once()
+        deleted = [call.kwargs["name"] for call in mock_client.delete_collection.call_args_list]
+        assert deleted == ["doc_a", "rev_b"]
 
     def test_clear_all_error(self, tmp_path):
         pm = self._make_manager(tmp_path)

@@ -62,6 +62,10 @@ version.
 
 ### Fixed
 
+- Deleted documents in ChromaDB leave no embeddings or parts of their text in index files. ChromaDB kept
+  these files when a document was deleted or ingested again, so the data directory also grew with every
+  change. The files of earlier versions are deleted when the server starts.
+- `PersistenceManager.clear_all` no longer fails with ChromaDB after a document was deleted.
 - **ChromaDB storage** (extra `chromadb`): documents stored as JSON stay available after ChromaDB is
   installed and move to it when they are saved again. Documents with lists or dictionaries in their
   metadata, or with more than 5,461 passages, are saved. Headings and other passage data are kept

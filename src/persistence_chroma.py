@@ -3,6 +3,8 @@
 import hashlib
 import json
 import logging
+import re
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -21,6 +23,9 @@ logger = logging.getLogger("persistence")
 # SQLite limits the number of values in a statement, and ChromaDB rejects larger batches. This
 # number is accepted by every version.
 _BATCH_SIZE = 150
+
+# ChromaDB names the folder of an index after the ID of its segment.
+_INDEX_FOLDER_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def _node_metadata(stored: dict[str, Any]) -> dict[str, Any]:
@@ -110,12 +115,7 @@ class ChromaDocuments(ConfinedFiles):
     def _remove_chroma_target(self, name: str, key: str) -> None:
         paths = self._chroma_sidecars(key)
         try:
-            # ChromaDB 1.0 keeps the texts if only the collection is deleted.
-            collection = self._chroma.get_collection(name=name)
-            ids = collection.get(include=[])["ids"]
-            for start in range(0, len(ids), _BATCH_SIZE):
-                collection.delete(ids=ids[start : start + _BATCH_SIZE])
-            self._chroma.delete_collection(name=name)
+            self._delete_collection(name)
         except Exception:
             # A retry can find the manifest after the collection was already removed.
             if not name.startswith("rev_") or any(
@@ -200,6 +200,7 @@ class ChromaDocuments(ConfinedFiles):
                     logger.warning(
                         f"Could not remove inactive ChromaDB revision for {storage_key}: {exc}"
                     )
+                self._remove_unused_indexes()
 
     def _load_document_chromadb(self, file_id: str) -> dict[str, Any] | None:
         """Return a document from ChromaDB, or None if it cannot be loaded."""
@@ -298,6 +299,7 @@ class ChromaDocuments(ConfinedFiles):
             self._remove_chroma_target(name, key)
             self._chroma_manifest(file_id).unlink(missing_ok=True)
             self._erase_deleted_rows()
+            self._remove_unused_indexes()
 
             logger.info(f"Deleted document {storage_key} from ChromaDB")
             return True
@@ -305,6 +307,25 @@ class ChromaDocuments(ConfinedFiles):
         except Exception as e:
             logger.error(f"ChromaDB delete failed for {storage_key}: {e}")
             return False
+
+    def _clear_chromadb(self) -> None:
+        """Delete all collections.
+
+        ``reset`` of the client is not used. It can fail and leave a database without tables after
+        the database file was rewritten.
+        """
+        for item in self._chroma.list_collections():
+            self._delete_collection(item if isinstance(item, str) else item.name)
+        self._erase_deleted_rows()
+        self._remove_unused_indexes()
+
+    def _delete_collection(self, name: str) -> None:
+        # ChromaDB 1.0 keeps the texts if only the collection is deleted.
+        collection = self._chroma.get_collection(name=name)
+        ids = collection.get(include=[])["ids"]
+        for start in range(0, len(ids), _BATCH_SIZE):
+            collection.delete(ids=ids[start : start + _BATCH_SIZE])
+        self._chroma.delete_collection(name=name)
 
     def _erase_deleted_rows(self) -> None:
         """Rewrite the database file, because deleted rows stay readable in its unused pages."""
@@ -317,3 +338,30 @@ class ChromaDocuments(ConfinedFiles):
                 "Deleted text can still be in the ChromaDB file, because it could not be "
                 f"rewritten: {error}"
             )
+
+    def _remove_unused_indexes(self) -> None:
+        """Delete the index folders of deleted collections.
+
+        ChromaDB leaves these folders behind. They contain embeddings and can contain parts of the
+        text. Nothing is deleted if collections exist but none of them has a folder with the
+        expected name, because another version of ChromaDB could use other names.
+        """
+        root = self.storage_dir / "chromadb"
+        try:
+            # The folders are listed first, because ChromaDB stores a segment before its folder.
+            folders = [
+                path
+                for path in root.iterdir()
+                if _INDEX_FOLDER_RE.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
+            ]
+            if not folders:
+                return
+            with closing(sqlite3.connect(root / "chroma.sqlite3", timeout=5)) as connection:
+                segments = {row[0] for row in connection.execute("SELECT id FROM segments")}
+            unused = [path for path in folders if path.name not in segments]
+            if segments and len(unused) == len(folders):
+                return
+            for path in unused:
+                shutil.rmtree(path)
+        except (OSError, sqlite3.Error) as error:
+            logger.warning(f"Unused ChromaDB index files could not be deleted: {error}")

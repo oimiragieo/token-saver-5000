@@ -71,6 +71,7 @@ Over HTTP, only `MCP_HTTP_FILES_DIR` can be read. Without it, no local file can 
 
 - **Scope arguments are not access control.** `workspace_id`, `user_id`, `agent_id` and `session_id` organize documents. The caller chooses them. See [multi-tenant deployment](SAAS_MULTI_TENANT.md).
 - **Data is not encrypted at rest.** Document text, embeddings, versions and dialogue histories are stored in the data directory as plain text. Use file system permissions and disk encryption.
+- **ChromaDB can write fragments of deleted text.** `delete_document` removes the text, the embeddings and the index files of a document. ChromaDB fills unused parts of a new index file with data from the memory of the process, so the index of another document can contain up to a few hundred bytes of a deleted text. Use the default JSON storage if a deletion must be complete.
 - **Redaction recognizes known patterns only.** A password in ordinary prose is not recognized. Ingested documents are stored unchanged and are not redacted.
 - **Error messages can contain file paths.** Messages for a refused path name the attempted path and the allowed directories.
 - **Documents are untrusted input.** Text, source code and images are parsed by the server and by third-party libraries. Run the server with an ordinary account or in the container, not as an administrator.

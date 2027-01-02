@@ -174,6 +174,7 @@ Unit tests for the ACE framework.
 | `def` | `test_reflector_creation` |
 | `def` | `test_reflector_success_insights` |
 | `def` | `test_reflector_failure_insights` |
+| `def` | `test_reflector_names_the_step_that_has_no_confidence` |
 | `def` | `test_curator_creation` |
 | `def` | `test_curator_integrate_new_insight` |
 | `def` | `test_curator_skips_insight_missing_bullet_type` |
@@ -3492,6 +3493,10 @@ Documents in ChromaDB keep the same data as in JSON files, and both storages wor
 | `def` | `test_the_newer_version_is_used_after_chromadb_was_not_installed_for_a_time` |
 | `def` | `test_documents_of_earlier_versions_can_be_loaded` |
 | `def` | `test_deleted_text_is_removed_from_the_database_file` |
+| `def` | `_index_folders` |
+| `def` | `test_replaced_and_deleted_documents_leave_no_index_folder` |
+| `def` | `test_index_folders_of_earlier_versions_are_removed` |
+| `def` | `test_index_folders_are_kept_if_their_names_have_an_unknown_meaning` |
 
 #### `test_persistence_orchestration_service.py`
 
