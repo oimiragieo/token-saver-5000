@@ -214,6 +214,7 @@ class VersionManager:
                     "checksum": v.checksum,
                     "file_path": v.file_path,
                     "content_length": len(v.content),
+                    "size_bytes": len(v.content.encode("utf-8", "surrogatepass")),
                     "compression_stats": v.compression_stats,
                 }
                 for v in self.versions[doc_id]

@@ -95,13 +95,13 @@ def file_sync_manager():
 
 
 @pytest.fixture
-def version_manager():
-    return VersionManager()
+def version_manager(tmp_path):
+    return VersionManager(storage_dir=tmp_path / "data" / "versions")
 
 
 @pytest.fixture
-def persistence_manager():
-    return PersistenceManager()
+def persistence_manager(tmp_path):
+    return PersistenceManager(storage_dir=tmp_path / "data")
 
 
 @pytest.fixture

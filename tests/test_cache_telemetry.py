@@ -11,9 +11,9 @@ def test_summarize_anthropic_cache_hit_with_warning_free_result():
         model="claude-sonnet-4.6",
         api_response={
             "usage": {
-                "input_tokens": 500,
+                "input_tokens": 50,
                 "output_tokens": 100,
-                "cache_creation_input_tokens": 450,
+                "cache_creation_input_tokens": 50,
                 "cache_read_input_tokens": 400,
             }
         },
@@ -111,6 +111,29 @@ def test_summarize_gemini_cli_stats_payload_with_camel_case_totals():
     assert telemetry["cachedContentTokenCount"] == 360
     assert telemetry["cache_hit_detected"] is True
     assert telemetry["cache_hit_ratio"] == 0.5
+
+
+def test_anthropic_input_tokens_do_not_include_cached_tokens():
+    usage = {
+        "input_tokens": 50,
+        "cache_read_input_tokens": 9_000,
+        "cache_creation_input_tokens": 950,
+        "output_tokens": 100,
+    }
+    telemetry = summarize_provider_cache_usage(
+        model="claude-opus-4.6", api_response={"usage": usage}
+    )
+    assert telemetry["total_input_tokens"] == 10_000
+    assert telemetry["cache_hit_ratio"] == 0.9
+
+
+def test_gemini_response_without_a_cached_token_count_is_a_miss():
+    usage = {"promptTokenCount": 1_000, "candidatesTokenCount": 20}
+    telemetry = summarize_provider_cache_usage(
+        model="gemini-3.1-pro", api_response={"usageMetadata": usage}
+    )
+    assert telemetry["cachedContentTokenCount"] == 0
+    assert telemetry["cache_hit_detected"] is False
 
 
 def test_summarize_missing_provider_field_raises_clear_error():

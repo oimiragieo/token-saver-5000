@@ -243,23 +243,38 @@ class SavingsTracker:
 
         return event
 
-    def get_report(self) -> SavingsReport:
-        """Return the totals of the session."""
-        report = SavingsReport(
-            session_id=self._session_id,
-            model=self._model,
-        )
+    def get_report(self, model: str | None = None) -> SavingsReport:
+        """Return the totals of the session.
 
-        if not self._events:
+        The cost of each event uses the prices of the model that it was recorded with. If ``model``
+        is passed, all costs use the prices of this model.
+        """
+        report = SavingsReport(session_id=self._session_id, model=model or self._model)
+        events = self._events
+        if model is not None:
+            events = [
+                self._make_event(
+                    timestamp=event.timestamp,
+                    tool_name=event.tool_name,
+                    original_tokens=event.original_tokens,
+                    compressed_tokens=event.compressed_tokens,
+                    model=model,
+                    file_id=event.file_id,
+                    debit=event.event_type == "expansion_debit",
+                )
+                for event in events
+            ]
+
+        if not events:
             return report
 
-        report.total_operations = len(self._events)
-        report.total_original_tokens = sum(e.original_tokens for e in self._events)
-        report.total_compressed_tokens = sum(e.compressed_tokens for e in self._events)
-        report.total_tokens_saved = sum(e.tokens_saved for e in self._events)
-        report.total_cost_without = round(sum(e.cost_without_compression for e in self._events), 4)
-        report.total_cost_with = round(sum(e.cost_with_compression for e in self._events), 4)
-        report.total_dollars_saved = round(sum(e.dollars_saved for e in self._events), 4)
+        report.total_operations = len(events)
+        report.total_original_tokens = sum(e.original_tokens for e in events)
+        report.total_compressed_tokens = sum(e.compressed_tokens for e in events)
+        report.total_tokens_saved = sum(e.tokens_saved for e in events)
+        report.total_cost_without = round(sum(e.cost_without_compression for e in events), 4)
+        report.total_cost_with = round(sum(e.cost_with_compression for e in events), 4)
+        report.total_dollars_saved = round(sum(e.dollars_saved for e in events), 4)
 
         if report.total_original_tokens > 0:
             report.avg_savings_pct = round(
@@ -270,8 +285,8 @@ class SavingsTracker:
                 report.total_original_tokens / report.total_compressed_tokens, 1
             )
 
-        report.first_event_time = self._events[0].timestamp
-        report.last_event_time = self._events[-1].timestamp
+        report.first_event_time = events[0].timestamp
+        report.last_event_time = events[-1].timestamp
 
         report.monthly_projected_savings = project_month(
             report.total_dollars_saved, report.first_event_time, report.last_event_time
@@ -286,7 +301,7 @@ class SavingsTracker:
             )
 
         by_tool: dict[str, dict[str, Any]] = {}
-        for e in self._events:
+        for e in events:
             if e.tool_name not in by_tool:
                 by_tool[e.tool_name] = {
                     "operations": 0,

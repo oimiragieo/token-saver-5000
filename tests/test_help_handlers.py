@@ -318,3 +318,37 @@ async def test_check_environment_names_the_configured_models():
     text.model = None
     result = json.loads(await handle_check_environment(context, {}))
     assert result["status"] == "unhealthy"
+
+
+def test_every_example_matches_the_schema_of_its_tool():
+    from jsonschema import Draft202012Validator
+
+    from src.handlers.help_handlers import get_tool_help_registry
+    from src.handlers.mcp_core import setup_mcp_tools
+
+    registry = get_tool_help_registry()
+    for tool in setup_mcp_tools():
+        examples = registry[tool.name]["examples"]
+        assert examples, tool.name
+        for example in examples:
+            Draft202012Validator(tool.inputSchema).validate(example["args"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name",
+    [
+        "batch_ingest_documents",
+        "multimodal_ingest",
+        "set_compression_profile",
+        "toon_decode",
+        "toon_encode",
+    ],
+)
+async def test_an_example_without_a_stored_document_succeeds(name, handler_context):
+    from src.handlers.help_handlers import get_tool_help_registry
+    from src.handlers.mcp_core import route_tool_call
+
+    arguments = get_tool_help_registry()[name]["examples"][0]["args"]
+    result = json.loads(await route_tool_call(name, arguments, handler_context))
+    assert "error" not in result

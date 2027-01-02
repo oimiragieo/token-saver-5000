@@ -192,6 +192,8 @@ Returns the skeleton: a summary and the key entities for each anchor node, and a
 | `anchored_keywords` | array of strings | No |  | Nodes that contain these keywords are always shown |
 | `as_of` | string | No |  | Reference time, ISO 8601 or Unix |
 | `include_invalidated` | boolean | No | `false` | Includes invalidated facts |
+| `cache_stable_prefix` | boolean | No | `false` | Also returns a skeleton that does not depend on the query. See [Prompt caching](PROMPT_CACHING.md#use-tool-results-in-a-cached-prefix) |
+| `node_map` | boolean | No | `false` | Also returns an object with a short description for each node identifier |
 
 ### `search_semantic`
 
@@ -317,7 +319,7 @@ Returns a skeleton in which 10% to 30% of the nodes are anchors. The share grows
 
 ### `multilevel_encode`
 
-Returns the top 15% of the nodes, and adds the next 25% and then the remaining nodes when `available_tokens` allows it.
+Returns summaries of the nodes by importance. The top 15% of the nodes are always included. The others are added until `available_tokens` is reached.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -939,14 +941,18 @@ Hides tool outputs behind short handles or restores the exact originals.
 | --- | --- | --- | --- | --- |
 | `enable` | array of strings | No |  | Keys to restore, up to 100 |
 | `disable` | array of strings | No |  | Keys to hide, up to 100 |
+| `offset` | integer | No | `0` | Character to start from, if `enable` has one key |
+
+An original that does not fit into the result is returned in parts. `next_offsets` contains its key and the `offset` of the next part.
 
 ### `get_original_output`
 
-Returns the complete text of a command output that `filter_cli_output` shortened. The server saves an original when at least 80% of the text was removed (`TEE_COMPRESSION_THRESHOLD`). Set `TEE_MODE` to `always` to save every original, or to `never` to save none. Saved originals are files in the data directory. Known credential formats are removed from the files, so a text that is read after a restart can differ from the original.
+Returns the text of a command output that `filter_cli_output` shortened. A long text is returned in parts: call the tool again with the value of `next_offset` until it is null. The server saves an original when at least 80% of the text was removed (`TEE_COMPRESSION_THRESHOLD`). Set `TEE_MODE` to `always` to save every original, or to `never` to save none. Saved originals are files in the data directory. Known credential formats are removed from the files, so a text that is read after a restart can differ from the original.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `entry_id` | string | Yes |  | Entry identifier from `filter_cli_output` or `list_tee_entries` |
+| `offset` | integer | No | `0` | Character to start from |
 
 ### `list_tee_entries`
 
@@ -1193,7 +1199,7 @@ Returns one feed definition.
 
 ### `sync_connector_feed`
 
-Converts the content of a feed to documents and ingests them.
+Converts the content of a feed to documents and ingests them. If some of them fail, the status is `partial` and the results contain the errors.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -1205,7 +1211,7 @@ A bundle packages a skeleton and selected evidence from one document for another
 
 ### `create_handoff_bundle`
 
-Creates a bundle from a document, with an audit record and a hash.
+Creates a bundle from a document. Returns its identifier, an audit record with a hash, and the token counts.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -1226,11 +1232,12 @@ Lists the bundles in a scope.
 
 ### `get_handoff_bundle`
 
-Returns one bundle with its contents.
+Returns the structured data of a bundle: the skeleton, the search results, the facts and the audit record.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `bundle_id` | string | Yes |  | Identifier of the bundle |
+| `format` | string | No | `json` | `json`, or `toon` for a shorter text format |
 
 ### `replay_handoff_bundle`
 

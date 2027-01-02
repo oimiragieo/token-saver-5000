@@ -152,7 +152,7 @@ async def handle_afm_build_context(context: HandlerContext, args: dict[str, Any]
             ``system_preamble``
 
     Returns:
-        Text with the packing statistics and the first 150 characters of each message
+        Text with the packing statistics and the selected messages
 
     Raises:
         ValueError: If ``budget_tokens`` is not positive or the rate limit is exceeded
@@ -181,12 +181,9 @@ async def handle_afm_build_context(context: HandlerContext, args: dict[str, Any]
         system_preamble=system_preamble,
     )
 
-    context_display = []
-    for i, (role, content) in enumerate(ctx):
-        preview = content[:150] + "..." if len(content) > 150 else content
-        context_display.append(f"  [{i + 1}] {role}: {preview}")
-
-    context_display_text = "\n".join(context_display)
+    context_display_text = "\n".join(
+        f"  [{i}] {role}: {content}" for i, (role, content) in enumerate(ctx, start=1)
+    )
 
     result = f"""
 AFM Context Built Successfully

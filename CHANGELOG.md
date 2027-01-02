@@ -8,6 +8,13 @@ version.
 
 ### Changed
 
+- **Results without repeated content.** `read_skeleton` returned the skeleton twice and a summary of
+  each node in addition, so that a result could be as long as the document. It now returns
+  `cache_stable_prefix` and `node_map` only if the arguments of the same name are true, and
+  `query_skeleton` has no `node_map`. The savings report uses the size of the complete result.
+- **Handoff bundles** contain the skeleton once. `create_handoff_bundle` returns the identifiers and
+  the token estimate, `get_handoff_bundle` returns the content in one `format` (`json` or `toon`), and
+  `replay_handoff_bundle` returns only the text to replay and the audit data.
 - **Proxy options** `--blocklist` and `--allowlist` replace `--blacklist` and `--whitelist`. The old
   names still work. A refused call now has the reason `blocked` or `not_allowed`. Adapt code that
   compares the previous values `blacklisted` and `not_whitelisted`.
@@ -62,6 +69,33 @@ version.
   - `compression_pct` is the percentage of removed characters. It was calculated from lines, so the
     original of JSON in one line was not saved.
   - Very long lines are processed in well under a second.
+- **Facts of a document** are replaced by every kind of update. After `diff_reingest`,
+  `refresh_document`, a directory or batch ingestion and a feed synchronization, `get_context_block`
+  still contained the facts of the previous version, or none.
+- `ingest_directory` ingests files whose names contain spaces, brackets, letters with accents and
+  other special characters. The result contains the `path` of each file and the `file_id` for it.
+- `sync_connector_feed` continues after a document that cannot be ingested and reports its error.
+  `create_connector_feed` rejects names that cannot be used for documents.
+- `check_file_sync` reports a file that changed while it was ingested, and no longer reports a file
+  with Windows line endings as changed.
+- `afm_build_context` returns the selected messages in full. It showed only their first 150 characters.
+  Short messages are no longer replaced by a summary that is longer than the message.
+- `evict_stale` includes documents without a recorded access, for example after a restart.
+- `get_original_output` and `manage_context` return a long original in parts, with the new argument
+  `offset`. Before, only the first 2,000 characters of such an original could be read.
+- `capture_cache_telemetry` and `diagnose_cache_miss` add cached tokens to the input tokens of Claude
+  models, because the API reports them separately. The hit ratio could exceed 100%. A Gemini response
+  without cached tokens is a cache miss and no longer an error.
+- `get_savings_report` calculates all amounts with the prices of the model in `model`.
+- `search_timeline` lists each read and search once, with all times in the same format.
+- `search_semantic` no longer fails if a document is replaced during the search.
+- `multilevel_encode` adds sections until `available_tokens` is reached. It compared the budget with
+  fixed limits, so that a result could use less than a tenth of it.
+- `get_multi_level_skeleton` and `generate_rewrite_prompt` keep the order of the text after a restart.
+  `generate_rewrite_prompt` reports an unknown document instead of returning an empty prompt.
+- `ingest_context` returns the number of the stored version, which was always 1. `get_version_history`
+  returns the size of each version, and token counts also for updates with `diff_reingest`.
+- The examples of `tool_help` can be used as they are. Eleven of them failed.
 - `search_semantic` returns the best results of the caller's scope with every compressor, and messages
   about documents or hidden outputs refer only to that scope.
 - Proportional truncation stays within `hard_limit`.

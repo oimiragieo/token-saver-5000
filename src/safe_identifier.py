@@ -7,6 +7,7 @@ identifiers can therefore contain only a small set of characters.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path, PureWindowsPath
 
@@ -90,6 +91,10 @@ def validate_safe_storage_id(
     if not allow_reserved_prefix and (error := reserved_prefix_error(value, field_name)):
         return error
 
+    # Stored documents with a scope have names that start with "sc_".
+    if allow_subdirs and any(part.lower().startswith("sc_") for part in value.split("/")):
+        return f"{field_name} must not use reserved 'sc_' storage prefix"
+
     charset_re = _SAFE_ID_WITH_SUBDIRS_RE if allow_subdirs else _SAFE_ID_NO_SUBDIRS_RE
     if not charset_re.fullmatch(value):
         allowed = (
@@ -100,3 +105,19 @@ def validate_safe_storage_id(
         return f"{field_name} must contain only {allowed}"
 
     return None
+
+
+def file_id_for_path(path: str) -> str:
+    """Return the document ID for a relative file path.
+
+    The path itself is the ID if it is valid. Otherwise invalid characters are replaced, and a hash
+    of the path keeps IDs of different files apart: ``My plan.md`` becomes ``My_plan-1f0c6a52.md``.
+    """
+    if validate_safe_storage_id(path, allow_subdirs=True, allow_empty=False) is None:
+        return path
+    folder, _, name = path.rpartition("/")
+    stem, dot, extension = name.rpartition(".")
+    digest = hashlib.sha256(path.encode("utf-8", "surrogateescape")).hexdigest()[:8]
+    safe = f"{folder}/{stem or extension}-{digest}{dot if stem else ''}{extension if stem else ''}"
+    safe = re.sub(r"[^a-zA-Z0-9_\-./]", "_", safe).replace("..", "_.").lstrip("/")
+    return re.sub(r"(?i)(^|/)(?=sc_)", r"\1file_", safe)

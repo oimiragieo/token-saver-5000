@@ -214,7 +214,7 @@ def test_diagnose_cache_miss_detects_partial_cache_reuse_underperformance():
         model="claude-sonnet-4.6",
         api_response={
             "usage": {
-                "input_tokens": 500,
+                "input_tokens": 420,
                 "output_tokens": 100,
                 "cache_read_input_tokens": 80,
             }

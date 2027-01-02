@@ -288,7 +288,8 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
     Tool(
         name="get_original_output",
         description=(
-            "Return the complete text of a command output that filter_cli_output shortened. "
+            "Return the text of a command output that filter_cli_output shortened. A long text "
+            "is returned in parts: call the tool again with next_offset until it is null. "
             "The server saves the original when filtering removes at least 80% of the text. "
             "Use this when the shortened output lacks a detail that you need."
         ),
@@ -298,6 +299,12 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                 "entry_id": {
                     "type": "string",
                     "description": "The entry_id returned by filter_cli_output or list_tee_entries",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Character to start from. Pass next_offset of the previous "
+                    "result to read the next part (default: 0)",
                 },
                 **SCOPE_PROPERTIES,
             },
@@ -361,6 +368,12 @@ TOKEN_OPTIMIZATION_TOOLS: list = [
                     "maxItems": 100,
                     "items": {"type": "string", "minLength": 1, "maxLength": 256},
                     "description": "Keys of the outputs to hide",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Character to start from, if enable has one key. Pass the "
+                    "value from next_offsets to read the next part (default: 0)",
                 },
                 "workspace_id": {
                     "type": "string",

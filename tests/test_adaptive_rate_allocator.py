@@ -108,6 +108,17 @@ def test_each_node_is_labelled_with_its_own_level():
     assert [skeleton.count(label) for label in ("[MAIN]", "[AUX]", "[DETAIL]")] == [3, 5, 12]
 
 
+@pytest.mark.parametrize("budget", [150, 400, 800])
+def test_the_result_uses_the_budget_and_stays_within_it(budget):
+    from src.token_estimation import TokenEstimator
+
+    skeleton = _encoder(60).generate_adaptive_skeleton("doc", budget)
+    size = TokenEstimator().count_tokens(skeleton)
+
+    assert size <= max(budget, 300)  # The nine main nodes are always included.
+    assert size > min(budget, 800) * 0.8
+
+
 def test_a_short_document_shows_its_most_important_node():
     skeleton = _encoder(3).generate_adaptive_skeleton("doc", 100)
 

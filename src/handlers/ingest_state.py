@@ -14,8 +14,10 @@ from collections.abc import Sequence
 import networkx as nx
 
 from ..batch_manager import BatchCompressionManager, BatchDocument, BatchResult
+from ..identity_scope import display_file_id
 from ..types import HandlerContext
 from .compression_handlers_common import _resolve_awaitable, chunks_for_file
+from .ingest_tracking import record_ingest_history
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -124,14 +126,21 @@ async def record_source(
     *,
     file_path: str | None = None,
     metadata: dict[str, Any] | None = None,
-) -> None:
+    source_type: str = "file",
+    source_id: str | None = None,
+) -> int | None:
     """Record the source of a document and add the text to its version history.
 
     refresh_document reads ``file_path`` again, so the path must be validated before the call.
+
+    Returns:
+        The number of the new version, or None if it was not saved
     """
-    context["sync_manager"].register_file(scoped_file_id, file_path, text)
+    context["sync_manager"].register_file(
+        scoped_file_id, file_path, text, source_type=source_type, source_id=source_id
+    )
     try:
-        await context["version_manager"].add_version_async(
+        version = await context["version_manager"].add_version_async(
             doc_id=scoped_file_id,
             content=text,
             checksum=hashlib.md5(text.encode(), usedforsecurity=False).hexdigest(),
@@ -144,8 +153,10 @@ async def record_source(
             },
         )
         logger.info(f"Registered version history for {scoped_file_id}")
+        return version.version_id
     except Exception as e:
         logger.warning(f"Failed to save version history for {scoped_file_id}: {e}")
+        return None
 
 
 async def save_sync_metadata(context: HandlerContext) -> bool:
@@ -219,6 +230,13 @@ async def ingest_batch(
                 result.result,
                 file_path=file_paths[i] if file_paths else None,
                 metadata=document.metadata,
+            )
+            await record_ingest_history(
+                context,
+                document.file_id,
+                document.text,
+                result.result,
+                {"file_id": display_file_id(document.file_id)},
             )
             context["retrieval_history"][document.file_id] = []
     finally:

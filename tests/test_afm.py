@@ -472,3 +472,14 @@ def test_hashing_embedder_gives_the_same_vectors_in_every_process():
         for seed in ("1", "2")
     }
     assert len(outputs) == 1
+
+
+def test_a_short_message_is_never_replaced_by_a_longer_summary():
+    manager = FocusManager()
+    texts = ["OK.", "Use port 8080.", "Thanks!", "The sky is blue.", "Deploy on Friday."]
+    for text in texts:
+        manager.add_message("user", text)
+
+    messages, stats = manager.build_context("When do we deploy?", budget_tokens=60)
+    assert [content for _, content in messages] == texts
+    assert stats.full_count == len(texts)

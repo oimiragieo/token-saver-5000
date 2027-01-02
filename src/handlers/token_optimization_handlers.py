@@ -24,6 +24,7 @@ from ..identity_scope import SCOPE_FIELDS
 from ..meta_tokens import MetaTokenCompressor
 from ..quality_predictor import QualityPredictor
 from ..savings_tracker import SavingsTracker
+from .result_pages import MAX_PAGE_CHARS, read_page
 
 logger = logging.getLogger(__name__)
 
@@ -366,8 +367,13 @@ async def handle_filter_cli_output(context: dict[str, Any], args: dict[str, Any]
         except Exception as exc:
             logger.warning(f"ContextVisibilityManager.register failed for filter_cli_output: {exc}")
 
-    payload = {
-        "status": "success",
+    # The IDs come first, because only the start of a very long result is returned.
+    payload: dict[str, Any] = {"status": "success"}
+    if tool_key is not None:
+        payload["tool_key"] = tool_key
+    if entry_id is not None:
+        payload["entry_id"] = entry_id
+    payload |= {
         "filtered_text": result.filtered_text,
         "command_detected": result.command_detected,
         "strategy_applied": result.strategy_applied,
@@ -375,10 +381,6 @@ async def handle_filter_cli_output(context: dict[str, Any], args: dict[str, Any]
         "filtered_lines": result.filtered_lines,
         "compression_pct": round(result.compression_pct, 1),
     }
-    if tool_key is not None:
-        payload["tool_key"] = tool_key
-    if entry_id is not None:
-        payload["entry_id"] = entry_id
     return json.dumps(payload)
 
 
@@ -398,8 +400,7 @@ async def handle_get_savings_report(context: dict[str, Any], args: dict[str, Any
     model = args.get("model")
     with account_scope(context):
         config = _session_config_store.get_config(session_id)
-        tracker = _get_tracker(session_id, model or config.model_id)
-        report = tracker.get_report()
+        report = _get_tracker(session_id, config.model_id).get_report(model=model)
 
     return json.dumps(
         {
@@ -541,10 +542,11 @@ def _get_tee_store() -> Any:
 
 
 async def handle_get_original_output(context: dict[str, Any], args: dict[str, Any]) -> str:
-    """Return a saved original by its ID."""
+    """Return a saved original by its ID, in parts if it is long."""
     entry_id = args.get("entry_id", "")
     if not entry_id:
         return json.dumps({"status": "error", "error": "entry_id is required"})
+    offset = _number(args, "offset", 0, 0, 1e12)
 
     workspace_id = args.get("workspace_id") or "default"
     session_id = args.get("session_id") or "default"
@@ -562,10 +564,9 @@ async def handle_get_original_output(context: dict[str, Any], args: dict[str, An
                 }
             )
 
+        text, next_offset = read_page(entry.original_text, int(offset))
         try:
-            _expanded_tokens = (
-                _token_estimator.count_tokens(entry.original_text) if entry.original_text else 0
-            )
+            _expanded_tokens = _token_estimator.count_tokens(text) if text else 0
             if _expanded_tokens > 0:
                 _get_tracker(session_id).record_expansion_debit(
                     tool_name="get_original_output",
@@ -579,7 +580,9 @@ async def handle_get_original_output(context: dict[str, Any], args: dict[str, An
         {
             "status": "success",
             "entry_id": entry.entry_id,
-            "original_text": entry.original_text,
+            "original_text": text,
+            "total_chars": len(entry.original_text),
+            "next_offset": next_offset,
             "source": entry.source,
             "command_hint": entry.command_hint,
             "compression_pct": round(entry.compression_pct, 1),
@@ -858,7 +861,7 @@ def _validate_scope_id(value: Any, field_name: str) -> str:
     return value
 
 
-_ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", *SCOPE_FIELDS})
+_ALLOWED_MANAGE_CONTEXT_KEYS = frozenset({"enable", "disable", "offset", *SCOPE_FIELDS})
 
 
 async def handle_manage_context(context: dict[str, Any], args: dict[str, Any]) -> str:
@@ -876,6 +879,9 @@ async def handle_manage_context(context: dict[str, Any], args: dict[str, Any]) -
         overlap = sorted(set(enable) & set(disable))
         if overlap:
             raise ValueError(f"Keys cannot appear in both enable and disable: {overlap}")
+        offset = int(_number(args, "offset", 0, 0, 1e12))
+        if offset and len(set(enable)) != 1:
+            raise ValueError("offset requires exactly one key in enable")
         workspace_id = _validate_scope_id(args.get("workspace_id"), "workspace_id")
         session_id = _validate_scope_id(args.get("session_id"), "session_id")
         for field in ("user_id", "agent_id"):
@@ -896,4 +902,12 @@ async def handle_manage_context(context: dict[str, Any], args: dict[str, Any]) -
     except (PermissionError, KeyError, ValueError) as exc:
         return json.dumps({"status": "error", "error": str(exc.args[0]) if exc.args else str(exc)})
 
-    return json.dumps({"status": "success", **result})
+    remaining = MAX_PAGE_CHARS
+    next_offsets = {}
+    for key, original in result["restored"].items():
+        text, next_offset = read_page(original, offset, remaining)
+        remaining -= min(remaining, len(json.dumps(text)))
+        result["restored"][key] = text
+        if next_offset is not None:
+            next_offsets[key] = next_offset
+    return json.dumps({"status": "success", **result, "next_offsets": next_offsets})

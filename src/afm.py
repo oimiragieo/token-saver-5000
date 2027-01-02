@@ -706,26 +706,33 @@ class FocusManager:
         message: Message,
         fidelity: FidelityLevel,
         budget_left: int,
-    ) -> tuple[tuple[str, str] | None, int]:
+    ) -> tuple[tuple[str, str] | None, int, FidelityLevel]:
         """Render a message at the given level of detail.
 
+        A summary or placeholder that is not shorter than the message is replaced by the message.
+
         Returns:
-            ((role, content), number of tokens), or (None, 0) if the message exceeds the budget
+            ((role, content), number of tokens, level), or (None, 0, level) if the message exceeds
+            the budget
         """
         content = self._hidden_handle(message)
         if content is None:
-            if fidelity == FidelityLevel.FULL:
-                content = message.content
-            elif fidelity == FidelityLevel.COMPRESSED:
-                content = self._create_compressed(message)
-            else:
-                content = self._create_placeholder(message)
+            content = message.content
+            if fidelity != FidelityLevel.FULL:
+                shorter = (
+                    self._create_compressed(message)
+                    if fidelity == FidelityLevel.COMPRESSED
+                    else self._create_placeholder(message)
+                )
+                if self.token_counter.count(shorter) < self.token_counter.count(content):
+                    content = shorter
+                else:
+                    fidelity = FidelityLevel.FULL
 
         tokens = self.token_counter.count(content)
         if tokens <= budget_left:
-            return (message.role, content), tokens
-        else:
-            return None, 0
+            return (message.role, content), tokens, fidelity
+        return None, 0, fidelity
 
     def _build_packing_stats(
         self,
@@ -787,13 +794,13 @@ class FocusManager:
         placed: list[tuple[int, tuple[str, str]]] = []
         for message, _ in sorted(messages_with_scores, key=priority):
             for fidelity in fallbacks[fallbacks.index(message.intended_fidelity) :]:
-                packed_msg, tokens = self._try_pack_message_at_fidelity(
+                packed_msg, tokens, used = self._try_pack_message_at_fidelity(
                     message, fidelity, budget_left
                 )
                 if packed_msg:
                     placed.append((message.turn_index, packed_msg))
                     budget_left -= tokens
-                    counts[fidelity] += 1
+                    counts[used] += 1
                     break
             else:
                 dropped_count += 1

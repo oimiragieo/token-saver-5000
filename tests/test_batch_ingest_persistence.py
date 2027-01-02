@@ -96,7 +96,9 @@ async def test_real_adapter_tracks_ingest_filters_invalid_facts_and_forgets_on_d
     assert adapter._access_tracker.get_access_info("notes") is not None
     assert len(adapter._compression_replay.get_history("notes")) == 1
     graph.invalidate_fact("notes_n0", reason="outdated")
-    skeleton = json.loads(await handle_read_skeleton(context, {"file_id": "notes"}))
+    skeleton = json.loads(
+        await handle_read_skeleton(context, {"file_id": "notes", "node_map": True})
+    )
     assert "notes_n0" not in skeleton["node_map"]
     args = {"file_id": "notes", "query": "cooling"}
     assert json.loads(await handle_search_semantic(context, args))["results"] == []
@@ -402,7 +404,11 @@ async def test_incremental_update_keeps_the_link_to_the_source_file(tmp_path):
         file_metadata={},
         diff_reingest_async=AsyncMock(
             return_value=SimpleNamespace(
-                chunks_unchanged=0, chunks_updated=1, chunks_added=0, chunks_removed=0
+                chunks_unchanged=0,
+                chunks_updated=1,
+                chunks_added=0,
+                chunks_removed=0,
+                skeleton=SimpleNamespace(total_tokens=4, skeleton_tokens=4, compression_ratio=1.0),
             )
         ),
     )

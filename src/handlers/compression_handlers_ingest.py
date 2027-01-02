@@ -201,7 +201,6 @@ def _query_skeleton(
             "skeleton_tokens": skeleton.skeleton_tokens,
             "compression_ratio": skeleton.compression_ratio,
             "skeleton_text": skeleton.skeleton_text,
-            "node_map": skeleton.node_map,
             "selection_mode_resolved": payload.get(
                 "selection_mode_resolved", payload["final_stage"]
             ),
@@ -285,7 +284,7 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
         ) from e
 
     doc_persisted = await save_document(context, scoped_file_id)
-    await record_source(
+    version = await record_source(
         context, scoped_file_id, text, skeleton, file_path=file_path, metadata=metadata
     )
     sync_persisted = await save_sync_metadata(context)
@@ -307,7 +306,7 @@ async def handle_ingest(context: HandlerContext, args: dict[str, Any]) -> str:
     if file_path:
         response["file_sync_enabled"] = True
         response["file_path"] = file_path
-        response["version"] = 1
+        response["version"] = version
     if source_url is not None:
         response["source_url"] = source_url
     if args.get("query") and skeleton.total_nodes >= 3:

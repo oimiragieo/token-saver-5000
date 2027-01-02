@@ -86,8 +86,14 @@ class FileSyncManager:
 
         if file_path and os.path.exists(file_path):
             stat = os.stat(file_path)
-            mtime = stat.st_mtime
             size_bytes = stat.st_size
+            # The file can have changed since the caller read it. Without a modification time, the
+            # next check compares the content.
+            try:
+                if self._file_checksum(file_path) == checksum:
+                    mtime = stat.st_mtime
+            except OSError as error:
+                logger.warning(f"The source file of {doc_id} could not be read: {error}")
 
         metadata = FileMetadata(
             file_path=file_path,
@@ -166,9 +172,7 @@ class FileSyncManager:
 
         if current_mtime != cached_mtime:
             try:
-                with open(file_path, encoding="utf-8") as f:
-                    current_content = f.read()
-                current_checksum = self._calculate_checksum(current_content)
+                current_checksum = self._file_checksum(file_path)
 
                 if current_checksum != cached_checksum:
                     return {
@@ -313,8 +317,14 @@ class FileSyncManager:
         }
 
     def _calculate_checksum(self, content: str) -> str:
-        """Return the MD5 checksum of a text."""
+        """Return the MD5 checksum of a text. The type of line endings has no effect."""
+        content = content.replace("\r\n", "\n").replace("\r", "\n")
         return hashlib.md5(content.encode("utf-8"), usedforsecurity=False).hexdigest()
+
+    def _file_checksum(self, file_path: str) -> str:
+        """Return the checksum of a file, read in the same way as by ``ingest_directory``."""
+        with open(file_path, encoding="utf-8", errors="replace") as f:
+            return self._calculate_checksum(f.read())
 
     def compute_checksum(self, content: str) -> str:
         """Return the MD5 checksum of a text."""

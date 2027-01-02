@@ -43,7 +43,9 @@ async def test_temporal_handlers_round_trip(handler_context, sample_text_short):
     context_block = json.loads(
         await handle_get_context_block(handler_context, {"file_id": "temporal_doc"})
     )
-    skeleton = json.loads(await handle_read_skeleton(handler_context, {"file_id": "temporal_doc"}))
+    skeleton = json.loads(
+        await handle_read_skeleton(handler_context, {"file_id": "temporal_doc", "node_map": True})
+    )
     search = json.loads(
         await handle_search_semantic(
             handler_context,
@@ -82,7 +84,7 @@ async def test_temporal_handlers_include_invalidated_when_requested(
     skeleton = json.loads(
         await handle_read_skeleton(
             handler_context,
-            {"file_id": "temporal_doc_2", "include_invalidated": True},
+            {"file_id": "temporal_doc_2", "include_invalidated": True, "node_map": True},
         )
     )
 

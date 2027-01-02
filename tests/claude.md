@@ -265,6 +265,7 @@ Tests for the adaptive skeleton ratio and for cost savings by model price.
 | `def` | `test_context_window_adapter_and_multilevel_encoder` |
 | `def` | `_encoder` |
 | `def` | `test_each_node_is_labelled_with_its_own_level` |
+| `def` | `test_the_result_uses_the_budget_and_stays_within_it` |
 | `def` | `test_a_short_document_shows_its_most_important_node` |
 | `def` | `_make_semantic_node` |
 | `class` | `TestAdaptiveRateAllocator` |
@@ -285,6 +286,7 @@ Tests for adaptive focus memory (AFM).
 | `class` | `TestScoring` |
 | `def` | `test_half_life_changes_the_score_of_old_messages` |
 | `def` | `test_hashing_embedder_gives_the_same_vectors_in_every_process` |
+| `def` | `test_a_short_message_is_never_replaced_by_a_longer_summary` |
 
 #### `test_afm_components.py`
 
@@ -782,6 +784,8 @@ CacheRouter: selection of tools in four stages, state and a stable prefix.
 | `def` | `test_summarize_gemini_cache_miss_emits_warning_when_hit_expected` |
 | `def` | `test_summarize_gemini_usage_metadata_snake_case_payload` |
 | `def` | `test_summarize_gemini_cli_stats_payload_with_camel_case_totals` |
+| `def` | `test_anthropic_input_tokens_do_not_include_cached_tokens` |
+| `def` | `test_gemini_response_without_a_cached_token_count_is_a_miss` |
 | `def` | `test_summarize_missing_provider_field_raises_clear_error` |
 | `def` | `test_normalize_cache_telemetry_flattens_validation_and_session_state` |
 | `async def` | `test_capture_cache_telemetry_handler_normalizes_result` |
@@ -934,6 +938,8 @@ The output filters keep every problem that a command reports.
 | `def` | `test_terminal_codes_are_removed` |
 | `def` | `test_problem_lines` |
 | `def` | `test_long_lines_are_processed_quickly` |
+| `def` | `test_passed_tests_without_a_summary_are_counted` |
+| `def` | `test_a_failure_with_details_is_listed_once` |
 
 #### `test_cli_output_optimizer.py`
 
@@ -2386,6 +2392,8 @@ Markdown documents with headings are split into one chunk per section.
 | `async def` | `test_high_value_tools_have_help_entries` |
 | `async def` | `test_tool_list_response_mentions_real_workflow_tools` |
 | `async def` | `test_check_environment_names_the_configured_models` |
+| `def` | `test_every_example_matches_the_schema_of_its_tool` |
+| `async def` | `test_an_example_without_a_stored_document_succeeds` |
 
 #### `test_history_compaction.py`
 
@@ -2485,6 +2493,31 @@ The ingest_context response contains the estimate of the compression advisor.
 | `async def` | `test_ingest_surfaces_reasoning_confidence_and_estimated_compressed` |
 | `async def` | `test_ingest_small_doc_returns_note` |
 | `def` | `test_hidden_boilerplate_hoisted_to_header_once` |
+
+#### `test_ingestion_paths.py`
+
+Every way to ingest a document keeps its facts, its file name and its link to the source.
+
+| Kind | Name |
+|------|------|
+| `async def` | `call` |
+| `def` | `context` |
+| `def` | `active_text` |
+| `async def` | `test_directory_and_batch_ingestion_record_facts` |
+| `async def` | `test_an_update_replaces_the_facts` |
+| `async def` | `test_files_with_unusual_names_are_ingested` |
+| `def` | `test_the_id_of_a_path_is_valid_and_unique` |
+| `async def` | `test_an_invalid_feed_name_is_rejected` |
+| `async def` | `test_a_change_during_the_ingestion_is_reported` |
+| `async def` | `test_windows_line_endings_are_not_a_change` |
+| `async def` | `test_a_document_without_an_access_can_be_stale` |
+| `async def` | `test_a_search_survives_the_replacement_of_a_document` |
+| `async def` | `test_the_timeline_lists_an_access_once` |
+| `async def` | `test_a_result_does_not_repeat_the_skeleton` |
+| `async def` | `test_levels_and_rewrite_prompts_follow_the_order_of_the_text` |
+| `async def` | `test_a_rewrite_prompt_needs_an_existing_document` |
+| `async def` | `test_versions_are_numbered_and_measured` |
+| `async def` | `test_a_feed_continues_after_a_document_that_fails` |
 
 #### `test_installer_files.py`
 
@@ -4006,6 +4039,18 @@ Size limits and metadata of tool responses.
 | `def` | `test_response_with_list_value` |
 | `def` | `test_proportional_truncation_keeps_the_start_and_the_end_within_the_limit` |
 
+#### `test_result_pages.py`
+
+A long original is returned completely, in parts that fit into a tool result.
+
+| Kind | Name |
+|------|------|
+| `def` | `pages` |
+| `def` | `test_the_pages_contain_the_complete_text` |
+| `def` | `test_a_page_ends_after_a_line` |
+| `async def` | `test_a_long_original_can_be_read_completely` |
+| `async def` | `test_an_offset_needs_one_key` |
+
 #### `test_retrieval_fixture_corpus.py`
 
 Queries and documents for the comparison of rankers, and the harness that runs them.
@@ -4135,6 +4180,7 @@ Savings of each operation, totals, projections, model prices and the session jou
 | `class` | `TestModelPricing` |
 | `class` | `TestJournalPersistence` |
 | `class` | `TestJSONSerialisable` |
+| `def` | `test_a_report_for_another_model_uses_its_prices` |
 
 #### `test_scar_alignment_scores.py`
 

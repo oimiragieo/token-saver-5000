@@ -299,15 +299,15 @@ class SemanticCompressorIngestMixin(CompressorState):
                 "Use await diff_reingest_async() instead."
             )
         with self._sync_lock:
-            _, counts = asyncio.run(
+            skeleton, counts = asyncio.run(
                 self._ingest_file_impl(new_text, file_id, use_async_lock=False, incremental=True)
             )
-        return DiffReingestionResult(file_id=file_id, **counts)
+        return DiffReingestionResult(file_id=file_id, skeleton=skeleton, **counts)
 
     async def diff_reingest_async(self, file_id: str, new_text: str) -> "DiffReingestionResult":
         """Do the same as ``diff_reingest`` from asynchronous code, under the document lock."""
-        _, counts = await self._ingest_file_impl(new_text, file_id, incremental=True)
-        return DiffReingestionResult(file_id=file_id, **counts)
+        skeleton, counts = await self._ingest_file_impl(new_text, file_id, incremental=True)
+        return DiffReingestionResult(file_id=file_id, skeleton=skeleton, **counts)
 
     def _chunk_for_ingest(
         self, text: str, *, strategy: str = "auto", max_chunk_size: int = DEFAULT_CHUNK_SIZE

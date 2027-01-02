@@ -286,3 +286,17 @@ class TestJSONSerialisable:
 
         serialised = json.dumps(payload)
         assert isinstance(serialised, str)
+
+
+def test_a_report_for_another_model_uses_its_prices():
+    tracker = _make_tracker()
+    tracker.record("ingest_context", 1_000_000, 0, model="claude-sonnet-4-6")
+    tracker.record_expansion_debit("modulate_region", 100_000)
+
+    report = tracker.get_report(model="claude-opus-4-8")
+    assert report.model == "claude-opus-4-8"
+    assert report.total_dollars_saved == pytest.approx(4.5)
+    assert report.total_tokens_saved == tracker.get_report().total_tokens_saved
+    # The report does not change the session.
+    assert tracker.get_report().total_dollars_saved == pytest.approx(2.7)
+    assert tracker.model == tracker.get_report().model

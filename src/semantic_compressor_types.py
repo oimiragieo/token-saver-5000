@@ -266,6 +266,7 @@ class DiffReingestionResult:
     chunks_updated: int
     chunks_added: int
     chunks_removed: int
+    skeleton: SkeletonResponse  # Skeleton of the new version
 
 
 def compute_adaptive_ratio(total_tokens: int) -> float:

@@ -7,7 +7,7 @@ from typing import Any
 
 from ..context_blocks import build_context_block
 from ..identity_scope import compose_scoped_file_id, display_file_id, scope_matches
-from ..temporal_graph import TemporalGraph, coerce_timestamp
+from ..temporal_graph import TemporalGraph, coerce_timestamp, format_timestamp
 
 
 def _scope_kwargs(args: dict[str, Any]) -> dict[str, Any]:
@@ -114,17 +114,26 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
         limit=None if every_document else limit,
     )
     tracker = getattr(context["compressor"], "_access_tracker", None)
+    # The graph contains most accesses, too.
+    recorded = list(events)
     if tracker is not None and args.get("fact_id") is None:
         for event in tracker.get_access_timeline(
             doc_id=doc_id, since=since, until=until, limit=source_limit
         ):
             if event_types and event["event_type"] not in event_types:
                 continue
+            if any(
+                known["event_type"] == event["event_type"]
+                and known["doc_id"] == event["doc_id"]
+                and abs(known["timestamp_unix"] - event["timestamp"]) < 1
+                for known in recorded
+            ):
+                continue
             events.append(
                 {
                     "event_id": None,
                     "event_type": event["event_type"],
-                    "timestamp": event["timestamp"],
+                    "timestamp": format_timestamp(event["timestamp"]),
                     "timestamp_unix": event["timestamp"],
                     "doc_id": event["doc_id"],
                     "fact_id": None,
@@ -143,7 +152,7 @@ async def handle_search_timeline(context: dict[str, Any], args: dict[str, Any]) 
                 {
                     "event_id": None,
                     "event_type": entry["event_type"],
-                    "timestamp": entry["timestamp"],
+                    "timestamp": format_timestamp(entry["timestamp"]),
                     "timestamp_unix": entry["timestamp"],
                     "doc_id": entry["doc_id"],
                     "fact_id": None,

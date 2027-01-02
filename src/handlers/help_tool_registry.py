@@ -51,6 +51,22 @@ _AUTO_CATEGORY_BY_TOOL = {
     "visualize_graph_html": "Visualization",
 }
 
+# Arguments of the example for tools whose arguments cannot be derived from the schema.
+_AUTO_EXAMPLE_ARGS: dict[str, dict[str, Any]] = {
+    "batch_ingest_documents": {
+        "documents": [{"file_id": "notes", "text": "The service restarts after a failure."}]
+    },
+    "discover_savings": {"directory": "/path/to/project"},
+    "explain_compression_decision": {"file_id": "doc_1", "node_id": "doc_1_n0"},
+    "export_graph_graphml": {"file_id": "doc_1", "output_path": "graph.graphml"},
+    "multimodal_ingest": {"doc_id": "doc_1", "text_content": "The service restarts."},
+    "set_compression_profile": {"profile_name": "balanced"},
+    "toon_decode": {"toon_input": "results[2]{id,name}:\n  1,first\n  2,second"},
+    "toon_encode": {"data": [{"id": 1, "name": "first"}, {"id": 2, "name": "second"}]},
+    "visualize_graph_html": {"file_id": "doc_1", "output_path": "graph.html"},
+}
+
+
 _AUTO_RELATED_TOOLS = {
     "tool_help": ["ingest_context", "read_skeleton", "search_semantic"],
     "list_documents": ["get_stats", "delete_document", "read_skeleton"],

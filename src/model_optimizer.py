@@ -83,7 +83,8 @@ def summarize_provider_cache_usage(
 ) -> dict[str, Any]:
     """Return the cache hits and the estimated savings from the response of a provider.
 
-    The token counts are found at any depth of ``api_response``.
+    The token counts are found at any depth of ``api_response``. ``total_input_tokens`` includes the
+    tokens that the provider read from its cache or wrote to it.
 
     Raises:
         ValueError: If ``api_response`` does not contain the token counts of the provider.
@@ -93,7 +94,11 @@ def summarize_provider_cache_usage(
 
     profile = get_provider_profile(model)
     total_input_tokens = _require_numeric_field(api_response, _INPUT_TOKEN_FIELDS, "input tokens")
+    cache_creation_tokens = _find_numeric_field(api_response, _CACHE_CREATION_FIELDS[0]) or 0
     cache_read_tokens = _find_provider_cache_read_tokens(api_response, profile.cache_read_field)
+    if cache_read_tokens is None and profile.provider == "google":
+        # Gemini leaves the field out if no token was read from the cache.
+        cache_read_tokens = 0
     if cache_read_tokens is None:
         raise ValueError(
             f"Could not find the cache read tokens in api_response. Expected the field "
@@ -103,7 +108,13 @@ def summarize_provider_cache_usage(
         api_response, _OUTPUT_TOKEN_FIELDS, "output tokens"
     )
 
-    cache_creation_tokens = _find_numeric_field(api_response, _CACHE_CREATION_FIELDS[0]) or 0
+    if (
+        profile.provider == "anthropic"
+        and _find_numeric_field(api_response, "input_tokens") is not None
+    ):
+        # Anthropic does not count cached tokens as input_tokens.
+        total_input_tokens += cache_read_tokens + cache_creation_tokens
+
     cache_hit_ratio = (cache_read_tokens / total_input_tokens) if total_input_tokens > 0 else 0.0
     uncached_read_cost = (cache_read_tokens / 1_000_000) * profile.input_cost_per_million
     cached_read_cost = (cache_read_tokens / 1_000_000) * profile.cached_input_cost_per_million

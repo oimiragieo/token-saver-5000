@@ -127,8 +127,6 @@ class PersistenceManager(AFMHistoryFiles, ChromaDocuments):
             )
             if id_error:
                 return None, id_error
-            if any(part.lower().startswith("sc_") for part in Path(file_id).parts):
-                return None, "file_id must not use reserved 'sc_' storage prefix"
             for field_name, val in (
                 ("workspace_id", workspace_id),
                 ("user_id", user_id),

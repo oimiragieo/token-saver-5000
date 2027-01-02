@@ -15,6 +15,7 @@ from typing import Any
 from ..identity_scope import compose_scoped_file_id
 from ..types import HandlerContext
 from .ingest_state import replacement_capacity, save_document, save_sync_metadata
+from .ingest_tracking import record_ingest_history
 
 logger = logging.getLogger("semantic-modulator")
 
@@ -61,7 +62,7 @@ async def handle_check_file_sync(context: HandlerContext, args: dict[str, Any]) 
     if "current_checksum" in status:
         response["current_checksum"] = status["current_checksum"]
 
-    if "cached_mtime" in status:
+    if status.get("cached_mtime") is not None:
         response["cached_mtime"] = status["cached_mtime"]
         response["cached_time"] = datetime.fromtimestamp(status["cached_mtime"]).strftime(
             "%Y-%m-%d %H:%M:%S"
@@ -210,6 +211,7 @@ async def handle_refresh_document(context: HandlerContext, args: dict[str, Any])
 
     doc_persisted = await save_document(context, scoped_file_id)
     sync_persisted = doc_persisted and await save_sync_metadata(context)
+    await record_ingest_history(context, scoped_file_id, content, skeleton, args)
 
     await version_manager.add_version_async(
         doc_id=scoped_file_id,

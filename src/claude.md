@@ -1418,6 +1418,7 @@ Checks of identifiers that callers supply.
 | `def` | `validate_scope_value` |
 | `def` | `reserved_prefix_error` |
 | `def` | `validate_safe_storage_id` |
+| `def` | `file_id_for_path` |
 
 #### `savings_dashboard.py`
 
