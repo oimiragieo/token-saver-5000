@@ -299,6 +299,7 @@ Tests for adaptive focus memory (AFM).
 | `def` | `test_half_life_changes_the_score_of_old_messages` |
 | `def` | `test_hashing_embedder_gives_the_same_vectors_in_every_process` |
 | `def` | `test_a_short_message_is_never_replaced_by_a_longer_summary` |
+| `def` | `test_the_embeddings_of_all_messages_are_calculated_in_one_call` |
 
 #### `test_afm_components.py`
 
@@ -5204,6 +5205,7 @@ The output of toon_encode can be read back without changes.
 | `def` | `test_dataset_contracts_and_synthetic_data_shapes` |
 | `def` | `test_trainer_compressor_train_eval_checkpoint` |
 | `def` | `test_trainer_alignment_train_eval` |
+| `def` | `test_a_training_with_fewer_than_three_steps_can_use_the_step_scheduler` |
 
 #### `test_transcript_extractor.py`
 

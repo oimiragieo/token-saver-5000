@@ -8,6 +8,8 @@ version.
 
 ### Changed
 
+- The first `afm_build_context` of a long conversation with short messages is about three times faster,
+  because the embeddings of the messages are calculated together.
 - `prune_by_relevance`, `generate_rewrite_prompt` and `run_experiment` refuse ratios and thresholds outside
   the range from 0 to 1.
 - **Results without repeated content.** `read_skeleton` returned the skeleton twice and a summary of

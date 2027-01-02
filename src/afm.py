@@ -289,7 +289,8 @@ class SentenceTransformerEmbedder(Embedder):
 
     def encode(self, texts: list[str]) -> np.ndarray:
         """Return one embedding per text as an array of shape (len(texts), dimensions)."""
-        return self.model.encode(texts, convert_to_numpy=True)
+        # All texts of a batch are as slow as its longest one, so a long message needs small batches.
+        return self.model.encode(texts, convert_to_numpy=True, batch_size=8)
 
 
 class HashingEmbedder(Embedder):
@@ -580,6 +581,11 @@ class FocusManager:
 
     def _compute_centroid(self) -> np.ndarray:
         """Return the mean of all message embeddings."""
+        missing = [msg for msg in self.messages if msg.embedding is None]
+        if missing:  # One call for all messages is faster than one for each.
+            vectors = self.embedder.encode([msg.content for msg in missing])
+            for msg, vector in zip(missing, vectors, strict=True):
+                msg.embedding = vector
         embeddings = []
         for msg in self.messages:
             emb = self._embed_message(msg)
